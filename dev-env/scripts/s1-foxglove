@@ -7,6 +7,11 @@ esac
 set -eo pipefail
 export AMENT_PREFIX_PATH="/s1:$AMENT_PREFIX_PATH"
 export LD_LIBRARY_PATH="/s1/lib:$LD_LIBRARY_PATH"
+if [[ -n ${S1_NAMESPACE:-} ]]; then
+  export ZENOH_ROUTER_CHECK_ATTEMPTS=-1
+  exec /opt/ros/jazzy/lib/foxglove_bridge/foxglove_bridge --ros-args \
+    -p port:=8765 -p 'capabilities:=[connectionGraph]' -p sysinfo:=false
+fi
 export ZENOH_CONFIG_OVERRIDE='listen/endpoints=["tcp/0.0.0.0:7447"]'
 /opt/ros/jazzy/lib/rmw_zenoh_cpp/rmw_zenohd &
 router=$!

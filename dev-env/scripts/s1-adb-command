@@ -1,0 +1,31 @@
+# Executed by bash inside s1-adb for long shell payloads only. Android 4.4
+# limits the adb service string. Never retry an already submitted command.
+set -euo pipefail
+umask 077
+target=()
+if [[ $1 == -s ]]; then target=(-s "$2"); shift 2; fi
+[[ $1 == shell && $# -gt 1 ]] || exit 2
+shift
+local_dir=$(mktemp -d)
+remote=/data/s1-command-${local_dir##*.}
+device() { adb "${target[@]}" "$@"; }
+created=false
+cleanup() {
+    if "$created"; then
+        device shell "rm -f $remote/run && rmdir $remote" </dev/null >/dev/null || :
+    fi
+    rm -f "$local_dir/run" "$local_dir/check"
+    rmdir "$local_dir"
+}
+trap cleanup EXIT
+# adb shell joins separate arguments with spaces. Keep embedded quotes and newlines.
+printf '%s\n' "$*" > "$local_dir/run"
+ready=$(device shell "umask 077 && mkdir $remote && echo READY" </dev/null)
+[[ ${ready%$'\r'} == READY ]] || { echo "Cannot create private S1 staging directory $remote: $ready" >&2; exit 1; }
+created=true
+device push "$local_dir/run" "$remote/run" </dev/null >/dev/null
+device pull "$remote/run" "$local_dir/check" </dev/null >/dev/null
+cmp "$local_dir/run" "$local_dir/check" >&2
+# Unlink before execution, even for commands which reboot or disconnect USB.
+device shell "cmd=\$(cat $remote/run) && rm -f $remote/run && rmdir $remote && exec sh -c \"\$cmd\""
+created=false

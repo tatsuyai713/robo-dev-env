@@ -16,6 +16,19 @@ DEV_ENV = Path('/workspace') if SDK_ROOT == Path('/sdk') else SDK_ROOT.parent / 
 ROOT = DEV_ENV / 'artifacts/s1-pair'
 
 
+def namespace(uid):
+    if not re.fullmatch(r'[A-Za-z0-9_-]+',uid):
+        raise ValueError('Expected a resolved S1 ID')
+    return '/s1_' + uid.replace('-', '_')
+
+
+def free_port():
+    import socket
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        return sock.getsockname()[1]
+
+
 def unit_id(key):
     if len(key) != 32:
         raise ValueError('invalid S1 pairing key')
@@ -36,17 +49,25 @@ def labels(root, units):
     return result
 
 
+def paired_id(root, units, key):
+    fallback = unit_id(key)
+    for uid in units:
+        if (root/uid/'key').read_bytes() == key:
+            return uid
+    return fallback
+
+
 def refresh_usb(units):
     from provision import USB, pairing_key, remember_serial
     usb = USB('auto')
     key = pairing_key(usb)
     if key is None:
         raise ValueError('USB S1 is not paired')
-    uid = select(units, unit_id(key))
+    uid = select(units, paired_id(ROOT, units, key))
     if (ROOT/uid/'key').read_bytes() != key:
         raise ValueError('S1 ID collision')
     with (ROOT/uid/'lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
         serial = usb.robot_serial()
         if not serial:
             raise ValueError('No hardware serial returned. Existing registration unchanged.')
@@ -58,13 +79,19 @@ def inventory(root):
     for folder in sorted(root.iterdir()):
         if folder.is_symlink() or not (folder/'key').is_file() or not (folder/'address').is_file():
             continue
-        uid = unit_id((folder/'key').read_bytes())
+        legacy = unit_id((folder/'key').read_bytes())
+        uid = labels(root, [folder.name])[folder.name] if (folder/'serial').is_file() else legacy
         if folder.name != uid:
-            if folder.name.startswith('s1-') or (root/uid).exists():
+            if (folder.name.startswith('s1-') and folder.name != legacy) or os.path.lexists(root/uid):
                 raise ValueError(f'Conflicting S1 identity in {folder}')
             with (folder/'lock').open('a') as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 folder.rename(root/uid)
+                saved = root/'selected'
+                if saved.is_file() and saved.read_text().strip() in (folder.name, legacy):
+                    with tempfile.NamedTemporaryFile(mode='w',dir=root,delete=False) as tmp:
+                        tmp.write(uid+'\n')
+                    os.replace(tmp.name,saved)
         result[uid] = (root/uid/'address').read_text().strip()
     names = labels(root, result)
     listing = 'S1 ID             Wi-Fi IPv4 (setup)\n' + ''.join(
@@ -89,31 +116,82 @@ def select(units, requested=None):
     raise ValueError('Multiple S1 units. Run s1 list, then s1 select ID')
 
 
-@contextmanager
-def live_session(uid, ros2):
-    """A held lock identifies a running gateway even across PID namespaces."""
-    path = ROOT/uid/'session.json'
-    if not (path.parent/'key').is_file():
-        yield
-        return
-    with path.open('w') as stream:
-        json.dump(dict(ros2=ros2, domain=os.getenv('ROS_DOMAIN_ID','78'),
-                       port=os.getenv('S1_ROS_PORT','7458')), stream)
-        stream.flush()
-        fcntl.flock(stream, fcntl.LOCK_EX)
-        yield
+def peer_ids():
+    # Discovery must never migrate a provisional pairing or contend with setup.
+    if not ROOT.exists():
+        return []
+    return sorted(d.name for d in ROOT.iterdir()
+                  if not d.is_symlink() and (d/'key').is_file() and (d/'address').is_file()
+                  and re.fullmatch(r'[A-Z0-9]{10,32}|s1-[0-9a-f]{12}', d.name)
+                  and labels(ROOT, [d.name])[d.name] == d.name)
 
 
-def session(uid):
-    try:
-        with (ROOT/uid/'session.json').open() as stream:
-            try:
-                fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
-            except BlockingIOError:
-                return json.load(stream)
-    except FileNotFoundError:
-        pass
-    return None
+def reachable_endpoints(endpoints, timeout=0.25):
+    """Bound discovery across all paired IPv4 endpoints to one shared deadline."""
+    import selectors
+    import socket
+    import time
+    import errno
+    from contextlib import ExitStack
+    deadline = time.monotonic() + timeout
+    ready = set()
+    with ExitStack() as stack:
+        selector = stack.enter_context(selectors.DefaultSelector())
+        for endpoint in dict.fromkeys(endpoints):
+            host, port = endpoint[4:].rsplit(':', 1)
+            sock = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
+            sock.setblocking(False)
+            result = sock.connect_ex((host, int(port)))
+            if result == 0:
+                ready.add(endpoint)
+            elif result in (errno.EINPROGRESS, errno.EWOULDBLOCK, errno.EALREADY):
+                selector.register(sock, selectors.EVENT_WRITE, endpoint)
+        while selector.get_map():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            for key, _ in selector.select(remaining):
+                selector.unregister(key.fileobj)
+                result = key.fileobj.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+                if result == 0:
+                    ready.add(key.data)
+    return [ep for ep in endpoints if ep in ready]
+
+
+def peer_config(ids=None, include_sim=False, *, snapshot=False):
+    import ipaddress
+    endpoints = []
+    for uid in ids if ids is not None else peer_ids():
+        try:
+            address = (ROOT/uid/'address').read_text().strip()
+        except FileNotFoundError:
+            # A simultaneous restore or serial migration removed the entry.
+            continue
+        ip = ipaddress.IPv4Address(address)
+        if not ip.is_private or ip.is_multicast or ip.is_unspecified:
+            raise ValueError('Expected private S1 address')
+        ports = {17677}
+        manifest = ROOT/uid/'app-ports.json'
+        if manifest.is_file():
+            ports.update(json.loads(manifest.read_text()).values())
+        endpoints.extend(f'tcp/{ip}:{p}' for p in sorted(ports) if 1024<=p<=65535)
+    if snapshot:
+        endpoints = reachable_endpoints(endpoints)
+    if include_sim and os.getenv('ZENOH_ROUTER'):
+        endpoints.insert(0, os.environ['ZENOH_ROUTER'])
+    return ('mode="peer";listen/endpoints=["tcp/127.0.0.1:0"];scouting/multicast/enabled=false;'
+            'scouting/gossip/enabled=true;scouting/gossip/autoconnect=[];'
+            'open/return_conditions/connect_scouted=false;'
+            'connect/timeout_ms=350;connect/exit_on_failure=false;'
+            'connect/endpoints='+json.dumps(endpoints))
+
+
+def direct(uid):
+    os.environ.pop('ZENOH_ROUTER',None)
+    os.environ.pop('ZENOH_SESSION_CONFIG_URI',None)
+    os.environ.update(RMW_IMPLEMENTATION='rmw_zenoh_cpp',
+                      ZENOH_ROUTER_CHECK_ATTEMPTS='-1',ZENOH_CONFIG_OVERRIDE=peer_config([uid]),
+                      S1_NAMESPACE=namespace(uid))
 
 
 def probe(cmd, **env):
@@ -130,49 +208,55 @@ def probe(cmd, **env):
 def info(uid, address, current):
     print('ID:', labels(ROOT, [uid])[uid], '(selected)' if current == uid else '')
     print('Setup IPv4:', address)
-    nodes = probe([SDK_ROOT/'s1', 'node', 'list'])
-    print('Wi-Fi peers (domain 78, all visible devices):')
-    graph = [n for n in (nodes or '').splitlines() if n.startswith('/') and not n.startswith('/sim/')]
-    print('\n'.join(graph) or 'No visible nodes. Check Wi-Fi and Zenoh discovery.')
-    active = session(uid)
-    if not active:
-        result = probe([SDK_ROOT/'s1', 'wifi-status', uid])
-        print(result or 'Live status unavailable (offline, busy, or SDK not configured).')
-        return
-    print('Gateway: active')
-    if not active['ros2']:
-        print('ROS 2 bridge: disabled')
-        return
-    print('ROS_DOMAIN_ID:', active['domain'], ' S1_ROS_PORT:', active['port'])
-    # Use a direct graph query. A daemon could be connected to a different domain.
-    nodes = probe(['bash', '-c', 'source /opt/ros/jazzy/setup.bash && source "$1" && '
-                   'exec ros2 node list --no-daemon --spin-time 1', 's1-info',
-                   SDK_ROOT/'robot/s1/ros2/zenoh.bash'],
-                  ROS_DOMAIN_ID=active['domain'], S1_ROS_PORT=active['port'])
-    if nodes is None or session(uid) != active:
-        print('ROS 2 nodes: unavailable')
-        return
-    graph = sorted(line for line in nodes.splitlines()
-                   if line.startswith('/') and not line.startswith('/sim/'))
-    print(f'ROS 2 nodes visible to bridge ({len(graph)}):')
-    for node in graph:
-        print(' ', node)
+    prefix = namespace(uid)
+    print('ROS 2', prefix)
+    nodes = probe([SDK_ROOT/'s1','node','list'])
+    graph = [n for n in (nodes or '').splitlines() if n.startswith(prefix+'/')]
+    print('\n'.join(graph) or 'No onboard nodes visible.')
+    print(probe([SDK_ROOT/'s1','wifi-status',uid]) or 'TLS status unavailable.')
 
 
-def device_shell(uid):
+def request_power(usb, uid, action):
+    if action not in ('reboot', 'poweroff'):
+        raise ValueError('Unknown power action')
+    usb.checked('sync')
+    if action == 'reboot':
+        usb.run(usb.adb + ['reboot'])
+    else:
+        usb.shell('/system/bin/reboot -p')
+    print(uid, action, 'requested. Check the device power indicator.')
+
+
+def restored_power(action, requested):
+    """Called under the registry lock after restore removed the pairing key."""
     from provision import USB, KEY
-    if not sys.stdin.isatty() or not sys.stdout.isatty():
+    subprocess.run([SDK_ROOT/'s1', 'usb', 'auto'], check=True)
+    usb = USB('auto')
+    if KEY in usb.inspect([KEY]):
+        raise ValueError('USB S1 is paired. Check s1 list and select the matching ID.')
+    serial = usb.robot_serial()
+    if requested and (not serial or requested.upper() != serial):
+        raise ValueError('USB S1 does not match the requested hardware serial.')
+    request_power(usb, serial or 'USB L1860', action)
+
+
+def device_shell(uid, action="shell"):
+    from provision import USB, KEY
+    if action == "shell" and (not sys.stdin.isatty() or not sys.stdout.isatty()):
         raise ValueError('s1 shell requires an interactive terminal.')
     with (ROOT/uid/'lock').open('a') as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ValueError('S1 is busy. End the current session first.') from None
         subprocess.run([SDK_ROOT/'s1', 'usb', 'auto'], check=True)
         usb = USB('auto')
         # ADB serial numbers can be identical across S1 units.
-        if KEY not in usb.inspect([KEY]) or unit_id(usb.pull(KEY)) != uid:
+        if KEY not in usb.inspect([KEY]) or usb.pull(KEY) != (ROOT/uid/'key').read_bytes():
             raise ValueError('USB device does not match the paired S1 ID. Check s1 list.')
+        if action in ('reboot', 'poweroff'):
+            request_power(usb, uid, action)
+            return
         print(f'{labels(ROOT,[uid])[uid]} USB Android shell (root). Type exit to disconnect.', flush=True)
         result = subprocess.run([DEV_ENV/'scripts/workspace', 'exec', 's1-adb', *usb.adb, 'shell'])
         if result.returncode:
@@ -182,7 +266,16 @@ def device_shell(uid):
 def main():
     os.umask(0o077)
     action = sys.argv[1]
+    if action == 'peers':
+        ids = peer_ids()
+        if ids or '--if-paired' not in sys.argv:
+            print(peer_config(ids, include_sim='--sim' in sys.argv,
+                              snapshot='--snapshot' in sys.argv or
+                              ('--if-paired' in sys.argv and '--watch' not in sys.argv)))
+        return
     parser = argparse.ArgumentParser(prog='s1 '+action, description={
+        'reboot':'Reboot the USB S1, including after restore.',
+        'poweroff':'Shut down the USB S1, including after restore.',
         'select':'Remember a paired ID for this workspace.',
         'list':'List paired devices. * marks the current target.',
         'shell':'Open the Android root shell on one paired USB S1. An explicit ID does not change selection.',
@@ -190,7 +283,7 @@ def main():
         'id':'Print the current target ID.',
         'info':'Inspect the selected device or another paired ID without selecting it.'
     }[action])
-    if action in ('select', 'info', 'resolve', 'shell'):
+    if action in ('select', 'info', 'resolve', 'shell', 'reboot', 'poweroff'):
         parser.add_argument('uid', metavar='ID', nargs=None if action == 'select' else '?')
     if action == 'list':
         parser.add_argument('--usb', action='store_true', help='Read the paired robot hardware SN via USB')
@@ -208,10 +301,12 @@ def main():
             units = inventory(ROOT)
         names = labels(ROOT, units)
         internal = {label: uid for uid, label in names.items()}
+        for uid in units:
+            internal[unit_id((ROOT/uid/'key').read_bytes()).upper()] = uid
         def resolve(value):
             return internal.get((value or '').upper(), value)
         override = resolve(os.getenv('S1_ID'))
-        current = override or (saved.read_text().strip() if saved.exists() else None)
+        current = override or resolve(saved.read_text().strip() if saved.exists() else None)
         if not current and len(units) == 1:
             current = next(iter(units))
         if action == 'list':
@@ -228,7 +323,13 @@ def main():
             if override:
                 print('Target overridden by S1_ID')
             return
-        uid = select(units, resolve(getattr(args, 'uid', None)) or current)
+        requested = resolve(getattr(args, 'uid', None)) or current
+        if action in ('reboot', 'poweroff') and (not units or (requested and requested not in units)):
+            # A saved key-derived alias cannot identify a restored robot.
+            if not args.uid and not override and requested and requested.startswith('s1-'):
+                requested = None
+            return restored_power(action, requested)
+        uid = select(units, requested)
         if action == 'select':
             if override and override != uid:
                 parser.error('S1_ID overrides selection. Run unset S1_ID first.')
@@ -237,8 +338,8 @@ def main():
             os.replace(tmp.name, saved)
             print('Selected:', names[uid])
             return
-    if action == 'shell':
-        device_shell(uid)
+    if action in ('shell', 'reboot', 'poweroff'):
+        device_shell(uid, action)
     elif action in ('id', 'resolve'):
         print(names[uid] if action == 'id' else uid)
     else:

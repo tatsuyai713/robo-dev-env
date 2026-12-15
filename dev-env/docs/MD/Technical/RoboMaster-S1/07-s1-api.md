@@ -56,19 +56,18 @@
 
 | API | 意味 |
 |---|---|
+| s1 calib board / start / status | 印刷用 SVG を作成、チェッカーボード撮影、枚数確認 |
+| s1 calib on / off [--size 640x360] | 機体内の歪み補正を次回配信から有効化・解除。既定は 1280×720、OFF。補正時は CameraInfo の D をゼロにして二重補正を防止 |
+| s1 calib save / check | 内部パラメータと画角を保存、誤差表示と補正画像の生成。[撮影手順](../../User/RoboMaster-S1/01-drive.md) |
 | s1 setup | 初回導入（USB） |
-| s1 restore、restore-check、resume の後にカードのマウント先を指定 | microSD で起動抑止、マーカー確認、抑止解除 |
-| s1 restore-check --usb、s1 restore --usb | USB で復元元を照合、SDK を撤去して再起動 |
-| s1 gateway、wifi-gateway SERIAL | ペアリング済み機体と Wi-Fi で通信。後者はセンサー購読と 20 Hz の状態配信を有効化 |
+| s1 restore | USB で復元元を照合、SDK を撤去して純正サービスを復帰。自動再起動なし |
+| s1 reboot [ID]、s1 poweroff [ID] | USB 接続した機体（復元後も ADB が有効なら可）の再起動、Android のシャットダウンを明示的に要求 |
 | `s1 project deploy NAME`、`s1 project run NAME`、`s1 project stop NAME` | 登録済み機体への USB 転送・起動・停止 |
 | s1 usb auto、devices、probe、inventory | USB 選択、接続確認、ABI、起動状態の記録 |
 | `s1 project new NAME`、`s1 project build NAME` | 通常プロジェクトの作成と実機用ビルド |
 | status / recover | 選択状態の表示、接続断後に残った一時ファイルの整理 |
 | s1 firmware、s1-compare、s1-abi-check、s1-legacy-test | ELF 取得、参照比較、ABI 照合、QEMU 試験 |
 | onboard(serial)、Agent.read() | USB 上の機体監視ノードの起動・終了、JSON 取得 |
-| s1-zenoh-client watch / ping / rate / reset | 購読、疎通、配信周期、計測連番の操作 |
-| s1-zenoh-client video FILE --duration 秒 | 最初の SPS 以降の H.264 を保存し、PPS と IDR の受信を確認 |
-| s1-zenoh-client drive / stop | 車体用の要求。未接続時はエラー |
 
 ## 4. センサーとデータ品質
 
@@ -137,7 +136,7 @@ auto packet = encoder.encode(data, bytes, stride, timestamp_ms);
 ```bash
 s1 gateway --h264 "$dir/pattern.h264" --seconds 60
 # 端末 B で第 23 節の ROS 2 受信を起動
-ROS_DOMAIN_ID=78 S1_ROS_PORT=7458 s1 ros2 real
+s1 topic list
 # 端末 C で計測と計算のみの指令を確認
 s1 client raw --count 3
 s1 client drive 0.1 0 0 --preview
@@ -152,12 +151,11 @@ s1 client wheels 1 2 3 4 --preview
 
 ```bash
 # 30 枚の自動試験
-./sdk/tools/s1-zenoh-test "$(s1 id)" --onboard
 
 # 端末 A で起動し READY を待つ
 s1 gateway --onboard-pattern 150 --seconds 60 --hz 10
 # 端末 B で ffmpeg_image_transport を起動
-ROS_DOMAIN_ID=78 S1_ROS_PORT=7458 s1 ros2 real
+s1 topic list
 # 端末 C で同時に購読
 s1 client raw --count 100
 ```
@@ -224,7 +222,6 @@ s1 gateway --sensors --hz 10 --seconds 60
 # 端末 B。READY の後に実行
 s1 client motion --count 500 > motion.jsonl
 # Wi-Fi のセンサー試験。ゲートウェイ終了後に実行
-./sdk/tools/s1-sensor-test "$(s1 id)"
 ```
 
 robot/s1/sensors/motion の mono_ns は機体が受信処理をした時刻で、PC への到着時刻や IMU 内部の測定時刻とは差があります。seq は SDK の通番、wire_seq は純正フレームの 16 ビット連番、dropped は機体内キューが満杯で捨てた件数の累計です。フレームは古い順に取り出し、同じ値が続いても保存します。機体側の受信時刻は、通常の raw の robot_mono_ns と照合できます。
@@ -263,9 +260,6 @@ wait
 
 Wi-Fi で計測するときは、ほかのゲートウェイを終了してから、リポジトリ直下で次を実行します。現在の試験は、encoders を含む 4 トピックを 500 件ずつ記録します。配信周期とセンサー自体の更新周期は、分けて評価してください。
 
-```bash
-./sdk/tools/s1-sensor-test "$(s1 id)"
-```
 
 
 ## 15. 個別衝撃イベント・音声・実映像
@@ -359,7 +353,7 @@ h264.hpp の encode_planes は、Y と UV で異なる行幅を受け付けま�
 s1 wifi-status
 s1 gateway --sensors --camera 60 --seconds 40
 # READY 後、端末 B で第 23 節の ROS 2 受信を起動
-ROS_DOMAIN_ID=78 S1_ROS_PORT=7458 s1 ros2 real
+s1 topic list
 # 端末 C でセンサー値を確認
 s1 client gimbal --count 5
 s1 client raw --count 3
@@ -445,12 +439,11 @@ RViz 2 で材質を比較するときだけ、現在の SIM を終了し、`s1 r
 
 ### ROS 2 と Zenoh の接続
 
-`s1 ros2` は rmw_zenoh_cpp を選びます。sim と real を単独で実行した場合、ROS 2 用ルーターの既定の接続先は 127.0.0.1 の 7448 番です。一方、Launcher が自動起動する実機用ルーターの既定は 7458 番です。既存のルーターを共有するときは router:=false を付けます。複数の系統を同時に起動するときは、系統ごとに ROS_DOMAIN_ID と S1_ROS_PORT を分けてください。SIM に対して通常の ros2 コマンドを別端末で使う場合は、次を実行します。
+S1、Microduck、SIM は ROS 2 の既定ドメイン（0）を使います。`ROS_DOMAIN_ID` の設定は不要です。
 
 ```bash
 source /opt/ros/jazzy/setup.bash
 source dev-env/artifacts/s1-ros2-jazzy/install/local_setup.bash
-export ROS_DOMAIN_ID=77 S1_ROS_PORT=7448
 source sdk/robot/s1/ros2/zenoh.bash
 ```
 
@@ -465,14 +458,12 @@ source sdk/robot/s1/ros2/zenoh.bash
 一つ目の端末で次を実行すると、Lichtblick と MCAP 記録が同時に起動します。画面や記録が要らなければ、代わりに `s1 ros2 sim` を使います。
 
 ```bash
-export ROS_DOMAIN_ID=77 S1_ROS_PORT=7448
 s1 lichtblick sim
 ```
 
-二つ目の端末では同じドメインを選び、前進、点灯、位置の確認を試します。実機と SIM は別の ROS_DOMAIN_ID に分けてください。
+二つ目の端末では同じドメインを選び、前進、点灯、位置の確認を試します。実機と SIM は名前空間で区別します。
 
 ```bash
-export ROS_DOMAIN_ID=77 S1_ROS_PORT=7448
 s1 ros2 topic pub -r 20 -t 20 /sim/cmd_vel geometry_msgs/msg/Twist \
   '{linear: {x: 0.10}}'
 s1 ros2 topic pub -1 /sim/leds/color std_msgs/msg/ColorRGBA \
@@ -511,10 +502,9 @@ s1 lichtblick real --camera 120 --seconds 40
 s1 lichtblick real --camera 120 --camera-size 640x360 --seconds 40
 ```
 
-SIM を起動したまま、別端末で次を実行します。実機の場合は、ROS_DOMAIN_ID と S1_ROS_PORT を起動時と同じ値に変えてください。
+SIM を起動したまま、別端末で次を実行します。
 
 ```bash
-export ROS_DOMAIN_ID=77 S1_ROS_PORT=7448
 s1 ros2 topic type /camera/image_color/ffmpeg
 s1 ros2 topic echo /camera/image_color/ffmpeg --once --field encoding
 s1 ros2 topic echo /camera/image_color --once --field width
@@ -523,22 +513,13 @@ s1 ros2 topic hz /camera/image_color
 
 正常なら、型は `ffmpeg_image_transport_msgs/msg/FFMPEGPacket`、encoding の先頭は `h264`、SIM の復号画像の幅は 640 と表示されます。周波数表示は Ctrl+C で終了します。圧縮トピックしか届かない場合は、`s1 ros2 run image_transport list_transports` で ffmpeg の購読プラグインがあるかを調べ、次のキーフレームを待ちます。実機で指定枚数の配信が終わっていた場合は、ゲートウェイと実機用ノード を再起動します。
 
-### 実機を接続せずに受信を検証する
-
-引数には、保存済みの S1 の Annex B ファイルを指定します。テストは PC 内だけで Zenoh と ROS 2 を起動し、H.264 を 4093 バイト単位で送り、圧縮パケットと復号画像を数えます。映像の終端を示す空の Zenoh サンプルで最後のフレームを取り出します。
-
-```bash
-s1 ros2 video-test ./live.h264
-```
-
-
 
 ### 縮小画像を使う機体上の NEON 推論
 
 機体のカメラ処理を担当する SDK プロセスが、GPU の縮小結果を直接読みます。PC から有効にするには `--vision bright` を付けます。省略すると画像推論は実行されません。次の例はそれぞれ別のセッションで使います。最初は合成カラーバーで試せます。
 
 ```bash
-s1 wifi-gateway --ros2 --onboard-pattern 60 --vision bright --seconds 25
+s1 topic list
 s1 lichtblick real --camera 120 --vision bright --seconds 40 --no-record
 s1 lichtblick real --camera 120 --camera-size 640x360 --vision bright --seconds 40 --no-record
 ```
@@ -577,7 +558,6 @@ flowchart TD
 位置の header.stamp は圧縮パケットと復号画像に共通の PC 受信時刻で、カメラの露光時刻とは異なります。Float32 と UInt32 にヘッダーはありません。画像と厳密に照合するには PointStamped を使ってください。
 
 ```bash
-export ROS_DOMAIN_ID=78 S1_ROS_PORT=7458
 s1 ros2 topic echo /vision/bright_region --once
 s1 ros2 topic echo /vision/inference_us --once
 ```
@@ -590,8 +570,6 @@ s1 ros2 topic echo /vision/inference_us --once
 python3 -B sdk/robot/s1/vision/train.py --header /tmp/s1-weights.hpp
 cmp /tmp/s1-weights.hpp sdk/robot/s1/vision/weights.hpp
 python3 -B sdk/robot/s1/vision/test_model.py
-sdk/tools/s1-vision-test "$(s1 id)"
-sdk/tools/s1-vision-test "$(s1 id)" --camera-size 640x360
 ```
 
 上の最初の 3 行は PC 内だけで実行できます。末尾の 2 行は実機のカメラを使います。
@@ -616,16 +594,14 @@ SIM は起動時に全灯を水色にします。実機では起動時の指令�
 
 ### 実機で計測する
 
-導入と復旧の手順は [Wi-Fi Launcher の初回導入と復旧](04-robomaster-s1.md) を見てください。`gateway` はペアリング済みの機体と Wi-Fi で通信します。`wifi-gateway` は `gateway --sensors --hz 20` に相当します。既存のゲートウェイは終了してから起動してください。
 
 
 ```bash
 # 端末 A。ROS 2 ブリッジを同時に起動
-s1 wifi-gateway --ros2 --seconds 60 \
+s1 topic list
   --camera 90 --mic-camera-off --mic-seconds 10
 
 # 端末 B。短い配信を逃さないようあらかじめ準備
-export ROS_DOMAIN_ID=78 S1_ROS_PORT=7458
 s1 ros2 topic echo /camera/image_color --once --field width
 s1 ros2 topic echo /camera/audio_raw --once --field header
 ```
@@ -633,7 +609,6 @@ s1 ros2 topic echo /camera/audio_raw --once --field header
 Lichtblick で表示して記録する場合は、先のゲートウェイを終了してから次を実行します。機体の撮影と録音はオプションを付けた場合だけ有効になります。ユーザーアプリや別のゲートウェイを同時に起動しないでください。
 
 ```bash
-export ROS_DOMAIN_ID=78 S1_ROS_PORT=7458
 s1 lichtblick real --seconds 60 --camera 90 --mic-seconds 10
 ```
 
@@ -659,7 +634,6 @@ s1 lichtblick real --seconds 60 --camera 90 --mic-seconds 10
 
 ```bash
 # 起動中の実機用 Launcher の既定値。SIM では起動時と同じ値を指定する
-export ROS_DOMAIN_ID=78 S1_ROS_PORT=7458
 s1 ros2 topic echo /sdk/watchdog --once
 s1 ros2 topic echo /diagnostics --once
 s1 ros2 topic echo /sdk/wheel_speeds --once
@@ -690,7 +664,6 @@ s1 ros2 topic echo /sdk/wheel_speeds --once
 
 ## 24. Wi-Fi で音声ファイルを本体スピーカーへ送る
 
-最初に、音声転送に対応した Launcher を `s1 setup` で導入します。音声受信中は USB を外せます。導入後は、PC と S1 を同じ Wi-Fi に接続して使います。機体を複数登録している場合は、`speaker` の直後に機体 ID を指定します。このコマンドは接続を専有するので、同じ機体の `wifi-gateway` が終了してから実行してください。
 
 ```bash
 s1 speaker play ./message.wav --volume 12
@@ -755,7 +728,6 @@ SIM では各トピックに `/sim` が付きます。推論用の入出力は [
 
 | 段階 | 実装 |
 |---|---|
-| PC クライアント | `s1-zenoh-client gimbal-speed`、`gimbal-stop`、`blaster-led`、`fire` |
 | ROS 2 | `/cmd_gimbal`、`/blaster_led`、`/blaster/fire_ir`、`/blaster/fire_gel`（第 23 節） |
 | PC ゲートウェイ | `cmd` の op `gimbal`、`gimbal_stop`、`blaster_led`、`fire` を検証し、`GIMBAL …`／`BLASTER …` 行として Wi-Fi エージェントへ転送 |
 | 機体 SDK | `s1/turret.hpp` の `GimbalControl` と `Blaster`。電文は `s1/gimbal.hpp`、`s1/blaster.hpp` |
@@ -810,7 +782,6 @@ s1 client fire ir
 ゲートウェイを `--ros2` 付きで起動するか、既存のゲートウェイに `s1 ros2 real` で接続します。`enable_drive` の設定に関係なく、ジンバルとブラスターの許可はゲートウェイのオプションで決まります。
 
 ```bash
-export ROS_DOMAIN_ID=78 S1_ROS_PORT=7458
 s1 ros2 topic pub -r 10 -t 20 /cmd_gimbal robomaster_msgs/msg/GimbalCommand '{yaw_speed: 0.2}'
 s1 ros2 topic pub -1 /blaster_led robomaster_msgs/msg/BlasterLED '{brightness: 0.8}'
 s1 ros2 topic pub -1 /blaster/fire_ir std_msgs/msg/Empty '{}'

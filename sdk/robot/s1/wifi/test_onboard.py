@@ -119,3 +119,54 @@ int main(void) {
         self.assertEqual(children[0].wait(timeout=1), -15)
         self.assertIsNone(children[1].poll())
         device.manage(self.projects,'stop','second')
+    @unittest.skipUnless(shutil.which('cc') and sys.platform.startswith('linux'), 'Linux only')
+    def test_systemd_lifecycle(self):
+        subprocess.run(['cc','-x','c','-','-o',self.binary],check=True,text=True,input="""
+#include <unistd.h>
+int main(void) { for (;;) pause(); }
+""")
+        children = []
+        popen = subprocess.Popen
+        def launch(*a, **kw):
+            child = popen(*a, **kw)
+            children.append(child)
+            return child
+        def cleanup():
+            for child in children:
+                if child.poll() is None:
+                    child.kill()
+                child.wait()
+        self.addCleanup(cleanup)
+        self.enterContext(patch.object(device.subprocess,'Popen',side_effect=launch))
+        def cmd(action, name='one', now=False):
+            payload = io.BytesIO(host.pack(self.bundle)) if action == 'deploy' else None
+            return device.service(self.projects,action,name,payload,now=now)
+        self.assertIn('active enabled', cmd('deploy'))
+        cmd('deploy','two')
+        self.assertIn('two active enabled',cmd('installed'))
+        self.assertIn('one active disabled',cmd('disable'))
+        self.assertIsNone(children[0].poll())
+        self.assertIn('one inactive disabled',cmd('stop'))
+        self.assertIn('one inactive enabled',cmd('enable'))
+        cmd('boot')
+        self.assertIn('one active enabled',cmd('status'))
+        cmd('restart')
+        cmd('deploy')
+        self.assertIn('revision=2',cmd('status'))
+        self.assertIsNone(children[1].poll())
+        original = self.binary.read_bytes()
+        self.binary.write_bytes(b'invalid-binary')
+        with self.assertRaises(OSError):
+            cmd('deploy')
+        self.assertIn('one active enabled',cmd('status'))
+        self.assertIn('revision=2',cmd('status'))
+        self.binary.write_bytes(original)
+        self.assertIn('one inactive disabled',cmd('disable',now=True))
+        self.assertIn('one inactive disabled',cmd('deploy'))
+        cmd('boot')
+        self.assertIn('one inactive disabled',cmd('status'))
+        cmd('enable',now=True)
+        cmd('remove')
+        self.assertFalse((self.root/'projects/one').exists())
+        self.assertIn('two active enabled',cmd('installed'))
+        cmd('shutdown')

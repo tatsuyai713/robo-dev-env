@@ -134,4 +134,4 @@ s1 zenoh "$serial" 192.168.1.10
 ./dev-env/scripts/workspace run --rm --no-deps dev ros2 topic echo /s1/lwrcl_status std_msgs/msg/String
 ```
 
-ROS_DOMAIN_ID の既定値は 42 です。この値を変えた環境では、zenoh コマンドにも同じ値を渡してください。独自のターゲットは、CMake で RobotSDK::lwrcl にリンクして install します。別名を使う場合は、`S1_LWRCL32=1 s1 deploy "$serial" my_node` で転送し、`s1 zenoh "$serial" 192.168.1.10 my_node` で起動します。実行ファイルと、それが依存する共有ライブラリは `dev-env/artifacts/bin/s1/lwrcl32/` に集められ、転送後に照合されます。
+S1、Microduck、SIM は ROS 2 の既定ドメイン（0）を使います。`ROS_DOMAIN_ID` の設定は不要です。この値を変えた環境では、zenoh コマンドにも同じ値を渡してください。独自のターゲットは、CMake で RobotSDK::lwrcl にリンクして install します。別名を使う場合は、`S1_LWRCL32=1 s1 deploy "$serial" my_node` で転送し、`s1 zenoh "$serial" 192.168.1.10 my_node` で起動します。実行ファイルと、それが依存する共有ライブラリは `dev-env/artifacts/bin/s1/lwrcl32/` に集められ、転送後に照合されます。

@@ -30,7 +30,7 @@ MCAP Navigator が開いたら、左側の SELECTED に出ているファイル�
 |---|---|
 | 02 の推論アプリの SIM | `s1-sim/mycontroller/sil-日時/recording` |
 | 06 の推論アプリの SIM | `s1-sim/controller01/sil-日時/recording` |
-| 09 の往復試験 | `s1-shuttle/実験名/sim-日時/recording` または `bench-日時/recording` |
+| 09 の往復試験 | `s1-training/実験名/sim-日時/recording` または `bench-日時/recording` |
 
 ## 2 回分の差を数値で調べる
 

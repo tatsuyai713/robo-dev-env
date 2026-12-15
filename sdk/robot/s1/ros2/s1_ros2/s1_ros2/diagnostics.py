@@ -94,8 +94,8 @@ class Diagnostics:
         online = node.watchdog.online(now)
         link = _status(self.hardware, 'transport',
                        DiagnosticStatus.OK if online else DiagnosticStatus.STALE,
-                       'online' if online else 'offline', queued=len(node.inbox),
-                       pending_acks=len(node.pending), ack_timeouts=self.ack_timeouts,
+                       'online' if online else 'offline',
+                       ack_timeouts=self.ack_timeouts,
                        invalid_packets=self.invalid_packets, motion_dropped=self.dropped)
         if self.input_error:
             level, reason = DiagnosticStatus.WARN, self.input_error

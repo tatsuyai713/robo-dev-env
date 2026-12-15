@@ -6,7 +6,7 @@
 
 ## Wi-Fi Launcher の起動順序
 
-Scratch が復旧マーカーを調べた後、Launcher は純正サービスが動き出すのを最大約 25 秒待ちます。続いて TLS の待受を準備し、最初の接続を受け付ける前に、s1_restore が dji_vision、dji_camera の順に止めます。dji_sw_uav は止めません。Launcher は、ユーザーアプリが終了しても常駐を続けます。停止の途中で失敗したときや Launcher のプロセスが終了したときは、監視プロセスが、停止を要求した対象だけを逆の順に再起動します。ただし、監視プロセス自体の異常終了と Launcher のハングは検出できません。ADB は起動の条件に入っていません。Wi-Fi が使えないときでも、[microSD での復旧](04-robomaster-s1.md) は使えます。
+Scratch は microSD の復旧マーカーを最初に確認します。通常起動時は USB ADB が無効な場合だけ純正の有効化処理を呼び、adbd の稼働と USB の機能一覧を照合します。両方が確認できた場合にランチャーを起動します。ランチャーは Wi-Fi の待ち受けを準備し、純正サービスを停止する直前にも ADB を再確認します。Vision とカメラの停止が完了すると、実機の配信ノードと自動起動対象のアプリを開始します。途中で確認に失敗した場合は停止済みの純正サービスを再開します。
 
 `s1_hw` は UID 0 で動く SDK 内部専用のプロセスで、カメラとマイクは別の補助プロセスが受け持ちます。Launcher は Wi-Fi 接続を受ける前に UID 29051 に切り替わり、ユーザーアプリも UID 29051 で起動します。
 
@@ -97,7 +97,7 @@ s1 wifi-status --watch --seconds 60
 一時的な通信断から戻ると Wi-Fi reconnected と表示され、通信に 3 回続けて失敗すると監視は終了します。次のコマンドは、監視が終わってから実行してください。既存のログは上書きできないので、ファイル名は毎回変えます。
 
 ```bash
-s1 wifi-gateway --seconds 60 --metrics-jsonl s1-run01.jsonl
+s1 topic list
 python3 sdk/robot/s1/capacity/report.py s1-run01.jsonl
 ```
 

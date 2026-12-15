@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.22)
+project(s1_telemetry LANGUAGES CXX)
+find_package(RobotSDK CONFIG REQUIRED)
+add_executable(s1_telemetry main.cpp)
+target_link_libraries(s1_telemetry PRIVATE RobotSDK::lwrcl std_msgs sensor_msgs geometry_msgs nav_msgs tf2_msgs)
+target_include_directories(s1_telemetry PRIVATE /sdk/robot/s1)
+target_compile_features(s1_telemetry PRIVATE cxx_std_17)
+install(TARGETS s1_telemetry RUNTIME DESTINATION bin)

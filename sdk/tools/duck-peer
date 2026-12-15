@@ -13,6 +13,16 @@ running() {
     exe=$(readlink "/proc/$pid/exe") || return 1
     test "$exe" = "$PWD/$name" || test "$exe" = "$PWD/$name (deleted)"
 }
+case "$mode" in
+    status)
+        if running; then echo "Running: $name ($pid)"
+        elif [ -x "$name" ]; then echo "Stopped: $name"
+        else echo "Not deployed: $name" >&2; exit 1; fi
+        exit 0 ;;
+    logs) exec tail -n "$3" "$log" ;;
+    run|stop) ;;
+    *) exit 2 ;;
+esac
 mkdir "$name.lock" || { echo "Busy: $name" >&2; exit 1; }
 trap 'rmdir "$name.lock"' EXIT
 if [ "$mode" = stop ]; then

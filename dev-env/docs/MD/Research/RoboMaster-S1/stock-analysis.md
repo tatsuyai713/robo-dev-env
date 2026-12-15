@@ -263,51 +263,19 @@ status は dji サービスの状態を JSON で表示します。verify-boot �
 
 L1860 で再起動した直後は、USB 機器として認識されていても ADB インターフェースがありませんでした。再起動の前に ADB が使えていても、次の起動で維持されるとは限りません。USB での保守にも ADB を使うので、再起動を伴う操作の前に、`s1 usb auto` で再接続できることを確かめておいてください。
 
-### sdk.sh による起動前の確認
-
-リポジトリの sdk/robot/s1/sdk.sh と sdk/tools/sdk.sh は同じ内容で、機体では /data/sdk.sh に置いて使います。このスクリプトはサービスを止めません。L1860 の API 19 であることを確かめたうえで、Launcher が待つのと同じ 7 件が running になるのを 1 秒おきに 25 回まで待ち、そろえば「SDK profile ready」を、そろわなければ足りないサービスの名前を出力します。/data/sdk.disabled があれば、何もせずに終了します。
-
-旧 SDK の一部の機体では、Launcher とは別に sdk.sh を呼び出す処理が入っています。SDK は機体から読み取ったファイルの SHA-256 でこの版を識別し、旧 SDK の処理を除いた結果が既知の純正版と一致することを確認してから復元します。場所は socket_ctrl.init() の直後で、/data/sdk.sh があり /data/sdk.disabled がないときに、最長 35 秒の制限付きで実行し、出力を /data/sdk-vision.log に残します。
-
-setup は sdk.sh を機体に置きません。機体にこのフックと sdk.sh が既に入っていて、内容がリポジトリのものと一致する場合は、そのまま残して Launcher のフックをその後ろに足します。内容が一致しない sdk.sh がある機体では、setup は導入を中止します。sdk.sh とそのフックを機体に入れるのは `sdk/tools/s1-vision-profile` の install で、Launcher のフックが入った機体に対しては書き込みを拒否します。同じツールの verify は dji_vision と dji_camera が running であることを条件にしているので、Launcher が待受を始めた後は通りません。
-
 ## 純正の起動状態に戻す
 
-戻し方は、影響の小さい順に四つあります。microSD と USB の一時停止は Launcher を起動させないだけで、鍵、アプリ、起動フックは機体に残ります。撤去は、起動フックも含めて SDK のファイルを取り除きます。手順の詳細と、うまくいかないときの見直し方は、[導入と復旧の第 5 節](../../Technical/RoboMaster-S1/04-robomaster-s1.md) にあります。
+戻し方は、影響の小さい順に三つあります。microSD のマーカーは Launcher を起動させないだけで、鍵、アプリ、起動フックは機体に残ります。撤去は、起動フックも含めて SDK のファイルを取り除きます。手順の詳細と、うまくいかないときの見直し方は、[導入と復旧の第 5 節](../../Technical/RoboMaster-S1/04-robomaster-s1.md) にあります。
 
 | 方法 | 機体で変わるもの | ADB | 再起動 |
 |---|---|---|---|
 | microSD のマーカー | なし。カードに S1SAFE.TXT を置く | 不要 | 電源を切ってカードを挿し、起動する |
-| USB の一時停止 | /data/sdk.disabled の作成・削除 | 必要 | コマンドが再起動する |
 | サービスの再開 | 停止中の dji_vision、dji_camera、dji_sw_uav を起動 | 必要 | しない |
-| 撤去 | dji_scratch.py を戻し、SDK のファイルを削除 | 必要 | コマンドが再起動する |
+| 撤去 | dji_scratch.py を戻し、SDK のファイルを削除 | 必要 | しない |
 
 ### microSD で Launcher を起動しない
 
-FAT32 の microSD の最上位に空のファイル S1SAFE.TXT があると、起動フックは Launcher を起動しません。次のコマンドは PC にマウントしたカードだけを操作し、機体には接続しません。パスは実際のマウント先に置き換えてください。
-
-```bash
-s1 pause /media/user/S1
-s1 restore-check /media/user/S1
-# SDK を再開する場合のみ
-s1 resume /media/user/S1
-```
-
-pause は S1SAFE.TXT を作り、resume は削除し、restore-check はあるかどうかを表示するだけです。カードに対する restore は pause と同じ動作です。同じ名前で中身のあるファイルが既にある場合は、どのコマンドも変更しません。カードは機体の電源を切った状態で挿します。起動フックがマーカーを調べるのは Scratch の起動時だけなので、起動した後に挿しても、動いている Launcher は止まりません。
-
-### USB で起動を一時停止する
-
-**注意｜次のコマンドは機体を再起動します。**
-
-```bash
-s1 pause --usb
-# SDK を再開する場合のみ
-s1 resume --usb
-```
-
-pause --usb は機体に /data/sdk.disabled を作り、読み戻して照合してから再起動します。このファイルがあると、起動フックは Launcher を起動せず、sdk.sh の呼び出しも行われません。resume --usb はファイルを削除して再起動します。どちらも Launcher が導入済みの機体だけを対象にし、実行前に機体のファイルを PC へ退避します。
-
-/data/sdk.disabled には、このコマンドが作ったことを示す 1 行が入ります。内容の違う同名のファイルが機体にある場合、pause と resume は変更せずに中止し、撤去でもそのファイルは削除しません。自分で作った /data/sdk.disabled は、自分で取り除いてください。
+PC で FAT32 の microSD の直下に空の `S1SAFE.TXT` を作り、電源を切った機体に挿入して起動します。SDK の自動起動を抑止するだけで、機体内のファイルは復元しません。再開時は電源を切り、カードからこの空ファイルを削除します。
 
 ### 停止したままのサービスを再開する
 
@@ -324,30 +292,27 @@ recover は、dji_vision、dji_camera、dji_sw_uav のうち running でない�
 
 サービスが running に戻っても、計測できるとは限りません。再開した後は、次のコマンドで各輪の時刻と IMU が更新されているかを確かめます。
 
-```bash
-./sdk/tools/s1-sensor-test "$(s1 id)"
-```
 
 ### SDK を撤去する
 
-**注意｜次のコマンドは機体を再起動します。配布済みのアプリと機体のペアリング鍵も削除されます。**
+**注意｜機体は自動再起動しません。配布済みのアプリと機体のペアリング鍵も削除されます。**
 
 ```bash
-s1 restore-check --usb
-# 照合に成功し、撤去する場合のみ
-s1 restore --usb
+s1 restore
 ```
 
-restore-check --usb は機体に何も書かず、機体のファイルを PC の `dev-env/artifacts/s1-pair/<ID>/restore-check-*/` に退避して、復元元と現在の dji_scratch.py の SHA-256 を表示します。ペアリング鍵のない機体では、退避先の `<ID>` に `unpaired-<USB シリアル>` を使います。新しい機体 ID を作るのは setup のときです。restore --usb は次の順に進みます。
+確認時は半角で `Yes` と入力し、Enter を押した場合だけ実行します。既定は `No` です。Enter だけなら中止します。
+
+復元元の SHA-256 は書き込み前に自動で照合します。ペアリング鍵のない機体では、退避先の `<ID>` に `unpaired-<USB シリアル>` を使います。新しい機体 ID を作るのは setup のときです。restore は次の順に進みます。
 
 1. 機体のファイルを PC に退避します。
-2. pause --usb が作った /data/sdk.disabled があれば削除します。
-3. dji_scratch.py を導入前の内容に戻し、読み戻して照合します。
+2. 機体側の dji_scratch.py から既知の SDK 変更を取り除き、復元元のハッシュを照合してから書き戻し、再照合します。PC 側のバックアップがなくても実行できます。
+3. Launcher を終了し、監視役の終了と dji_sw_uav、dji_camera、dji_vision の稼働を確認します。旧 SDK の停止マーカーがあれば削除します。
 4. /data/sdk.sh、/data/sdk-vision.log、dji_scratch.py.bak のうち、内容が既知のものを削除します。内容が一致しないファイルは残します。
 5. s1_wifi、鍵、配布済みのアプリを削除し、空になったディレクトリを取り除きます。ほかのファイルが入っているディレクトリは残します。
-6. 機体を再起動し、PC 側の鍵と登録アドレスを削除します。
+6. PC 側の鍵と登録アドレスを削除します。
 
-再起動した後は、純正アプリで接続と映像を確かめます。もう一度 Wi-Fi で開発するときは setup からやり直します。
+撤去した後は、純正アプリで接続と映像を確かめます。もう一度 Wi-Fi で開発するときは setup からやり直します。
 
 ## HDVT と車体通信の調査
 

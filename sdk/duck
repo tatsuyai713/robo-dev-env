@@ -54,6 +54,75 @@ def package_type(key):
 SELECTED = DEV / 'artifacts/config/duck-ssh-target'
 
 
+QUERIES = {
+    'monitor': 'monitor', 'pad-status': 'pad status', 'policies': 'policy list',
+    'status': 'health', 'info': 'system info', 'version': 'version',
+    'wifi-status': 'net status', 'wifi-scan': 'net scan', 'logs': 'logs',
+}
+SERVICES = ('robotd', 'btd', 'configd', 'updaterd', 'padd', 'mediad', 'tofd', 'bluetooth', 'NetworkManager')
+TARGETS = SELECTED.with_name('duck-targets')
+
+
+def targets():
+    entries = set(TARGETS.read_text().splitlines()) if TARGETS.exists() else set()
+    if SELECTED.exists():
+        entries.add(SELECTED.read_text().strip())
+    return sorted(entries - {''})
+
+
+def save(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as tmp:
+        tmp.write(value + '\n')
+    os.replace(tmp.name, path)
+
+
+def lines(value):
+    count = int(value)
+    if not 1 <= count <= 500:
+        raise argparse.ArgumentTypeError('Expected 1..500 lines')
+    return count
+
+
+def sim_project(args, parser):
+    if args.target:
+        parser.error('Do not specify a robot with --sim')
+    directory = DEV / 'artifacts/bin/yocto/x86_64'
+    binary = directory / ('deployed_' + args.name)
+    receipt = binary.with_suffix('.sha256')
+    if args.operation == 'deploy':
+        source = directory / ('simapp_' + args.name)
+        if not source.is_file() or source.is_symlink():
+            parser.error(f'Run duck project build {args.name} --sim first')
+        data = source.read_bytes()
+        with tempfile.NamedTemporaryFile(dir=directory, delete=False) as tmp:
+            tmp.write(data)
+        os.chmod(tmp.name, 0o755)
+        os.replace(tmp.name, binary)
+        save(receipt, hashlib.sha256(data).hexdigest())
+    if (not binary.is_file() or binary.is_symlink() or not os.access(binary, os.X_OK)
+            or not receipt.is_file() or receipt.is_symlink()
+            or hashlib.sha256(binary.read_bytes()).hexdigest() != receipt.read_text().strip()):
+        parser.error(f'Missing or changed SIM binary. Run duck project deploy {args.name} --sim')
+    print('SIM SHA256 OK:', binary, flush=True)
+    if args.operation == 'run':
+        simulate(args, binary.name)
+
+
+def simulate(args, binary):
+    saved = cfg.read('duck')
+    engine = args.engine or saved.get('sim.engine', 'mujoco')
+    live = saved.get('sim.live', False) if args.live is None else args.live
+    os.environ['ROBOTD_NO_VIEW'] = '0' if live else '1'
+    backend = 'isaac' if engine == 'isaac' else saved.get('sim.backend', 'robotd')
+    if binary is None:
+        os.environ['DUCK_SIM_BACKEND'] = backend
+        command = [SDK / 'learn', 'sil', 'microduck', args.name, *(['--live'] if live else [])]
+    else:
+        command = [SDK / 'microduck', 'sil', binary, '--backend', backend]
+    return cfg.simulate('duck', engine, command)
+
+
 def remote(args, parser):
     target = args.target
     if not target and SELECTED.is_file():
@@ -61,10 +130,8 @@ def remote(args, parser):
     if not target or not re.fullmatch(r'[a-zA-Z0-9_][a-zA-Z0-9_.-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*', target):
         parser.error('Specify USER@HOST or run duck select USER@HOST first.')
     if args.action == 'select':
-        SELECTED.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(mode='w', dir=SELECTED.parent, delete=False) as tmp:
-            tmp.write(target + '\n')
-        os.replace(tmp.name, SELECTED)
+        save(TARGETS, '\n'.join(sorted(set(targets()) | {target})))
+        save(SELECTED, target)
         print('Selected:', target)
         return
     port = os.environ.get('MICRODUCK_PORT', '22')
@@ -74,7 +141,7 @@ def remote(args, parser):
         binary = 'app_' + args.name
         if args.operation in ('deploy', 'check'):
             return call(SDK / 'microduck', args.operation, binary, target, '--target', 'yocto')
-    elif not sys.stdin.isatty() or not sys.stdout.isatty():
+    elif args.action == 'shell' and (not sys.stdin.isatty() or not sys.stdout.isatty()):
         parser.error('duck shell requires an interactive terminal.')
     home = Path.home() / 'host_home' if SDK == Path('/sdk') else Path.home()
     def ssh_path(variable, filename):
@@ -90,8 +157,30 @@ def remote(args, parser):
     ssh = ['ssh', '-F', '/dev/null', '-p', port, '-i', key,
            '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=yes',
            '-o', 'ConnectTimeout=8', '-o', 'UserKnownHostsFile=' + known]
+    if args.action in QUERIES or args.action in ('setup', 'services'):
+        if args.action == 'setup':
+            command = 'uname -m && test -S /run/robotd.sock && echo ROBOTD_OK'
+        elif args.action == 'services':
+            command = 'systemctl --no-pager list-units --all --type=service ' + ' '.join(
+                unit + '.service' for unit in (*SERVICES, 'autod', 'mapd', 'netpadd'))
+        else:
+            command = 'robotctl ' + QUERIES[args.action]
+            if args.action == 'logs':
+                command += f' {args.service} --lines {args.lines}'
+            if args.action == 'monitor':
+                command += f' --hz {args.hz}'
+            if args.json:
+                command += ' --json'
+        subprocess.run([*ssh, '-T', '-o', 'BatchMode=yes', target, command], check=True)
+        if args.action == 'setup':
+            args.action = 'select'
+            args.target = target
+            return remote(args, parser)
+        return
     if args.action == 'project':
         cmd = ['sh', '-s', '--', args.operation, binary]
+        if args.operation == 'logs':
+            cmd.append(str(args.lines))
         if args.operation == 'run':
             path = DEV / 'artifacts/bin/lwrcl/zenoh' / binary
             if not path.is_file() or path.is_symlink():
@@ -119,6 +208,20 @@ def main(argv):
     sub = parser.add_subparsers(dest='action', required=True)
     sub.add_parser('topic', help='Wi-Fi peers: list, info or echo')
     sub.add_parser('node', help='Wi-Fi peers: list or info')
+    sub.add_parser('list', help='List saved SSH targets (offline)')
+    sub.add_parser('id', help='Show selected SSH target')
+    for action in (*QUERIES, 'setup', 'services'):
+        help_text = {'setup': 'Verify SSH and robotd socket, then select target',
+                     'services': 'List loaded Microduck systemd services'}.get(action)
+        query = sub.add_parser(action, help=help_text or 'Read robotctl ' + QUERIES.get(action, ''))
+        if action == 'monitor':
+            query.add_argument('--hz', type=int, choices=range(1, 51), metavar='1..50', default=10)
+        if action == 'logs':
+            query.add_argument('service', choices=SERVICES)
+            query.add_argument('-n', '--lines', type=lines, default=100)
+        query.add_argument('target', nargs='?', metavar='USER@HOST')
+        if action in QUERIES:
+            query.add_argument('--json', action='store_true')
     select = sub.add_parser('select', help='Save the SSH target for shell and Yocto projects')
     select.add_argument('target', metavar='USER@HOST')
     shell = sub.add_parser('shell', help='Open an SSH shell on Microduck')
@@ -133,9 +236,16 @@ def main(argv):
     build.add_argument('name', type=name)
     platform = build.add_mutually_exclusive_group()
     platform.add_argument('--yocto', action='store_true', help='Build ARM64 with the LWRCL Zenoh backend')
-    for action in ('deploy', 'check', 'run', 'stop'):
-        device = operations.add_parser(action, help=f'{action.capitalize()} a Yocto application on Microduck')
+    for action in ('deploy', 'check', 'run', 'stop', 'status', 'logs'):
+        device = operations.add_parser(action, help=f'{action.capitalize()} an application')
         device.add_argument('name', type=name)
+        if action in ('deploy', 'check', 'run'):
+            device.add_argument('--sim', action='store_true', help='Use local SIM only')
+        if action == 'run':
+            device.add_argument('--engine', choices=cfg.ENGINES)
+            device.add_argument('--live', action=argparse.BooleanOptionalAction)
+        if action == 'logs':
+            device.add_argument('-n', '--lines', type=lines, default=100)
         device.add_argument('target', nargs='?', metavar='USER@HOST', help='Defaults to duck select USER@HOST')
     platform.add_argument('--sim', action='store_true', help='Build for SIM (default)')
     filters = operations.add_parser('list', help='List all projects or filter by type').add_mutually_exclusive_group()
@@ -163,7 +273,16 @@ def main(argv):
             and argv[2] in ('app', 'training') and not argv[3].startswith('-')):
         argv = ['project', 'new', argv[3]] + (['--training'] if argv[2] == 'training' else [])
     args = parser.parse_args(argv)
-    if args.action in ('select', 'shell'):
+    if args.action == 'list':
+        for entry in targets():
+            print(entry)
+        return
+    if args.action == 'id':
+        if not SELECTED.is_file():
+            parser.error('Run duck select USER@HOST first')
+        print(SELECTED.read_text().strip())
+        return
+    if args.action in ('select', 'shell', 'setup', 'services', *QUERIES):
         return remote(args, parser)
     if args.action in ('demo', 'io'):
         os.execv(SDK / 'learn', ['learn', args.action, 'microduck'])
@@ -214,18 +333,15 @@ def main(argv):
         if args.io or io.is_file():
             opts.extend(['--io', str(io)])
         os.execv(SDK / 'learn', ['learn', 'train', 'microduck', args.name, *opts])
-    if args.action == 'sim':
-        saved = cfg.read('duck')
-        engine = args.engine or saved.get('sim.engine', 'mujoco')
-        if args.live is None:
-            args.live = saved.get('sim.live', False)
-        os.environ['ROBOTD_NO_VIEW'] = '0' if args.live else '1'
-        backend = 'isaac' if engine == 'isaac' else saved.get('sim.backend', 'robotd')
     if not kind:
         parser.error(f'Unknown package: {args.name}. Check duck project list')
     if args.action == 'project' and args.operation not in ('new', 'info'):
         if kind != 'app':
             parser.error(f'Use duck train {args.name} for a training package')
+        if args.operation != 'build' and getattr(args, 'sim', False):
+            return sim_project(args, parser)
+        if args.operation == 'run' and (args.engine or args.live is not None):
+            parser.error('--engine and --live/--no-live require --sim')
         if args.operation != 'build':
             return remote(args, parser)
         if args.yocto:
@@ -244,15 +360,14 @@ def main(argv):
             return
         if not (run / 'manifest.json').is_file():
             parser.error(f'Run duck train {args.name} first')
-        os.environ['DUCK_SIM_BACKEND'] = backend
-        return cfg.simulate('duck', engine, [SDK / 'learn', 'sil', 'microduck', args.name, *(['--live'] if args.live else [])])
+        return simulate(args, None)
     if args.action == 'project':
         print(folder)
         print('Edit:', folder / 'src/behavior.cpp')
         print('SIM: duck sim', args.name)
         return
     binary = build_app(folder, args.name)
-    cfg.simulate('duck', engine, [SDK / 'microduck', 'sil', binary, '--backend', backend])
+    simulate(args, binary)
 
 
 def build_app(folder, key):

@@ -41,35 +41,74 @@ class RecoveryTests(unittest.TestCase):
     def test_hook(self):
         import os, traceback
         from unittest.mock import Mock
-        for safe in (True, False):
-            with patch('os.path.isfile', return_value=True), patch('subprocess.Popen') as launch:
-                ns = dict(os=os, traceback=traceback, logger=Mock())
-                exec(provision.HOOK.replace(b'if s1_safe_boot():', b'if safe():'), dict(ns, safe=lambda: safe))
-                self.assertEqual(launch.call_count, int(not safe))
+        import subprocess
+        for safe, initial, final, failed in (
+                (True, False, False, False), (False, True, True, False),
+                (False, False, True, False), (False, False, False, False),
+                (False, False, False, True)):
+            events = []
+            def ready():
+                events.append('check')
+                return final if 'enable' in events else initial
+            def enable(argv, **kw):
+                self.assertEqual(argv, ['/system/bin/sh','/system/bin/adb_en.sh'])
+                self.assertTrue(kw['check'])
+                events.append('enable')
+                if failed:
+                    raise subprocess.TimeoutExpired(argv, 6)
+            with patch('os.path.isfile', return_value=True), patch('os.path.exists', return_value=False), \
+                 patch('subprocess.run', side_effect=enable), patch('time.sleep'), \
+                 patch('subprocess.Popen', side_effect=lambda *a, **kw: events.append('launch')):
+                ns = dict(os=os, traceback=traceback, logger=Mock(), safe=lambda: safe, ready=ready)
+                hook = provision.HOOK.replace(b'if s1_safe_boot():', b'if safe():').replace(b'if s1_adb_ready():', b'if ready():')
+                exec(hook, ns)
+            if safe:
+                self.assertEqual(events, [])
+            elif initial:
+                self.assertEqual(events, ['check','launch'])
+            elif final:
+                self.assertEqual(events, ['check','enable','check','launch'])
+            else:
+                self.assertEqual(events.count('enable'), 1)
+                self.assertNotIn('launch', events)
 
     def test_service_policy(self):
         sdk = provision.SDK
-        self.assertEqual(provision.digest((sdk/'sdk.sh').read_bytes()), provision.SCRIPT)
-        for f in (sdk/'sdk.sh', sdk/'wifi/hardware.hpp', sdk.parents[1]/'tools/sdk.sh',
+        for f in (sdk/'wifi/hardware.hpp',
                   sdk.parents[1]/'tools/s1-camera.sh', sdk.parents[1]/'tools/s1-mic-test'):
             self.assertNotRegex(f.read_text(), r'ctl\.stop|/system/bin/stop|stop dji_')
 
-    def test_offline_recovery(self):
-        from card import update
+    def test_restore_cli(self):
+        import subprocess
         from tempfile import TemporaryDirectory
         with TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            self.assertFalse(update(root, 'restore-check'))
-            self.assertTrue(update(root, 'restore'))
-            self.assertTrue(update(root, 'pause'))
-            self.assertTrue(update(root, 'restore-check'))
-            self.assertFalse(update(root, 'resume'))
-            file = root/'S1SAFE.TXT'
-            file.write_bytes(b'keep')
-            with self.assertRaises(ValueError):
-                update(root, 'resume')
-            self.assertEqual(file.read_bytes(), b'keep')
+            sdk = Path(tmp)
+            command = sdk/'s1'
+            command.write_bytes((Path(__file__).resolve().parents[3]/'s1').read_bytes())
+            cli = sdk/'robot/s1/wifi/cli'
+            cli.parent.mkdir(parents=True)
+            cli.write_text('#!/bin/sh\necho "$@"\n')
+            cli.chmod(0o700)
+            args = ['bash', str(command), 'restore']
+            for answer in ('', '\n', 'No\n', 'y\n', 'yes\n', 'YES\n', ' Yes\n', 'Yes \n'):
+                result = subprocess.run(args, input=answer, text=True, capture_output=True)
+                self.assertEqual(result.returncode, 1)
+                self.assertFalse(result.stdout)
+                self.assertIn('デフォルト No', result.stderr)
+            result = subprocess.run(args, input='Yes\n', text=True, capture_output=True, check=True)
+            self.assertEqual(result.stdout.strip(), 'restore')
+            for value in ('--usb', '/media/card', 'unexpected'):
+                result = subprocess.run(args+[value], capture_output=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertFalse(result.stdout)
 
-    def test_no_adbd_boot_dependency(self):
-        for name in ('sdk.sh', 'wifi/hardware.hpp'):
-            self.assertNotIn('adbd', (provision.SDK/name).read_text())
+    def test_adb_is_required_without_a_connected_pc(self):
+        from unittest.mock import mock_open
+        ns = {}
+        exec(provision.ADB_CHECK, ns)
+        for state, functions, expected in [(b'running', b'rndis,adb\n', True),
+                (b'stopped', b'adb', False), (b'running', b'rndis,acm', False)]:
+            with patch('subprocess.check_output', return_value=state), patch('builtins.open', mock_open(read_data=functions)):
+                self.assertEqual(ns['s1_adb_ready'](), expected)
+        with patch('subprocess.check_output', side_effect=OSError):
+            self.assertFalse(ns['s1_adb_ready']())

@@ -3,8 +3,10 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-import shuttle
-from shuttle import AMAX, VMAX, Shuttle
+import sys
+sys.path.insert(0,str(Path(__file__).parent/"packages/smooth-01"))
+import model as shuttle
+from model import AMAX, VMAX, Shuttle
 
 
 class TestShuttle(unittest.TestCase):
@@ -63,7 +65,7 @@ class TestShuttle(unittest.TestCase):
                      xml_sha256=hashlib.sha256(shuttle.MODEL.read_bytes()).hexdigest())
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
-            path = folder/'shuttle.json'
+            path = folder/'model.json'
             path.write_text(json.dumps(model))
             shuttle.train(folder)
             for channel in ('command', 'actual'):

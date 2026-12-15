@@ -36,7 +36,6 @@ s1 session "$serial" hello
 ./sdk/tools/s1-encode-test "$serial" | tee /tmp/s1-encode.log
 dir=$(head -1 /tmp/s1-encode.log)
 # ファイルの再配信試験はペアリング済みの Wi-Fi 接続を使用
-./sdk/tools/s1-zenoh-test "$(s1 id)" "$dir/pattern.h264"
 ```
 
 Wi-Fi Launcher は第 21 節の Hantro H1 を使います。ここに載せるのは、実機の ARMv7 CPU で OpenH264 2.5.0 を動かし、合成入力 30 枚を変換した測定です。その出力を PC に回収した後、ローカルの Zenoh 経由で受信した 9,221 バイトが元と一致し、640×360 の全 30 枚を復号できました。実映像については第 21 節を見てください。

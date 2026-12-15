@@ -59,11 +59,18 @@ ssh "$target" 'test -S /run/robotd.sock && echo ROBOTD_OK'
 ホスト鍵を確認した後、コンテナの端末で次のように接続できます。接続先は実際のユーザー名とホスト名に置き換えます。
 
 ```bash
-duck select user@robot-host
+duck setup user@robot-host
+duck list
+duck id
+duck status
 duck shell
 ```
 
-`duck select` が保存するのはシェルの接続先です。`duck shell user@other-host` は今回だけ別の機体に接続します。終了は `exit` です。既定では WSL の `~/.ssh/id_ed25519` と `~/.ssh/known_hosts`、ポート 22 を使います。変更する場合は `MICRODUCK_KEY`、`MICRODUCK_KNOWN_HOSTS`、`MICRODUCK_PORT` を設定してください。
+`duck setup` は SSH で CPU の種類と robotd ソケットの存在を確認し、成功したときだけ接続先を PC に保存します。機体へのインストールは行いません。`duck list` は保存済みの候補、`duck id` は現在の接続先です。`duck select user@robot-host` は接続テストを省いて既定の配布先とシェル接続先を切り替えます。
+
+`duck status` は機体の健康状態を表示します。`robotctl: not found` と出た場合は、`duck shell` で機体に入り、`command -v robotctl` と `robotctl --help` で導入状況と対応コマンドを確認してください。
+
+`duck shell user@other-host` は今回だけ別の機体に接続します。終了は `exit` です。既定では WSL の `~/.ssh/id_ed25519` と `~/.ssh/known_hosts`、ポート 22 を使います。変更する場合は `MICRODUCK_KEY`、`MICRODUCK_KNOWN_HOSTS`、`MICRODUCK_PORT` を設定してください。
 
 
 3. `ROBOTD_OK` と表示されたら、この接続先を 06 で使うので控えておきます。ここで調べたのはソケットがあるかどうかだけで、アプリから接続する権限は 06 の配布時に確かめます。認証に失敗した場合は、ユーザー名と登録済みの鍵を見直してください。接続できても何も表示されない場合は、robotd が動いているかを調べます。

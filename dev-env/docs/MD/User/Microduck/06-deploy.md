@@ -10,11 +10,31 @@ duck project build myduck --yocto
 duck project deploy myduck
 duck project check myduck
 duck project run myduck
+duck project status myduck
+duck project logs myduck --lines 30
 ```
 
 `deploy` はバイナリを転送します。`check` でハッシュ、ランタイムと robotd ソケットを確認します。`run` はログを機体の `~/.microduck/zenoh/bin/app_myduck.log` に保存し、起動後に SSH を切断します。PC の電源を切っても実行を続けます。機体の再起動後は再度起動してください。各コマンドで名前の後ろに `user@robot-host` を付けると、保存先を変更せず接続先を一時的に指定できます（ビルドを除く）。
 
 別の名前で作ったアプリも同じ手順で並行起動できます。LWRCL の標準 Zenoh バックエンドが機体内と Wi-Fi 上でピアを自動検出します。ルーターや PC ゲートウェイは不要です。
+
+### 機体とアプリを分けて診断する
+
+`duck project status myduck` は起動時の PID と実行ファイルを照合します。`duck project logs myduck` はアプリの出力を読みます。どちらもアプリを起動・停止しません。
+
+次は機体側の確認です。[公式の構成図](https://github.com/pollen-robotics/microduck/blob/main/docs/design/architecture.md) と [robotctl の仕様](https://github.com/pollen-robotics/microduck/blob/main/robotctl/src/main.rs) に沿って、サーボや IMU を扱う robotd に公式ツール経由で問い合わせます。OS の版により使える機能が異なります。
+
+| 端末で実行 | 確認する内容 |
+|---|---|
+| `duck info`、`duck version` | 機体情報と各ソフトウェアの版 |
+| `duck status --json` | 健康状態を JSON で取得 |
+| `duck services` | systemd に読み込まれた関連サービス |
+| `duck logs robotd --lines 30` | robotd の直近 30 行。指定範囲は 1〜500 行 |
+| `duck wifi-status`、`duck wifi-scan` | 現在の接続と周囲のネットワーク |
+| `duck pad-status`、`duck policies` | コントローラーの状態とポリシーの一覧 |
+| `duck monitor --hz 5 --json` | 毎秒 5 回の状態表示。Ctrl+C で終了 |
+
+アプリが停止中ならまずアプリのログを読み、センサーが更新されなければ robotd の状態とログを確認します。`duck services` は systemd、その他の表のコマンドは対応する robotctl が必要です。
 
 **PC でトピックを確認する**　信頼できる Wi-Fi に接続してからプロジェクトを起動してください。起動時に wl で始まる無線インターフェース の IPv4 アドレスがあれば、機体内に加えて Wi-Fi でも Zenoh の探索と TCP 通信を有効にします。アドレスが変わったらプロジェクトを停止して再起動します。
 

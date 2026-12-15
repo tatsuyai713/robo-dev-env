@@ -49,7 +49,7 @@ s1 lichtblick prepare
 
 `prepare` は ROS 2 で使う S1 の Xacro を展開し、URDF、メッシュ、テクスチャ、ROS 2 メッセージ定義を dev-env/artifacts/s1-lichtblick に用意します。導入済みの GUI を更新するときは、作業中のファイルを保存してから GUI を再起動してください。
 
-Compose の `s1-foxglove` は、起動元で export した `ROS_DOMAIN_ID` を使います。未設定時は 77 です。S1 の配信元と同じ値を指定してください。
+S1、Microduck、SIM は ROS 2 の既定ドメイン（0）を使います。`ROS_DOMAIN_ID` の設定は不要です。
 
 ## 同梱の MCAP を再生する
 
@@ -77,7 +77,6 @@ s1 ros2 check-samples
 
 ```bash
 # 端末 A
-export ROS_DOMAIN_ID=77 S1_ROS_PORT=7448
 s1 lichtblick sim
 ```
 
@@ -85,7 +84,6 @@ KDE のブラウザが起動していれば、S1 専用の画面が開きます�
 
 ```bash
 # 端末 B。端末 A と同じ SIM の接続先を使用
-export ROS_DOMAIN_ID=77 S1_ROS_PORT=7448
 s1 ros2 topic echo /sim/diagnostics --once
 s1 ros2 topic pub -r 20 -t 20 /sim/cmd_vel geometry_msgs/msg/Twist \
   '{linear: {x: 0.10}}'
@@ -99,7 +97,6 @@ s1 ros2 topic echo /sim/odom --once
 [初回セットアップ](04-robomaster-s1.md) を済ませたうえで、ほかの S1 ゲートウェイ、ユーザーアプリ、SIM を終了しておきます。機体を複数登録している場合は、s1 list で ID を調べて `s1 select 機体ID` で選びます。
 
 ```bash
-export ROS_DOMAIN_ID=78 S1_ROS_PORT=7458
 s1 lichtblick real --seconds 60
 ```
 
@@ -162,7 +159,7 @@ flowchart TD
 
 記録は dev-env/artifacts/s1-sim-日時-PID または s1-real-日時-PID に作られます。[MCAP Navigator](https://127.0.0.1:8081/) の recordings から対象のフォルダをたどり、.mcap を開きます。S1 の計測、画像処理、学習のどの記録を開いても、同じ MCAP レイアウトになります。学習の記録だけを開く場合も、`prepare` で 3D モデルを用意しておいてください。
 
-すでに動いている ROS 2 セッションを記録するだけなら、別の端末で同じ ROS_DOMAIN_ID と S1_ROS_PORT を設定し、`s1 lichtblick record --seconds 30` を実行します。この単独記録コマンドは実機と `/sim` 配下の両方を購読します。記録フォルダの名前は s1-record-日時-PID です。記録は Zstd で圧縮し、カメラは H.264 と表示用の復号画像の両方を保存します。長時間収録する前に、空き容量を確かめてください。
+すでに動いている ROS 2 セッションを記録するだけなら、別の端末で同じ S1_ROS_PORT を設定し、`s1 lichtblick record --seconds 30` を実行します。この単独記録コマンドは実機と `/sim` 配下の両方を購読します。記録フォルダの名前は s1-record-日時-PID です。記録は Zstd で圧縮し、カメラは H.264 と表示用の復号画像の両方を保存します。長時間収録する前に、空き容量を確かめてください。
 
 ## 6. 切り分け
 

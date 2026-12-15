@@ -12,13 +12,13 @@ class AppCommands(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         source = Path(__file__).resolve().parents[1]
-        for name in ['s1', 'duck', 'microduck', 'tools/s1-project', 'tools/robot_config.py', 'policy/signal_io.py', 'policy/signals.yaml', 'policy/s1_lwrcl/io.yaml', 'sim/learning/s1/train.py', 'sim/learning/s1/model_io.py', 'tools/robot-completion.bash']:
+        for name in ['s1', 'duck', 'microduck', 'tools/s1-project', 'tools/s1_sim_units.py', 'tools/s1_project_device.py', 'tools/robot_config.py', 'policy/signal_io.py', 'policy/signals.yaml', 'policy/s1_lwrcl/io.yaml', 'sim/learning/s1/train.py', 'sim/learning/s1/model_io.py', 'tools/robot-completion.bash']:
             dest = self.root/'sdk'/name
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source/name, dest)
         for name in ['sdk/robot/s1/template', 'samples/microduck-app', 'sdk/sim/learning/s1/packages']:
             shutil.copytree(source.parent/name, self.root/name)
-        for name in ['build', 'tools/s1-shuttle', 'tools/s1-policy', '../dev-env/scripts/run-dev', 'learn']:
+        for name in ['build', 'tools/s1-policy', '../dev-env/scripts/run-dev', 'learn']:
             path = self.root/'sdk'/name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('#!/bin/sh\necho "$@"\n')
@@ -29,6 +29,44 @@ class AppCommands(unittest.TestCase):
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return result.stdout
+
+    def test_sim_reset_is_scoped(self):
+        art = self.root/'dev-env/artifacts'
+        removed = ['s1-sim/demo/host/app','s1-sim-services/driver.log',
+                   's1-training/demo/sim-20261215-022345-567890/test.mcap']
+        preserved = ['s1-training/demo/model.json','s1-projects/demo/main.cpp','s1-pair/demo/key',
+                     's1-training/demo/policy.npy','s1-training/demo/bench-20261215-022345-567890/test.mcap']
+        for item in removed + preserved:
+            path = art/item
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_text('test')
+        for robot in ('s1-sim','microduck'):
+            cache = art/'cmake'/('a'*16 if robot=='s1-sim' else 'b'*16)/'sil-zenoh/CMakeCache.txt'
+            cache.parent.mkdir(parents=True)
+            cache.write_text(f'CMAKE_INSTALL_PREFIX:PATH=/artifacts/{robot}/demo/host\n')
+            (removed if robot=='s1-sim' else preserved).append(str(cache.relative_to(art)))
+        cmd = [self.root/'sdk/s1','sim','reset']
+        self.assertIn('s1-sim-services',self.cli('s1','sim','reset','--dry-run'))
+        for answer in ('','yes','Yes'):
+            subprocess.run(cmd,input=answer+'\n',text=True,check=True,capture_output=True)
+            for item in removed:
+                self.assertEqual((art/item).exists(),answer!='Yes')
+            for item in preserved:
+                self.assertTrue((art/item).is_file())
+
+    def test_duck_sim_deployment(self):
+        self.cli('duck', 'project', 'new', 'localtest')
+        directory = self.root/'dev-env/artifacts/bin/yocto/x86_64'
+        directory.mkdir(parents=True, exist_ok=True)
+        source = directory/'simapp_localtest'
+        source.write_bytes(b'original')
+        self.cli('duck', 'project', 'deploy', 'localtest', '--sim')
+        source.write_bytes(b'rebuilt')
+        self.cli('duck', 'project', 'check', 'localtest', '--sim')
+        self.cli('duck', 'project', 'run', 'localtest', 'user@host', '--sim', ok=False)
+        self.cli('duck', 'project', 'run', 'localtest', '--no-live', ok=False)
+        (directory/'deployed_localtest').write_bytes(b'changed')
+        self.cli('duck', 'project', 'run', 'localtest', '--sim', ok=False)
 
     def test_duck_ssh_target(self):
         import os
@@ -45,6 +83,15 @@ class AppCommands(unittest.TestCase):
                         MICRODUCK_PORT='2202'), patch('os.execvp') as execute, \
                 patch.object(sys.stdin, 'isatty', return_value=True), \
                 patch.object(sys.stdout, 'isatty', return_value=True):
+            with patch('subprocess.run') as run:
+                cli(['monitor', '--hz', '5', '--json'])
+                self.assertEqual(run.call_args.args[0][-1], 'robotctl monitor --hz 5 --json')
+                cli(['logs', 'robotd', '--lines', '20'])
+                self.assertEqual(run.call_args.args[0][-1], 'robotctl logs robotd --lines 20')
+                run.side_effect = subprocess.CalledProcessError(1, 'ssh')
+                with self.assertRaises(subprocess.CalledProcessError):
+                    cli(['setup', 'user@bad'])
+            self.assertEqual(self.cli('duck', 'id').strip(), 'user@robot.local')
             for extra, target in [([], 'user@robot.local'), (['user@other'], 'user@other'), ([], 'user@robot.local')]:
                 cli(['shell', *extra])
                 cmd = execute.call_args.args[1]
@@ -70,6 +117,23 @@ class AppCommands(unittest.TestCase):
                 else:
                     self.assertIn('sim-test myapp --live', output)
                 self.assertNotIn('--hardware', output)
+
+    def test_s1_tab_completion(self):
+        script = '''
+source sdk/tools/robot-completion.bash
+COMP_WORDS=(s1 "$@")
+COMP_CWORD=$#
+_robot_sdk_complete
+printf '%s ' "${COMPREPLY[@]}"
+'''
+        for prefix, expected in [('lis', 'list'), ('set', 'setup'), ('list --u', '--usb'),
+                                 ('calib sav', 'save'), ('calib start --he', '--headless'),
+                                 ('calib on --size 6', '640x360'), ('project b', 'build'),
+                                 ('lichtblick re', 'real record'), ('lichtblick rea', 'real'), ('usb a', 'auto'), ('res', 'restore')]:
+            with self.subTest(prefix=prefix):
+                result = subprocess.check_output(['bash', '-c', script, 'bash', *prefix.split()],
+                                                 cwd=self.root, text=True)
+                self.assertEqual(result.strip(), expected)
 
     def test_training_and_app_names(self):
         for tool in ('s1', 'duck'):

@@ -2,7 +2,7 @@
 set -eo pipefail
 case ${1:-help} in
   help|-h|--help)
-    echo "使い方  s1 ros2 {build|sim|real|router|test|samples|check-samples|smoke|video-test|topic|ros2}"
+    echo "使い方  s1 ros2 {build|sim|router|test|samples|check-samples|smoke|topic|ros2}"
     echo "PC の ROS 2 Jazzy 環境で build → smoke → sim の順に確認します。コンテナでの起動は ./dev-env/scripts/run-dev s1-sim を使います。"
     exit 0 ;;
 esac
@@ -24,22 +24,22 @@ source "$out/install/local_setup.bash"
 pyver=$(python3 -c 'import sys;print("python%d.%d"%sys.version_info[:2])')
 site="$dev/artifacts/s1-venv/lib/$pyver/site-packages"
 if [[ -d "$site" ]]; then export PYTHONPATH="$site:$PYTHONPATH"; fi
-if [[ "$action" == samples || "$action" == smoke || "$action" == video-test ]]; then
+if [[ "$action" == samples || "$action" == smoke ]]; then
   export S1_ROS_PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 fi
-source "$sdk/robot/s1/ros2/zenoh.bash"
+if [[ -z ${S1_NAMESPACE:-} && -z ${S1_SHARED_SIM:-} ]]; then
+  source "$sdk/robot/s1/ros2/zenoh.bash"
+fi
 case "$action" in
  router) export ZENOH_CONFIG_OVERRIDE="listen/endpoints=[\"tcp/127.0.0.1:$S1_ROS_PORT\"]"
          exec "$(ros2 pkg prefix rmw_zenoh_cpp)/lib/rmw_zenoh_cpp/rmw_zenohd" ;;
  build) exit 0 ;;
  sim) exec ros2 launch s1_ros2 s1.launch.py sim:=true "$@" ;;
- real) exec ros2 launch s1_ros2 s1.launch.py sim:=false "$@" ;;
  ros2) exec ros2 "$@" ;;
  topic|node|service|interface|run|launch) exec ros2 "$action" "$@" ;;
- video-test) exec python3 -B "$sdk/robot/s1/ros2/s1_ros2/test/replay.py" "$@" ;;
  check-samples) exec python3 -B "$sdk/robot/s1/ros2/check_samples.py" ;;
  samples) exec python3 -B "$sdk/robot/s1/ros2/samples.py" "$@" ;;
  smoke) exec python3 -B "$sdk/robot/s1/ros2/s1_ros2/test/smoke.py" ;;
  test) exec python3 -B -m unittest discover -s "$sdk/robot/s1/ros2/s1_ros2/test" ;;
- *) echo "usage: s1 ros2 build|sim|real|router|test|samples|check-samples|smoke|video-test|topic|ros2 [arguments]" >&2;exit 2 ;;
+ *) echo "usage: s1 ros2 build|sim|router|test|samples|check-samples|smoke|topic|ros2 [arguments]" >&2;exit 2 ;;
 esac

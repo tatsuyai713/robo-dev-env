@@ -5,64 +5,26 @@
 | 実行先 | 診断トピック | 時計 |
 |---|---|---|
 | MuJoCo、Isaac | `/sim/diagnostics` | 診断は実時間、推論は [SIM 時刻](config.md) |
-| 実機の ROS 2 グラフ | `/diagnostics` | 実時間 |
+| S1 実機 | `/s1_シリアル番号/diagnostics` | 実時間 |
+| Microduck 実機 | `/diagnostics` | 実時間 |
 
-[S1 の新規アプリ](RoboMaster-S1/02-project.md) と [Microduck の Yocto アプリ](Microduck/06-deploy.md) の実機診断は、機体内と Wi-Fi 上の Zenoh ピアから購読できます。PC では `s1 topic echo /diagnostics` または `duck topic echo /diagnostics` を使います。Lichtblick には別途ブリッジが必要です。
+[S1 の新規アプリ](RoboMaster-S1/02-project.md) と [Microduck の Yocto アプリ](Microduck/06-deploy.md) の実機診断は、機体内と Wi-Fi 上の Zenoh ピアから購読できます。PC では `s1 topic echo /s1_シリアル番号/diagnostics` または `duck topic echo /diagnostics` を使います。Lichtblick には別途ブリッジが必要です。
 
 ## 標準の ROS 2 コマンドで確認する
 
 ROS 2 Jazzy の `rmw_zenoh_cpp` からも、LWRCL が ROS 2 互換の型で配信するトピックを検出・購読できます。バックエンドの選択だけでは、マルチキャスト探索が無効な設定や、異なるドメインのノードには接続できません。
 
-開発コンテナの新しい Bash で次を実行します。最初の 1 行は ROS 2 環境、Zenoh の peer モード、マルチキャスト探索、実機のドメインを設定します。設定はその端末だけで有効です。
+開発デスクトップの S1 は自動接続です。以下で実機ごとの名前空間と SIM の `/sim` を確認できます。
 
 ```bash
-source /sdk/tools/peer-ros2.bash s1
-ros2 node list --no-daemon --spin-time 2
-ros2 topic list -t --no-daemon --spin-time 2
-ros2 topic echo /diagnostics --once
+s1 topic list
+ros2 node list
+ros2 topic list -t
 ```
 
-Microduck では 1 行目を `source /sdk/tools/peer-ros2.bash duck` に変更します。S1 はドメイン 78、Microduck は 0 を使います。`--no-daemon` は別の通信設定で起動済みの ROS 2 デーモンを使わずに探索します。SIM には別の端末を使ってください。
+Microduck は `duck topic list -t` を使います。
 
-Wi-Fi のマルチキャストが WSL や Docker の境界を越えない場合、S1 の起動時に表示された Wi-Fi 側のアドレスを `export ROBOT_ZENOH_PEER=192.168.1.23:17678` のように設定し、再度 source します。自動探索に戻すには `unset ROBOT_ZENOH_PEER` を実行して再度 source します。機体の選択操作は通信を分離しないため、同じネットワーク・ドメインの他機体も探索対象になります。
-
-### peer-ros2.bash が変更する設定
-
-`source` は現在の Bash に設定を読み込みます。機体への書き込みやルーターの起動は行いません。設定はその端末と、そこから起動するプロセスに引き継がれます。通常の SIM 用設定に戻すには新しい端末を開きます。
-
-S1 を ROS 2 Jazzy で自動探索する場合、スクリプトを使わず次のコマンドを実行しても同じ接続設定になります。Microduck ではドメイン番号を 0 に変更します。
-
-```bash
-source /opt/ros/jazzy/setup.bash
-export ROS_DOMAIN_ID=78
-export RMW_IMPLEMENTATION=rmw_zenoh_cpp
-export ZENOH_ROUTER_CHECK_ATTEMPTS=-1
-unset ZENOH_ROUTER ZENOH_SESSION_CONFIG_URI
-export ZENOH_CONFIG_OVERRIDE='mode="peer";scouting/multicast/enabled=true;scouting/multicast/interface="auto";listen/endpoints=["tcp/0.0.0.0:0"];connect/endpoints=[]'
-```
-
-| 設定 | 動作 |
-|---|---|
-| ROS 2 の setup.bash | ROS 2 のコマンドとライブラリを読み込みます。スクリプトは ROS_DISTRO が設定済みならそのディストリビューションを使い、未設定なら jazzy を使います。 |
-| ROS_DOMAIN_ID | S1 は 78、Microduck は 0。機体のノードと同じ ROS 2 ドメインを使います。 |
-| RMW_IMPLEMENTATION | ROS 2 の通信に rmw_zenoh_cpp を選びます。 |
-| ZENOH_ROUTER_CHECK_ATTEMPTS | −1 にして ROS 2 起動時のルーター確認を省きます。 |
-| unset | 別の端末設定から引き継いだ固定ルーターやセッション設定ファイルの指定を解除します。 |
-| mode と scouting | peer として参加し、自動選択したネットワークインターフェースでマルチキャスト探索を有効にします。 |
-| listen/endpoints | PC 側の全 IPv4 インターフェースで TCP 接続を受け付けます。末尾の 0 は OS が空きポートを選ぶ指定です。信頼できるネットワークで使ってください。 |
-| connect/endpoints | 自動探索時は接続先を固定しません。 |
-
-**接続先を直接指定する場合**　スクリプトは `ROBOT_ZENOH_PEER` にホスト名または IPv4 アドレスとポートが設定されていると、自動探索用の設定を次の内容に置き換えます。マルチキャスト探索と PC 側の待ち受けを無効にし、PC から指定先へ TCP で接続します。次のアドレスは例です。
-
-```bash
-export ZENOH_CONFIG_OVERRIDE='mode="peer";scouting/multicast/enabled=false;listen/endpoints=[];connect/endpoints=["tcp/192.168.1.23:17678"]'
-```
-
-**設定を確認するには**　次のコマンドで現在の値を表示できます。
-
-```bash
-printenv ROS_DOMAIN_ID RMW_IMPLEMENTATION ZENOH_ROUTER_CHECK_ATTEMPTS ZENOH_CONFIG_OVERRIDE
-```
+S1、Microduck、SIM は ROS 2 の既定ドメイン（0）を使います。`ROS_DOMAIN_ID` の設定は不要です。
 
 ## Lichtblick と記録の確認
 

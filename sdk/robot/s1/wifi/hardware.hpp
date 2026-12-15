@@ -11,6 +11,7 @@
 #endif
 #include <fcntl.h>
 #include <cstring>
+#include <fstream>
 
 namespace s1::hardware {
 #ifdef __ANDROID__
@@ -20,7 +21,14 @@ inline bool state(const char* name,const char* expected) {
     auto key=std::string("init.svc.")+name;
     return __system_property_get(key.c_str(),value)>0 && !strcmp(value,expected);
 }
+inline bool adb_ready() {
+    if (!state("adbd","running")) return false;
+    std::ifstream functions("/sys/class/android_usb/android0/functions");
+    std::string value;
+    return (functions >> value) && ("," + value + ",").find(",adb,") != std::string::npos;
+}
 inline bool prepare() {
+    if (!adb_ready()) return false;
     for(int attempt=0;attempt<25;++attempt) {
         if(access("/data/sdk.disabled",F_OK)==0) return false;
         if(state("dji_camera","running") &&

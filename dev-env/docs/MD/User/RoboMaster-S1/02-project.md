@@ -100,36 +100,81 @@ s1 sim myapp
 
 このコマンドは、app テンプレートから作ったアプリを PC 用にコンパイルし、PC 内の deployed/my_app に配置して、仮想機体に接続します。実行すると、/sim/user/hello の送信結果がターミナルに表示されます。/sim/user/hello が何件記録されたかは、artifacts/s1-sim/myapp/app-日時/topics.json で分かります。通常のアプリの試験で調べるのは、プロセスが正常に終了したかどうかと、シミュレーターと通信できたかどうかです。目標に到達したかどうかの判定は、推論用のアプリにしかありません。実機がなければ、手順 3 は飛ばしてください。
 
-## 3　USB で転送し、機体内で複数のアプリを動かす
+## 3　アプリを登録して継続運転する
 
-新しい通常アプリと推論アプリは、`s1 project info myapp` で `"runtime": "zenoh-peer"` と表示されます。どちらも SIM と実機で同じ C++ ソースを使います。実機では機体内の LWRCL ノード同士が標準の Zenoh バックエンドで直接通信します。PC や外部ゲートウェイを常駐させる必要はありません。
+### まず SIM で試す
 
-**機体内と同じ Wi-Fi 上で通信できます。** 既存の機体 SDK が扱うセンサーや指令のブリッジには未接続です。トピック名を合わせても、実機のセンサー値が自動で届いたり、出力が車輪に送られたりはしません。PC での探索と Lichtblick への接続は別の操作です。
-
-**PC でトピックを確認する**　信頼できる Wi-Fi に接続してからプロジェクトを起動してください。起動時に wlan0 の IPv4 アドレスがあれば、機体内に加えて Wi-Fi でも Zenoh の探索と TCP 通信を有効にします。アドレスが変わったらプロジェクトを停止して再起動します。
+ブラウザの開発デスクトップでターミナルを開きます。ここでは 2 章で作成した `myapp` を使います。実機の接続は不要です。
 
 ```bash
-s1 node list
-s1 topic list -t
-s1 topic echo /diagnostics
+s1 project deploy myapp --sim
+s1 project installed --sim
+s1 project status myapp --sim
+ros2 topic echo /sim/user/hello --once
 ```
 
-標準の ROS 2 CLI も使えます。新しい Bash で次を実行します。最初の行は現在の端末に ROS 2 を読み込み、通信を rmw_zenoh_cpp、ドメインを 78 に設定します。ルーターを待たず、マルチキャストで相手を探索し、TCP で直接通信します。[ドメインと Zenoh の探索設定](../diagnostics.md) も参照してください。
+初回の deploy は、C++ をビルドし、実行ファイルを登録してプロセスを起動します。`active enabled` は「現在稼働中、次回も自動起動」の意味です。初回は MuJoCo の起動を待ちます。新しいテンプレートなら `Hello from RoboMaster S1!` が届きます。
 
 ```bash
-source /sdk/tools/peer-ros2.bash s1
-ros2 node list --no-daemon --spin-time 2
-ros2 topic list -t --no-daemon --spin-time 2
-ros2 topic echo /diagnostics --once
+s1 project new second
+s1 project deploy second --sim
+s1 project stop myapp --sim
+s1 project installed --sim
+s1 project start myapp --sim
+s1 project restart second --sim
 ```
 
-PC では ROS 2 Jazzy と rmw_zenoh_cpp が必要です。上のコマンドは実機用ドメイン 78 のピアとして参加します。同じドメインの他機体も対象です。select は探索範囲やトピックを分離しません。同じネットワークの端末が購読・配信できるため、複数台で共通のトピックを使う場合は送受信先を確認してください。
+2 本は同じ仮想機体の `/sim/sdk/raw` を購読します。名前の違うプロジェクトは別々のプロセスです。停止後の一覧で myapp が inactive、second が active なら、片方だけ停止できています。両方とも既定では同じ `/sim/user/hello` に送るため、送信元を区別したい場合は各アプリで相対トピック名を変更します。
 
-WSL や Docker の NAT、アクセスポイントの設定でマルチキャストが届かないときは、`s1 project run` の出力にある Wi-Fi 側の IP とポートを指定して直接接続できます。次のアドレスは例です。
+| コマンド | 現在のプロセス | 次回の自動起動 |
+|---|---|---|
+| start / stop / restart | 起動 / 停止 / 再起動 | 維持 |
+| enable / disable | 維持 | 有効 / 無効 |
+| enable --now / disable --now | 起動 / 停止 | 有効 / 無効 |
+| deploy（更新） | 稼働中なら更新して再起動、停止中なら維持 | 維持 |
+| remove | 停止し、登録と実行用ファイルを削除 | なし |
 
 ```bash
-ROBOT_ZENOH_PEER=192.168.1.23:17678 s1 topic list -t
+s1 project disable second --now --sim
+s1 project enable second --sim
+s1 project status second --sim
+s1 project remove second --sim
+s1 project remove myapp --sim
 ```
+
+enable だけなら `inactive enabled` です。次回の開発デスクトップへのログイン時に有効なアプリが起動します。すぐ起動するには `enable second --now --sim` とします。SIM の登録ファイルは `/workspace/artifacts/s1-sim-services/projects/myapp/unit.json`、ログは同じ場所の `app.log` です。最後の 1 本が止まると常駐用の仮想機体も終了します。remove 後もソースと過去の記録は残ります。
+
+**単発試験との使い分け**　`s1 sim myapp` は最新ソースを、`s1 project run myapp --sim --live` は配置済みのバイナリを別の試験環境で実行し、記録します。常駐プロセスの操作は start と stop を使います。
+
+### S1 の SIM を初期化する
+
+記録付きの単発試験は先に終了してください。次のコマンドは削除対象の一覧だけを表示します。常駐プロセスも停止しません。
+
+```bash
+s1 sim reset --dry-run
+```
+
+**注意**　次の操作は全 S1 プロジェクトが対象です。残したい SIM の録画や試験結果は表示されたフォルダーの外にコピーしてください。
+
+```bash
+s1 sim reset
+```
+
+一覧を確認し、削除する場合だけ `Yes` と入力します。Enter だけなら中止します。全常駐アプリと仮想機体が停止し、SIM の登録、配置した実行ファイル、専用ビルドキャッシュ、ログ、SIM の録画と試験結果が削除されます。プロジェクトのソース、学習済みモデル、実機の登録やベンチ試験の記録、Microduck は保持します。
+
+初期化後は `s1 project installed --sim` で登録が空になったことを確認できます。再開するときは、残っているソースから `s1 project deploy myapp --sim` で登録し直します。
+
+### 実機での通信
+
+S1 本体の Launcher が機体内の Zenoh と登録済みアプリを起動します。通常アプリは PC や外部ルーターなしで機体内の `sdk/raw` を受信できます。開発デスクトップが Wi-Fi で機体を購読し、同じ ROS 2 既定ドメイン（0） に接続します。Zenoh にアクセスできる端末が通信に参加できるため、信頼できるネットワークで使ってください。
+
+```bash
+s1 topic list
+ros2 node list
+ros2 topic list -t
+```
+
+実機の名前空間は `/s1_シリアル番号` です。複数の機体はそれぞれ独立し、SIM の名前空間は `/sim` です。PC 側で変換する IMU やオドメトリなどは、PC 切断時の機体内で利用できるかを別途確認してください。
 
 ### 機体を選ぶ
 
@@ -147,22 +192,21 @@ s1 info
 
 `s1 info シリアル番号` は選択を変えずに照会します。表示される ROS 2 ノードは PC のブリッジから見える範囲です。機体の端末を開くには、USB 接続中に `s1 shell` または `s1 shell シリアル番号` を使います。Android の root シェルを終了するには `exit` と入力します。
 
-### アプリを転送、起動、停止する
+### 実機でアプリを管理する
+
+**注意**　初回 deploy 直後と機体起動時にアプリが実行されます。動作を確認し、機体を固定してから操作します。USB で選択中の機体を接続します。
 
 ```bash
 s1 project deploy myapp
-s1 project run myapp
-```
-
-`deploy` はソースをビルドしてアプリごとに転送します。`run` は転送済みのアプリを起動します。起動後に USB を抜いても実行は続きます。別名のアプリも同じ手順で起動できます。テンプレートの `myapp` は、別のプロジェクトが `/sdk/raw` に空でない `std_msgs/msg/String` を配信するまで入力を待ちます。受信すると `/user/hello` にメッセージを配信します。
-
-停止時も選択中の機体を USB で接続します。
-
-```bash
+s1 project installed
+s1 project status myapp
 s1 project stop myapp
+s1 project start myapp
 ```
 
-ソースの変更を反映するときは、停止、再転送、起動の順に操作します。別プロジェクトから移行するときは、別名で作成し、編集内容を移してください。
+実機では `--sim` を外します。ビルド先は Android ARMv7 API 19 です。登録情報は機体の `/data/s1-launcher/work/projects/myapp/unit.json`、現在のバイナリは `current/bin/`、ログは `app.log` にあります。別名で deploy すれば複数登録できます。同じ名前で deploy するとそのアプリだけを更新します。更新後の起動確認に失敗すると旧版への切り戻しを試みます。
+
+起動後に USB を抜いても実行は続きます。実機のアプリを登録から外すときは USB を再接続し、`s1 project remove myapp` を実行します。PC のプロジェクトは残ります。`s1 project list` は PC のソース一覧、`s1 project installed` は機体の登録一覧です。
 
 ## 4　学習プロジェクトを作る
 

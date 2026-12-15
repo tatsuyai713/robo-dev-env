@@ -2,7 +2,7 @@ name: robot-dev-env
 x-ros-env: &ros-env
   RMW_IMPLEMENTATION: rmw_zenoh_cpp
   PYTHONPATH: /sdk
-  ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-42}
+  ROS_DOMAIN_ID:
   ROS2CLI_NO_DAEMON: "1"
   ZENOH_SESSION_CONFIG_URI: /workspace/config/session.json5
   ZENOH_ROUTER: tcp/router:7447
@@ -123,7 +123,7 @@ services:
       dockerfile: containers/S1Simulation.Dockerfile
     environment:
       HOME: /tmp/s1-home
-      ROS_DOMAIN_ID: "77"
+      ROS_DOMAIN_ID:
       PYTHONDONTWRITEBYTECODE: "1"
     init: true
     entrypoint: ["/workspace/scripts/s1-sim-runtime"]
@@ -135,8 +135,7 @@ services:
     environment:
       HOME: /tmp
       RMW_IMPLEMENTATION: rmw_zenoh_cpp
-      # scripts/workspace passes the caller's exported ROS_DOMAIN_ID. The default matches s1-sim.
-      ROS_DOMAIN_ID: ${ROBOT_S1_ROS_DOMAIN_ID:-77}
+      ROS_DOMAIN_ID:
     volumes:
       - ${ROBOT_HOST_WORKSPACE:-.}/artifacts/s1-lichtblick/messages:/s1:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/scripts/s1-foxglove:/s1-foxglove:ro
@@ -178,6 +177,7 @@ services:
       - ${ROBOT_HOST_WORKSPACE:-.}/../sdk:/sdk
       - ${ROBOT_HOST_WORKSPACE:-.}/../samples:/samples:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/config/desktop/robot-wallpaper.desktop:/etc/xdg/autostart/robot-wallpaper.desktop:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/config/desktop/s1-sim-services.desktop:/etc/xdg/autostart/s1-sim-services.desktop:ro
       - desktop-config:/config
       - desktop-x11:/tmp/.X11-unix
       - type: bind

@@ -26,7 +26,6 @@ case "$action" in
   sim|record|demo) ;;
   *) exit 2 ;;
 esac
-export ROS_DOMAIN_ID=77
 mkdir -p artifacts/s1-lichtblick
 if [[ -n $(docker ps -q --filter name=^/robot-dev-s1-kde-sim$) ]]; then
   echo 'S1 SIM が起動中です。観測画面は S1 Live から開けます。'

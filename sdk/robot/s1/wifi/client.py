@@ -10,8 +10,6 @@ import os
 import re
 import signal
 import socket
-import subprocess
-import tempfile
 import threading
 import time
 
@@ -257,30 +255,6 @@ def wifi_agent(serial, *, bench=False):
             raise RuntimeError('SDK shutdown failed')
 
 
-@contextmanager
-def ros_bridge(enabled):
-    if not enabled:
-        yield None
-        return
-    with tempfile.TemporaryDirectory() as tmp:
-        ready = Path(tmp)/'ready'
-        env = dict(os.environ, S1_READY_PATH=str(ready))
-        env.setdefault('S1_ROS_PORT','7458')
-        env.setdefault('ROS_DOMAIN_ID','78')
-        print('ROS_DOMAIN_ID='+env['ROS_DOMAIN_ID'], 'S1_ROS_PORT='+env['S1_ROS_PORT'],flush=True)
-        proc = subprocess.Popen([SDK_ROOT/'s1','ros2','real'],env=env,start_new_session=True)
-        try:
-            yield (proc,ready)
-        finally:
-            if proc.poll() is None:
-                proc.send_signal(signal.SIGINT)
-                try:
-                    proc.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    os.killpg(proc.pid,signal.SIGTERM)
-                    proc.wait(timeout=5)
-
-
 def cpu_status(serial, *, required=False):
     """Read the boot-time probe without starting or replacing the app."""
     with connection(serial) as agent:
@@ -357,27 +331,12 @@ def watch_status(serial, seconds):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument('action',choices=['status','gateway'])
+    parser.add_argument('action',choices=['status'])
     parser.add_argument('serial')
     parser.add_argument('--seconds',type=int,default=300)
-    parser.add_argument('--ros2',action='store_true')
-    parser.add_argument('--metrics-jsonl',type=Path)
-    parser.add_argument('--watch',action='store_true',
-                        help='poll status every 2 seconds, stop after 3 consecutive failures')
+    parser.add_argument('--watch',action='store_true')
     parser.add_argument('--verify-cpu',action='store_true',help=argparse.SUPPRESS)
-    video_options.add_video_options(parser)
-    parser.add_argument('--mic-camera-off',action='store_true',help='stream from the S1 microphone with camera service stopped')
-    parser.add_argument('--mic-seconds',type=int,default=2)
     args=parser.parse_args()
-    if args.metrics_jsonl and args.action!='gateway':
-        parser.error('--metrics-jsonl requires wifi-gateway')
-    if args.watch and (args.action!='status' or args.verify_cpu):
-        parser.error('--watch is only available for wifi-status')
-    if not 1 <= args.mic_seconds <= 600 or (args.mic_camera_off and args.action != 'gateway'):
-        parser.error('microphone requires gateway and 1..600 seconds')
-    video_options.check_video_options(parser, args)
-    if (args.camera or args.onboard_pattern) and args.action != 'gateway':
-        parser.error('video requires gateway')
     pair=pairing(args.serial)
     if not (pair/'key').is_file():
         parser.error('Pair S1 with s1 setup first')
@@ -399,16 +358,6 @@ def main():
         print('TLS paired',result)
         print(placement)
         return
-    cmd=[str(SDK_ROOT/'s1'),'gateway',args.serial,'--wifi','--sensors','--hz','20',
-         '--seconds',str(args.seconds)]
-    if args.ros2:
-        cmd.append('--ros2')
-    if args.metrics_jsonl:
-        cmd.extend(['--metrics-jsonl',str(args.metrics_jsonl)])
-    cmd.extend(video_options.video_args(args))
-    if args.mic_camera_off:
-        cmd.extend(['--mic-camera-off', '--mic-seconds', str(args.mic_seconds)])
-    os.execv(cmd[0],cmd)
 
 
 if __name__=='__main__':

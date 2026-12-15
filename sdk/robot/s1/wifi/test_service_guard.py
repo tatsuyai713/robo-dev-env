@@ -18,6 +18,7 @@ struct Init {
                                 {"dji_sw_uav","running"}};
     vector<string> events;
     string fail;
+    bool adb_ready() { return fail!="adb" && !(fail=="adb_lost" && !events.empty()); }
     bool enabled() { return services.at("dji_sw_uav")=="running"; }
     bool state(string k,string v) { return services.at(k)==v; }
     bool stop(string k) {
@@ -43,12 +44,14 @@ int main() {
     Init a;
     assert(s1::guard::supervise(a));
     assert((a.events==vector<string>{"-dji_vision","-dji_camera","exit","+dji_camera","+dji_vision"}));
-    for(auto mode: {"dji_camera","dji_vision","timeout","lost"}) {
+    for(auto mode: {"dji_camera","dji_vision","timeout","lost","adb_lost"}) {
         Init b; b.fail=mode;
         assert(!s1::guard::supervise(b));
         assert(b.state("dji_camera","running") && b.state("dji_vision","running"));
         for(auto event:b.events) assert(event.find("sw_uav")==string::npos && event!="exit");
     }
+    Init offline; offline.fail="adb";
+    assert(!s1::guard::supervise(offline) && offline.events.empty());
     Init c; c.services["dji_sw_uav"]="stopped";
     assert(!s1::guard::supervise(c) && c.events.empty());
     Init d; d.services["dji_camera"]="stopped";

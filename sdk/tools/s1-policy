@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 set -eo pipefail
 sdk=$(cd "$(dirname "$0")/.." && pwd)
+entry="$sdk/sim/learning/s1/workflow.py"
+if [[ ${1:-} == --package ]]; then
+  entry=$2; shift 2
+  export ROBOT_SDK_ROOT="$sdk" OPENBLAS_NUM_THREADS=1
+  if [[ $sdk == /sdk && $1 != bench ]]; then source "$sdk/tools/s1-sim-python"; fi
+else
 case " $* " in
   " deploy "*|" real "*|" bench "*|" run "*" --wifi "*)
     echo "s1 project new NAME --from TRAINING → s1 project deploy NAME → s1 project run NAME" >&2
     exit 2 ;;
 esac
+fi
 if [[ $sdk == /sdk ]]; then
   cd /workspace
   export S1_ROS_WS=${S1_ROS_WS:-/workspace/artifacts/s1-ros2-container-jazzy}
@@ -18,10 +25,9 @@ if [[ ${1:-} != sim-build && ${1:-} != sim-deploy && ${1:-} != build && ${1:-} !
   ws=${S1_ROS_WS:-$PWD/dev-env/artifacts/s1-ros2-jazzy}
   compgen -G "$ws/install/s1_ros2/lib/python*/site-packages/s1_sensors/package_graph.py" >/dev/null || "$sdk/s1" ros2 build
   source "$ws/install/local_setup.bash"
-  export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-93}
   export S1_ROS_PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
   source "$sdk/robot/s1/ros2/zenoh.bash"
   export S1_ROS_ROUTER=false
   export ZENOH_CONNECT="tcp/127.0.0.1:$S1_ROS_PORT"
 fi
-exec /usr/bin/python3 -B "$sdk/sim/learning/s1/workflow.py" "$@"
+exec /usr/bin/python3 -B "$entry" "$@"

@@ -58,6 +58,8 @@ def create(key, kind, source=None, profile='goal', io=None):
         spec = {'type':kind}
         if kind == 'training' and profile == 'roundtrip':
             spec['profile'] = profile
+            for filename in ('main.py','model.py','check_recording.py'):
+                shutil.copy2(project_dir(source or 'smooth-01')/filename, folder/filename)
         elif kind == 'training':
             spec['profile']=profile
             sys.path.insert(0, str(SDK/'policy'))
@@ -127,7 +129,14 @@ def manage(argv):
     export.add_argument('app', type=name)
     export.add_argument('--io', type=Path)
     args = parser.parse_args(argv)
-    if args.action in ('build', 'deploy', 'run', 'stop'):
+    if getattr(args,'sim',False) and args.action in ('installed','start','stop','restart','status','remove','enable','disable'):
+        import s1_sim_units
+        return s1_sim_units.operation(args.action, getattr(args, 'name','all'), now=getattr(args,'now',False))
+    if args.action in ('installed','start','stop','restart','status','remove','enable','disable'):
+        import s1_onboard
+        uid = subprocess.check_output([sys.executable, '-B', SDK/'robot/s1/wifi/units.py', 'resolve'], text=True).strip()
+        return s1_onboard.dispatch(args.action, getattr(args,'name','all'), None, uid, getattr(args,'now',False))
+    if args.action in ('build', 'deploy', 'run'):
         spec = load(args.name)
         if spec['type'] != 'app':
             parser.error(f'Use s1 train {args.name} for a training package')
@@ -142,7 +151,7 @@ def manage(argv):
                 parser.error('--io is for inference. Edit io.yaml after creating a training project.')
             if args.source and load(args.source)['profile'] != 'roundtrip':
                 parser.error('Use --from smooth-01 for a round-trip training package')
-            return create(args.name, 'training', profile='roundtrip' if args.source else 'goal')
+            return create(args.name, 'training', source=args.source, profile='roundtrip' if args.source else 'goal')
         if args.io and not args.source:
             parser.error('--io requires --from TRAINING')
         if args.source:
@@ -157,7 +166,7 @@ def manage(argv):
         print(project_dir(args.name))
         print(json.dumps(spec,indent=2,ensure_ascii=False))
         if spec['profile'] == 'roundtrip':
-            print(ART/'s1-shuttle'/args.name)
+            print(ART/'s1-training'/args.name)
             return
         path=project_dir(args.name)
         if (path/'io.yaml').exists():
@@ -175,8 +184,6 @@ def manage(argv):
                 if (args.training and spec['type'] != 'training') or (args.app and spec['type'] != 'app'):
                     continue
                 print(folder.name,'roundtrip' if spec['profile']=='roundtrip' else spec.get('template',spec['type']))
-            elif not args.app and (folder/'.registered').is_file():
-                print(folder.name,'legacy-shuttle')
 
 
 def train_options(parser):
@@ -235,7 +242,13 @@ def app_commands(sub):
         command = sub.add_parser(action)
         command.add_argument('name', type=name)
         command.add_argument('--sim', action='store_true', help='Target the local simulator')
-    sub.add_parser('stop').add_argument('name', type=name)
+    sub.add_parser('installed', help='List installed apps, PID and boot state').add_argument('--sim', action='store_true')
+    for action in ('start','stop','restart','status','remove','enable','disable'):
+        cmd = sub.add_parser(action)
+        cmd.add_argument('name', type=name)
+        cmd.add_argument('--sim', action='store_true')
+        if action in ('enable','disable'):
+            cmd.add_argument('--now', action='store_true')
     run = sub.choices['run']
     run.add_argument('--live',action=argparse.BooleanOptionalAction)
     run.add_argument('--engine', choices=cfg.ENGINES)
@@ -288,6 +301,11 @@ def execute_app(key, spec, args, parser):
 def main(key,*argv):
     if key == '--package':
         action, *rest = argv
+        if action == 'sim' and rest[:1] == ['reset']:
+            import s1_sim_units
+            parser = argparse.ArgumentParser(prog='s1 sim reset')
+            parser.add_argument('--dry-run',action='store_true',help='List SIM data without stopping or deleting')
+            return s1_sim_units.reset(parser.parse_args(rest[1:]).dry_run)
         parser = argparse.ArgumentParser(prog='s1 ' + action)
         parser.add_argument('package', type=name)
         if action == 'train':
@@ -307,11 +325,15 @@ def main(key,*argv):
         if spec['profile'] == 'roundtrip':
             if action == 'train' and any(v is not None for v in (args.engine, args.seed, args.physics_generations)):
                 parser.error('This motion package uses fixed MuJoCo training settings.')
-            if action != 'train' and not (ART/'s1-shuttle'/key/'shuttle.json').is_file():
+            if action != 'train' and not (ART/'s1-training'/key/'model.json').is_file():
                 parser.error(f'Run s1 train {key} first')
+            entry = project_dir(key)/'main.py'
+            if not entry.is_file():
+                parser.error(f'Missing package entry: {entry}')
+            command = [SDK/'tools/s1-policy', '--package', entry, action, key]
             if action == 'sim':
-                return cfg.simulate('s1', args.engine, [SDK/'tools/s1-shuttle', action, key, *(['--live'] if args.live else [])])
-            os.execv(SDK/'tools/s1-shuttle', ['s1-shuttle', action, *rest])
+                return cfg.simulate('s1', args.engine, command + (['--live'] if args.live else []))
+            os.execv(command[0], command + rest[1:])
         if action == 'train' and spec['type'] == 'training':
             return train_goal(key, args, parser)
         if action == 'sim' and spec['type'] == 'app':
@@ -325,9 +347,6 @@ def main(key,*argv):
         sys.exit('Unknown command. See s1 help')
     folder=project_dir(key)
     if not (folder/'project.json').is_file():
-        if (folder/'.registered').is_file():
-            os.environ['S1_USER_PROJECT']=key
-            os.execv(SDK/'tools/s1-shuttle',['s1-shuttle',*argv])
         sys.exit(f'Unknown project: {key}. See s1 project list or s1 help')
     spec=load(key)
     if spec['profile'] == 'roundtrip':
@@ -344,5 +363,5 @@ def main(key,*argv):
 
 try:
     main(*sys.argv[1:])
-except (OSError,ValueError,subprocess.CalledProcessError) as exc:
+except (OSError,ValueError,RuntimeError,subprocess.CalledProcessError) as exc:
     sys.exit(str(exc))

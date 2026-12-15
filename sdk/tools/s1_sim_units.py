@@ -1,0 +1,178 @@
+"""Persistent SIM services share a single MuJoCo driver on the desktop ROS graph."""
+import fcntl
+import io
+import json
+import os
+from pathlib import Path
+import signal
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+import s1_project_device as units
+
+SDK = Path(__file__).resolve().parents[1]
+ART = (Path('/workspace') if SDK == Path('/sdk') else SDK.parent/'dev-env')/'artifacts'
+STATE = ART/'s1-sim-services'
+ROOT = STATE/'projects'
+
+
+def environment(folder):
+    env = dict(os.environ, S1_PROJECT_NODE=Path(folder).name.replace('-', '_'),
+               S1_SHARED_SIM='1', S1_ROS_ROUTER='false', RMW_IMPLEMENTATION='rmw_zenoh_cpp')
+    env.pop('ZENOH_CONFIG_OVERRIDE',None)
+    env.pop('LD_LIBRARY_PATH',None)
+    return env
+
+
+def driver():
+    # A lock spans the entire driver lifetime, independent of any one application.
+    with (STATE/'driver.lock').open('a') as mutex:
+        try:
+            fcntl.flock(mutex,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        while True:
+            with (STATE/'registry.lock').open('a') as lock:
+                fcntl.flock(lock,fcntl.LOCK_SH)
+                active = any(units.running(str(ROOT/n)) for n in units.names(str(ROOT)))
+            if not active:
+                return
+            command = ['bash','-ec','source "$1/tools/s1-sim-python"; exec "$1/s1" ros2 sim router:=false','sim',SDK]
+            proc = subprocess.Popen(command, env=environment('driver'), start_new_session=True)
+            try:
+                while proc.poll() is None:
+                    time.sleep(2)
+                    with (STATE/'registry.lock').open('a') as lock:
+                        fcntl.flock(lock,fcntl.LOCK_SH)
+                        if not any(units.running(str(ROOT/n)) for n in units.names(str(ROOT))):
+                            break
+            finally:
+                if proc.poll() is None:
+                    proc.send_signal(signal.SIGINT)
+                    proc.wait()
+            time.sleep(1)
+
+
+def cleanup_targets():
+    paths = [STATE, ART/'s1-sim']
+    for path in ART.glob('s1-sim-*'):
+        if re.fullmatch(r's1-sim-\d{8}-\d{6}-\d+', path.name):
+            paths.append(path)
+    cache_root = ART/'cmake'
+    if not cache_root.is_symlink():
+        for folder in cache_root.glob('*'):
+            if folder.is_symlink() or not re.fullmatch('[0-9a-f]{16}',folder.name):
+                continue
+            build = folder/'sil-zenoh'
+            cache = build/'CMakeCache.txt'
+            if build.is_symlink() or cache.is_symlink() or not cache.is_file():
+                continue
+            if re.search(r'^CMAKE_INSTALL_PREFIX:PATH=/artifacts/s1-sim/[a-z][a-z0-9_-]*/host$',
+                         cache.read_text(errors='replace'),re.MULTILINE):
+                paths.append(build)
+    for family in ('s1-training',):
+        parent = ART/family
+        if parent.is_symlink():
+            continue
+        for project in parent.glob('*'):
+            if project.is_symlink() or not project.is_dir():
+                continue
+            for path in project.iterdir():
+                if re.fullmatch(r'(sim|sil)(\.json|-\d{8}-\d{6}-\d+)', path.name):
+                    paths.append(path)
+    for path in paths:
+        if path.is_symlink():
+            raise ValueError('Refusing symbolic link: '+str(path))
+        if path.exists():
+            yield path
+
+
+def reset(dry_run):
+    targets = list(cleanup_targets())
+    if not targets:
+        print('S1 SIM は空です。')
+        return
+    print('S1 SIM の常駐アプリと仮想機体を停止し、以下を削除します。')
+    for path in targets:
+        print(path)
+    print('ソース、学習済みモデル、実機の登録・記録は残ります。')
+    if dry_run:
+        return
+    try:
+        answer = input('削除するには Yes と入力してください [デフォルト No] > ')
+    except EOFError:
+        answer = ''
+    if answer != 'Yes':
+        print('中止しました。')
+        return
+    with (ART/'.s1-sim.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError('実行中の SIM 試験を終了してから再試行してください。')
+        if set(targets) != set(cleanup_targets()):
+            raise RuntimeError('削除対象が変わりました。再確認してください。')
+        if STATE.exists():
+            with (STATE/'registry.lock').open('a') as registry:
+                fcntl.flock(registry,fcntl.LOCK_EX)
+                if ROOT.exists():
+                    units.service(str(ROOT),'shutdown','all',runtime=environment)
+            with (STATE/'driver.lock').open('a') as driver_lock:
+                for _ in range(120):
+                    try:
+                        fcntl.flock(driver_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        time.sleep(.25)
+                else:
+                    raise RuntimeError('仮想機体が終了しなかったため、削除を中止しました。')
+        for path in targets:
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+    print('S1 SIM を初期化しました。')
+
+
+def operation(action, name, now=False, binary=None):
+    if action == 'boot' and not ROOT.exists():
+        return
+    ART.mkdir(parents=True,exist_ok=True)
+    with (ART/'.s1-sim.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_SH)
+        return _operation(action,name,now,binary)
+
+
+def _operation(action, name, now, binary):
+    if action == 'installed' and not ROOT.exists():
+        print('SIM No installed apps')
+        return
+    STATE.mkdir(parents=True,exist_ok=True)
+    upload = None
+    if binary:
+        content = binary.read_bytes()
+        header = json.dumps([['bin/'+binary.name,len(content)]]).encode()
+        upload = io.BytesIO(header+b'\n'+content)
+    with (STATE/'registry.lock').open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        result = units.service(str(ROOT),action,name,upload,now=now,runtime=environment)
+        if action == 'remove':
+            # Only remove the installed copy, retaining source, builds and recordings.
+            path = ART/'s1-sim'/name/'deployed'
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+        if action in ('boot','start','restart','deploy','enable'):
+            with (STATE/'driver.log').open('a') as log:
+                subprocess.Popen([sys.executable,'-B',__file__,'driver'],stdin=subprocess.DEVNULL,
+                                 stdout=log,stderr=log,start_new_session=True)
+    print('SIM', result)
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] == ['driver']:
+        driver()
+    elif sys.argv[1:] == ['boot']:
+        operation('boot','all')

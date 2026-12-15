@@ -40,7 +40,7 @@ lwrcl と ROS 2 は、起動時に同じ router と ROS ドメインを使いま
 
 [Webtop の公開ベースイメージ](../../../../containers/webtop/README.md) に開発用の設定を追加します。ROS 2 と開発ツールは、ローカルのユーザー Dockerfile が同じイメージに導入し、あわせて KDE のアプリメニューに `Robot Development Terminal`、`Microduck SIL` を追加します。Compose の開発用 Zenoh router は内部ネットワークを使い、GUI、Lichtblick、Foxglove はホストの loopback に公開されます。
 
-Lichtblick、Isaac Lab、ROS 2 の各コンテナは、同じワークスペースの `artifacts/` を見ています。Isaac Lab の GPU コンテナは、ホストから `scripts/isaac` で実行します。同じ PC で複数の SIL を同時に動かす場合は、実行ごとに別の `ROS_DOMAIN_ID` を設定してください。
+Lichtblick、Isaac Lab、ROS 2 の各コンテナは、同じワークスペースの `artifacts/` を見ています。Isaac Lab の GPU コンテナは、ホストから `scripts/isaac` で実行します。
 
 ### KDE の画面配信と NVENC
 

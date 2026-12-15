@@ -16,7 +16,7 @@ from xml.etree import ElementTree as ET
 
 SDK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SDK))
-from robot.s1.wifi import video_options
+from robot.s1.wifi.units import namespace, direct
 
 DEV = Path('/workspace') if SDK == Path('/sdk') else SDK.parent / 'dev-env'
 WS = DEV / 'scripts/workspace'
@@ -26,7 +26,7 @@ TOPICS = """
 /tf /tf_static /odom /joint_states /imu /battery /connected /state /diagnostics
 /sdk/watchdog /sdk/wheels /sdk/wheel_speeds /sdk/buttons /sdk/chassis /sdk/chassis_flags
 /user/hello /sdk/raw /sdk/ack /sdk/encoders /sdk/contact /sdk/impulse /sdk/display
-/camera/image_color/ffmpeg /camera/image_color /camera/audio_raw /markers
+/camera/image_color/ffmpeg /camera/image_color /camera/camera_info /camera/audio_raw /markers
 /vision/bright_region /vision/confidence /vision/inference_us /vision/frame_index
 /cmd_vel /cmd_gimbal /leds/color /leds/effect /camera/image_h264 /rl/cmd_vel /rl/goal /rl/distance /user/hello
 """.split()
@@ -129,7 +129,10 @@ def bridge(port, test):
     name = f'robot-dev-s1-view-{os.getpid()}'
     command = [WS, 'run', '--rm', '--no-deps', '-T', '--pull', 'never', '--name', name]
     container = SDK == Path('/sdk')
-    if not container:
+    real = os.getenv('S1_NAMESPACE')
+    if real:
+        command += ['-e','S1_NAMESPACE='+real,'-e','ZENOH_CONFIG_OVERRIDE='+os.environ['ZENOH_CONFIG_OVERRIDE']]
+    if not container and not real:
         command += ['-p', f'127.0.0.1:{port}:7447']
     ws_port = None
     if test:
@@ -141,7 +144,9 @@ def bridge(port, test):
     proc = sp.Popen(command + ['s1-foxglove'], start_new_session=True)
     try:
         with ExitStack() as tunnels:
-            for local, remote in [(port, 7447), (ws_port, 8765)]:
+            if real:
+                wait_for(8765, proc, name)
+            for local, remote in [(None if real else port, 7447), (ws_port, 8765)]:
                 if local is None:
                     continue
                 if container:
@@ -168,10 +173,18 @@ def sim_topic(topic):
     return '/sim' + topic
 
 
-def recorder(bag, extra_topics=(), simulation=False):
-    topics = list(dict.fromkeys([*TOPICS, *extra_topics]))
+def recording_topics(extra_topics=(), simulation=False, namespace=None):
+    prefix = '/sim' if simulation else namespace
+    if not prefix or (not simulation and not prefix.startswith('/s1_')):
+        raise ValueError('A recording needs an S1 namespace')
+    topics = [*TOPICS, *extra_topics]
     if simulation:
-        topics = [sim_topic(t) for t in [*topics, "/clock"]]
+        topics.append('/clock')
+    return list(dict.fromkeys(t if t.startswith(prefix+'/') else prefix+'/'+t.lstrip('/') for t in topics))
+
+
+def recorder(bag, extra_topics=(), simulation=False, namespace=None):
+    topics = recording_topics(extra_topics, simulation, namespace)
     print('MCAP', bag, flush=True)
     return child(ROS+['ros2','bag','record','-s','mcap',
         '--storage-config-file',DEV/'config/mcap.yaml','--output',bag,
@@ -179,10 +192,10 @@ def recorder(bag, extra_topics=(), simulation=False):
 
 
 @contextmanager
-def live_session(port, bag=None, show=True, *, test=False, extra_topics=(), simulation=False):
+def live_session(port, bag=None, show=True, *, test=False, extra_topics=(), simulation=False, namespace=None):
     """Own a read-only bridge and optional MCAP recorder for an external driver.
 
-    Set ROS_DOMAIN_ID before entering. Start the driver inside the context.
+    Start the driver inside the context.
     The yielded Popen list contains the bridge first, then the recorder if enabled.
     """
     port = int(port)
@@ -190,8 +203,7 @@ def live_session(port, bag=None, show=True, *, test=False, extra_topics=(), simu
         raise ValueError('Invalid S1_ROS_PORT')
     if bag is not None and Path(bag).exists():
         raise FileExistsError(f'MCAP output already exists: {bag}')
-    settings = {'S1_ROS_PORT': str(port), 'S1_ROS_ROUTER': 'false',
-                'ROS_DOMAIN_ID': os.getenv('ROS_DOMAIN_ID', '77')}
+    settings = {'S1_ROS_PORT': str(port), 'S1_ROS_ROUTER': 'false'}
     with session_lock(), ExitStack() as stack:
         for key, value in settings.items():
             if key in os.environ:
@@ -203,7 +215,7 @@ def live_session(port, bag=None, show=True, *, test=False, extra_topics=(), simu
         web, ws_port = stack.enter_context(bridge(port, test))
         workers = [web]
         if bag is not None:
-            workers.append(stack.enter_context(recorder(bag, extra_topics, simulation)))
+            workers.append(stack.enter_context(recorder(bag, extra_topics, simulation, namespace)))
         if show and not test:
             view(session=True)
         if test:
@@ -215,28 +227,22 @@ def live_session(port, bag=None, show=True, *, test=False, extra_topics=(), simu
 def run(args):
     test = args.mode == 'test'
     real = args.mode == 'real'
-    port = free_port() if test else int(os.getenv('S1_ROS_PORT', '7458' if real else '7448'))
+    if args.mode == 'sim':
+        sim_lock = (DEV/'artifacts/.s1-sim.lock').open('a')
+        fcntl.flock(sim_lock, fcntl.LOCK_SH)
+    port = free_port() if test or real else int(os.getenv('S1_ROS_PORT','7448'))
     if not 1024 <= port <= 65535:
         raise ValueError('Invalid S1_ROS_PORT')
     os.environ['S1_ROS_PORT'] = str(port)
-    os.environ.setdefault('ROS_DOMAIN_ID', '78' if real else '77')
     bag = DEV / 'artifacts' / (datetime.now().strftime('s1-'+args.mode+'-%Y%m%d-%H%M%S-')+str(os.getpid()))
     duration = args.seconds if args.seconds is not None else (300 if real else 0)
-    print('ROS_DOMAIN_ID='+os.environ['ROS_DOMAIN_ID'], 'S1_ROS_PORT='+str(port), flush=True)
     with ExitStack() as stack:
         if args.mode == 'record':
-            workers = [stack.enter_context(recorder(bag, map(sim_topic, [*TOPICS, '/clock'])))]
+            workers = [stack.enter_context(recorder(bag, simulation=True))]
         else:
             workers = stack.enter_context(live_session(port, None if args.no_record else bag,
-                                                       show=not args.no_view, test=test, simulation=not real))
-        if real:
-            cmd = [SDK/'s1', 'wifi-gateway', args.serial, '--ros2', '--seconds', str(duration)]
-            cmd.extend(video_options.video_args(args))
-            if args.mic_seconds:
-                cmd += ['--mic-camera-off', '--mic-seconds', str(args.mic_seconds)]
-            gateway = stack.enter_context(child(cmd))
-            workers.append(gateway)
-        elif args.mode == 'sim':
+                                                       show=not args.no_view, test=test, simulation=not real, namespace=namespace(args.serial) if real else None))
+        if args.mode == 'sim':
             workers.append(stack.enter_context(child(ROS+['sim','router:=false','rviz:=false'])))
         if not test:
             start = time.monotonic()
@@ -244,8 +250,6 @@ def run(args):
                 while not duration or time.monotonic()-start < duration:
                     for proc in workers:
                         if proc.poll() is not None:
-                            if real and proc is gateway and proc.returncode == 0:
-                                return
                             raise RuntimeError(f'Unexpected process exit {proc.returncode}: {proc.args[0]}')
                     time.sleep(.2)
             except KeyboardInterrupt:
@@ -262,8 +266,6 @@ def main():
     p.add_argument('mode', choices=['sim','real','record','prepare','view','test'])
     p.add_argument('serial', nargs='?')
     p.add_argument('--seconds', type=int)
-    video_options.add_video_options(p)
-    p.add_argument('--mic-seconds', type=int)
     p.add_argument('--no-view', action='store_true')
     p.add_argument('--no-record', action='store_true')
     a = p.parse_args()
@@ -271,13 +273,8 @@ def main():
         p.error('Only real requires SERIAL')
     if a.seconds is not None and not 1 <= a.seconds <= 3500:
         p.error('Expected 1..3500 seconds')
-    if a.mode=='real' and a.camera is None and a.onboard_pattern is None and a.mic_seconds is None:
-        a.camera='live'
-    video_options.check_video_options(p, a)
-    if a.mode != 'real' and (a.camera or a.onboard_pattern or a.mic_seconds is not None):
-        p.error('Media options require real mode')
-    if a.mic_seconds is not None and not 1 <= a.mic_seconds <= 600:
-        p.error('Expected 1..600 microphone seconds')
+    if a.mode == 'real':
+        direct(a.serial)
     if a.mode in ('record','test') and a.no_record:
         p.error('Recording is required here')
     if a.mode == 'view':

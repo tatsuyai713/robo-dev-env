@@ -17,9 +17,9 @@ import tempfile
 import time
 
 if __package__:
-    from .units import inventory, unit_id
+    from .units import inventory, paired_id, unit_id
 else:
-    from units import inventory, unit_id
+    from units import inventory, paired_id, unit_id
 
 
 SDK_ROOT = Path(__file__).resolve().parents[3]
@@ -45,6 +45,9 @@ WORK = BASE + '/work'
 KEY = BASE + '/key'
 EXE = BASE + '/s1_wifi'
 STAGE = BASE + '/.incoming'
+HELPER = BASE+'/units.py'
+UNIT_ID = BASE+'/unit-id'
+TELEMETRY = BASE+'/telemetry'
 PYTHON = 'HOME=/data /data/python_files/bin/python -B -c '
 MARKER = b'\nwhile not G_SCRIPT_FINISH:'
 LEGACY_HOOK = b"""
@@ -62,12 +65,59 @@ if os.path.isfile('/data/s1-launcher/s1_wifi') and not os.path.exists('/data/sdk
 
 # Keep the guard inline so a missing or damaged launcher cannot bypass it.
 GUARD = Path(__file__).with_name('sd_recovery.py').read_bytes()
-HOOK = b'\n' + GUARD + b"""
+PREVIOUS_HOOK = b'\n' + GUARD + b"""
 if os.path.isfile('/data/s1-launcher/s1_wifi'):
     try:
         if s1_safe_boot():
             logger.info('S1 SDK skipped for recovery')
         else:
+            import subprocess
+            with open('/dev/null', 'r+b') as null:
+                subprocess.Popen(['/data/s1-launcher/s1_wifi'], cwd='/data/s1-launcher',
+                                 stdin=null, stdout=null, stderr=null, close_fds=True)
+    except Exception:
+        logger.error(traceback.format_exc())
+"""
+
+
+ADB_CHECK = b"""
+def s1_adb_ready():
+    import subprocess
+    try:
+        if subprocess.check_output(['/system/bin/getprop', 'init.svc.adbd']).strip() != b'running':
+            return False
+        with open('/sys/class/android_usb/android0/functions', 'rb') as f:
+            return b'adb' in f.read().strip().split(b',')
+    except Exception:
+        return False
+"""
+# Recovery takes precedence over both USB debugging and SDK startup.
+HOOK = ADB_CHECK + b'\n' + GUARD + b"""
+def s1_prepare_usb():
+    import subprocess
+    import time
+    if s1_adb_ready():
+        return True
+    try:
+        with open('/dev/null', 'r+b') as null:
+            subprocess.run(['/system/bin/sh', '/system/bin/adb_en.sh'],
+                           stdin=null, stdout=null, stderr=null, close_fds=True,
+                           timeout=6, check=True)
+        for attempt in range(25):
+            if s1_adb_ready():
+                return True
+            time.sleep(0.2)
+    except Exception:
+        logger.error(traceback.format_exc())
+    return False
+
+if os.path.isfile('/data/s1-launcher/s1_wifi'):
+    try:
+        if s1_safe_boot():
+            logger.info('S1 SDK skipped for recovery')
+        elif not s1_prepare_usb():
+            logger.error('S1 SDK skipped: USB ADB unavailable')
+        elif not os.path.exists('/data/sdk.disabled'):
             import subprocess
             with open('/dev/null', 'r+b') as null:
                 subprocess.Popen(['/data/s1-launcher/s1_wifi'], cwd='/data/s1-launcher',
@@ -133,11 +183,11 @@ class USB:
         # lstat rejects symlinks and non-regular files before any backup or replacement.
         code = '''import json,os,stat
 out={}
-for p in %r:
+for p in %s:
     if os.path.lexists(p):
         s=os.lstat(p)
         out[p]=[stat.S_IFMT(s.st_mode),s.st_uid,s.st_gid,stat.S_IMODE(s.st_mode),s.st_size]
-print(json.dumps(out))''' % list(paths)
+print(json.dumps(out))''' % json.dumps(list(paths), separators=(',', ':'))
         return json.loads(self.shell(PYTHON + shlex.quote(code)))
 
     def pull(self, path):
@@ -164,7 +214,60 @@ adb -s "$1" push "$d/file" "$2" >/dev/null''', 'sh', self.serial, temp], data)
         require(self.pull(path) == data, f'Installed content mismatch at {path}')
 
     def running(self):
-        return bool(self.shell('busybox pidof s1_wifi 2>/dev/null'))
+        # pidof includes exited children waiting for Scratch to reap them.
+        states = self.shell("for p in $(busybox pidof s1_wifi 2>/dev/null); do "
+                            "busybox awk '{print $3}' /proc/$p/stat 2>/dev/null; done")
+        return any(state not in ('Z', 'X') for state in states.split())
+
+    def restore_runtime(self):
+        # The guard must outlive the parent to restart the stock services.
+        # Match the executable as well as argv[0], including unlinked old installs.
+        code = """import os, signal, time
+def launcher_processes():
+    result = {}
+    for pid in os.listdir('/proc'):
+        if not pid.isdigit():
+            continue
+        path = '/proc/' + pid
+        try:
+            argv = open(path+'/cmdline','rb').read().split(bytes(1))[0]
+            if argv != b'/data/s1-launcher/s1_wifi':
+                continue
+            exe = os.readlink(path+'/exe').split(' (deleted)')[0]
+            if exe not in ('/data/s1-launcher/s1_wifi','/data/s1-launcher/.incoming/s1_wifi',
+                           '/data/s1-launcher/.incoming/payload'):
+                raise RuntimeError('Unexpected launcher executable: '+exe)
+            result[int(pid)] = open(path+'/comm').read().strip()
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return result
+for pid, name in launcher_processes().items():
+    if name == 's1_wifi' and launcher_processes().get(pid) == name:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+for _ in range(350):
+    pending = launcher_processes()
+    if not pending:
+        break
+    time.sleep(.1)
+else:
+    raise RuntimeError('SDK processes still active: '+str(pending))
+"""
+        self.checked(PYTHON + shlex.quote(code))
+        for service in ('dji_sw_uav', 'dji_camera', 'dji_vision'):
+            query = 'getprop init.svc.' + service
+            if self.shell(query) == 'stopped':
+                self.checked('setprop ctl.start ' + service)
+            for _ in range(25):
+                if self.shell(query) == 'running':
+                    break
+                time.sleep(.2)
+            else:
+                raise SystemExit(f'{service} did not start. Check the device and retry s1 restore.')
+        require(not self.running(), 'Launcher restarted during restoration')
+        print('SDK processes stopped. dji_sw_uav, dji_camera and dji_vision running.', flush=True)
 
 
 def read_device_files(usb):
@@ -188,6 +291,23 @@ def read_device_files(usb):
     return data, metadata
 
 
+def already_restored(usb, files, meta):
+    # A restored S1 has no pairing key. Inspect the device, not PC receipts.
+    if set(meta) != {SCRATCH} or digest(files[SCRATCH]) not in (STOCK, RECOVERY_BASE):
+        return False
+    require(meta[SCRATCH][1:4] == [0, 0, 0o600], 'Unexpected Scratch owner or permissions')
+    if usb.running():
+        return False  # A previous removal may have left the launcher running.
+    workers = usb.shell(r"""ps | busybox awk '$8 != "Z" && $NF ~ /^\/data\/s1-launcher\// {print $2}'""")
+    require(not workers, 'SDK processes still active: ' + workers)
+    services = ('dji_camera', 'dji_vision', 'dji_sw_uav', 'dji_network', 'dji_scratch')
+    inactive = [name for name in services if usb.shell('getprop init.svc.' + name) != 'running']
+    require(not inactive, '純正サービスの稼働を確認できません: ' + ', '.join(inactive))
+    print('復元済みです。起動ファイル、SDK の撤去、純正サービス 5 件の稼働を確認しました。')
+    print('機体への書き込みや追加のバックアップは行っていません。')
+    return True
+
+
 def snapshot(usb, pair, action, data, metadata):
     saved = Path(tempfile.mkdtemp(prefix=action+'-', dir=pair))
     for p, content in data.items():
@@ -198,14 +318,32 @@ def snapshot(usb, pair, action, data, metadata):
     print('Verified USB backup', saved, flush=True)
 
 
-def provision(usb, pair, action, expected_key=None):
-    files, meta = read_device_files(usb)
+def shutdown_apps(usb):
+    helper = STAGE + '/shutdown.py'
+    usb.checked(f'umask 077 && mkdir -p {STAGE} && chmod 700 {STAGE}')
+    try:
+        usb.install(helper, (SDK_ROOT/'tools/s1_project_device.py').read_bytes(), 600)
+        code = f"exec(compile(open({helper!r},'rb').read(),{helper!r},'exec'))"
+        usb.checked(PYTHON + shlex.quote(code) + ' shutdown all')
+    finally:
+        usb.checked(f'rm -f {helper} {STAGE}/payload')
+
+
+def provision(usb, pair, action, expected_key=None, *, inspected=None):
+    require(action in ('setup', 'restore'), 'Unknown provisioning action')
+    if inspected is None:
+        files, meta = read_device_files(usb)
+        if action == 'restore' and expected_key is None and already_restored(usb, files, meta):
+            return True
+    else:
+        files, meta = inspected
     if expected_key is not None:
         require(files.get(KEY, expected_key) == expected_key and
-                unit_id(expected_key)==pair.name, 'Pairing changed during backup')
+                ((pair/'key').read_bytes() == expected_key if (pair/'key').exists()
+                 else unit_id(expected_key) == pair.name), 'Pairing changed during backup')
     source = files[SCRATCH]
     base = source
-    for hook in (HOOK, LEGACY_HOOK):
+    for hook in (HOOK, PREVIOUS_HOOK, LEGACY_HOOK):
         if hook + MARKER in source:
             base = source.replace(hook + MARKER, MARKER, 1)
             break
@@ -224,9 +362,9 @@ def provision(usb, pair, action, expected_key=None):
         _, loop, body = tail.partition(MARKER)
         restore_source = prefix + loop + body
         require(found and loop and digest(restore_source) == STOCK, 'Cannot verify stock Scratch')
-    if action == 'setup':
+    original = pair/'original'/'dji_scratch.py.bak'
+    if action == 'setup' or not original.exists():
         # Reconstruct the verified pre-SDK copy even on a new PC.
-        original = pair/'original'/'dji_scratch.py.bak'
         original.parent.mkdir(mode=0o700, exist_ok=True)
         if original.exists():
             require(original.read_bytes() == restore_source,
@@ -248,38 +386,19 @@ def provision(usb, pair, action, expected_key=None):
     if BASE in meta:
         require(has_launcher or known.exists() or EXE in files,
                 'Unrecognized /data/s1-launcher directory')
-    if action in ('setup', 'resume', 'pause') and SCRIPT_PATH in files:
+    if action == 'setup' and SCRIPT_PATH in files:
         require(digest(files[SCRIPT_PATH]) == SCRIPT,
                 'Legacy or unknown sdk.sh. Restore before activating the launcher.')
-    if action == 'resume':
-        require(source == patched(base), 'Update the launcher with setup before resuming')
-    if action in ('pause','resume'):
-        require(has_launcher and EXE in files and KEY in files,
-                'Expected an installed S1 Launcher')
-        require(DISABLED not in files or files[DISABLED] == PAUSE_TAG,
-                'Existing disable marker preserved')
-        if action == 'pause' and DISABLED not in files:
-            usb.checked(f'umask 077 && mkdir -p {STAGE} && chmod 700 {STAGE}')
-            usb.install(DISABLED, PAUSE_TAG, 600)
-            require(usb.pull(DISABLED) == PAUSE_TAG, 'Pause marker verification failed')
-        elif action == 'resume' and DISABLED in files:
-            usb.checked(f'rm -f {DISABLED}')
-            require(not usb.inspect([DISABLED]), 'Resume failed')
-        else:
-            print('Already in requested state')
-            return
-        usb.checked('sync')
-        print('SDK', action, 'verified. App and key preserved. Rebooting S1.', flush=True)
-        usb.run(usb.adb+['reboot'])
-        return
-    if action == 'restore-check':
-        print('Verified restore source SHA-256', digest(restore_source))
-        print('No device changes. Current Scratch', digest(source))
-        return
     if action == 'setup':
+        require(usb.shell(PYTHON + shlex.quote(ADB_CHECK.decode()+'\nprint(int(s1_adb_ready()))')) == '1',
+                'USB ADB の起動状態を確認できません。SDK の導入を中止しました。')
         check = GUARD.decode() + '\nprint(int(s1_safe_boot()))'
         require(usb.shell(PYTHON + shlex.quote(check)) == '0',
                 'Recovery marker present or SD check failed. Launcher setup skipped.')
+        bundle = os.environ.get('S1_TELEMETRY_BUNDLE')
+        if bundle:
+            bundle = Path(bundle)
+            require((bundle/'bin/s1_telemetry').is_file(), 'Build s1_telemetry first')
         program = BINARY.read_bytes()
         require(program[:6] == b'\x7fELF\x01\x01' and program[18:20] == b'\x28\x00',
                 'Build the ARMv7 S1 Wi-Fi launcher first')
@@ -303,6 +422,15 @@ def provision(usb, pair, action, expected_key=None):
         usb.checked(f'umask 077 && mkdir -p {STAGE} && chmod 711 {BASE} && chmod 700 {STAGE}')
     if action == 'setup':
         usb.checked(f'mkdir -p {WORK} && busybox chown 29051:29051 {WORK} && chmod 700 {WORK}')
+        if bundle:
+            uid = (pair/'serial').read_text().strip() if (pair/'serial').exists() else unit_id(secret)
+            usb.install(UNIT_ID, (uid+'\n').encode(), 644)
+            usb.install(HELPER, (SDK_ROOT/'tools/s1_project_device.py').read_bytes(), 644)
+            usb.checked(f'mkdir -p {TELEMETRY} && chmod 755 {TELEMETRY}')
+            for lib in sorted((bundle/'lib').glob('*.so')):
+                require(re.fullmatch(r'lib[A-Za-z0-9_+.-]+\.so',lib.name), 'Invalid library name')
+                usb.install(TELEMETRY+'/'+lib.name, lib.read_bytes(), 644)
+            usb.install(TELEMETRY+'/s1_telemetry', (bundle/'bin/s1_telemetry').read_bytes(), 755)
         for p, blob, mode in [(KEY,secret,600), (EXE,program,700), (SCRATCH,patched(base),600)]:
             if files.get(p) != blob:
                 usb.install(p,blob,mode)
@@ -312,7 +440,9 @@ def provision(usb, pair, action, expected_key=None):
             require(info[p][1:4] == [uid,uid,mode], f'Bad owner or permissions at {p}')
         usb.checked(f'rm -f {STAGE}/payload && rmdir {STAGE} && sync')
         if not usb.running():
-            launch = """import subprocess
+            launch = ADB_CHECK.decode() + """
+if not s1_adb_ready(): raise RuntimeError("USB ADB unavailable")
+import subprocess
 with open('/dev/null','r+b') as null:
     subprocess.Popen(['/data/s1-launcher/s1_wifi'],cwd='/data/s1-launcher',stdin=null,
                      stdout=null,stderr=null,close_fds=True,start_new_session=True)"""
@@ -324,11 +454,18 @@ with open('/dev/null','r+b') as null:
         print('Paired S1', (pair/'serial').read_text().strip() if (pair/'serial').exists() else unit_id(secret), address)
         return
 
-    if files.get(DISABLED)==PAUSE_TAG:
-        usb.checked(f'rm -f {DISABLED}')
     if source != restore_source:
         usb.install(SCRATCH, restore_source, 600)
     require(usb.pull(SCRATCH) == restore_source, 'Scratch verification failed')
+    usb.checked('sync')
+    if HELPER in usb.inspect([HELPER]):
+        # Run only the local, trusted manager. It drops privileges before reading any app data.
+        # Android 4.4 adb rejects long shell commands. Transfer the verified
+        # manager separately, including when retrying after Scratch was restored.
+        shutdown_apps(usb)
+    usb.restore_runtime()
+    if files.get(DISABLED)==PAUSE_TAG:
+        usb.checked(f'rm -f {DISABLED}')
     # Remove only known SDK paths. Never recursively delete user data.
     for p, expected in [(SCRIPT_PATH,SCRIPT),(OLD_PATH,OLD_SCRIPT),(SCRATCH+'.bak',STOCK)]:
         if p in files:
@@ -340,6 +477,8 @@ with open('/dev/null','r+b') as null:
                                                    b'dji_sw_uav stopped', b'SDK profile ready']):
         usb.checked(f'rm -f {LOG}')
     if BASE in meta or source != restore_source:
+        if HELPER in usb.inspect([HELPER]):
+            usb.checked(f'rm -rf {WORK}/projects {TELEMETRY} && rm -f {HELPER} {UNIT_ID} {WORK}/units.lock {WORK}/telemetry.log')
         usb.checked(f'rm -f {EXE} {KEY} {WORK}/user {WORK}/.stage {STAGE}/payload')
         require(not usb.inspect([EXE, KEY, WORK+'/user', WORK+'/.stage']), 'SDK cleanup incomplete')
         for path in (WORK,STAGE,BASE):
@@ -348,8 +487,7 @@ with open('/dev/null','r+b') as null:
         if remaining:
             print('Additional files in launcher directory preserved')
     usb.checked('sync')
-    print('Scratch SHA-256 verified', digest(restore_source), 'Rebooting S1.', flush=True)
-    usb.run(usb.adb+['reboot'])
+    print('Scratch SHA-256 verified', digest(restore_source), flush=True)
     for local in ('key','address','deployed.sha256','deployed.name'):
         (pair/local).unlink(missing_ok=True)
 
@@ -375,11 +513,23 @@ def remember_serial(pair, serial):
     save(path, (serial+'\n').encode())
 
 
+RESTART_NOTICE = 'S1 本体を再起動してから ADB を有効にし、USB で再接続してください。'
+
+
+def boot_marker(root, usb):
+    # The ADB serial is shared by multiple S1s. The kernel UUID is per boot.
+    boot = usb.shell('cat /proc/sys/kernel/random/boot_id')
+    require(re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', boot),
+            '機体の起動 ID を取得できません。ADB 接続を確認してください。')
+    return root/('.restored-boot-' + boot)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['setup','restore','restore-check','pause','resume'])
+    parser.add_argument('action', choices=['setup','restore'])
     parser.add_argument('serial')
     parser.add_argument('--id-fd',type=int)
+    parser.add_argument('--check-boot', action='store_true')
     args = parser.parse_args()
     require(re.fullmatch(r'[A-Za-z0-9_-]+', args.serial), 'Specify USB serial')
     os.umask(0o077)
@@ -387,15 +537,24 @@ def main():
     root.mkdir(parents=True,exist_ok=True)
     with (root/'.registry.lock').open('a') as registry:
         fcntl.flock(registry,fcntl.LOCK_EX)
-        inventory(root)
+        registered = inventory(root)
         usb = USB(args.serial)
+        marker = boot_marker(root, usb)
+        if args.action == 'setup':
+            require(not marker.exists(), '復元後に再起動していないため、セットアップを中止しました。' + RESTART_NOTICE)
+        if args.check_boot:
+            return
         secret = pairing_key(usb)
+        inspected = None
+        if secret is None and args.action == 'restore':
+            inspected = read_device_files(usb)
+            if already_restored(usb, *inspected):
+                if marker.exists():
+                    print('再セットアップする場合は、' + RESTART_NOTICE)
+                return
         if secret is None and args.action == 'setup':
             secret = secrets.token_bytes(32)
-        elif secret is None:
-            # Only setup creates an identity. An unpaired restore keeps its USB backup by serial.
-            require(args.action not in ('pause','resume'), 'Expected an installed S1 Launcher')
-        uid = unit_id(secret) if secret else 'unpaired-'+usb.serial
+        uid = paired_id(root, registered, secret) if secret else 'unpaired-'+usb.serial
         pair = root/uid
         pair.mkdir(mode=0o700,exist_ok=True)
         pair.chmod(0o700)
@@ -407,17 +566,35 @@ def main():
             except BlockingIOError:
                 raise SystemExit('Stop the active S1 session before provisioning or restoring.')
             try:
-                provision(usb,pair,args.action,secret)
+                provision(usb,pair,args.action,secret,inspected=inspected)
             finally:
                 # Launcher hashes belong to a paired identity only.
                 if secret is None:
                     (pair/'versions.json').unlink(missing_ok=True)
-        inventory(root)
+        if args.action == 'restore':
+            save(marker, b'')
+        # Free the serial for a future pairing without reusing old receipts.
+        if args.action == 'restore' and secret and (pair/'serial').is_file():
+            archive = Path(tempfile.mkdtemp(prefix='restored-'+uid+'-', dir=root))
+            pair.rename(archive/'backup')
+            print('Archived previous pairing:', archive/'backup')
+        registered = inventory(root)
         if args.action=='setup':
+            uid = paired_id(root, registered, secret)
             print('S1 ID list:',root/'devices.txt')
             if args.id_fd is not None:
                 os.write(args.id_fd,uid.encode('ascii'))
+        elif args.action == 'restore':
+            print('復元が完了しました。純正アプリを使う場合は本体の電源を入れ直してください。')
+            print('再セットアップする場合は、' + RESTART_NOTICE)
+            print('再起動後、純正 RoboMaster アプリで接続とカメラ映像を確認してください。')
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except subprocess.CalledProcessError as exc:
+        # The command can include an entire program. Do not print it on failure.
+        sys.exit(f'USB 経由の処理に失敗しました（終了コード {exc.returncode}）。直前のエラーと s1 devices の結果を確認してください。')
+    except subprocess.TimeoutExpired:
+        sys.exit('USB 経由の処理がタイムアウトしました。機体の状態と s1 devices の結果を確認してください。')

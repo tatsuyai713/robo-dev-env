@@ -9,7 +9,7 @@ const plot = (series: [string,string][]) => ({
 const model = "ec9d23e2-7096-4bfd-9bc0-498a29eea966";
 const grid = "32d676a6-49d4-4943-b38b-98dd1a1c0b13";
 const scene = {
-  topics: { "/markers": { visible: true }, "/sim/markers": { visible: true } },
+  topics: { "/camera/camera_info": { visible: true, distance: 0.35 }, "/markers": { visible: true }, "/sim/markers": { visible: true } },
   followTf: "base_link", followMode: "follow-position",
   scene: { meshUpAxis: "z_up", transforms: { showLabel: false, axisScale: 0.01 } },
   cameraState: {

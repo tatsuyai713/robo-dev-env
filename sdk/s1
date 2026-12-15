@@ -13,14 +13,19 @@ s1 project new NAME --from TRAINING [--io FILE]
 s1 project list [--training | --app]
 s1 project info NAME
 s1 io  (print the inference signal catalog)
+s1 sim reset [--dry-run]  (stop and clear S1 SIM only, confirmation required)
 s1 sim NAME [--engine mujoco|isaac] [--live|--no-live]  (C++ app or trained motion package)
 s1 project build NAME [--sim]
 s1 project deploy NAME [--sim]
 s1 project run NAME [--sim [--live] [--x X --y Y]]
-s1 project stop NAME
+s1 project installed
+s1 project start|stop|restart|status|remove NAME
+s1 project enable|disable NAME [--now]
 s1 topic list|info|echo [ARGS...] | s1 node list|info [ARGS...] (Wi-Fi peers)
 s1 train NAME [--engine mujoco|isaac] [--seed N] [--physics-generations N]
 s1 project export TRAINING APP [--io FILE]
+s1 calib board|start|status|save|check|on|off [--help]
+s1 reboot|poweroff [ID] (explicit USB power command)
 s1 list [--usb]            (paired devices, --usb refreshes the hardware serial)
 s1 select ID               (remember target)
 s1 id                      (print current ID)
@@ -33,21 +38,15 @@ USAGE
 s1 bench NAME --raised [--live] [--no-camera]  (physical robot, wheels raised)
 s1 policy train RUN | build RUN | sil RUN | run RUN
 s1 policy sim-build PROJECT | sim-deploy PROJECT | sim-run PROJECT [--live] [--x X --y Y]   (same as s1 project build|deploy|run NAME --sim)
-s1 restore | restore-check | pause | resume [microSD mount directory]
 s1 setup (initial USB provisioning)
-s1 pause|resume|restore-check|restore --usb [SERIAL] (explicit ADB maintenance)
+s1 restore (remove SDK over USB, restart manually)
 s1 speaker [ID] play FILE [--volume 0..80] | volume 0..80 | stop
 s1 wifi-status [ID] [--watch --seconds N]
-s1 wifi-gateway [ID] [--seconds N] [--metrics-jsonl FILE] [--ros2] [VIDEO] [--mic-camera-off --mic-seconds N]
 s1 uart --serial SERIAL [--seconds N] [--wait-stopped N] | --replay FILE
 s1 hdvt-audit SERIAL
 s1 services SERIAL status|recover|verify-boot
-s1 ros2 build|sim|real|router|test|samples|check-samples|smoke|video-test|topic|ros2 [arguments]
+s1 ros2 build|sim|router|test|samples|check-samples|smoke|topic|ros2 [arguments]
 s1 new DIRECTORY
-s1 gateway [ID] [--sensors] [--ros2] [--hz 1..50] [--impulse-g G] [--metrics-jsonl NEW_FILE] [--pcm FILE | --mic-camera-off] [--mic-seconds N] [--router ENDPOINT] [--prefix KEY] [--seconds N] [--h264 FILE_OR_FIFO | VIDEO]
-s1 gateway [ID] --sensors --bench [--seconds N]  (paired Wi-Fi, local only)
-s1 gateway [ID] --sensors [--gimbal] [--blaster ir|gel]  (local only, without --router or --prefix)
-s1 client [--router ENDPOINT] [--prefix KEY] watch|raw|sensors|motion|encoders|gimbal|contact|impulse|impact|ir-hit|audio|display|led|tone|ping|rate|reset|drive|wheels|stop|video|gimbal-speed|gimbal-stop|blaster-led|fire
 s1 build DIRECTORY [arm64-v8a|armeabi-v7a|legacy|lwrcl32|host]
 s1 devices | usb auto | usb /dev/bus/usb/BBB/DDD | connect IP:PORT | disconnect IP:PORT
 s1 firmware directory ROOT | firmware device SERIAL [--runtime]
@@ -61,9 +60,8 @@ s1 router PC_WIFI_IP
 s1 zenoh SERIAL ROUTER_IP [NAME]   (deploy NAME first, default s1_lwrcl)
 [S1_LWRCL_BACKEND=native|zenoh] s1 exec SERIAL NAME   (standalone program without arguments)
 s1 observe PC_WIFI_IP ROBOT_WIFI_IP [FRAMES]
-s1 lichtblick prepare|sim|real [ID] [VIDEO]|view|record|test [--seconds N] [--no-view] [--no-record]
+s1 lichtblick prepare|sim|real [ID]|view|record|test [--seconds N] [--no-view] [--no-record]
 s1 test | view | stop
-VIDEO: (--camera live | --camera FRAMES | --onboard-pattern FRAMES) [--camera-size 1280x720|640x360] [--vision bright] (default 1280x720)
 USAGE
 }
 ip(){
@@ -79,7 +77,6 @@ view(){
   "$ws" up -d --no-recreate --no-build --pull never --wait --wait-timeout 240 gateway browser foxglove lichtblick
   "$ws" exec -T -d browser /usr/bin/google-chrome "--app=$url"
 }
-unset S1_USER_PROJECT
 action=${1:-help}
 shift || :
 units="$sdk/robot/s1/wifi/units.py"
@@ -87,15 +84,25 @@ paired_id(){ python3 -B "$units" resolve "$@"; }
 # Only the USB maintenance commands use the ADB selector. Resolve Wi-Fi
 # destinations before building, sending a command, or replacing an app.
 case $action in
-  pause|resume|restore-check|restore)
-    if [[ ${1:-} == --usb ]]; then
-      shift
-      exec "$sdk/robot/s1/wifi/cli" "$action" "$@"
+  calib)
+    if [[ ${1:-} == start ]]; then
+      set +u
+      source "/opt/ros/${ROS_DISTRO:-jazzy}/setup.bash"
     fi
-    exec python3 -B "$sdk/robot/s1/wifi/card.py" "$action" "$@" ;;
+    exec python3 -B "$sdk/robot/s1/wifi/calib.py" "$@" ;;
+  reboot|poweroff) exec python3 -B "$units" "$action" "$@" ;;
+  restore)
+    [[ $# == 0 ]] || { echo "使い方  s1 $action（対象の S1 を 1 台だけ USB 接続）" >&2; exit 2; }
+    echo 'USB 接続中の S1 を導入前の状態に戻し、SDK、配布済みアプリ、ペアリング鍵を削除します。' >&2
+    printf '復元しますか？ 続行するには Yes と入力してください [デフォルト No] > ' >&2
+    if ! IFS= read -r answer || [[ $answer != Yes ]]; then
+      echo '復元を中止しました。機体は変更していません。' >&2
+      exit 1
+    fi
+    exec "$sdk/robot/s1/wifi/cli" "$action" ;;
   topic|node) exec "$sdk/tools/peer-ros2" s1 "$action" "$@" ;;
   list|id|select|info|shell) exec python3 -B "$units" "$action" "$@" ;;
-  wifi-status|wifi-gateway|gateway|speaker)
+  wifi-status|speaker)
     explicit=false
     case $action in
       speaker) [[ $# -gt 0 ]] || { usage; exit 2; }
@@ -123,17 +130,15 @@ case $action in
   train|sim|bench) exec python3 -B "$sdk/tools/s1-project" --package "$action" "$@" ;;
   config) exec python3 -B "$sdk/tools/robot_config.py" s1 "$@" ;;
   project) exec python3 -B "$sdk/tools/s1-project" "$action" "$@" ;;
-  shuttle) exec "$sdk/tools/s1-shuttle" "$@" ;;
   policy) exec "$sdk/tools/s1-policy" "$@" ;;
   lichtblick) exec python3 -B "$sdk/tools/s1-lichtblick" "$@" ;;
-  setup|wifi-status|wifi-gateway) exec "$sdk/robot/s1/wifi/cli" "$action" "$@" ;;
+  setup|wifi-status) exec "$sdk/robot/s1/wifi/cli" "$action" "$@" ;;
   speaker) PYTHONPATH="$sdk${PYTHONPATH:+:$PYTHONPATH}" exec "${S1_PYTHON:-$envdir/artifacts/s1-venv/bin/python}" -B -m robot.s1.speaker "$@" ;;
   hdvt-audit) exec python3 -B "$sdk/tools/s1-hdvt-audit" "$@" ;;
   services) exec python3 -B "$sdk/tools/s1-services" "$@" ;;
   ros2) exec "$sdk/robot/s1/ros2/cli" "$@" ;;
   photo) exec "$sdk/tools/s1-photo" "$@" ;;
   uart) exec "${S1_PYTHON:-$envdir/artifacts/s1-venv/bin/python}" -B "$sdk/tools/s1-uart" "$@" ;;
-  gateway|client) exec "${S1_PYTHON:-$envdir/artifacts/s1-venv/bin/python}" -B "$sdk/tools/s1-zenoh-$action" "$@" ;;
   session) exec "$sdk/tools/s1-session" "$@" ;;
   firmware) exec "$sdk/tools/s1-firmware" "$@" ;;
   help|--help|-h)
@@ -353,8 +358,8 @@ $(cat "$sdk/tools/s1-camera.sh")" | tr -d '\r') || { echo "$result" >&2; exit 1;
   exit
 fi
 if [[ $action == zenoh ]]; then
-  [[ ${ROS_DOMAIN_ID:-42} =~ ^[0-9]+$ ]] || exit 2
-  device shell "LD_LIBRARY_PATH=$libdir ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-42} ZENOH_ROUTER=tcp/$1:7447 $remote"
+  [[ ${ROS_DOMAIN_ID:-0} =~ ^[0-9]+$ ]] || exit 2
+  device shell "LD_LIBRARY_PATH=$libdir ${ROS_DOMAIN_ID:+ROS_DOMAIN_ID=$ROS_DOMAIN_ID} ZENOH_ROUTER=tcp/$1:7447 $remote"
 elif [[ $action == exec && -n ${libdir:-} ]]; then
   device shell "LWRCL_IPC_DIR=/data/local/tmp/robot-sdk/ipc LD_LIBRARY_PATH=$libdir $remote"
 elif [[ $action == exec ]]; then

@@ -1,5 +1,6 @@
 """CEM search over a feedback policy for forward and reverse."""
 import math
+import os
 from pathlib import Path
 
 TARGET = .074
@@ -8,7 +9,7 @@ AMAX = .10
 APEAK = .080
 LENGTH = 1.5
 RADIUS = .05
-MODEL = Path(__file__).resolve().parents[3]/'robot/s1/ros2/s1_ros2/models/s1.xml'
+MODEL = Path(os.getenv('ROBOT_SDK_ROOT',Path(__file__).resolve().parents[5]))/'robot/s1/ros2/s1_ros2/models/s1.xml'
 
 
 class Shuttle:
@@ -144,7 +145,7 @@ def _train_locked(folder):
     from concurrent.futures import ProcessPoolExecutor
     # A dependency failure before the first generation leaves an empty directory.
     if any(folder.iterdir()):
-        path = folder / 'shuttle.json'
+        path = folder / 'model.json'
         try:
             saved = json.loads(path.read_text())
             policy = Shuttle(saved['weights'])
@@ -188,7 +189,7 @@ def _train_locked(folder):
         raise RuntimeError(evaluation)
     model=dict(weights=winner,seed=43,engine='MuJoCo',algorithm='CEM',episodes=192,
                xml_sha256=hashlib.sha256(MODEL.read_bytes()).hexdigest(),validation=evaluation,baseline=baseline,targets=dict(speed=TARGET,peak_accel=APEAK,vmax=VMAX,amax=AMAX))
-    temporary = folder/'shuttle.json.tmp'
+    temporary = folder/'model.json.tmp'
     temporary.write_text(json.dumps(model, indent=2, allow_nan=False)+'\n')
-    temporary.replace(folder/'shuttle.json')
+    temporary.replace(folder/'model.json')
     print(model,flush=True)

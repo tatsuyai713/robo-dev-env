@@ -37,3 +37,39 @@ class BrightRegion(TestCase):
             with self.subTest(values=values), self.assertRaises(ValueError):
                 Driver.consume(self.node, 'vision/bright_region', json.dumps(self.info | values).encode(), 1.)
             self.node.media.bright_region.publish.assert_not_called()
+
+
+class CameraCalibration(TestCase):
+    def test_camera_info(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            node = Mock()
+            node.tf_frame.side_effect = lambda name: 'robot/'+name
+            node.create_publisher.side_effect = lambda *args: Mock()
+            media = Media(node)
+            folder = Path(tmp)/'TEST12345678/camera'
+            media.camera_dir = str(folder)
+            (folder/'640x360').mkdir(parents=True)
+            data = dict(serial='TEST12345678', width=640, height=360, distortion_model='plumb_bob',
+                        k=[440,0,320,0,440,180,0,0,1], d=[-.2,.01,0.,0.,0.])
+            (folder/'640x360/camera.json').write_text(json.dumps(data))
+            stamp = Time(sec=42)
+            media.publish_intrinsics(1280, 720, stamp)
+            media.camera_info.publish.assert_not_called()
+            media.publish_intrinsics(640, 360, stamp)
+            msg = media.camera_info.publish.call_args.args[0]
+            self.assertEqual(msg.header.frame_id, 'robot/camera_optical_link')
+            self.assertEqual(msg.header.stamp, stamp)
+            self.assertEqual(msg.p[5], 440.)
+            self.assertEqual(list(msg.k), data['k'])
+
+            self.assertEqual(list(msg.d), data['d'])
+            from unittest.mock import patch
+            with patch.dict('os.environ', S1_CAMERA_RECTIFIED='1'):
+                media = Media(node)
+                media.camera_dir = str(folder)
+                media.publish_intrinsics(640, 360, stamp)
+                corrected = media.camera_info.publish.call_args.args[0]
+                self.assertEqual(list(corrected.d), [0.]*5)
+                self.assertEqual(list(corrected.k), data['k'])

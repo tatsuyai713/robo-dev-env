@@ -34,19 +34,20 @@ def pack(bundle):
     return json.dumps(files).encode()+b'\n'+contents
 
 
-def dispatch(action, name, bundle, uid):
-    if action not in ('deploy', 'run', 'stop') or not re.fullmatch('[a-z][a-z0-9_-]{0,48}', name):
+def dispatch(action, name, bundle, uid, now=False):
+    if action not in ('deploy','run','start','stop','restart','status','enable','disable','installed','remove') or not re.fullmatch('[a-z][a-z0-9_-]{0,48}', name):
         raise ValueError('Invalid S1 project command')
-    if not re.fullmatch('s1-[a-f0-9]{12}', uid):
+    if not re.fullmatch('s1-[a-f0-9]{12}|[A-Z0-9]{10,32}', uid):
         raise ValueError('Expected resolved S1 ID')
     payload = pack(bundle) if action == 'deploy' else None
     pair = units.ROOT/uid
-    with (pair/'lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with (pair/'lock').open('a') as lock, (pair/'projects.lock').open('a') as projects:
+        fcntl.flock(projects, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
         subprocess.run([SDK/'s1', 'usb', 'auto'], check=True)
         usb = provision.USB('auto')
         key = provision.pairing_key(usb)
-        if not key or units.unit_id(key) != uid or key != (pair/'key').read_bytes():
+        if not key or key != (pair/'key').read_bytes():
             raise ValueError('USB device does not match selected S1')
         stage = provision.STAGE
         paths = usb.inspect([provision.BASE, stage, provision.DISABLED])
@@ -67,11 +68,15 @@ def dispatch(action, name, bundle, uid):
             # Keep the privileged entry point and its imports outside the app workspace.
             code = "exec(compile(open(%r,'rb').read(),%r,'exec'))" % (helper, helper)
             args = action+' '+name
-            if action == 'run':
+            if action in ('run','start','restart','deploy') or now:
                 addr = usb.shell('ip -4 addr show wlan0')
                 match = re.search(r'\binet\s+([0-9.]+)/', addr)
                 if match:
                     args += ' '+str(ipaddress.IPv4Address(match[1]))
+                elif now:
+                    args += ' -'
+            if now:
+                args += ' --now'
             output = usb.shell(provision.PYTHON+shlex.quote(code)+' '+args)
             if not output.startswith('S1_OK '):
                 raise RuntimeError(output or 'S1 project command failed')

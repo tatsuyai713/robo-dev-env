@@ -13,7 +13,7 @@ bool supervise(Init& init) {
     unsigned changed = 0;
     bool ready = true;
     for(auto name : targets) {
-        if(!init.enabled() || !init.state(name,"running") || !init.stop(name)) {
+        if(!init.adb_ready() || !init.enabled() || !init.state(name,"running") || !init.stop(name)) {
             ready = false;
             break;
         }
@@ -23,7 +23,7 @@ bool supervise(Init& init) {
             break;
         }
     }
-    ready = ready && init.enabled() && init.state("dji_vision","stopped") &&
+    ready = ready && init.adb_ready() && init.enabled() && init.state("dji_vision","stopped") &&
             init.state("dji_camera","stopped");
     if(ready) init.watch();
     bool restored = true;
@@ -45,6 +45,7 @@ struct AndroidInit {
     bool state(const char* name,const char* expected) {
         return s1::hardware::state(name,expected);
     }
+    bool adb_ready() { return s1::hardware::adb_ready(); }
     bool enabled() {
         return getppid()==parent && access("/data/sdk.disabled",F_OK)!=0 &&
             state("dji_sw_uav","running") && state("dji_network","running") &&

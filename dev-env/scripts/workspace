@@ -6,7 +6,7 @@ esac
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # Initialize build inputs before sending the context to Docker.
-if [[ " $* " == *" build "* || " $* " == *" --build "* ]]; then
+if [[ ${1:-} != exec && ( " $* " == *" build "* || " $* " == *" --build "* ) ]]; then
   case " $* " in
     *" lichtblick "*|*" mcap-navigator "*|*" build "|*" --build "*) ./scripts/fetch-sources submodules ;;
     *" lwrcl "*|*" android "*) ./scripts/fetch-sources core ;;
@@ -22,8 +22,6 @@ export ROBOT_DESKTOP_USER="$(id -un)"
 export ROBOT_HOST_WORKSPACE="${ROBOT_HOST_WORKSPACE:-$PWD}"
 export ROBOT_HOST_SHARE="${ROBOT_HOST_SHARE:-$HOME/robot-dev-share}"
 export ROBOT_NAVIGATOR_CONFIG="${ROBOT_NAVIGATOR_CONFIG:-$HOME/.config/robot-dev-env/navigator}"
-# The S1 bridge follows the caller's exported domain, never the Microduck value in .env.
-export ROBOT_S1_ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-77}"
 mkdir -p artifacts/s1-lichtblick/model
 if [[ ! -f /sdk/build && ! -d "$ROBOT_NAVIGATOR_CONFIG" ]]; then
   mkdir -p -m 700 "$ROBOT_NAVIGATOR_CONFIG"
@@ -101,4 +99,26 @@ if [[ "${1:-}" != -f ]]; then
   fi
   set -- "${files[@]}" "$@"
 fi
+# All SDK tools share this Compose boundary, including the legacy Bash CLI.
+# Count UTF-8 bytes, not characters. Keep short and interactive calls untouched.
+s1_adb_dispatch() {
+  local LC_ALL=C i j
+  local -a args=("$@")
+  [[ " $* " == *" exec "* ]] || return 0
+  for ((i=0; i<${#args[@]}; i++)); do
+    [[ ${args[i]} == s1-adb ]] || continue
+    ((i+=1))
+    if [[ ${args[i]:-} == timeout ]]; then ((i+=2)); fi
+    [[ ${args[i]:-} == adb ]] || return 0
+    j=$((i+1))
+    if [[ ${args[j]:-} == -s ]]; then ((j+=2)); fi
+    [[ ${args[j]:-} == shell ]] || return 0
+    local payload="${args[*]:j+1}"
+    if (( ${#payload} > 768 )); then
+      exec docker compose "${args[@]:0:i}" bash -c "$(<scripts/s1-adb-command)" s1-adb-command "${args[@]:i+1}"
+    fi
+    return 0
+  done
+}
+s1_adb_dispatch "$@"
 exec docker compose "$@"

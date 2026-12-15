@@ -16,10 +16,12 @@ int run_application(Control control) {
     rclcpp::init(0, nullptr);
     struct Shutdown { ~Shutdown() { rclcpp::shutdown(); } } shutdown;
 #ifdef __ANDROID__
+    const char* ns = std::getenv("S1_NAMESPACE");
     const char* project = std::getenv("S1_PROJECT_NODE");
-    auto node = std::make_shared<rclcpp::Node>(project ? project : "s1_app", "/");
+    auto node = std::make_shared<rclcpp::Node>(project ? project : "s1_app", ns ? ns : "/");
 #else
-    auto node = std::make_shared<rclcpp::Node>("s1_app", "/sim");
+    const char* project = std::getenv("S1_PROJECT_NODE");
+    auto node = std::make_shared<rclcpp::Node>(project ? project : "s1_app", "/sim");
     auto clock = robot::follow_sim_clock(node);
 #endif
     robot::PackageHealth health(robot::diagnostics(node), 1000);
@@ -45,7 +47,7 @@ int run_application(Control control) {
             output->publish(msg);
             health.sent();
 #ifndef __ANDROID__
-            if (++sent == 3) {
+            if (!project && ++sent == 3) {
                 std::cout << "/sim/user/hello published=3 " << msg.data << std::endl;
                 return 0;
             }

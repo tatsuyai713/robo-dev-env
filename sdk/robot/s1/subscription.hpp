@@ -205,7 +205,8 @@ public:
             if (receive(1,ack,100) && !ack.empty()) return "camera_ack_"+std::to_string(ack[0]);
         return "ack_timeout";
     }
-    void start(std::function<void(const std::string&)> stream={}) {
+    void start(std::function<void(const std::string&)> stream={},
+               std::function<void(const Bytes&)> frame={}) {
         if (reason!="disabled") return;
         if (!bind_client()) return;
         Bytes request{0xc9,0,0,0,10};
@@ -228,10 +229,11 @@ public:
         }
     
         streaming=bool(stream);
-        if (id>=0) worker=std::thread([this,stream] {
+        if (id>=0) worker=std::thread([this,stream,frame] {
             Bytes data;
             while (!stop.load()) {
                 if (!receive(8,data,50,stream) || data.size()!=151 || data[1]!=id) continue;
+                if (frame) frame(data);
                 auto ns=now();
                 std::string hex;
                 hex.reserve(302);

@@ -12,7 +12,7 @@ run=(docker run --rm --pull never --network "$net" -v "$PWD:/sdk:ro" -v "$dir:/t
   -L/opt/zenoh-libs/lib -L/opt/zenoh/lib -llwrcl -lstd_msgs -lbuiltin_interfaces -lyaml-cpp -lzenohc -llwrcl_cdr -o /test/node
 peer(){
   "${run[@]}" --network-alias "$1" "$image" bash -ec '
-    export ROS_DOMAIN_ID=78 LD_LIBRARY_PATH=/opt/zenoh/lib:/opt/zenoh-libs/lib
+    export LD_LIBRARY_PATH=/opt/zenoh/lib:/opt/zenoh-libs/lib
     unset ZENOH_ROUTER ZENOH_SESSION_CONFIG_URI
     ZENOH_CONFIG_OVERRIDE=$(PYTHONPATH=/sdk/tools python3 -B -c "from s1_project_device import config; import socket; print(config(17678, [], socket.gethostbyname(socket.gethostname())))")
     export ZENOH_CONFIG_OVERRIDE

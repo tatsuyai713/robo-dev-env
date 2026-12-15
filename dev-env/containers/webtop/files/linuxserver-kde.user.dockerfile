@@ -144,6 +144,9 @@ RUN set -eu; \
     "    . /etc/bash_completion" \
     "  fi" \
     "fi" \
+    'if ! complete -p s1 >/dev/null 2>&1 && [ -r /sdk/tools/robot-completion.bash ]; then' \
+    '    . /sdk/tools/robot-completion.bash' \
+    'fi' \
     > "${DEFAULT_BASHRC}" \
   && cp "${DEFAULT_BASHRC}" "/home/${TARGET_USER}/.bashrc" \
   && cp "${DEFAULT_BASHRC}" /root/.bashrc \

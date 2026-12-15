@@ -17,7 +17,7 @@ s1 train smooth-01
 s1 sim smooth-01 --live
 ```
 
-保存先は `/workspace/artifacts/s1-shuttle/smooth-01/` です。学習の進捗は `metrics.jsonl`、学習結果は `shuttle.json`、仮想走行の記録は `sim-日時/` に残ります。
+保存先は `/workspace/artifacts/s1-training/smooth-01/` です。学習の進捗は `metrics.jsonl`、学習結果は `model.json`、仮想走行の記録は `sim-日時/` に残ります。
 
 往復の順番と距離は固定です。学習が交差エントロピー法で最適化するのは、巡航速度、加減速それぞれの時間、制動位置の補正、速度曲線の形です。Lichtblick では、/cmd_vel の linear.x が正、ゼロ、負、ゼロの順に変わり、/rl/distance が区間ごとにゼロへ近づいていくのが見えます。
 
@@ -50,12 +50,12 @@ KDE で、映像、四輪の速度、IMU が更新されていくのを見ます
 
 ## 4　記録を再生する
 
-実験フォルダの `sim-日時/` と `bench-日時/` に、結果の `report.json` と記録の `recording/` が残ります。ブラウザで再生するには、MCAP Navigator で **Refresh → bags → recordings → s1-shuttle → smooth-01 → 試験日時 → recording** を開き、`recording_0.mcap` を選んで ▶ を押します。
+実験フォルダの `sim-日時/` と `bench-日時/` に、結果の `report.json` と記録の `recording/` が残ります。ブラウザで再生するには、MCAP Navigator で **Refresh → bags → recordings → s1-training → smooth-01 → 試験日時 → recording** を開き、`recording_0.mcap` を選んで ▶ を押します。
 
 次のコマンドは、PC 本体の端末で比較する場合にだけ使います。`sdk` と `dev-env` が並ぶリポジトリ直下で実行してください。最後に完了した SIM の記録を A、実機の記録を B に指定し、`replay` で実機の記録を開いたうえで、`compare` で両者を比べます。
 
 ```bash
-D=dev-env/artifacts/s1-shuttle/smooth-01
+D=dev-env/artifacts/s1-training/smooth-01
 bag_path() {
   python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["session"])' "$D/$1.json"
 }
@@ -75,12 +75,10 @@ B="$D/$(bag_path bench)/recording"
 
 学習では、12 候補 × 8 世代 × 2 種類の遅延で、合計 192 回、MuJoCo の中で往復させます。各世代では、上位の 4 候補を使って次の世代の探索分布を更新します。最後に、学習では使っていない 100 ms の指令遅延を与えて、基準モデルと比べます。
 
-shuttle.json では、validation が学習したモデル、baseline が基準モデルの結果です。基準モデルは、学習コードに固定値で書かれたパラメーターを使います。command は指令から、actual は MuJoCo の車体速度から計算した値です。jerk_cost はジャークの二乗積分、jerk_rms はジャークの二乗平均平方根で、どちらも小さいほど動きが滑らかです。
+model.json では、validation が学習したモデル、baseline が基準モデルの結果です。基準モデルは、学習コードに固定値で書かれたパラメーターを使います。command は指令から、actual は MuJoCo の車体速度から計算した値です。jerk_cost はジャークの二乗積分、jerk_rms はジャークの二乗平均平方根で、どちらも小さいほど動きが滑らかです。
 
 報酬は、次の損失を合計して負号を付けたものです。
 
 - 各区間の距離誤差と帰着誤差を 5 mm で割った値の二乗、所要秒数の 0.2 倍
 - 指令と車体のそれぞれで、ジャークの二乗積分の 4 倍、速度の絶対値が 0.065 m/s を超える区間での巡航誤差 RMS を 0.001 m/s で割った値の二乗、加速度ピークの目標誤差を 0.012 m/s² で割った値の二乗
 - 上限超過に対して、速度は 0.001 m/s、加速度は 0.01 m/s² を単位に超過量を二乗し、全時刻の合計を 100 倍した罰則
-
-実機の記録では、生の角度から移動量を復元します。SDK の shuttle_metrics.py は、これを 20 ms 間隔に補間し、31 点ごとに局所 3 次多項式を当てはめて、速度、加速度、ジャークを推定します。この処理で短時間の変動は平滑化されるので、瞬間的な最大値を保証する用途には使えません。

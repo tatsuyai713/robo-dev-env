@@ -6,7 +6,7 @@ esac
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ ! -f /.dockerenv || ! -d /sdk ]]; then
-  exec ./scripts/workspace exec -T -e ROS_DOMAIN_ID=92 dev ./scripts/record-microduck-samples
+  exec ./scripts/workspace exec -T dev ./scripts/record-microduck-samples
 fi
 mkdir -p /samples/microduck
 record() {

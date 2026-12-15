@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=S1 simulation services
+Exec=/usr/bin/python3 -B /sdk/tools/s1_sim_units.py boot
+Terminal=false

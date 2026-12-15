@@ -29,6 +29,6 @@
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-run=dev-env/artifacts/s1-shuttle/return-01/bench-20261214-160705-680572
-/usr/bin/python3 sdk/sim/learning/s1/check_shuttle.py "$run/recording"
+run=dev-env/artifacts/s1-training/return-01/bench-20261214-160705-680572
+/usr/bin/python3 sdk/sim/learning/s1/packages/smooth-01/check_recording.py "$run/recording"
 ```

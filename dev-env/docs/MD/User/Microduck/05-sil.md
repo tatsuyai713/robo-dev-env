@@ -1,12 +1,38 @@
 # 05　SIL での動作確認（Microduck）
 
-コマンドはホスト PC の端末で、リポジトリ直下から実行します。
+ブラウザで開いた開発デスクトップの端末を使います。実機への接続は不要です。
+
+## 自作 C++ アプリを実機へ送る前に試す
+
+学習を使わない場合もここから始められます。初回だけ次のコマンドでテンプレートをコピーします。作成済みの方は省略してください。
+
+```bash
+duck project new myduck
+duck project info myduck
+```
+
+ホストの VS Code で Dev Container を開き、`/workspace/artifacts/microduck-projects/myduck/src/behavior.cpp` に処理を書きます。まずは初期状態で試します。`CMakeLists.txt` がビルド対象を決めます。
+
+```bash
+duck project build myduck --sim
+duck project deploy myduck --sim
+duck project check myduck --sim
+duck project run myduck --sim --engine mujoco --live
+```
+
+1. **build** は同じ C++ を PC 用にコンパイルし、`/workspace/artifacts/bin/yocto/x86_64/simapp_myduck` を作ります。
+2. **deploy** は実行用コピー `deployed_myduck` と SHA-256 を同じ場所に保存します。以後、ビルドだけでは実行用コピーは更新されません。
+3. **check** は実行権限とハッシュを確認します。失敗したらビルド結果を確認し、もう一度 deploy します。
+4. **run** はコピーを再検証し、SIM の robotd とアプリを起動します。端末の `joints=15` と `gyro_z`、終了時の MCAP 保存先を確認します。画面が不要なら `--no-live` を指定します。初期設定では移動指令を送らないため、速度ゼロで正常です。
+
+編集を繰り返す間は `duck sim myduck --live` で毎回ビルドして直接起動できます。上の実行用コピーは更新しません。06 では同じソースを ARM64 用に再ビルドします。実機固有のドライバーやセンサー精度は別途確認してください。
+
+## 学習済みの目標追従を試す
 
 ここでは、04 で作ったコードを PC 上で走らせます。始める前に、01 のデモが終了していることを確かめてください。別の端末で作業する場合は、先に実験名を設定し直します。
 
 ```bash
 run=microduck-mujoco-01  # 03 で学習した場合は microduck-isaac-01 に変更
-./dev-env/scripts/run-dev gui
 duck sim "$run" --engine mujoco --live
 ```
 

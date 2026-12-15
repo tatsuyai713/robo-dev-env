@@ -12,29 +12,40 @@ action=$1; shift
 serial=${1:-auto}
 if (( $# )); then shift; fi
 [[ $serial =~ ^[a-zA-Z0-9_-]+$ ]] || exit 2
-if [[ $action == pause || $action == resume || $action == setup || $action == restore || $action == restore-check ]]; then
+if [[ $action == setup || $action == restore ]]; then
   [[ $# == 0 ]] || exit 2
   if ! docker image inspect robot-dev-s1-adb:local >/dev/null 2>&1; then
     "$dev/scripts/workspace" build s1-adb
   fi
+  "$sdk/s1" usb auto
   if [[ $action == setup ]]; then
+    python3 -B "$here/provision.py" setup "$serial" --check-boot
     "$dev/scripts/android-sdk" ensure
     if [[ ! -x "$python" ]]; then python3 -m venv "$venv"; fi
     "$python" -m pip install -r "$here/requirements.txt"
     "$here/build"
+    build=$("$sdk/build" "$sdk/robot/s1/onboard" --target s1-zenoh)
+    export S1_TELEMETRY_BUNDLE=${build##*$'\n'}
+    test -x "$S1_TELEMETRY_BUNDLE/bin/s1_telemetry"
   fi
-  "$sdk/s1" usb auto
   serial=$(python3 -B "$here/provision.py" "$action" "$serial" --id-fd 3 3>&1 1>&2)
   if [[ $action != setup ]]; then exit 0; fi
+  ready=false
   for i in {1..12}; do
-    if "$python" -B "$here/client.py" status "$serial" --verify-cpu 2>/dev/null; then exit 0; fi
+    if "$python" -B "$here/client.py" status "$serial" --verify-cpu; then ready=true; break; fi
     sleep 1
   done
-  exec "$python" -B "$here/client.py" status "$serial" --verify-cpu
+  if ! "$ready"; then "$python" -B "$here/client.py" status "$serial" --verify-cpu; fi
+  # TLS alone does not establish that the onboard publisher is alive.
+  topic="/s1_${serial//-/_}/sdk/raw"
+  if ! timeout 20 "$sdk/s1" topic echo "$topic" std_msgs/msg/String --no-daemon --once --timeout 12 |
+      awk '{print} /^data:/ {received=1} END {exit !received}'; then
+    echo "TLS は接続済みですが、$topic を受信できません。機体側の s1_telemetry と Wi-Fi 接続を確認してください。" >&2
+    exit 1
+  fi
+  echo "Zenoh 受信確認 $topic"
+  exit 0
 fi
-case "$action" in
-  wifi-status) action=status ;;
-  wifi-gateway) action=gateway ;;
-  *) exit 2 ;;
-esac
+[[ $action == wifi-status ]] || exit 2
+action=status
 exec "$python" -B "$here/client.py" "$action" "$serial" "$@"

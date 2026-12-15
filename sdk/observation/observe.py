@@ -45,7 +45,7 @@ def service(name):
 def domain(robot):
     cid = service('s1-foxglove' if robot == 's1' else 'router')
     env = json.loads(output('docker','inspect','-f','{{json .Config.Env}}',cid))
-    return next(item.split('=',1)[1] for item in env if item.startswith('ROS_DOMAIN_ID='))
+    return next((item.split('=',1)[1] for item in env if item.startswith('ROS_DOMAIN_ID=')), '0')
 
 
 def endpoint(port):
@@ -228,7 +228,6 @@ def session(args):
     service('lichtblick')
     lb = runpy.run_path(str(SDK/'tools/s1-lichtblick'))
     path = ART/datetime.now().strftime('s1-session-%Y%m%d-%H%M%S-%f')
-    os.environ.setdefault('ROS_DOMAIN_ID','77' if args.sim else '78')
     port = int(os.environ.get('S1_ROS_PORT','7448' if args.sim else '7458'))
     signal.signal(signal.SIGTERM,signal.default_int_handler)
     with lb['live_session'](port,path,show=False) as workers:

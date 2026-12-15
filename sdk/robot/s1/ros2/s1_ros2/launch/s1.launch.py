@@ -9,8 +9,7 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
-DEFAULTS = dict(external_sim_driver='false', mesh_materials='true', router=os.environ.get('S1_ROS_ROUTER', 'true'), sim='true', rviz='false', namespace='', tf_prefix='', enable_drive='false',
-                prefix='robot/s1', endpoint='tcp/127.0.0.1:7447')
+DEFAULTS = dict(external_sim_driver='false', mesh_materials='true', router=os.environ.get('S1_ROS_ROUTER', 'true'), sim='true', rviz='false', namespace='', tf_prefix='')
 
 
 def nodes(context):
@@ -22,16 +21,16 @@ def nodes(context):
     external = args.pop('external_sim_driver').lower() in ('true', '1')
     namespace = args.pop('namespace')
     simulation = args['sim'].lower() in ('true', '1')
-    if not simulation and namespace.strip('/').split('/')[0] == 'sim':
-        raise ValueError('/sim is reserved for simulation')
+    if not simulation:
+        raise ValueError('The ROS 2 driver is SIM-only')
     if simulation and not namespace.strip('/'):
         namespace = '/sim'
-    tf = [('/tf', 'tf'), ('/tf_static', 'tf_static')] if simulation else []
+    tf = [('/tf', 'tf'), ('/tf_static', 'tf_static')] if simulation or namespace.strip("/") else []
     rviz = args.pop('rviz')
     router = args.pop('router')
     prefix = args['tf_prefix'].strip('/')
     prefix = prefix + '/' if prefix else ''
-    params = {k: ParameterValue(LaunchConfiguration(k), value_type=bool if k in ('sim','enable_drive') else str)
+    params = {k: ParameterValue(LaunchConfiguration(k), value_type=bool if k == 'sim' else str)
               for k, v in args.items()}
     params['model_xml'] = ParameterValue(xml, value_type=str)
     result = [

@@ -1,10 +1,10 @@
-"""Run the S1 shuttle on a private ROS domain with a recording."""
+"""Run the round trip in the selected namespace and record it."""
 import argparse
 import hashlib
 import json
 from pathlib import Path
 import re
-from shuttle import Shuttle, train, LENGTH, RADIUS
+from model import Shuttle, train, LENGTH, RADIUS
 
 parser=argparse.ArgumentParser()
 parser.add_argument('mode',choices=['train','sim','bench'])
@@ -17,10 +17,10 @@ if args.no_camera and args.mode!='bench':
     parser.error('--no-camera is only available for bench')
 if not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9_.-]{0,60}',args.name):
     parser.error('invalid run name')
-import shuttle
-sdk=Path(shuttle.__file__).resolve().parents[3]
+import os
+sdk=Path(os.environ['ROBOT_SDK_ROOT'])
 dev=Path('/workspace') if sdk == Path('/sdk') else sdk.parent/'dev-env'
-folder=dev/'artifacts/s1-shuttle'/args.name if Path(__file__).parent == Path(shuttle.__file__).parent else Path(__file__).parent/'runs'/args.name
+folder=dev/'artifacts/s1-training'/args.name
 if args.mode=='train':
     train(folder)
     raise SystemExit
@@ -28,7 +28,6 @@ if args.mode=='train':
 import os
 import runpy
 import signal
-import socket
 import subprocess
 import time
 from contextlib import ExitStack
@@ -42,20 +41,32 @@ import yaml
 
 lb=runpy.run_path(str(sdk/'tools/s1-lichtblick'))
 bench=args.mode=='bench'
-model=folder/'shuttle.json'
+if not bench:
+    import fcntl
+    sim_lock=(dev/'artifacts/.s1-sim.lock').open('a')
+    fcntl.flock(sim_lock,fcntl.LOCK_SH)
+model=folder/'model.json'
 fingerprint=hashlib.sha256(model.read_bytes()+Path(__file__).read_bytes()+
-                           Path(shuttle.__file__).read_bytes()).hexdigest()
+                           Path(__file__).with_name('model.py').read_bytes()).hexdigest()
 if bench:
     if not args.raised: parser.error('requires four wheels raised and clear, then --raised')
     serial=subprocess.check_output([sdk/'s1','id'],text=True).strip()
+namespace = lb['namespace'](serial) if bench else '/sim'
+if bench:
+    lb['direct'](serial)
+    import sys
+    sys.path.append(str(dev/'artifacts/s1-venv/lib'/('python%d.%d'%sys.version_info[:2])/'site-packages'))
+    from robot.s1.wifi.client import connection
+print('ROS 2', namespace, flush=True)
 run=folder/datetime.now().strftime(args.mode+'-%Y%m%d-%H%M%S-%f')
 run.mkdir()
 policy=Shuttle(json.loads(model.read_text())['weights'])
-result=dict(mode=args.mode,session=run.name,success=False,digest=fingerprint,legs=policy.legs)
+result=dict(mode=args.mode,namespace=namespace,session=run.name,success=False,digest=fingerprint,legs=policy.legs)
 clock=time.monotonic
 
 
-def play(node, driver, gateway, health):
+def play(node, driver, health, lease=None):
+    next_refresh = 0.
     motion = node.create_publisher(Twist, 'cmd_vel', 1)
     action = node.create_publisher(Twist, 'rl/cmd_vel', 5)
     goal = node.create_publisher(Point, 'rl/goal', 5)
@@ -96,13 +107,21 @@ def play(node, driver, gateway, health):
     next_tick = 0.
     try:
         while rclpy.ok():
-            if driver.poll() is not None or (gateway is not None and gateway.poll() is not None):
+            if driver is not None and driver.poll() is not None:
                 raise RuntimeError("ROS driver or Wi-Fi session exited")
             rclpy.spin_once(node, timeout_sec=.05)
             if not bench and sim_now is None:
                 if clock() > camera_deadline:
                     raise RuntimeError('Missing /sim/clock')
                 continue
+            if bench and start is None and clock() > camera_deadline:
+                raise RuntimeError('No compatible wheel feedback or control node on '+namespace)
+            if bench and start is None and not motion.get_subscription_count():
+                continue
+            if bench and clock() >= next_refresh:
+                if lease.request('BENCH_KEEP') != 'OK':
+                    raise RuntimeError('S1 bench authorization failed')
+                next_refresh = clock()+.10
             now = clock() if bench else sim_now
             if monitor_camera:
                 if last_frame is None:
@@ -152,27 +171,17 @@ def play(node, driver, gateway, health):
 def execute():
     port=int(os.environ['S1_ROS_PORT'])
     with ExitStack() as stack:
-        workers=stack.enter_context(lb['live_session'](port,run/'recording',show=args.live, simulation=not bench))
-        gw=None
-        if bench:
-            with socket.socket() as probe:
-                probe.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
-                probe.bind(('127.0.0.1',7447))
-            command = [sdk/'s1','gateway',serial,'--sensors','--bench','--seconds','85']
-            if not args.no_camera:
-                command += ['--camera','live']
-            gw=stack.enter_context(lb['child'](command))
-            lb['wait_for'](7447,gw)
-        cmd=['real','enable_drive:=true'] if bench else ['sim','rviz:=false']
-        if bench:
-            os.environ['S1_SHUTTLE_WHEEL_ODOM']='1'
-        driver=stack.enter_context(lb['child']([sdk/'s1','ros2',*cmd,'router:=false']))
+        workers=stack.enter_context(lb['live_session'](port,run/'recording',show=args.live, simulation=not bench, namespace=namespace))
+        driver=None
+        if not bench:
+            driver=stack.enter_context(lb['child']([sdk/'s1','ros2','sim','rviz:=false','router:=false']))
         rclpy.init(args=[],signal_handler_options=SignalHandlerOptions.NO)
-        node=rclpy.create_node('s1_shuttle', namespace='/' if bench else '/sim')
+        node=rclpy.create_node('roundtrip_'+args.name.replace('-','_'), namespace=namespace)
         from s1_sensors.package_graph import PackageGraph
         health = PackageGraph(node, (), monitor_frames=True, monitor_output=True)
         try:
-            play(node, driver, gw, health)
+            lease=stack.enter_context(connection(serial)) if bench else None
+            play(node, driver, health, lease)
         finally:
             health.close()
             node.destroy_node()

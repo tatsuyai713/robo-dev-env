@@ -6,7 +6,6 @@ exe="$here/${1:-s1_policy}"
 if [[ $# == 0 && ! -x $exe ]]; then exe="$here/s1_goal_policy"; fi
 [[ -x $exe ]] || { echo "Missing SIL executable $exe" >&2; exit 1; }
 export ZENOH_ROUTER="${ZENOH_CONNECT:?Start a policy SIL session}"
-: "${ROS_DOMAIN_ID:?Missing SIL domain}"
 unset ZENOH_SESSION_CONFIG_URI
 export ZENOH_CONFIG_OVERRIDE='mode="client";connect/timeout_ms=4000;connect/exit_on_failure=true'
 # The native LWRCL runtime is installed in the build image. A matching host

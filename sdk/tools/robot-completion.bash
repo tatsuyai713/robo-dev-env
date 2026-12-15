@@ -6,17 +6,47 @@ _robot_sdk_complete() {
     COMPREPLY=()
     if (( n == 1 )); then
         words='project train sim config io demo select shell topic node --help'
-        if [[ $robot == s1 ]]; then words+=' list id info'; fi
+        if [[ $robot == s1 ]]; then
+            words+=' list id info help setup restore reboot poweroff devices usb connect disconnect
+                calib bench lichtblick ros2 wifi-status speaker services policy
+                uart hdvt-audit new build firmware session probe inventory photo
+                snapshot deploy check run router zenoh exec observe test view stop'
+        else
+            words+=' setup list id info version status services logs monitor wifi-status wifi-scan pad-status policies'
+        fi
+    elif [[ $robot == duck && $action == logs && $n == 2 ]]; then
+        words='robotd btd configd updaterd padd mediad tofd bluetooth NetworkManager'
+    elif [[ $robot == duck && $action =~ ^(setup|select|shell|info|status|services|version|logs|monitor|wifi-status|wifi-scan|pad-status|policies)$ ]]; then
+        if (( n == 2 )) || [[ $action == logs && $n == 3 ]]; then words=$("$cmd" list 2>/dev/null); fi
+        case $action in
+            setup|select|shell|services) ;;
+            logs) words+=' --lines --json' ;;
+            monitor) words+=' --hz --json' ;;
+            *) words+=' --json' ;;
+        esac
     elif [[ ( $action == topic || $action == node ) && $n == 2 ]]; then
         words='list info'
         if [[ $action == topic ]]; then words+=' echo'; fi
-    elif [[ $robot == s1 && ( $action == select || $action == info || $action == shell ) && $n == 2 ]]; then
+    elif [[ $robot == s1 && ( $prev == --size || $prev == --camera-size ) ]]; then
+        words='1280x720 640x360'
+    elif [[ $robot == s1 && $action == project && ( $op == enable || $op == disable ) && $n == 4 ]]; then
+        words='--now --sim'
+    elif [[ $robot == s1 && ( $prev == --id ||
+            ( $n == 2 && $action =~ ^(select|info|shell|reboot|poweroff|wifi-status|speaker)$ ) ||
+            ( $n == 3 && $action == lichtblick && $op == real ) ) ]]; then
+        if [[ $prev != --id ]]; then
+            case $action in
+                wifi-status) words='--watch --seconds' ;;
+                lichtblick) words='--camera --camera-size --seconds --no-record --no-view' ;;
+                speaker) words='play volume stop' ;;
+            esac
+        fi
         while read -r key; do
             if [[ -n $key && $key == "$cur"* ]]; then COMPREPLY+=("$key"); fi
         done < <("$cmd" list --ids 2>/dev/null)
     elif [[ $prev == --engine ]]; then
         words='mujoco isaac'
-    elif [[ $prev == --io ]]; then
+    elif [[ $prev == --io || $prev == --output ]]; then
         compopt -o filenames 2>/dev/null || :
         mapfile -t COMPREPLY < <(compgen -f -- "$cur")
         return 0
@@ -38,17 +68,27 @@ _robot_sdk_complete() {
     elif [[ $action == project ]]; then
         if (( n == 2 )); then
             words='new list info build'
-            if [[ $robot == s1 ]]; then words+=' deploy run stop export'; fi
-            if [[ $robot == duck ]]; then words+=' deploy check run stop'; fi
+            if [[ $robot == s1 ]]; then words+=' deploy run start stop restart status installed enable disable remove export'; fi
+            if [[ $robot == duck ]]; then words+=' deploy check run stop status logs'; fi
         elif (( n == 3 )); then
             case $op in
+                installed) words='--sim' ;;
                 info) groups=all ;;
                 list) words='--app --training' ;;
-                build|deploy|run|check|stop) groups=app ;;
+                build|deploy|run|check|start|stop|restart|status|enable|disable|remove|logs) groups=app ;;
                 export) groups=training ;;
             esac
         elif [[ $robot == duck && $op != new ]]; then
-            if [[ $op == build && $n == 4 ]]; then words='--sim --yocto'; fi
+            if [[ $op == build ]]; then words='--sim --yocto'
+            elif [[ " ${COMP_WORDS[*]} " == *' --sim '* ]]; then
+                if [[ $op == run ]]; then words='--engine --live --no-live'; fi
+            else
+                if (( n == 4 )); then words=$("$cmd" list 2>/dev/null); fi
+                case $op in
+                    run|deploy|check) if (( n == 4 )); then words+=' --sim'; fi ;;
+                    logs) words+=' --lines' ;;
+                esac
+            fi
         else
             case $op in
                 new) words='--training'
@@ -59,13 +99,16 @@ _robot_sdk_complete() {
                              if [[ " ${COMP_WORDS[*]} " != *' --training '* ]]; then words='--io'; fi
                          fi
                      fi ;;
-                build|deploy) words='--sim' ;;
+                start|stop|restart|status|remove|build|deploy) words='--sim' ;;
                 run) words='--sim'
                      if [[ " ${COMP_WORDS[*]} " == *' --sim '* ]]; then words='--live --no-live --engine --x --y'; fi ;;
                 export) if (( n > 4 )); then words='--io'; fi ;;
             esac
         fi
+    elif [[ $robot == s1 && $action == sim && $op == reset && $n == 3 ]]; then
+        words='--dry-run'
     elif [[ $action == train || $action == sim ]]; then
+        if [[ $robot == s1 && $action == sim && $n == 2 ]]; then words='reset'; fi
         if (( n == 2 )); then
             groups=training
             if [[ $action == sim ]]; then groups=sim; fi
@@ -75,6 +118,48 @@ _robot_sdk_complete() {
         else
             words='--engine --live --no-live'
         fi
+    elif [[ $robot == s1 ]]; then
+        case $action in
+            help) words='--all project train sim config select info list id shell' ;;
+            list) words='--usb' ;;
+            usb) words='auto' ;;
+            calib)
+                if (( n == 2 )); then
+                    words='board start status save check on off'
+                else
+                    case $op in
+                        board) words='--output' ;;
+                        start) words='--id --size --new --headless' ;;
+                        save) words='--id --size --square-mm --replace' ;;
+                        check|status|on|off) words='--id --size' ;;
+                    esac
+                fi ;;
+            lichtblick)
+                if (( n == 2 )); then words='prepare sim real view record test'
+                else words='--seconds --no-view --no-record'
+                    if [[ $op == real ]]; then words+=' --camera --camera-size --vision --onboard-pattern'; fi
+                fi ;;
+            bench)
+                if (( n == 2 )); then groups=sim
+                else words='--raised --live --no-camera'; fi ;;
+            wifi-status) words='--watch --seconds' ;;
+            ros2) if (( n == 2 )); then words='build sim router samples check-samples smoke topic node service interface run launch ros2'; fi ;;
+            policy) if (( n == 2 )); then words='train build sil run sim-build sim-deploy sim-run'; fi ;;
+            firmware) if (( n == 2 )); then words='device directory'; fi ;;
+            services) if (( n == 3 )); then words='status recover verify-boot'; fi ;;
+            new|build)
+                if (( n == 2 )); then
+                    compopt -o filenames 2>/dev/null || :
+                    mapfile -t COMPREPLY < <(compgen -d -- "$cur")
+                elif [[ $action == build && $n == 3 ]]; then
+                    words='arm64-v8a armeabi-v7a legacy lwrcl32 host'
+                fi ;;
+        esac
+        case $prev in
+            --camera) words='live' ;;
+            --vision) words='bright' ;;
+            --seconds|--square-mm|--onboard-pattern) words='' ;;
+        esac
     fi
     if [[ -n $groups ]]; then
         while read -r key kind; do
@@ -102,3 +187,28 @@ _robot_sdk_complete() {
     return 0
 }
 complete -F _robot_sdk_complete s1 duck
+
+# Resolve paired S1 endpoints on each invocation, including after setup/restore.
+# Keep the desktop's SIM endpoint and leave explicitly sourced sessions alone.
+if [[ -r /sdk/robot/s1/wifi/units.py && ${ZENOH_SESSION_CONFIG_URI:-} == /workspace/config/session.json5 ]]; then
+    unset ROS_DOMAIN_ID
+    ros2() (
+        if [[ ${ZENOH_SESSION_CONFIG_URI:-} == /workspace/config/session.json5 &&
+              -z ${ZENOH_CONFIG_OVERRIDE:-} && -z ${S1_ROS_PORT:-} ]]; then
+            local peers mode=--watch
+            if [[ ${2:-} == list || ${2:-} == info ]]; then mode=--snapshot; fi
+            peers=$(python3 -B /sdk/robot/s1/wifi/units.py peers --sim --if-paired "$mode") || return 1
+            if [[ -n $peers ]]; then
+                unset ZENOH_SESSION_CONFIG_URI ZENOH_ROUTER
+                export RMW_IMPLEMENTATION=rmw_zenoh_cpp ZENOH_ROUTER_CHECK_ATTEMPTS=-1
+                export ZENOH_CONFIG_OVERRIDE="$peers"
+            fi
+            # A ROS daemon can retain a previous graph after the last S1 disappears.
+            if [[ ${1:-} =~ ^(topic|node|service|action)$ && ${2:-} == list &&
+                  " $* " != *" --no-daemon "* && " $* " != *" --spin-time"* ]]; then
+                set -- "$@" --no-daemon --spin-time 0.75
+            fi
+        fi
+        command ros2 "$@"
+    )
+fi

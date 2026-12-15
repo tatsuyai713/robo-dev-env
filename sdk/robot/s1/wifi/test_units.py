@@ -16,9 +16,42 @@ from units import inventory, select, unit_id
 
 
 class Units(unittest.TestCase):
+    def test_discovery_during_setup_is_read_only(self):
+        import fcntl, units
+        with tempfile.TemporaryDirectory() as tmp, patch.object(units, 'ROOT', Path(tmp)):
+            root = Path(tmp)
+            key = b'x'*32
+            pair = root/unit_id(key)
+            pair.mkdir()
+            (pair/'key').write_bytes(key)
+            (pair/'address').write_text('192.168.1.5')
+            (pair/'serial').write_text('3JKDH2T0011000')
+            with (pair/'lock').open('w') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                self.assertEqual(units.peer_ids(), [])
+                self.assertNotIn('192.168.1.5', units.peer_config())
+                self.assertTrue(pair.exists())
+                self.assertFalse((root/'devices.txt').exists())
+            inventory(root)
+            self.assertIn('tcp/192.168.1.5:17677', units.peer_config())
+
+    def test_snapshot_skips_unavailable_peers(self):
+        import socket, units
+        with socket.socket() as online, socket.socket() as unavailable:
+            online.bind(('127.0.0.1', 0))
+            online.listen()
+            unavailable.bind(('127.0.0.1', 0))
+            peers = ['tcp/127.0.0.1:%d' % s.getsockname()[1] for s in (online, unavailable)]
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                self.assertEqual(units.reachable_endpoints(peers), peers[:1])
+            self.assertEqual(errors.getvalue(), '')
+
     def test_same_adb_serial(self):
         mask = os.umask(0o077)
         self.addCleanup(os.umask,mask)
+        import test_provision as fixtures
+        self.enterContext(patch.multiple(provision, STOCK=fixtures.STOCK, PROFILE=provision.digest(fixtures.PROFILE_STUB)))
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         binary = root/'s1_wifi'
         binary.write_bytes(bytes.fromhex('7f454c460101'+'00'*12+'2800'))
@@ -39,7 +72,7 @@ class Units(unittest.TestCase):
         run(a)
         b.robot_serial = lambda: '3JKDH2T0011000'
         run(b)
-        self.assertEqual((reg/unit_id(b.pull(provision.KEY))/'serial').read_text().strip(),
+        self.assertEqual((reg/'3JKDH2T0011000'/'serial').read_text().strip(),
                          '3JKDH2T0011000')
         units = inventory(reg)
         self.assertEqual(len(units),2)
@@ -49,33 +82,45 @@ class Units(unittest.TestCase):
             select(units,a.serial)
         self.assertEqual(select(units,first),first)
         run(a,'restore')
-        self.assertEqual(select(inventory(reg)),unit_id(b.pull(provision.KEY)))
+        with self.assertRaisesRegex(SystemExit, '再起動してから ADB を有効'):
+            run(a)
+        self.assertFalse(a.path(provision.KEY).exists())
+        run(b)  # Same ADB serial, different robot.
+        a.boot_id = '00000000-0000-4000-8000-000000000001'
+        self.assertEqual(select(inventory(reg)),'3JKDH2T0011000')
         self.assertTrue(list((reg/first).glob('setup-*/manifest.json')))
         run(a)
         self.assertNotIn(first, inventory(reg))
+        run(b)
+        run(b, 'restore')
+        with self.assertRaisesRegex(SystemExit, '再起動してから ADB を有効'):
+            run(b)
+        b.boot_id = '00000000-0000-4000-8000-000000000002'
+        run(b)
+        self.assertIn('3JKDH2T0011000', inventory(reg))
 
     def test_unpaired_device_gets_no_identity(self):
         mask = os.umask(0o077)
         self.addCleanup(os.umask,mask)
+        import test_provision as fixtures
+        self.enterContext(patch.multiple(provision, STOCK=fixtures.STOCK, PROFILE=provision.digest(fixtures.PROFILE_STUB)))
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(provision,'ARTIFACTS',root))
         reg = root/'s1-pair'
         device = Fake(root/'device',False)
         def run(action):
             with patch.object(provision,'USB',return_value=device), patch.object(
-                    sys,'argv',['provision',action,'auto']),contextlib.redirect_stdout(io.StringIO()):
+                    sys,'argv',['provision',action,'auto']),contextlib.redirect_stdout(io.StringIO()) as output:
                 provision.main()
-        for action in ('pause','resume'):
-            with self.assertRaises(SystemExit):
-                run(action)
-        self.assertEqual([p.name for p in reg.iterdir() if p.is_dir()],[])
-        run('restore-check')
-        run('restore-check')
-        run('restore')
-        self.assertTrue(device.booted)
-        self.assertEqual([p.name for p in reg.iterdir() if p.is_dir()],['unpaired-local_sim'])
-        self.assertEqual(len(list((reg/'unpaired-local_sim').glob('restore-check-*/manifest.json'))),2)
-        self.assertFalse(any((reg/'unpaired-local_sim'/name).exists() for name in ('key','address','versions.json')))
+                return output.getvalue()
+        result = run('restore')
+        self.assertIn('復元済みです', result)
+        self.assertNotIn('電源を一度切り', result)
+        self.assertFalse(device.booted)
+        self.assertFalse((reg/'unpaired-local_sim').exists())
+        with patch.object(device, 'shell', side_effect=lambda c: device.boot_id if c.endswith('boot_id') else 'stopped' if c.endswith('dji_camera') else '' if c.startswith('ps |') else 'running'):
+            with self.assertRaisesRegex(SystemExit, 'dji_camera'):
+                run('restore')
         self.assertEqual(inventory(reg),{})
         self.assertFalse(device.path(provision.KEY).exists())
 
@@ -125,14 +170,15 @@ class DeviceCommands(unittest.TestCase):
                 self.cli('list','--usb')
             self.assertFalse((self.root/b/'serial').exists())
         self.assertEqual(self.cli('id').strip(), sn)
-        self.assertEqual(self.cli('resolve', a).strip(), a)
+        self.assertEqual(self.cli('resolve', a).strip(), sn)
         self.assertEqual(set(self.cli('list', '--ids').split()), {sn,b})
         self.cli('select', b)
         with patch.dict(os.environ, S1_ID=sn):
-            self.assertEqual(self.cli('resolve').strip(), a)
+            self.assertEqual(self.cli('resolve').strip(), sn)
         self.cli('select', sn.lower())
-        self.assertEqual(self.cli('resolve').strip(), a)
-        self.assertEqual(receipt.read_text(), 'previous')
+        self.assertEqual(self.cli('resolve').strip(), sn)
+        self.assertEqual((self.root/sn/receipt.name).read_text(), 'previous')
+        self.assertFalse((self.root/a).exists())
         with patch.object(self.module, 'probe', return_value=None):
             self.assertIn(sn+' (selected)', self.cli('info',sn))
 
@@ -175,6 +221,42 @@ class DeviceCommands(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][1:], ['exec', 's1-adb', *device.adb, 'shell'])
         self.assertEqual(self.cli('id').strip(), a)
 
+    def test_explicit_power_commands(self):
+        a, b = self.ids
+        with patch('provision.USB') as usb, patch('subprocess.run'):
+            device = usb.return_value
+            device.adb = ['adb', '-s', 'fake']
+            device.inspect.return_value = {provision.KEY: True}
+            device.pull.return_value = (self.root/a/'key').read_bytes()
+            with self.assertRaises(ValueError):
+                self.cli('poweroff', b)
+            device.shell.assert_not_called()
+            self.cli('reboot', a)
+            device.run.assert_called_once_with(device.adb + ['reboot'])
+            self.cli('poweroff', a)
+            device.shell.assert_called_once_with('/system/bin/reboot -p')
+
+    def test_power_after_restore(self):
+        for uid in self.ids:
+            (self.root/uid/'key').unlink()
+        sn = 'TESTSERIAL0001'
+        (self.root/'selected').write_text(sn)
+        with patch('provision.USB') as usb, patch('subprocess.run'):
+            device = usb.return_value
+            device.adb = ['adb', '-s', 'fake']
+            device.inspect.return_value = {}
+            device.robot_serial.return_value = sn
+            self.cli('reboot')
+            device.run.assert_called_once_with(device.adb + ['reboot'])
+            self.cli('poweroff', sn)
+            device.shell.assert_called_once_with('/system/bin/reboot -p')
+            with self.assertRaises(ValueError):
+                self.cli('reboot', 'DIFFERENT123')
+            device.inspect.return_value = {provision.KEY: True}
+            with self.assertRaises(ValueError):
+                self.cli('reboot')
+            self.assertEqual(device.run.call_count, 1)
+
     def test_persistent_target(self):
         a, b = self.ids
         with self.assertRaises(ValueError):
@@ -194,18 +276,10 @@ class DeviceCommands(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.cli('id')
 
-    def test_live_graph_and_stale_session(self):
-        a, b = self.ids
-        with patch.object(self.module, 'probe', return_value='/sim/driver\n/driver\n/app') as probe:
-            with self.module.live_session(a, True):
-                result = self.cli('info', a)
-                self.assertIn('bridge (2)', result)
-                self.assertNotIn('/sim/', result)
-                self.assertIn('/app', result)
-                self.assertIn('ROS_DOMAIN_ID', probe.call_args.kwargs)
-                self.assertIsNone(self.module.session(b))
-            self.assertIsNone(self.module.session(a))
-
-
-if __name__=='__main__':
-    unittest.main()
+    def test_info_only_selected_robot(self):
+        a,b = self.ids
+        ns = self.module.namespace
+        with patch.object(self.module, 'probe', side_effect=[ns(a)+'/app\n'+ns(b)+'/app','TLS paired']):
+            result = self.cli('info',a)
+            self.assertIn(ns(a)+'/app', result)
+            self.assertNotIn(ns(b)+'/app', result)

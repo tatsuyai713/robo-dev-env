@@ -1,5 +1,6 @@
 #pragma once
 #include "hantro.hpp"
+#include "rectify.hpp"
 #include <s1/vision/model.hpp>
 #include <cstdio>
 #include <s1/video_pattern.hpp>
@@ -62,7 +63,7 @@ inline bool read_plane(int fd,uint8_t* ptr,size_t bytes) {
     }
     return true;
 }
-inline bool pump(int out,bool video,unsigned count,bool pattern,bool small,bool vision) {
+inline bool pump(int out,bool video,unsigned count,bool pattern,bool small,bool vision,const Calibration& profile) {
     if(!video) {
         s1::Microphone mic;
         s1::Microphone::Block block{};
@@ -79,6 +80,9 @@ inline bool pump(int out,bool video,unsigned count,bool pattern,bool small,bool 
     if(!drop(false)) return false;
     std::vector<uint8_t> frame(pattern?1280*720*3/2:0);
 
+    std::unique_ptr<Rectifier> rectify;
+    if(profile.width) rectify=std::make_unique<Rectifier>(profile);
+    std::vector<uint8_t> corrected(small && rectify?640*360*2:0);
     auto start=std::chrono::steady_clock::now();
     for(unsigned i=0;i<count;++i) {
         if(pattern) {
@@ -88,7 +92,13 @@ inline bool pump(int out,bool video,unsigned count,bool pattern,bool small,bool 
             std::memcpy(encoder.chroma(),frame.data()+1280*720,1280*360);
         } else if(!read_plane(input,encoder.luma(),1280*720) ||
                   !read_plane(input,encoder.chroma(),1280*360)) return false;
+        if(rectify && !small) rectify->nv12(encoder.luma(),encoder.chroma());
         const auto* scaled=encoder.prepare();
+        if(rectify && small) {
+            std::memcpy(corrected.data(),scaled,corrected.size());
+            rectify->yuy2(corrected.data());
+            scaled=corrected.data();
+        }
         std::string result;
         if(vision) {
             // GPU completion and cache invalidation happen in prepare().
@@ -134,6 +144,12 @@ inline void broker(int fd,bool video) {
     unsigned count;
     while(recv(fd,&count,sizeof count,MSG_WAITALL)==sizeof count) {
         if(!count) { if(!write_all(fd,"STOPPED\n")) break; continue; }
+        Calibration profile{};
+        if(video && (count & 0x10000000u)) {
+            count &= ~0x10000000u;
+            if(recv(fd,&profile,sizeof profile,MSG_WAITALL)!=sizeof profile ||
+               !profile.valid() || profile.width!=((count&0x40000000u)?640u:1280u)) break;
+        }
         const bool vision=video && (count & 0x20000000u);
         if(vision) count &= ~0x20000000u;
         const bool small=video && (count & 0x40000000u);
@@ -163,7 +179,7 @@ inline void broker(int fd,bool video) {
         pid_t worker=(camera && hal<0)?-1:fork();
         if(!worker) {
             alarm(video?28+count/4:count+10);
-            try { _exit(pump(fd,video,count,pattern,small,vision)?0:1); }
+            try { _exit(pump(fd,video,count,pattern,small,vision,profile)?0:1); }
             catch(const std::exception& e) {
                 write_all(fd,std::string("DETAIL ")+e.what()+"\n");
                 _exit(2);
@@ -203,6 +219,13 @@ class Stream {
     unsigned gpu_frames=0, native_frames=0;
     std::string pending,error;
 public:
+    Calibration calibration{};
+    std::string configure(const std::string& text) {
+        Calibration next{};
+        if(active || !next.parse(text)) return "ERR calibration\n";
+        calibration=next;
+        return "OK\n";
+    }
     explicit Stream(int socket):fd(socket) {}
     ~Stream() { stop(); }
     std::string scaling() const {
@@ -219,7 +242,13 @@ public:
         }
         if(name=="CAMERA_SMALL" || name=="PATTERN_SMALL") count |= 0x40000000u;
         if(name=="PATTERN" || name=="PATTERN_SMALL") count |= 0x80000000u;
+        const bool correct=calibration.width && name.rfind("CAMERA",0)==0;
+        if(correct) {
+            if(calibration.width!=((count&0x40000000u)?640u:1280u)) return "ERR calibration size\n";
+            count|=0x10000000u;
+        }
         if(write(fd,&count,sizeof count)!=sizeof count) return "ERR start\n";
+        if(correct && write(fd,&calibration,sizeof calibration)!=sizeof calibration) return "ERR calibration\n";
         error.clear();
         gpu_frames=native_frames=0;
         active=true;

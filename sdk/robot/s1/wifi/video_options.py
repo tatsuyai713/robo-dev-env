@@ -57,3 +57,23 @@ def start_command(source, count, size, vision=None):
     if vision:
         source += '_VISION'
     return f'{source} {count}'
+
+
+def calibration_command(profile, serial, size):
+    """Serialize the original double coefficients, never the pixel maps."""
+    import math
+    try:
+        w, h = map(int, size.split('x'))
+        k, d = profile['k'], profile['d']
+        if (profile['serial'] != serial or profile['distortion_model'] != 'plumb_bob'
+                or (profile['width'], profile['height']) != (w, h)
+                or len(k) != 9 or len(d) != 5):
+            raise ValueError
+        params = [k[0], k[4], k[2], k[5], *d]
+        if (not all(math.isfinite(x) for x in params) or not 1 < k[0] < 1e5
+                or not 1 < k[4] < 1e5 or not 0 < k[2] < w or not 0 < k[5] < h
+                or any(abs(x)>100 for x in d)):
+            raise ValueError
+    except (ValueError, KeyError, TypeError, OverflowError) as exc:
+        raise ValueError('Invalid S1 camera calibration for this serial or resolution') from exc
+    return f'CALIB {w} ' + ' '.join(format(x, '.17g') for x in params)

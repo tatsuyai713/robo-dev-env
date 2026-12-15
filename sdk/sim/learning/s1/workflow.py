@@ -170,7 +170,9 @@ def project_sim(args):
         save(deployed/'deployment.json',dict(binary_sha256=digest(binary),**receipt))
         print('SIM deployed',binary)
         if args.mode == 'sim-deploy':
-            return
+            sys.path.insert(0, str(SDK/'tools'))
+            import s1_sim_units
+            return s1_sim_units.operation('deploy', args.run, binary=binary)
     if not (deployed/'deployment.json').is_file():
         raise ValueError(f'Run s1 project deploy {args.run} --sim first')
     receipt = read(deployed/'deployment.json')
@@ -265,7 +267,9 @@ def main():
     with (base/'.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         if args.mode.startswith("sim-"):
-            return project_sim(args)
+            with (ART/'.s1-sim.lock').open('a') as lock:
+                fcntl.flock(lock, fcntl.LOCK_SH)
+                return project_sim(args)
         execute(args)
 
 

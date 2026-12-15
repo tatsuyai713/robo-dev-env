@@ -23,10 +23,12 @@ int main(int argc, char** argv) try {
     rclcpp::init(argc, argv);
     struct Shutdown { ~Shutdown() { rclcpp::shutdown(); } } shutdown;
 #ifdef __ANDROID__
+    const char* ns = std::getenv("S1_NAMESPACE");
     const char* project = std::getenv("S1_PROJECT_NODE");
-    auto node = std::make_shared<rclcpp::Node>(project ? project : "s1_goal_policy", "/");
+    auto node = std::make_shared<rclcpp::Node>(project ? project : "s1_goal_policy", ns ? ns : "/");
 #else
-    auto node = std::make_shared<rclcpp::Node>("s1_goal_policy", "/sim");
+    const char* project = std::getenv("S1_PROJECT_NODE");
+    auto node = std::make_shared<rclcpp::Node>(project ? project : "s1_goal_policy", "/sim");
     auto sim_clock = robot::follow_sim_clock(node);
 #endif
     robot::PackageHealth health(robot::diagnostics(node), 200);

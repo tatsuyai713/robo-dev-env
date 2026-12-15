@@ -8,7 +8,6 @@ fi
 app="/workspace/artifacts/s1-sim/$1/deployed/run"
 [[ -x $app ]] || { echo "Run s1 sim $1 first" >&2; exit 2; }
 source /opt/ros/jazzy/setup.bash
-export ROS_DOMAIN_ID=92
 S1_ROS_PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 export S1_ROS_PORT
 source /sdk/robot/s1/ros2/zenoh.bash

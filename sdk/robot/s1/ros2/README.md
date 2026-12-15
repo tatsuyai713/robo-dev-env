@@ -44,89 +44,38 @@ s1 lichtblick test
 
 RViz 2 で材質を比べたいときだけ、現在の SIM を終了してから `s1 ros2 sim rviz:=true mesh_materials:=false` を実行します。この設定では、Xacro の材質指定をそのまま使います。
 
-## ROS 2 と Zenoh の接続
+### ROS 2 で機体のノードを確認する
 
-`s1 ros2` は rmw_zenoh_cpp を選択します。sim と real を単独で実行した場合、ROS 2 用ルーターの既定の接続先は `127.0.0.1:7448` です。Launcher が起動する実機用ルーターは既定で 7458 番を使います。既存のルーターを共有するときは router:=false を付けます。複数の系統を同時に起動するときは、系統ごとに ROS_DOMAIN_ID と S1_ROS_PORT を分けてください。SIM に対して通常の ros2 コマンドを別の端末から使う場合は、その端末で次を実行します。
+S1、Microduck、SIM は ROS 2 の既定ドメイン（0）を使います。`ROS_DOMAIN_ID` の設定は不要です。 S1 の機体は `/s1_<シリアル番号>/`、S1 の SIM は `/sim/` で区別します。同じドメインでも、Zenoh の接続先が異なると相互に探索できません。
+
+開発デスクトップの端末で、機体の種類に応じて一覧を確認します。
 
 ```bash
-source /opt/ros/jazzy/setup.bash
-source dev-env/artifacts/s1-ros2-jazzy/install/local_setup.bash
-export ROS_DOMAIN_ID=77 S1_ROS_PORT=7448
-source sdk/robot/s1/ros2/zenoh.bash
+s1 topic list
+duck topic list
 ```
 
-実機の cmd_vel、cmd_wheels、leds/color は、ROS 2 のシリアライズ済みデータのまま、PC のローカル Zenoh ゲートウェイ（7447 番）から Wi-Fi の TLS 接続で S1 に渡します。S1 では Android 4.4 の Launcher が CDR を復号して機体 API を呼びます。ROS 2 のランタイムとルーターは PC 側で動かします。LED エフェクトと通知音は、PC 側で SDK 要求に変換します。
-
-## 機体上の C++ アプリとトピックで通信する
-
-### 標準の ROS 2 コマンドで確認する
-
-ROS 2 Jazzy の `rmw_zenoh_cpp` からも、LWRCL が ROS 2 互換の型で配信するトピックを検出・購読できます。バックエンドの選択だけでは、マルチキャスト探索が無効な設定や、異なるドメインのノードには接続できません。
-
-開発コンテナの新しい Bash で次を実行します。最初の 1 行は ROS 2 環境、Zenoh の peer モード、マルチキャスト探索、実機のドメインを設定します。設定はその端末だけで有効です。
+標準の ROS 2 CLI で確認する場合は、新しい Bash 端末で次を実行します。Microduck の場合は 1 行目の末尾を `duck` に替えます。
 
 ```bash
 source /sdk/tools/peer-ros2.bash s1
-ros2 node list --no-daemon --spin-time 2
-ros2 topic list -t --no-daemon --spin-time 2
-ros2 topic echo /diagnostics --once
+ros2 node list --no-daemon
+ros2 topic list --no-daemon -t
 ```
 
-Microduck では 1 行目を `source /sdk/tools/peer-ros2.bash duck` に変更します。S1 はドメイン 78、Microduck は 0 を使います。`--no-daemon` は別の通信設定で起動済みの ROS 2 デーモンを使わずに探索します。SIM には別の端末を使ってください。
-
-Wi-Fi のマルチキャストが WSL や Docker の境界を越えない場合、S1 の起動時に表示された Wi-Fi 側のアドレスを `export ROBOT_ZENOH_PEER=192.168.1.23:17678` のように設定し、再度 source します。自動探索に戻すには `unset ROBOT_ZENOH_PEER` を実行して再度 source します。機体の選択操作は通信を分離しないため、同じネットワーク・ドメインの他機体も探索対象になります。
-
-#### peer-ros2.bash が変更する設定
-
-`source` は現在の Bash に設定を読み込みます。機体への書き込みやルーターの起動は行いません。設定はその端末と、そこから起動するプロセスに引き継がれます。通常の SIM 用設定に戻すには新しい端末を開きます。
-
-S1 を ROS 2 Jazzy で自動探索する場合、スクリプトを使わず次のコマンドを実行しても同じ接続設定になります。Microduck ではドメイン番号を 0 に変更します。
-
-```bash
-source /opt/ros/jazzy/setup.bash
-export ROS_DOMAIN_ID=78
-export RMW_IMPLEMENTATION=rmw_zenoh_cpp
-export ZENOH_ROUTER_CHECK_ATTEMPTS=-1
-unset ZENOH_ROUTER ZENOH_SESSION_CONFIG_URI
-export ZENOH_CONFIG_OVERRIDE='mode="peer";scouting/multicast/enabled=true;scouting/multicast/interface="auto";listen/endpoints=["tcp/0.0.0.0:0"];connect/endpoints=[]'
-```
-
-| 設定 | 動作 |
-|---|---|
-| ROS 2 の setup.bash | ROS 2 のコマンドとライブラリを読み込みます。スクリプトは ROS_DISTRO が設定済みならそのディストリビューションを使い、未設定なら jazzy を使います。 |
-| ROS_DOMAIN_ID | S1 は 78、Microduck は 0。機体のノードと同じ ROS 2 ドメインを使います。 |
-| RMW_IMPLEMENTATION | ROS 2 の通信に rmw_zenoh_cpp を選びます。 |
-| ZENOH_ROUTER_CHECK_ATTEMPTS | −1 にして ROS 2 起動時のルーター確認を省きます。 |
-| unset | 別の端末設定から引き継いだ固定ルーターやセッション設定ファイルの指定を解除します。 |
-| mode と scouting | peer として参加し、自動選択したネットワークインターフェースでマルチキャスト探索を有効にします。 |
-| listen/endpoints | PC 側の全 IPv4 インターフェースで TCP 接続を受け付けます。末尾の 0 は OS が空きポートを選ぶ指定です。信頼できるネットワークで使ってください。 |
-| connect/endpoints | 自動探索時は接続先を固定しません。 |
-
-**接続先を直接指定する場合**　スクリプトは `ROBOT_ZENOH_PEER` にホスト名または IPv4 アドレスとポートが設定されていると、自動探索用の設定を次の内容に置き換えます。マルチキャスト探索と PC 側の待ち受けを無効にし、PC から指定先へ TCP で接続します。次のアドレスは例です。
-
-```bash
-export ZENOH_CONFIG_OVERRIDE='mode="peer";scouting/multicast/enabled=false;listen/endpoints=[];connect/endpoints=["tcp/192.168.1.23:17678"]'
-```
-
-**設定を確認するには**　次のコマンドで現在の値を表示できます。
-
-```bash
-printenv ROS_DOMAIN_ID RMW_IMPLEMENTATION ZENOH_ROUTER_CHECK_ATTEMPTS ZENOH_CONFIG_OVERRIDE
-```
+`peer-ros2.bash` は `rmw_zenoh_cpp` を選び、S1 はペアリング情報から接続先を組み立て、Microduck はマルチキャストで探索します。ドメインは変更しません。以前の端末で値が設定されている場合は `unset ROS_DOMAIN_ID` を実行します。コンテナ起動時の環境に旧設定がある場合は、更新後の Compose 設定でコンテナを再作成してください。
 
 ## SIM で走行する
 
 一つ目の端末で次を実行すると、Lichtblick と MCAP 記録が同時に起動します。画面や記録が要らなければ、代わりに `s1 ros2 sim` を使います。
 
 ```bash
-export ROS_DOMAIN_ID=77 S1_ROS_PORT=7448
 s1 lichtblick sim
 ```
 
-二つ目の端末に SIM と同じドメインを設定し、前進、LED の点灯、位置表示を試します。実機と SIM を同時に使う場合は、それぞれに別の `ROS_DOMAIN_ID` を設定してください。
+二つ目の端末に SIM と同じドメインを設定し、前進、LED の点灯、位置表示を試します。実機と SIM は名前空間で区別します。
 
 ```bash
-export ROS_DOMAIN_ID=77 S1_ROS_PORT=7448
 s1 ros2 topic pub -r 20 -t 20 /sim/cmd_vel geometry_msgs/msg/Twist \
   '{linear: {x: 0.10}}'
 s1 ros2 topic pub -1 /sim/leds/color std_msgs/msg/ColorRGBA \
@@ -165,10 +114,9 @@ s1 lichtblick real --camera 120 --seconds 40
 s1 lichtblick real --camera 120 --camera-size 640x360 --seconds 40
 ```
 
-受信できているかどうかは、SIM の起動中に別の端末で次のように調べます。実機の場合は、ROS_DOMAIN_ID と S1_ROS_PORT を起動時と同じ値に変更します。
+受信できているかどうかは、SIM の起動中に別の端末で次のように調べます。
 
 ```bash
-export ROS_DOMAIN_ID=77 S1_ROS_PORT=7448
 s1 ros2 topic type /camera/image_color/ffmpeg
 s1 ros2 topic echo /camera/image_color/ffmpeg --once --field encoding
 s1 ros2 topic echo /camera/image_color --once --field width
@@ -177,22 +125,13 @@ s1 ros2 topic hz /camera/image_color
 
 型が `ffmpeg_image_transport_msgs/msg/FFMPEGPacket`、encoding の先頭が `h264`、SIM の復号画像の幅が 640 と表示されれば正常です。周波数表示は Ctrl+C で終了します。圧縮トピックだけが届いて復号画像が出ない場合は、`s1 ros2 run image_transport list_transports` で ffmpeg の購読プラグインがあることを確かめ、次のキーフレームを待ちます。実機で、指定した枚数の配信が終わった場合は、ゲートウェイと実機用 launch を再起動します。
 
-### 実機を接続せずに受信を検証する
-
-引数には、保存済みの S1 の Annex B ファイルを指定します。このテストは PC 内だけで Zenoh と ROS 2 を起動し、H.264 を 4093 バイト単位で送って、圧縮パケットと復号画像を数えます。最後のフレームは、映像の終端を示す空の Zenoh サンプルで取り出します。
-
-```bash
-s1 ros2 video-test ./live.h264
-```
-
-
 
 ## 縮小画像を使う機体上の NEON 推論
 
 この推論では、機体のカメラ処理を担当する SDK プロセスが、GPU の縮小結果を直接読みます。PC から有効にするには `--vision bright` を付けます。省略すると画像推論は実行されません。次の例は、それぞれ別のセッションで使います。最初は合成カラーバーで試せます。
 
 ```bash
-s1 wifi-gateway --ros2 --onboard-pattern 60 --vision bright --seconds 25
+s1 topic list
 s1 lichtblick real --camera 120 --vision bright --seconds 40 --no-record
 s1 lichtblick real --camera 120 --camera-size 640x360 --vision bright --seconds 40 --no-record
 ```
@@ -231,7 +170,6 @@ flowchart TD
 位置の header.stamp は圧縮パケットと復号画像に共通の PC 受信時刻で、カメラの露光時刻とは異なります。Float32 と UInt32 にはヘッダーがないので、画像と厳密に照合したいときは PointStamped を使ってください。
 
 ```bash
-export ROS_DOMAIN_ID=78 S1_ROS_PORT=7458
 s1 ros2 topic echo /vision/bright_region --once
 s1 ros2 topic echo /vision/inference_us --once
 ```
@@ -244,8 +182,6 @@ s1 ros2 topic echo /vision/inference_us --once
 python3 -B sdk/robot/s1/vision/train.py --header /tmp/s1-weights.hpp
 cmp /tmp/s1-weights.hpp sdk/robot/s1/vision/weights.hpp
 python3 -B sdk/robot/s1/vision/test_model.py
-sdk/tools/s1-vision-test "$(s1 id)"
-sdk/tools/s1-vision-test "$(s1 id)" --camera-size 640x360
 ```
 
 上の最初の 3 行は PC 内だけで実行できます。末尾の 2 行は実機のカメラを使います。
@@ -270,16 +206,14 @@ SIM は起動時に全灯を水色にします。実機では、起動時の指�
 
 ## 実機で計測する
 
-導入手順は [Wi-Fi Launcher の初回導入と復旧](../../../../dev-env/docs/MD/Technical/RoboMaster-S1/04-robomaster-s1.md) を見てください。`gateway` は、ペアリング済みの機体と Wi-Fi で通信します。`wifi-gateway` は `gateway --sensors --hz 20` に相当します。既存のゲートウェイがあれば、終了してから起動してください。
 
 
 ```bash
 # 端末 A。ROS 2 ブリッジを同時に起動
-s1 wifi-gateway --ros2 --seconds 60 \
+s1 topic list
   --camera 90 --mic-camera-off --mic-seconds 10
 
 # 端末 B。短い配信を逃さないようあらかじめ準備
-export ROS_DOMAIN_ID=78 S1_ROS_PORT=7458
 s1 ros2 topic echo /camera/image_color --once --field width
 s1 ros2 topic echo /camera/audio_raw --once --field header
 ```
@@ -287,7 +221,6 @@ s1 ros2 topic echo /camera/audio_raw --once --field header
 Lichtblick で表示して記録する場合は、先のゲートウェイを終了してから次を実行します。機体の撮影と録音はオプションを付けた場合だけ有効になります。ユーザーアプリや別のゲートウェイを同時に起動しないでください。
 
 ```bash
-export ROS_DOMAIN_ID=78 S1_ROS_PORT=7458
 s1 lichtblick real --seconds 60 --camera 90 --mic-seconds 10
 ```
 
@@ -313,7 +246,6 @@ s1 lichtblick real --seconds 60 --camera 90 --mic-seconds 10
 
 ```bash
 # 起動中の実機用 Launcher の既定値。SIM では起動時と同じ値を指定する
-export ROS_DOMAIN_ID=78 S1_ROS_PORT=7458
 s1 ros2 topic echo /sdk/watchdog --once
 s1 ros2 topic echo /diagnostics --once
 s1 ros2 topic echo /sdk/wheel_speeds --once

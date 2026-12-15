@@ -55,13 +55,13 @@ PC の VS Code から Dev Containers で desktop に接続し、統合ターミ�
 
 | s1 に続ける引数 | 処理と出力 |
 |---|---|
-| `train RUN` | MuJoCo で速度モデルを学習し、`s1-shuttle/RUN/shuttle.json` に保存します。同じ名前の有効な結果があれば再利用します。 |
+| `train RUN` | MuJoCo で速度モデルを学習し、`s1-training/RUN/model.json` に保存します。同じ名前の有効な結果があれば再利用します。 |
 | `sim RUN [--live]` | 仮想機体を往復させます。live を付けると KDE の Lichtblick が開きます。 |
 | `bench RUN --raised --live` | **実機の四輪が回ります。** 四輪を浮かせて機体を固定し、周囲を空けてから実行します。映像とセンサー値は Wi-Fi で受け取ります。中断は Ctrl+C です。車輪が止まったことは目で見て確かめます。 |
 
-記録先は `s1-shuttle/RUN/` で、試験ごとのフォルダに report.json と recording が残ります。実機の往復試験で求めるのは、四輪の角度変化から計算した前後方向の仮想距離です。床の上を実際に動いた量は測れません。
+記録先は `s1-training/RUN/` で、試験ごとのフォルダに report.json と recording が残ります。実機の往復試験で求めるのは、四輪の角度変化から計算した前後方向の仮想距離です。床の上を実際に動いた量は測れません。
 
-[起動スクリプト](../../../../../sdk/tools/s1-shuttle) は ROS 2 環境を読み込んでから、Python の実験プログラムを起動します。sim と bench では、専用の Zenoh ルーター、Foxglove ブリッジ、ROS 2 ドライバー、MCAP レコーダーも一緒に立ち上げます。bench ではさらに Wi-Fi ゲートウェイを起動し、ドライバーから機体へ速度を送ります。同じ機体に対して、別のゲートウェイを同時に起動しないでください。
+[起動スクリプト](../../../../../sdk/tools/s1-policy) は ROS 2 環境を読み込んでから、Python の実験プログラムを起動します。sim と bench では、専用の Zenoh ルーター、Foxglove ブリッジ、ROS 2 ドライバー、MCAP レコーダーも一緒に立ち上げます。bench ではさらに Wi-Fi ゲートウェイを起動し、ドライバーから機体へ速度を送ります。同じ機体に対して、別のゲートウェイを同時に起動しないでください。
 
 ### 映像、ROS 2、診断
 
@@ -70,18 +70,16 @@ PC の VS Code から Dev Containers で desktop に接続し、統合ターミ�
 | `lichtblick prepare`、`lichtblick view` | prepare は表示用の URDF とメッセージを s1-lichtblick に準備し、view は表示画面を開きます。 |
 | `lichtblick real [ID] --seconds N` | 実機の映像とセンサーを N 秒間観測します。車輪への走行指令は送りません。記録先は s1-real-日時-番号です。 |
 | `lichtblick sim`、`lichtblick record`、`lichtblick test` | 順に、SIM の表示、記録のみ、接続試験です。sim と real では、`--no-record` で記録を、`--no-view` で画面の起動を省けます。 |
-| `ros2 build`、`ros2 sim`、`ros2 real` | build は colcon でビルドし、sim と real は ROS 2 ドライバーを起動します。ビルド先は KDE では s1-ros2-container-jazzy、ホストでは s1-ros2-jazzy です。 |
+| `ros2 build`、`ros2 sim` | build は colcon でビルドし、sim はシミュレーション用の ROS 2 ドライバーを起動します。ビルド先は KDE では s1-ros2-container-jazzy、ホストでは s1-ros2-jazzy です。 |
 | `ros2 router`、`ros2 topic list`、`ros2 ros2 ARGS` | 順に、Zenoh ルーターの起動、トピック一覧の表示、ROS 2 CLI の呼び出しです。ドメインとポートは観測対象と同じ値を指定します。 |
-| `ros2 samples`、`ros2 check-samples`、`ros2 smoke`、`ros2 video-test` | 順に、サンプルの生成、その検査、起動試験、映像再生試験です。サンプルの生成は、書き込みのできるホスト側で実行します。 |
-| `wifi-gateway [ID] --ros2 --seconds N` | TLS と Zenoh の中継と ROS 2 を起動します。`--camera live` を付けると映像を連続で取得します。 |
-| `gateway [ID] --sensors`、`client sensors` | gateway でセンサー中継を起動し、別の端末から client で購読します。client の led と tone を実行すると、実機が光り、音が鳴ります。 |
+| `ros2 samples`、`ros2 check-samples`、`ros2 smoke` | 順に、サンプルの生成、その検査、起動試験です。サンプルの生成は、書き込みのできるホスト側で実行します。 |
 | `speaker [ID] play FILE`、`speaker [ID] stop` | 機体で FILE を再生し、stop で止めます。音量は `speaker [ID] volume N` で 0～80 を指定します。 |
 | `policy train RUN --engine mujoco`、`policy sil RUN` | ホストで目標追従モデルを学習し、検証します。結果は s1-training/RUN に保存されます。deploy は機体への転送、real は機体での推論です。 |
 
 ### 保守と USB ADB 経路
 
-- ホストで `pause CARD` または `restore CARD` を実行すると、FAT32 microSD の直下に S1SAFE.TXT を作ります。CARD にはカードのマウント先を指定します。このファイルがあると、setup を適用済みの機体は次回の起動時に SDK を起動しません。`restore-check CARD` はこの印があるかどうかを調べ、`resume CARD` は印を削除します。
-- USB で機体を保守するときは、`restore-check --usb [SERIAL]` で状態を調べます。`pause`、`resume`、`restore` にも同じ USB 指定があり、こちらは機体側の状態を変更します。手順は [復旧手順](04-robomaster-s1.md) を見てください。
+- FAT32 microSD の直下に空の `S1SAFE.TXT` を置くと、次回起動時に SDK の自動起動を抑止できます。機体内のファイルは復元しません。
+- 純正状態に戻す場合は対象の機体だけを USB で接続し、`s1 restore` を実行します。手順は [復旧手順](04-robomaster-s1.md) を見てください。
 
 以下の手順では、まず PC 上のシミュレーター（SIM）で動かしてみます。1～3 は実機がなくても最後まで進められます。実機を初めて接続するのは 4 です。
 
@@ -174,13 +172,11 @@ USB を外すのはここです。`setup` が完了し、`wifi-status` に `TLS 
 s1 ros2 build
 s1 ros2 test
 s1 ros2 smoke
-export ROS_DOMAIN_ID=77 S1_ROS_PORT=7448
 s1 ros2 sim rviz:=false
 ```
 
 ```bash
 # 端末 B
-export ROS_DOMAIN_ID=77 S1_ROS_PORT=7448
 s1 ros2 topic list -t
 s1 ros2 topic info /odom --verbose
 s1 ros2 topic echo /odom --once
@@ -214,10 +210,16 @@ s1 list --usb
 s1 select シリアル番号
 s1 id
 s1 project deploy myapp
-s1 project run myapp
+s1 project status myapp
 ```
 
 起動後に USB を外してもプロジェクトは動作します。別名で作成したアプリを並行して起動できます。停止時は同じ機体を USB で接続して `s1 project stop myapp` を実行します。[通信の仕組みと更新手順](04-robomaster-s1.md) も確認してください。
+
+### 機体内と SIM の起動管理
+
+初回 deploy で起動と自動起動を有効にします。各プロジェクトの unit.json に登録状態を保存し、実行中は PID、開始時刻と実行ファイルを照合します。起動時に有効なものを順に起動します。Android の systemd デーモンは不要です。[操作と更新手順](../../User/RoboMaster-S1/02-project.md) を参照してください。
+
+機体内の `s1_telemetry` は Launcher からパイプで受信した JSON を `sdk/raw` に配信します。PC と機体内アプリは Zenoh peer として TCP 17677 に直接接続します。S1、Microduck、SIM は ROS 2 の既定ドメイン（0）を使います。`ROS_DOMAIN_ID` の設定は不要です。
 
 ## 7　学習プロジェクトから推論アプリを生成し、SIM に配置する
 

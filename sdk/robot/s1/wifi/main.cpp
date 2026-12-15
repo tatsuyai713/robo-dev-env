@@ -2,6 +2,7 @@
 #include <s1/agent_session.hpp>
 #include "capture.hpp"
 #include "hardware.hpp"
+#include "onboard.hpp"
 #include "service_guard.hpp"
 #include <mbedtls/ssl.h>
 #include <mbedtls/net_sockets.h>
@@ -45,7 +46,7 @@ struct Channel {
     bool command(std::string& value) {
         value.clear();
         char c;
-        while((value.size()<=160 || (value.size()<=1950 && value.rfind("SPK_DATA ",0)==0)) && read(&c,1)) {
+        while((value.size()<=160 || (value.size()<=256 && value.rfind("CALIB ",0)==0) || (value.size()<=1950 && value.rfind("SPK_DATA ",0)==0)) && read(&c,1)) {
             if(c=='\n') return true;
             if(c<' ' || c>'~') return false;
             value+=c;
@@ -59,6 +60,14 @@ void session(Channel& c,int camera,int mic) {
     if(!c.command(cmd)) return;
     if(cmd=="CPU_STATUS") { c.send(cpu_profile+"\n"); return; }
     if(cmd=="STATUS") { c.send("S1-WIFI-1 29051\n"); return; }
+    if(cmd=="BENCH_KEEP") {
+        do {
+            s1::onboard::bench_until.store(s1::onboard::milliseconds()+400);
+            if(!c.send("OK\n")) break;
+        } while(c.command(cmd) && cmd=="BENCH_KEEP");
+        s1::onboard::bench_until.store(0);
+        return;
+    }
     const bool bench=cmd=="BENCH";
     if(!bench && cmd!="SDK") { c.send("REJECTED\n"); return; }
     int pair[2];
@@ -92,7 +101,8 @@ void session(Channel& c,int camera,int mic) {
         const bool live=cmd=="CAMERA_LIVE" || cmd=="CAMERA_SMALL_LIVE";
         if(bench && (camera_request || cmd.rfind("MIC ",0)==0 || cmd.rfind("SPK_",0)==0)) break;
         // The session lasts at most one hour, the camera produces 15 fps.
-        if(live) line=video.begin(cmd=="CAMERA_LIVE"?"CAMERA 60000":"CAMERA_SMALL 60000",60000);
+        if(cmd.rfind("CALIB ",0)==0) line=video.configure(cmd.substr(6));
+        else if(live) line=video.begin(cmd=="CAMERA_LIVE"?"CAMERA 60000":"CAMERA_SMALL 60000",60000);
         else if(camera_request) line=video.begin(cmd,300);
         else if(cmd=="VIDEO") line=video.next();
         else if(cmd=="VIDEO_SCALING") line=video.scaling();
@@ -130,8 +140,10 @@ int main() {
     int camera=capture::start(true);
     int mic=capture::start(false,camera);
     if(camera<0 || mic<0 || !s1::hardware::start(camera,mic)) return 5;
+    if(chdir("/data/s1-launcher/work")) return 1;
+    auto manager=s1::onboard::prepare();
     unsigned char key[32];
-    if(chdir("/data/s1-launcher/work") || !std::ifstream("../key",std::ios::binary).read((char*)key,32)) return 1;
+    if(!std::ifstream("../key",std::ios::binary).read((char*)key,32)) return 1;
     // Compile-time opt-in only. No remote command can grant a group.
     const gid_t groups[]={3003, // AID_INET
 #ifdef S1_APP_GRAPHICS
@@ -181,6 +193,7 @@ int main() {
         if(guard>=0) {
             if(!s1::guard::activate(guard)) { close(listener); return 8; }
             guard=-1;
+            s1::onboard::boot(manager);
         }
         while(wifi_address().s_addr==addr.sin_addr.s_addr) {
             if(!ready(listener,POLLIN,Clock::now()+3s)) continue;
