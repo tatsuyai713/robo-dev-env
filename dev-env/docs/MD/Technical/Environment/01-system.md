@@ -1,6 +1,6 @@
-# 01　開発システム構成
+# 01　開発環境のシステム構成
 
-機体の外でビルド・可視化・記録を行い、実機には対象 CPU 用のアプリを配布します。まず下表で通信境界を確認し、機種別の図でプロセスを追ってください。
+ビルド、可視化、記録は機体の外で行い、実機には対象 CPU 用のアプリを配布します。PC、SDK、純正ソフトウェアの通信経路は、機種別の構成図に示します。
 
 | 機種 | PC から機体へ | 機体内の SDK と純正側の接点 |
 |---|---|---|
@@ -9,7 +9,7 @@
 
 ## PC 上の開発環境
 
-Microduck のシミュレーション・学習と、RoboMaster S1 の Android アプリ開発に対応します。両機種で ROS 2・Zenoh・MCAP の観測基盤を共有します。ホストで使うのは Docker Engine / Compose、操作用のシェルとブラウザです。GPU ワークロードのホストには対応ドライバーと NVIDIA Container Toolkit が必要です。ROS 2、Python、クロスコンパイラは各コンテナに入ります。
+この開発環境は、Microduck のシミュレーションと学習、RoboMaster S1 の Android アプリ開発に対応しています。観測の基盤になる ROS 2、Zenoh、MCAP は両機種で共有します。ホストで使うのは Docker Engine と Compose、それに操作用のシェルとブラウザで、ROS 2、Python、クロスコンパイラは各コンテナの中に入っています。ただし、GPU を使う処理を動かすホストには、対応するドライバーと NVIDIA Container Toolkit が必要です。
 
 ```mermaid
 flowchart LR
@@ -105,7 +105,7 @@ flowchart LR
 |---|---|
 | `setup-tools` | Git 依存を `config/sources.lock` のコミットで取得。Microduck の公式モデル、BAM を使う推論コード、公式 ONNX チェックポイントを `vendor/` に配置。公開 MCAP を取得元の SHA-256 付きで取得 |
 | `dev` / `desktop` | 倒立振子の C++ lockstep SIL、Microduck の MuJoCo ビューアと 50 Hz の公式ポリシー実行、ROS 2 の試験指令、MCAP 記録・再生 |
-| `desktop` | KDE / Selkies ベースからユーザーイメージを構築。ベースは GHCR または同梱ソースから取得。開発端末や RViz を備え、GUI コンテナからシミュレータを起動可能 |
+| `desktop` | KDE / Selkies ベースからユーザーイメージを構築。ベースは GHCR または同梱ソースから取得。開発用ターミナルや RViz を備え、GUI コンテナからシミュレーターを起動可能 |
 | `router` / `lwrcl` | ROS 2 Jazzy の `rmw_zenoh_cpp`、lwrcl の C++ 診断と Microduck 関節状態の検査。Microduck の MuJoCo 系と Isaac 系を別トピックで扱う |
 | `foxglove` / `lichtblick` / `mcap-navigator` | WebSocket によるライブ観測、tatsuyai713 の MCAP Navigator、Lichtblick の 3D・プロット表示、公開 MCAP の閲覧 |
 | `lwrcl-sdk` / `lwrcl-arm64` | [Yocto クロスビルドと ARM64 実行](../Microduck/11-lwrcl-yocto.md) |
@@ -115,10 +115,10 @@ flowchart LR
 | `isaac` | Isaac Sim 5.1 / Isaac Lab 2.3.1、公式 MJCF の USD 変換、Microduck の PhysX シーン、直立 PPO、TensorBoard の学習出力 |
 | `dev` の Isaac リレー | Isaac の時系列を ROS 2 に中継し、lwrcl と Lichtblick から観測できるようにする。同じ時系列を MCAP として保存 |
 | `s1-adb` | USB または TCP 経由の ADB 接続、ABI 判定、転送・照合・実行 |
-| `s1-observer` | 旧構成の S1 の UDP テレメトリを ROS 2 に変換し MCAP に保存 |
+| `s1-observer` | S1 アプリが送る UDP テレメトリを ROS 2 に変換し MCAP に保存 |
 | `android` | lwrcl 診断ノードの Android ARM64 ELF |
-| 共有ディレクトリ | `sdk/robot/` は C++ 制御と ROS 観測、`sdk/sim/` はシミュレータと学習。 `dev-env/` は Compose・コンテナ・設定・操作スクリプト、`vendor/` は外部ソース、`artifacts/` は出力 |
+| 共有ディレクトリ | `sdk/robot/` は C++ 制御と ROS 観測、`sdk/sim/` はシミュレーターと学習。 `dev-env/` は Compose・コンテナ・設定・操作スクリプト、`vendor/` は外部ソース、`artifacts/` は出力 |
 
-LeRobot は取得可能な外部ソースとして登録しています。GPU 用構成の検証状況は [Microduck 手順](../Microduck/10-microduck.md) を参照してください。
+LeRobot は、取得できる外部ソースとして登録してあります。GPU 用の構成をどこまで検証したかは、[Microduck 手順](../Microduck/10-microduck.md) を見てください。
 
-実機の OS、センサー、歩行推論、サーボ制御については [Microduck 純正実機の内部構成](../Microduck/02-microduck-internals.md) を参照してください。
+実機の OS、センサー、歩行推論、サーボ制御については、[Microduck 純正実機の内部構成](../Microduck/02-microduck-internals.md) で説明しています。

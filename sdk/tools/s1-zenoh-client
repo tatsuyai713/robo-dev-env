@@ -62,11 +62,11 @@ def arguments():
     for name in ("ping", "reset", "stop"):
         commands.add_parser(name)
     commands.add_parser("rate").add_argument("hz", type=int, choices=range(1, 51))
-    drive = commands.add_parser("drive", help="bounded chassis velocity followed by stop")
+    drive = commands.add_parser("drive", help="bounded chassis velocity followed by stop; each wheel stays within 4 rad/s")
     drive.add_argument("vx", type=float, help="forward m/s, absolute limit 0.15")
     drive.add_argument("vy", type=float, help="lateral m/s, absolute limit 0.15")
     drive.add_argument("wz", type=float, help="yaw rad/s, absolute limit 0.4")
-    wheels = commands.add_parser("wheels", help="wheel velocities in rad/s, absolute limit 8")
+    wheels = commands.add_parser("wheels", help="wheel velocities in rad/s, absolute limit 4")
     for wheel in ("FL", "FR", "RL", "RR"):
         wheels.add_argument(wheel.lower(), type=float, metavar=wheel)
     for motion in (drive, wheels):
@@ -95,11 +95,14 @@ def arguments():
             parser.error("duration must be 0.1 to 5 seconds")
     if args.op == "wheels":
         args.rad_s = [args.fl, args.fr, args.rl, args.rr]
-        if not all(abs(speed) <= 8 for speed in args.rad_s):
-            parser.error("each wheel speed must be in [-8, 8] rad/s")
+        if not all(abs(speed) <= 4 for speed in args.rad_s):
+            parser.error("each wheel speed must be in [-4, 4] rad/s")
     if args.op == "drive":
         if not (abs(args.vx) <= .15 and abs(args.vy) <= .15 and abs(args.wz) <= .4):
             parser.error("chassis limits exceeded (0.15 m/s, 0.15 m/s, 0.4 rad/s)")
+        # Same wheel geometry as the robot: radius 0.05 m, half length plus half width 0.2 m.
+        if (abs(args.vx) + abs(args.vy) + .2 * abs(args.wz)) / .05 > 4:
+            parser.error("combined velocity exceeds 4 rad/s at a wheel")
     return args
 
 

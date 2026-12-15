@@ -2,7 +2,7 @@
 set -euo pipefail
 if [[ -d ${1:-} ]]; then exec "$(dirname "$0")/tools/build-project" "$@"; fi
 usage() {
-  echo "Usage: $0 PROJECT_DIR [--target sil|stock|yocto|android|s1|s1-host] [--abi ABI] [--backend zenoh|cyclonedds|fastdds|native]"
+  echo "Usage: $0 PROJECT_DIR [--target sil|stock|yocto|android|s1|s1-host|s1-legacy|s1-lwrcl] [--abi ABI] [--backend zenoh|cyclonedds|fastdds|native]"
   echo "       $0 SOURCE.cpp [--name NAME]"
   echo "       $0 {app|pendulum|microduck} SOURCE.cpp [WEIGHTS.onnx] [--name NAME]"
   echo "       $0 yocto SOURCE.cpp [--arch x86_64|arm64] [--name NAME]"

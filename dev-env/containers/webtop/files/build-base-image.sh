@@ -9,7 +9,8 @@ else
 fi
 DOCKERFILE_BASE="${FILES_DIR}/linuxserver-kde.base.dockerfile"
 
-IMAGE_NAME=${IMAGE_NAME:-robot-webtop}
+# Same default as push-base-image.sh and scripts/build-desktop-base.
+IMAGE_NAME=${IMAGE_NAME:-ghcr.io/tatsuyai713/webtop-kde}
 VERSION=${VERSION:-1.2.0}
 UBUNTU_VERSION=${UBUNTU_VERSION:-24.04}
 ARCH_OVERRIDE=${ARCH_OVERRIDE:-}
@@ -18,7 +19,7 @@ NO_CACHE_FLAG=""
 
 usage() {
   cat <<EOF
-Usage: $0 [-a arch] [-i image] [-v version] [-u ubuntu_version] [--no-cache]
+Usage: $0 [-a arch] [-i image] [-v version] [-u ubuntu_version] [-p platform] [-n|--no-cache]
   -a, --arch     Target arch (amd64 or arm64). Default: host arch
   -i, --image    Image name (default: ${IMAGE_NAME})
   -v, --version  Version tag (default: ${VERSION})
@@ -169,6 +170,8 @@ else
   echo "Native architecture build detected (host: ${HOST_NATIVE_ARCH}, target: ${TARGET_ARCH})"
 fi
 
+# Keep the status. With "set -e" and pipefail a failed pipeline would exit before the report below.
+BUILD_STATUS=0
 docker buildx build \
   --platform "${PLATFORM}" \
   ${NO_CACHE_FLAG} \
@@ -186,12 +189,11 @@ docker buildx build \
   --progress=plain \
   --load \
   -t ${IMAGE_NAME}-base-${TARGET_ARCH}-u${UBUNTU_VERSION}:${VERSION} \
-  "${FILES_DIR}" 2>&1 | tee "${LOG_FILE}"
+  "${FILES_DIR}" 2>&1 | tee "${LOG_FILE}" || BUILD_STATUS=$?
 
-BUILD_STATUS=${PIPESTATUS[0]}
 if [ $BUILD_STATUS -eq 0 ]; then
   echo "Build successful."
 else
-  echo "Build failed. See ${LOG_FILE}"
+  echo "Build failed. See ${LOG_FILE}" >&2
   exit 1
 fi

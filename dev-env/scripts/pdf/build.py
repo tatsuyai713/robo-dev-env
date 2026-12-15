@@ -61,7 +61,7 @@ def make(p,browser):
    s=s.replace('<table>\n<thead>\n<tr>\n<th>観測ブロック','</section><section><h2>観測ベクトルの配置</h2><table>\n<thead>\n<tr>\n<th>観測ブロック')
    s=s.replace('</section><section><h2>B5.', '<h2>B5.')
   elif p==docs/"User/README.md":pass
-  elif p==docs/"Technical/README.md":s=re.sub(r"(?=<h2>(RoboMaster-S1|開発環境))","</section><section>",s)
+  elif p==docs/"Technical/README.md":s=re.sub(r"(?=<h2>(RoboMaster S1|開発環境))","</section><section>",s)
   elif p!=docs/'README.md':s=re.sub('(?=<h2>0[2-9])','</section><section>',s)
   s='<section>'+s+'</section>'
  accent='#087869' if g=='Microduck' else '#265fa2' if g=='Environment' else '#a94822'

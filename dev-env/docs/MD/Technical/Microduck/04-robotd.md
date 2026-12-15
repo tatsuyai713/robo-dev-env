@@ -1,21 +1,21 @@
-# 04　Microduck の robotd の仕組みと使い方
+# 04　robotd の起動と観測
 
 [Microduck の制御方式を選ぶ　robotd による計測 ／ LWRCL による独自制御](05-microduck-control-workflows.md)
 
-**[図解と通信仕様を読む](03-robotd-internals.md)　｜　[PDF](../../../PDF/Technical/Microduck/03-robotd-internals.pdf)**
+[図解と通信仕様を読む](03-robotd-internals.md)　｜　[PDF](../../../PDF/Technical/Microduck/03-robotd-internals.pdf)
 
 robotd は、機体の Linux 上でサーボと胴体 IMU を読み、歩行モデルで関節の目標角を計算する常駐プロセスです。純正機では robotd が UART を管理します。自作アプリは `/run/robotd.sock` に接続し、`robot.subscribe` で状態を受け取ります。
 
 ![機体内の接続先と物理デバイス](figures/robotd-overview.svg)
 
-たとえば左膝の角度を読む場合、robotd が ID 23 のサーボから現在位置を読み、ラジアンに換算して `robot.state` の `params.joints[3]` に入れます。C++ からは [Client::state()](../../../../../sdk/robot/microduck/client.hpp) の戻り値の `joints[3]` を読みます。[バスのデータ配置と全関節の対応](03-robotd-internals.md#03サーボと胴体-imu-を同じバスで読む)も参照してください。
+たとえば左膝の角度を読む場合、robotd が ID 23 のサーボから現在位置を読み、ラジアンに換算して `robot.state` の `params.joints[3]` に入れます。C++ からは [Client::state()](../../../../../sdk/robot/microduck/client.hpp) の戻り値の `joints[3]` を読みます。[バスのデータ配置と全関節の対応](03-robotd-internals.md#03サーボと胴体-imu-を同じバスで読む)も見てください。
 
 ## Zenoh に接続するのはどのプロセスか
 
 ![二つの通信経路と指令の向き](figures/robotd-zenoh.svg)
 
-- **観測と MCAP 記録**　Python ブリッジが robotd を購読し、ROS 2 の `rmw_zenoh_cpp` を通じて配信します。実機の `robotd-live` から動作指令は送りません。
-- **自作アプリでの制御**　[Zenoh 版 duck_node](../../../../../samples/microduck-app/src/transport.cpp) が lwrcl で `/microduck/sdk/cmd_vel` を購読します。出力を有効にした場合に限り、制御関数を通した速度を `robot.move` で渡します。純正向け stock 版はこの購読を行いません。
+- 観測と MCAP 記録では、Python ブリッジが robotd を購読し、ROS 2 の `rmw_zenoh_cpp` を通じて配信します。実機の `robotd-live` から動作指令は送りません。
+- 自作アプリで制御する場合は、[Zenoh 版 duck_node](../../../../../samples/microduck-app/src/transport.cpp) が lwrcl で `/microduck/sdk/cmd_vel` を購読します。出力を有効にした場合に限り、制御関数を通した速度を `robot.move` で渡します。純正向けの stock 版は、この購読をしません。
 
 ## SIL と実機観測の構成
 
@@ -37,7 +37,7 @@ flowchart LR
 
 ## セットアップと起動
 
-リポジトリのトップから実行する。既に更新済みのイメージがある場合は `gui` から開始する。`setup` は KDE のパスワード設定、ローカル CA の登録、依存ソースとモデルの取得、イメージの作成を行う。
+次のコマンドは、リポジトリ直下から実行します。更新済みのイメージが既にある場合は、`gui` から始めて構いません。`setup` は、KDE のパスワード設定、ローカル CA の登録、依存ソースとモデルの取得、イメージの作成をまとめて行います。
 
 ```bash
 cd dev-env
@@ -45,22 +45,22 @@ cd dev-env
 ./scripts/run-dev gui
 ```
 
-[KDE](https://127.0.0.1:6443/) の **Microduck robotd SIL** か Robot Control Center の同名ボタンから **Stand** または **Walk forward** を選ぶ。Chrome で Lichtblick が開き、モデル、関節角、胴体角速度、姿勢の四元数のベクトル部、機体位置が表示される。録画は自動で始まる。終了は起動した端末で Ctrl+C、または Control Center の Stop。終了後に [MCAP Navigator](https://127.0.0.1:8081/) の **recordings** でファイルを選ぶ。
+[KDE](https://127.0.0.1:6443/) の **Microduck robotd SIL** か、Robot Control Center の同じ名前のボタンから、**Stand** または **Walk forward** を選びます。Chrome で Lichtblick が開き、モデル、関節角、胴体角速度、姿勢の四元数のベクトル部、機体位置が表示されます。録画は自動で始まります。終了するときは、起動した端末で Ctrl+C を押すか、Control Center の Stop を使います。終了したら、[MCAP Navigator](https://127.0.0.1:8081/) の **recordings** でファイルを選びます。
 
-ホストの `dev-env/` からも実行できる。デスクトップが起動中ならビューアーを開いて IMU の購読を最大 25 秒待つ。デスクトップがない場合もシミュレーションと収録は動作する。
+ホストの `dev-env/` からも実行できます。デスクトップが起動していれば、ビューアーを開いて IMU の購読を最大 25 秒待ちます。デスクトップがない場合も、シミュレーションと収録は動きます。
 
 ```bash
 ./scripts/run-dev robotd --vx 0.2 --steps 800
 ```
 
-- `--steps` は受信する状態通知の件数。既定値 0 は停止するまで継続する。50 Hz で 800 件は約 16 秒。
-- `--vx` は SIL 専用の前後速度指令（−0.2〜0.2 m/s、既定 0）。着座から起立する最初の 7 秒はゼロに保ち、その後 100 ms ごとに指令を再送する。転倒検出などは純正制御側が担う。
-- `./scripts/run-dev stop` は収録を終了して関連サービスを停止する。再開時は `gui` と希望の SIL を起動する。
-- 共有トピックの混在を避けるため、このワークスペースの SDK SIL、純正 SIL、実機観測は同時起動できない。他のワークスペースから配信する場合は ROS_DOMAIN_ID を分ける。
+- `--steps` は、受信する状態通知の件数です。既定値の 0 では、停止するまで続きます。50 Hz で 800 件は約 16 秒に当たります。
+- `--vx` は、SIL 専用の前後速度指令です（−0.2〜0.2 m/s、既定 0）。着座から起立する最初の 7 秒はゼロに保ち、そのあとは 100 ms ごとに指令を再送します。転倒検出などは純正制御側が担います。
+- `./scripts/run-dev stop` は、収録を終了して関連サービスを停止します。再開するときは、`gui` と希望の SIL を起動します。
+- 共有トピックが混ざるのを避けるため、このワークスペースの SDK SIL、純正 SIL、実機観測は同時に起動できません。ほかのワークスペースから配信する場合は、ROS_DOMAIN_ID を分けてください。
 
 ## 実機の読み取り
 
-機体上で `robotd` が稼働し、SSH 接続先のユーザーが `/run/robotd.sock` に接続できることが前提。ホストで SSH の Unix ソケット転送を用意する。`user@robot-host` は実際の SSH 接続先に変更する。機体側が StreamLocal 転送に非対応の場合、この接続方式は利用できない。
+前提として、機体上で `robotd` が稼働していて、SSH 接続先のユーザーが `/run/robotd.sock` に接続できる必要があります。そのうえで、ホストで SSH の Unix ソケット転送を用意します。`user@robot-host` は実際の SSH 接続先に変えてください。機体側が StreamLocal 転送に対応していない場合、この接続方式は使えません。
 
 ```bash
 mkdir -p -m 700 "$XDG_RUNTIME_DIR/microduck"
@@ -68,17 +68,17 @@ ssh -N -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes \
   -L "$XDG_RUNTIME_DIR/microduck/robotd.sock:/run/robotd.sock" user@robot-host
 ```
 
-転送を維持したまま、ホストの別端末で `dev-env/` から実行する。
+転送を維持したまま、ホストの別の端末で `dev-env/` から次のコマンドを実行します。
 
 ```bash
 ./scripts/run-dev robotd-live "$XDG_RUNTIME_DIR/microduck/robotd.sock"
 ```
 
-実機では [購読クライアント](../../../../../sdk/robot/microduck/robotd.py) が `robot.subscribe` だけを送る。実機に対するトルク操作、速度指令、UART への直接アクセスは行わない。Unix ソケットの読み取り専用マウント自体は RPC を制限しない。信頼した接続先とコンテナだけを使用する。通信断でセッションは終了するので、転送を復旧して再実行する。
+実機では、[購読クライアント](../../../../../sdk/robot/microduck/robotd.py) が `robot.subscribe` だけを送ります。実機に対するトルク操作、速度指令、UART への直接アクセスはしません。ただし、Unix ソケットを読み取り専用でマウントしても、それだけでは RPC は制限されません。信頼できる接続先とコンテナだけを使ってください。通信が切れるとセッションは終了するので、転送を復旧してから再実行します。
 
 ## 記録と検証
 
-`artifacts/robotd-sil-*` または `artifacts/robotd-hardware-*` に MCAP と metadata.yaml が生成される。各メッセージのスタンプはホスト受信時刻を使用する。純正の単調時計 `t_ns` は生の状態 JSON に残す。
+`artifacts/robotd-sil-*` または `artifacts/robotd-hardware-*` に、MCAP と metadata.yaml が生成されます。各メッセージのスタンプには、ホストで受信した時刻を使います。純正の単調時計 `t_ns` は、生の状態 JSON に残します。
 
 | トピック | 内容 |
 |---|---|
@@ -90,16 +90,16 @@ ssh -N -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes \
 | `/microduck/clock` | ROS の受信時刻。シミュレーターの経過時間とは異なる |
 | `/microduck/sim/ground_truth` | SIL 限定。MuJoCo 本体を別途読み出した機体位置と姿勢。状態通知との間に取得時差がある |
 
-同梱の [歩行 MCAP](../../../../../samples/microduck/robotd-walk-forward.mcap) では MuJoCo の x 変位が 0.887 m、純正オドメトリが 1.016 m。位置は着座時を基準とした変位。テスト環境では 0.10、0.15 m/s の指令ではほぼ前進せず、0.20 m/s で歩行を確認した。指令速度と移動速度は一致しない。[上流のシミュレーション仕様](https://github.com/pollen-robotics/microduck/blob/0a42f5e62858fe7d13b7fad3398ff2d6ede2fafa/docs/design/simulation.md#L361-L378) でも MJCF の位置制御と学習時の BAM の差が報告されている。
+同梱の [歩行 MCAP](../../../../../samples/microduck/robotd-walk-forward.mcap) では、MuJoCo の x 変位が 0.887 m、純正オドメトリが 1.016 m です。どちらの位置も、着座時を基準とした変位です。テスト環境で確認済みの範囲では、0.10、0.15 m/s の指令ではほぼ前進せず、0.20 m/s で歩行します。指令速度と移動速度は一致しません。[上流のシミュレーション仕様](https://github.com/pollen-robotics/microduck/blob/0a42f5e62858fe7d13b7fad3398ff2d6ede2fafa/docs/design/simulation.md#L361-L378) でも、MJCF の位置制御と学習時の BAM の差が報告されています。
 
 ```bash
 ./scripts/workspace run --rm --no-deps -T dev python3 -m tools.check_robotd \
   /samples/microduck/robotd-walk-forward.mcap --steps 800 --forward
 ```
 
-自分の記録はパスを `artifacts/robotd-sil-...` に替える。検査は全周期の IMU を要求するため、欠測のある実機ログは不完全と報告される。`--forward` は SIL 用で、真値の前進量、転倒状態、前進指令を検査する。
+自分の記録を検査するときは、パスを `artifacts/robotd-sil-...` に替えます。この検査は全周期の IMU を要求するので、欠測のある実機ログは不完全と報告されます。`--forward` は SIL 用のオプションで、真値の前進量、転倒状態、前進指令を検査します。
 
 ## 実装範囲
 
-[公式ソースの版](../../../../config/sources.lock) と [ポリシーの SHA-256](../../../../config/robotd-policies.lock) を固定し、[コンテナ](../../../../containers/Robotd.Dockerfile) で `robotd` と `robotctl` をビルドする。[SIL](../../../../../sdk/sim/microduck/robotd.py) は公式の `body_server` と `robotd --sim` を起動し、[ROS 2 ブリッジ](../../../../../sdk/robot/microduck/bridge.py) と [収録処理](../../../../../sdk/tools/robotd_session.py) を共用する。[純正実機の構成](02-microduck-internals.md) のうち、OS のブート、実 UART、BLE、音声バンク、持ち上げ検出モデル、カメラ、ToF はこの SIL の検証対象外。
+[公式ソースの版](../../../../config/sources.lock) と [ポリシーの SHA-256](../../../../config/robotd-policies.lock) を固定し、[コンテナ](../../../../containers/Robotd.Dockerfile) で `robotd` と `robotctl` をビルドします。[SIL](../../../../../sdk/sim/microduck/robotd.py) は公式の `body_server` と `robotd --sim` を起動し、[ROS 2 ブリッジ](../../../../../sdk/robot/microduck/bridge.py) と [収録処理](../../../../../sdk/tools/robotd_session.py) を共用します。[純正実機の構成](02-microduck-internals.md) のうち、OS のブート、実 UART、BLE、音声バンク、持ち上げ検出モデル、カメラ、ToF は、この SIL の検証対象外です。
 

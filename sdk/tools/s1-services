@@ -16,7 +16,7 @@ from robot.s1.feedback import sensor_frame
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('serial', type=str)
-parser.add_argument('action', choices=['status', 'recover', 'restore', 'verify-boot'])
+parser.add_argument('action', choices=['status', 'recover', 'verify-boot'])
 args = parser.parse_args()
 if not re.fullmatch('[a-zA-Z0-9_-]+', args.serial):
     parser.error('USB serial required')
@@ -84,8 +84,7 @@ def restore(names):
 boot = identity()
 directory = root/'dev-env/artifacts/s1-services'
 directory.mkdir(exist_ok=True)
-path = directory / (args.serial+'-'+boot+'.json')
-lock = path.with_suffix('.lock').open('a')
+lock = (directory / (args.serial+'-'+boot+'.lock')).open('a')
 if args.action != 'status':
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -107,12 +106,6 @@ if args.action == 'verify-boot':
         sys.exit('device or services changed during verification')
     print('Verified SDK boot profile and telemetry',boot)
     sys.exit()
-if args.action == 'restore':
-    if not path.exists():
-        sys.exit('No saved changes for this boot')
-    restore(json.loads(path.read_text()))
-    verify()
-    path.unlink()
-elif args.action == 'recover':
+if args.action == 'recover':
     restore(targets)
 print(json.dumps(states()))

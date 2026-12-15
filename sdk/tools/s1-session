@@ -48,18 +48,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('serial')
     parser.add_argument('action', choices='hello video-info trial activate run rollback stock status recover'.split())
-    parser.add_argument('--app', choices=['s1_node','s1_health'], default='s1_node')
+    parser.add_argument('--app', choices=['s1_node','s1_health'], help='default s1_node')
     parser.add_argument('--frames', type=int, default=20)
     parser.add_argument('--sensors', action='store_true')
     args = parser.parse_args()
-    if args.action not in ('activate', 'trial') and '--app' in sys.argv:
+    if args.action not in ('activate', 'trial') and args.app is not None:
         parser.error('--app applies to trial and activate only')
+    args.app = args.app or 's1_node'
     require(1 <= args.frames <= 1200, 'expected 1..1200 frames')
     require(re.fullmatch('[A-Za-z0-9._:-]+', args.serial), 'invalid serial')
     folder = art / 's1-sessions' / hashlib.sha256(args.serial.encode()).hexdigest()[:16]
     folder.mkdir(parents=True, exist_ok=True)
     lock = (folder / 'lock').open('a')
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit('S1 session already in progress')
     state = folder / 'selection.json'
     pending = folder / 'pending.json'
     sel = json.loads(state.read_text()) if state.exists() else dict(active=None, previous=None)
@@ -160,4 +164,7 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as exc:
+        sys.exit(str(exc) or type(exc).__name__)

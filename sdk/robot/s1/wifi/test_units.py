@@ -49,6 +49,31 @@ class Units(unittest.TestCase):
         run(a)
         self.assertNotIn(first, inventory(reg))
 
+    def test_unpaired_device_gets_no_identity(self):
+        mask = os.umask(0o077)
+        self.addCleanup(os.umask,mask)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(provision,'ARTIFACTS',root))
+        reg = root/'s1-pair'
+        device = Fake(root/'device',False)
+        def run(action):
+            with patch.object(provision,'USB',return_value=device), patch.object(
+                    sys,'argv',['provision',action,'auto']),contextlib.redirect_stdout(io.StringIO()):
+                provision.main()
+        for action in ('pause','resume'):
+            with self.assertRaises(SystemExit):
+                run(action)
+        self.assertEqual([p.name for p in reg.iterdir() if p.is_dir()],[])
+        run('restore-check')
+        run('restore-check')
+        run('restore')
+        self.assertTrue(device.booted)
+        self.assertEqual([p.name for p in reg.iterdir() if p.is_dir()],['unpaired-local_sim'])
+        self.assertEqual(len(list((reg/'unpaired-local_sim').glob('restore-check-*/manifest.json'))),2)
+        self.assertFalse(any((reg/'unpaired-local_sim'/name).exists() for name in ('key','address','versions.json')))
+        self.assertEqual(inventory(reg),{})
+        self.assertFalse(device.path(provision.KEY).exists())
+
 
 if __name__=='__main__':
     unittest.main()

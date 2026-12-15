@@ -1,10 +1,20 @@
 #!/usr/bin/env bash
 case ${1:-} in -h|--help)
-  printf '使い方  %s %s\n%s\n' "$0" '' 'ゲートウェイと開発用 TLS 証明書を準備します。公開 CA は artifacts/robot-dev-ca.crt に保存します。'
+  printf '使い方  %s %s\n%s\n' "$0" '[--check [SECONDS]]' 'ゲートウェイと開発用 TLS 証明書を準備します。公開 CA は artifacts/robot-dev-ca.crt に保存します。稼働中のゲートウェイには証明書を読み直させます。--check は証明書を作らず、サーバー証明書が artifacts の CA で検証でき、SECONDS 秒後（既定 0）も有効かを調べます。'
   exit 0 ;;
 esac
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ ${1:-} == --check ]]; then
+  [[ $# -le 2 && ${2:-0} =~ ^[0-9]+$ ]] || { echo "Usage: $0 [--check [SECONDS]]" >&2; exit 2; }
+  # The server certificate lives in the tls volume. Read it without running setup-tls.
+  server=$(./scripts/workspace run --rm -T --no-deps --pull never --entrypoint openssl certificates x509 -in /tls/server.crt)
+  openssl verify -CAfile artifacts/robot-dev-ca.crt -no-CApath -no-CAstore <(printf '%s\n' "$server") >/dev/null
+  openssl x509 -noout -checkend "${2:-0}" <<<"$server" >/dev/null || {
+    echo "The gateway server certificate expires within ${2:-0} seconds." >&2; exit 1; }
+  exit 0
+fi
+[[ $# == 0 ]] || { echo "Usage: $0 [--check [SECONDS]]" >&2; exit 2; }
 ./scripts/workspace build gateway
 ca="$(mktemp artifacts/.robot-dev-ca.XXXXXX)"
 trap 'rm -f "$ca"' EXIT
@@ -12,3 +22,7 @@ trap 'rm -f "$ca"' EXIT
 grep -q '^-----BEGIN CERTIFICATE-----' "$ca"
 chmod 644 "$ca"
 mv "$ca" artifacts/robot-dev-ca.crt
+# nginx reads the certificate at startup. Reload a running gateway after any reissue.
+if [[ -n $(./scripts/workspace ps -q gateway) ]]; then
+  ./scripts/workspace exec -T gateway nginx -s reload
+fi

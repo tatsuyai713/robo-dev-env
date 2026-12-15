@@ -21,6 +21,8 @@ def load_auth():
     return {
         "user": data["user"],
         "salt": data["salt"],
+        # Absent in files written by the former single SHA-256 scheme.
+        "iterations": data.get("iterations"),
         "pw_hash": data["pw_hash"],
         "secret": data["secret"],
     }
@@ -30,7 +32,11 @@ AUTH = load_auth()
 
 
 def hash_pw(pw: str) -> str:
-    return hashlib.sha256((pw + AUTH["salt"]).encode()).hexdigest()
+    if AUTH["iterations"] is None:
+        return hashlib.sha256((pw + AUTH["salt"]).encode()).hexdigest()
+    return hashlib.pbkdf2_hmac(
+        "sha256", pw.encode(), AUTH["salt"].encode(), int(AUTH["iterations"])
+    ).hex()
 
 
 def sign_session(user: str) -> str:
@@ -141,7 +147,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         fields = parse_qs(body, keep_blank_values=True)
         username = fields.get("username", [""])[0]
         password = fields.get("password", [""])[0]
-        if username == AUTH["user"] and hash_pw(password) == AUTH["pw_hash"]:
+        if username == AUTH["user"] and hmac.compare_digest(hash_pw(password), AUTH["pw_hash"]):
             token = sign_session(username)
             self.send_response(302)
             self.send_header("Set-Cookie", f"{COOKIE_NAME}={token}; HttpOnly; Path=/; SameSite=Lax")

@@ -6,11 +6,25 @@ esac
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ./scripts/fetch-sources core
-tag=${LWRCL_YOCTO_TAG:-latest}
+# Built from the lwrcl revision pinned in config/sources.lock.
+tag=${LWRCL_YOCTO_TAG:-wrynose-10c7496}
 sdk=ghcr.io/tatsuyai713/lwrcl-yocto-sdk:$tag
 runtime=ghcr.io/tatsuyai713/lwrcl-yocto:$tag
-docker pull --platform linux/amd64 "$sdk"
-docker pull --platform linux/arm64 "$runtime"
+ensure_image() {
+  local platform=$1 image=$2
+  if [[ $(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image" 2>/dev/null) == "$platform" ]]; then
+    echo "ローカルの Yocto イメージを使います。$image ($platform)"
+    return
+  fi
+  echo "Yocto イメージを取得します。$image ($platform)"
+  if ! docker pull --platform "$platform" "$image"; then
+    echo "Yocto イメージを取得できませんでした。$image ($platform)" >&2
+    echo 'GHCR のタグと読み取り権限を確認してください。非公開パッケージの場合は、アクセス権のあるアカウントで docker login ghcr.io を実行してください。' >&2
+    return 1
+  fi
+}
+ensure_image linux/amd64 "$sdk"
+ensure_image linux/arm64 "$runtime"
 for pair in dev:robot-dev:jazzy microduck-app:robot-dev-microduck-app:local lwrcl:robot-dev-lwrcl:jazzy; do
   docker image inspect "${pair#*:}" >/dev/null 2>&1 || ./scripts/workspace build "${pair%%:*}"
 done

@@ -105,6 +105,7 @@ class USB:
                    'model:L1860' in r and any(v.startswith('usb:') for v in r)]
         require(len(matches)==1 and serial in ('auto',matches[0]), 'Connect exactly one authorized USB L1860')
         self.serial = matches[0]
+        require(re.fullmatch(r'[A-Za-z0-9_-]+', self.serial), 'Invalid USB serial')
         require(sum(r[:1]==[self.serial] for r in rows)==1, 'Ambiguous USB serial')
         self.adb = ['adb', '-s', self.serial]
         identity = self.shell('getprop ro.product.model; getprop ro.build.version.sdk; busybox id -u')
@@ -341,9 +342,13 @@ def main():
             require(meta[KEY][0]==stat.S_IFREG and meta[KEY][1]==0 and meta[KEY][4]==32,
                     'Invalid device pairing file')
             secret = usb.pull(KEY)
-        else:
+        elif args.action == 'setup':
             secret = secrets.token_bytes(32)
-        uid = unit_id(secret)
+        else:
+            # Only setup creates an identity. An unpaired restore keeps its USB backup by serial.
+            require(args.action not in ('pause','resume'), 'Expected an installed S1 Launcher')
+            secret = None
+        uid = unit_id(secret) if secret else 'unpaired-'+usb.serial
         pair = root/uid
         pair.mkdir(mode=0o700,exist_ok=True)
         pair.chmod(0o700)
@@ -354,7 +359,12 @@ def main():
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise SystemExit('Stop the active S1 session before provisioning or restoring.')
-            provision(usb,pair,args.action,secret)
+            try:
+                provision(usb,pair,args.action,secret)
+            finally:
+                # Launcher hashes belong to a paired identity only.
+                if secret is None:
+                    (pair/'versions.json').unlink(missing_ok=True)
         inventory(root)
         if args.action=='setup':
             print('S1 ID list:',root/'devices.txt')

@@ -1,6 +1,8 @@
 # 07　ロボット学習の公開 MCAP サンプル
 
-`/samples/public-mcap/` に、遠隔操作や手作業の記録を 4 件保存しました。取得元の SHA-256 は `config/public-mcap.tsv` に固定しています。新しいチェックアウトでサンプルを取得するには `./scripts/prepare-assets public-mcap` を実行します。ダウンロードと検証はコンテナ内で行います。時刻付きの観測・動作や映像を使った模倣学習、オフライン学習向けデータ処理の試験に使えます。学習器が要求する報酬・終了条件・動作の変換はデータセットの仕様に合わせて定義します。
+`/samples/public-mcap/` に、遠隔操作や手作業の記録を 4 件置いています。取得元の SHA-256 は `config/public-mcap.tsv` に固定してあります。新しくチェックアウトした環境でサンプルを取得するには、`./scripts/prepare-assets public-mcap` を実行してください。ダウンロードと検証は、コンテナの中で行います。
+
+これらの記録は、時刻付きの観測と動作や映像を使った模倣学習、オフライン学習向けのデータ処理を試すのに使えます。学習器が必要とする報酬、終了条件、動作の変換は、データセットの仕様に合わせて定義してください。
 
 | ファイル | 内容 | 時間 | エンコーディング | 出典 |
 |---|---|---:|---|---|
@@ -14,26 +16,26 @@
 ./scripts/run-dev start
 ```
 
-[tatsuyai713/mcap-navigator](https://github.com/tatsuyai713/mcap-navigator) を利用した [MCAP Navigator](https://127.0.0.1:8081/) を開き、左側の `samples/public-mcap` からファイルを選びます。ROS 2 で各ファイルのヘッダとトピック情報を確認するには、次を実行します。
+[tatsuyai713/mcap-navigator](https://github.com/tatsuyai713/mcap-navigator) を利用した [MCAP Navigator](https://127.0.0.1:8081/) を開き、左側の `samples/public-mcap` からファイルを選びます。ファイルを切り替えたあとは、Image パネルで映像トピックを選び直してください。たとえば TeleXperience では `/camera_low/color/image_raw/compressed` を選べます。
 
-ファイルを切り替えた後は Image パネルで映像トピックを選び直してください。例として TeleXperience では `/camera_low/color/image_raw/compressed` を選択できます。
+各ファイルのヘッダーとトピック情報を ROS 2 で調べるには、次を実行します。
 
 ```bash
 ./scripts/workspace exec dev /usr/local/bin/robot-entrypoint ros2 bag info -s mcap \
   /samples/public-mcap/telexperience/fold-tshirt.mcap
 ```
 
-TeleXperience の記録からカメラトピックだけをローカルの検証用名前空間に再生し、ROS 2 の購読側で JPEG フレームを受信できることを確認しました。
+TeleXperience の記録については、カメラトピックだけをローカルの検証用名前空間に再生し、ROS 2 の購読側で JPEG フレームを受信できるところまで確かめてあります。
 
-Protobuf / JSON の記録はナビゲーターで確認できます。ROS 2 トピックとして公開する場合は、対応するメッセージ型への変換が必要です。
+Protobuf や JSON の記録は、ナビゲーターで中身を見られます。ROS 2 のトピックとして公開する場合は、対応するメッセージ型に変換する必要があります。
 
 ## MCAP Navigator のストレージ
 
-[7cbe4b8](https://github.com/tatsuyai713/mcap-navigator/commit/7cbe4b87a360f9583eabf38c25c36399e73e439b) の Web UI と配信サーバーを使います。左ペインの色と選択状態は Lichtblick のテーマに追従します。既定はローカルの `samples` と `recordings` です。Microduck の記録は `samples → microduck` から選択すると再生を開始します。
+[7cbe4b8](https://github.com/tatsuyai713/mcap-navigator/commit/7cbe4b87a360f9583eabf38c25c36399e73e439b) の Web UI と配信サーバーを使っています。左ペインの色と選択状態は、Lichtblick のテーマに合わせて変わります。既定のストレージは、ローカルの `samples` と `recordings` です。Microduck の記録は、`samples → microduck` から選ぶと再生が始まります。
 
 ### rclone 経由の読み取り
 
-設定は任意です。ホストで `dev-env` に移動し、次のコマンドで専用の接続設定を作成します。認証情報は Git とイメージの外に保存します。
+この設定は、必要な場合だけ行えば構いません。ホストで `dev-env` に移動し、次のコマンドで専用の接続設定を作ります。認証情報は、Git にもイメージにも入らない場所に保存します。
 
 ```bash
 config_dir="${ROBOT_NAVIGATOR_CONFIG:-$HOME/.config/robot-dev-env/navigator}"
@@ -43,7 +45,7 @@ docker run --rm -it --user "$(id -u):$(id -g)" -e HOME=/tmp \
   --config /config/rclone.conf config
 ```
 
-同じディレクトリの `sources.json` に表示名と読み取り対象を指定します。次の例では rclone に `archive` を登録しています。
+続いて、同じディレクトリの `sources.json` に、表示名と読み取り対象を書きます。次の例は、rclone に `archive` を登録してある場合です。
 
 ```json
 {
@@ -51,4 +53,4 @@ docker run --rm -it --user "$(id -u):$(id -g)" -e HOME=/tmp \
 }
 ```
 
-`./scripts/workspace up -d --no-deps --no-build --pull never --force-recreate mcap-navigator` で設定を再読込し、ブラウザを更新します。左ペインの **Storage** で接続先を選択できます。設定ディレクトリは通常起動時に読み取り専用でマウントします。サービスは対話式のパスワード入力に対応していません。接続先には録画フォルダーの一覧取得と読み取りのみを許可してください。ローカルの Navigator にアクセスできるユーザーは、設定した録画も閲覧できます。
+`./scripts/workspace up -d --no-deps --no-build --pull never --force-recreate mcap-navigator` で設定を読み込み直し、ブラウザを更新すると、左ペインの **Storage** で接続先を選べるようになります。設定ディレクトリは、通常の起動では読み取り専用でマウントします。サービスは対話式のパスワード入力に対応していません。接続先に許可する操作は、録画フォルダの一覧取得と読み取りだけにしてください。なお、ローカルの Navigator にアクセスできるユーザーは、ここで設定した録画も見られます。

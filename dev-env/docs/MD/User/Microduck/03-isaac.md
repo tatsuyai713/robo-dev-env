@@ -1,20 +1,20 @@
-# 03　Microduck｜Isaac Sim で学習する
+# 03　Isaac Sim での学習（Microduck）
 
-[01 のセットアップ](01-drive.md) で Isaac のイメージを作成済みです。02 の MuJoCo で学習を終えた場合は [04](04-application.md) に進めます。
+Isaac のイメージは、[01 のセットアップ](01-drive.md) で作成済みです。02 の MuJoCo で学習を終えている場合は、この章を飛ばして [04](04-application.md) に進めます。
 
-NVIDIA GPU、対応ドライバー、NVIDIA Container Toolkit が必要です。PC の端末で `nvidia-smi` を実行し、GPU 名が表示されることを確認します。イメージを作り直す場合のみ、次を実行します。
+この章には NVIDIA GPU、対応ドライバー、NVIDIA Container Toolkit が必要です。PC の端末で `nvidia-smi` を実行し、GPU 名が表示されるかどうかを見てください。次のコマンドは、イメージを作り直す場合にだけ実行します。
 
 ```bash
 ./dev-env/scripts/isaac build
 ```
 
-[NVIDIA の使用条件](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-isaac-sim/) を確認し、同意する場合だけ以下を実行します。同意設定はコマンドごとに指定します。
+[NVIDIA の使用条件](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-isaac-sim/) を読み、同意する場合だけ以降のコマンドを実行してください。同意の設定は、コマンドを実行するたびに指定します。
 
-## 何を学習するか
+## 学習するモデル
 
-前方 16～30 cm、左右のずれが最大 3.5 cm の目標を試します。既存の歩行モデルに渡す前後・左右の速度を調整します。Microduck の USD を読み込み、関節を駆動します。
+目標は、前方 16～30 cm、左右のずれが最大 3.5 cm の範囲で試します。学習で調整するのは、既存の歩行モデルに渡す前後と左右の速度です。Isaac Sim では Microduck の USD を読み込み、関節を駆動します。
 
-## 実験名を決めて実行する
+## 学習の実行
 
 ```bash
 ACCEPT_EULA=Y ./dev-env/scripts/isaac import-microduck
@@ -25,8 +25,8 @@ cat "$dir/manifest.json"
 tail -n 3 "$dir/metrics.jsonl"
 ```
 
-**確認**　evaluation の reached と fallen を見て、転倒がなく目標に到達した条件を確認します。 `weights.hpp` と `control.hpp` ができたら 04 へ進みます。実験名は上書きできません。再試行するときは末尾の数字を変えます。 GPU のメモリが不足したら、ほかの SIM を終了して空きを確認します。
+学習が終わったら、表示された evaluation の reached と fallen を見て、転倒せずに目標へ到達した条件を確かめます。`weights.hpp` と `control.hpp` ができていれば 04 へ進めます。同じ実験名では上書きできないので、やり直すときは末尾の数字を変えてください。GPU のメモリが足りなくなった場合は、ほかの SIM を終了してから空きを調べます。
 
 ---
 
-[次へ　04　自分の C++ を書いてビルドする](04-application.md)
+[次へ　04　C++ 制御コードの編集とビルド](04-application.md)

@@ -306,9 +306,15 @@ def wifi_agent(serial, image_hash, *, bench=False):
             raise RuntimeError('app slot mismatch, deploy again' if image_hash else 'S1 session rejected')
         try:
             yield agent
-        finally:
-            if agent.request('QUIT') != 'BYE':
-                raise RuntimeError('SDK shutdown failed')
+        except BaseException:
+            # Still ask the robot to end the session, but report the original failure.
+            try:
+                agent.request('QUIT')
+            except Exception:
+                pass
+            raise
+        if agent.request('QUIT') != 'BYE':
+            raise RuntimeError('SDK shutdown failed')
 
 
 @contextmanager

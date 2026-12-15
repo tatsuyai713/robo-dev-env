@@ -56,7 +56,7 @@ RUN set -eux; \
 
 # USB device permission fix for WSL and container environments (amd64 only)
 # In WSL (usbipd) and some Docker setups, USB devices appear as root:root 0600.
-# udev rules handle cases where udevd runs (privileged mode);
+# udev rules apply only where udevd runs, which this environment does not rely on;
 # the svc-usb-perms daemon handles hot-plugged devices when udev is unavailable.
 RUN set -eux; \
   ARCH="$(dpkg --print-architecture)"; \
@@ -88,8 +88,9 @@ cat > /usr/local/bin/fix-usb-perms.sh <<'SCRIPT_EOF'
 # which reads /sys, but has no node in /dev, so libusb tools
 # (OpenOCD, flashing tools) and serial terminals cannot open it.
 # sync_nodes creates the missing nodes of /dev/bus/usb and of the USB serial
-# ports from /sys and removes the nodes of devices that are gone. It needs a
-# privileged container (docker-compose: privileged: true).
+# ports from /sys and removes the nodes of devices that are gone. mknod needs
+# device cgroup access to USB (189), ACM (166) and USB serial (188) character
+# devices. compose.yaml grants it with device_cgroup_rules, without privileged mode.
 
 # make_node <node> <major:minor>: create the character device if it is missing
 # or has another device number

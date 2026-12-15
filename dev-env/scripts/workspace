@@ -7,16 +7,23 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # Read Compose locally. The host daemon resolves bind sources via ROBOT_HOST_WORKSPACE.
 if [[ ! -e .env ]]; then
-  (set -o noclobber; cat .env.example; printf 'ROBOT_UID=%s\nROBOT_GID=%s\n' "$(id -u)" "$(id -g)") > .env
+  # noclobber must cover the redirection itself. A concurrent first run may win.
+  (set -o noclobber; { cat .env.example; printf 'ROBOT_UID=%s\nROBOT_GID=%s\n' "$(id -u)" "$(id -g)"; } > .env) || [[ -e .env ]]
 fi
 export ROBOT_UID="$(id -u)" ROBOT_GID="$(id -g)"
 export ROBOT_DESKTOP_USER="$(id -un)"
 export ROBOT_HOST_WORKSPACE="${ROBOT_HOST_WORKSPACE:-$PWD}"
 export ROBOT_HOST_SHARE="${ROBOT_HOST_SHARE:-$HOME/robot-dev-share}"
 export ROBOT_NAVIGATOR_CONFIG="${ROBOT_NAVIGATOR_CONFIG:-$HOME/.config/robot-dev-env/navigator}"
+# The S1 bridge follows the caller's exported domain, never the Microduck value in .env.
+export ROBOT_S1_ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-77}"
 mkdir -p artifacts/s1-lichtblick/model
 if [[ ! -f /sdk/sim/sil.py && ! -d "$ROBOT_NAVIGATOR_CONFIG" ]]; then
   mkdir -p -m 700 "$ROBOT_NAVIGATOR_CONFIG"
+fi
+# The desktop bind uses create_host_path: false. Inside the containers these are host paths.
+if [[ ! -f /sdk/sim/sil.py ]]; then
+  mkdir -p -- "$ROBOT_HOST_SHARE"
 fi
 if [[ "${1:-}" == gui ]]; then
   if [[ $# -ne 1 ]]; then
@@ -27,7 +34,6 @@ if [[ "${1:-}" == gui ]]; then
     echo "Build the desktop image first with ./scripts/run-dev setup." >&2
     exit 1
   fi
-  mkdir -p -- "$ROBOT_HOST_SHARE"
   set -- up -d --no-build --pull never --wait --wait-timeout 240 router dev desktop browser gateway foxglove lichtblick mcap-navigator microduck-observer
 fi
 if [[ $# == 0 ]]; then

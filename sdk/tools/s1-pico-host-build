@@ -6,7 +6,8 @@ else
   base="$(dirname "$sdk")/dev-env/artifacts"
   d="$base/s1-pico-host"
 fi
-export PYTHONPATH="$sdk:$base/s1-venv/lib/python3.12/site-packages:${PYTHONPATH:-}"
+pyver=$(python3 -c 'import sys;print("python%d.%d"%sys.version_info[:2])')
+export PYTHONPATH="$sdk:$base/s1-venv/lib/$pyver/site-packages:${PYTHONPATH:-}"
 src="$base/zenoh-pico-1.10.2"
 if [[ ! -d "$src" ]]; then "$sdk/robot/s1/zenoh-pico/build"; fi
 cmake -S "$src" -B "$d" -DCMAKE_INSTALL_PREFIX="$d/install" -DCMAKE_INSTALL_LIBDIR=lib \

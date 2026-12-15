@@ -1,11 +1,33 @@
 #!/usr/bin/env bash
 case ${1:-} in -h|--help)
-  printf '使い方  %s %s\n%s\n' "$0" '' 'ローカル CA をホストとブラウザの信頼ストアに登録します。管理者認証が必要です。'
+  printf '使い方  %s %s\n%s\n' "$0" '[--windows-guide]' 'ローカル CA をこの PC（Linux・WSL 側）のシステム信頼ストアと、Linux 側の Chrome・Firefox が使う NSS データベースに登録します。システム信頼ストアの登録には管理者認証が必要です。NSS データベースに登録できない場合は警告を表示して続行します。WSL では Windows 側のブラウザ向けの登録手順を最後に表示します。Windows 側のコマンドは実行しません。--windows-guide はこの手順の表示だけを行います。'
   exit 0 ;;
 esac
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ca="$PWD/artifacts/robot-dev-ca.crt"
+wsl() {
+  [[ -e /proc/sys/fs/binfmt_misc/WSLInterop ]] || grep -qi microsoft /proc/version 2>/dev/null
+}
+windows_guide() {
+  local windows
+  wsl || return 0
+  echo
+  echo 'WSL を検出しました。このスクリプトによる登録は Linux（WSL）側だけに有効です。'
+  echo 'Windows 側のブラウザ（Chrome・Edge）で開く場合は、Windows の PowerShell かコマンドプロンプトで次を実行し、ブラウザを再起動してください。'
+  if command -v wslpath >/dev/null && windows=$(wslpath -w "$ca" 2>/dev/null); then
+    printf '  certutil.exe -addstore -user Root "%s"\n' "$windows"
+  else
+    printf '  certutil.exe -addstore -user Root "<Windows 側のパス>"\n'
+    echo "  wslpath を使えないため、$ca を Windows 側のパス（\\\\wsl.localhost\\<ディストリビューション名>\\... など）に読み替えてください。"
+  fi
+  echo 'Firefox は独自の証明書ストアを使います。設定の「証明書を表示」→「認証局証明書」から同じファイルを読み込んでください。'
+}
+case ${1:-} in
+  --windows-guide) [[ $# == 1 ]] || { echo "Usage: $0 [--windows-guide]" >&2; exit 2; }; windows_guide; exit 0 ;;
+  '') [[ $# == 0 ]] || { echo "Usage: $0 [--windows-guide]" >&2; exit 2; } ;;
+  *) echo "Usage: $0 [--windows-guide]" >&2; exit 2 ;;
+esac
 target=/usr/local/share/ca-certificates/robot-dev-ca.crt
 nickname='Robot Development Local CA'
 openssl verify -check_ss_sig -CAfile "$ca" "$ca"
@@ -18,29 +40,70 @@ openssl x509 -in "$ca" -out "$public"
 cmp -s "$public" "$ca" || { echo 'Expected one PEM certificate' >&2; exit 1; }
 
 nss() {
-  docker run --rm --network none --user "$(id -u):$(id -g)" \
-    -v "$db:/db" -v "$public:/ca.crt:ro" robot-dev-gateway:local certutil "$@" -d sql:/db
+  if command -v certutil >/dev/null; then
+    certutil "$@" -d "sql:$db"
+  else
+    docker run --rm -i --network none --user "$(id -u):$(id -g)" \
+      --mount "type=bind,source=$db,target=/db" robot-dev-gateway:local certutil "$@" -d sql:/db
+  fi
 }
 chrome="${XDG_DATA_HOME:-$HOME/.local/share}/pki/nssdb"
 if [[ ! -f "$chrome/cert9.db" && -f "$HOME/.pki/nssdb/cert9.db" ]]; then
   chrome="$HOME/.pki/nssdb"
 fi
-mkdir -p "$chrome"
+warnings=()
+warn() {
+  warnings+=("$1")
+  echo "警告  $1" >&2
+}
+# Explain an unwritable database before certutil reports SEC_ERROR_BAD_DATABASE.
+# Docker creates root-owned empty directories for missing bind sources.
+blocked() {
+  local path=$1 top parent advice
+  while [[ ! -e "$path" ]]; do path=$(dirname "$path"); done
+  if [[ -d "$path" && -O "$path" && -w "$path" ]]; then
+    for path in "$path"/cert9.db "$path"/key4.db "$path"/pkcs11.txt; do
+      [[ -e "$path" && ! -w "$path" ]] && break
+      path=
+    done
+    [[ -n "$path" ]] || return 1
+  fi
+  top=$path
+  advice=
+  if [[ "$path" == "$HOME"/* ]]; then
+    while parent=$(dirname "$top"); [[ "$parent" != "$HOME" && ! -O "$parent" ]]; do top=$parent; done
+    advice="sudo chown -R \"$(id -un)\" \"$top\" を実行してから、もう一度 $0 を実行してください。"
+  fi
+  echo "$path に書き込めません（所有者 $(stat -c %U "$path" 2>/dev/null || echo 不明)）。$advice"
+}
+register() {
+  if [[ ! -f "$db/cert9.db" ]]; then
+    nss -N --empty-password || return 1
+  fi
+  if nss -L -n "$nickname" -r > /dev/null 2>&1; then
+    if ! cmp -s <(nss -L -n "$nickname" -r) <(openssl x509 -in "$public" -outform DER); then
+      nss -D -n "$nickname" || return 1
+    fi
+  fi
+  nss -A -n "$nickname" -t 'C,,' < "$public" || return 1
+  cmp <(nss -L -n "$nickname" -r) <(openssl x509 -in "$public" -outform DER)
+}
 shopt -s nullglob
 for db in "$chrome" "$HOME/.pki/nssdb" "$HOME"/.mozilla/firefox/* \
           "$HOME"/snap/firefox/common/.mozilla/firefox/* "$HOME"/.var/app/org.mozilla.firefox/.mozilla/firefox/*; do
   if [[ ! -f "$db/cert9.db" ]]; then
     [[ "$db" == "$chrome" ]] || continue
-    nss -N --empty-password
+    mkdir -p "$db" 2>/dev/null || true
   fi
-  if nss -L -n "$nickname" -r > /dev/null 2>&1; then
-    if ! cmp -s <(nss -L -n "$nickname" -r) <(openssl x509 -in "$public" -outform DER); then
-      nss -D -n "$nickname"
-    fi
+  if reason=$(blocked "$db"); then
+    warn "$reason"
+    continue
   fi
-  nss -A -n "$nickname" -t 'C,,' -i /ca.crt
-  cmp <(nss -L -n "$nickname" -r) <(openssl x509 -in "$public" -outform DER)
-  echo "Trusted in $db"
+  if register; then
+    echo "Trusted in $db"
+  else
+    warn "$db に CA を登録できませんでした。直前の certutil の出力を確認してください。"
+  fi
 done
 
 admin() {
@@ -57,3 +120,8 @@ if ! openssl verify -CAfile /etc/ssl/certs/ca-certificates.crt -no-CApath -no-CA
   admin /usr/sbin/update-ca-certificates
 fi
 openssl verify -CAfile /etc/ssl/certs/ca-certificates.crt -no-CApath -no-CAstore "$public"
+if (( ${#warnings[@]} )); then
+  echo "システムの信頼ストアには登録しました。ブラウザ用 NSS データベースへの登録が済んでいないものがあります（${#warnings[@]} 件）。Linux 側のブラウザで開く場合は対処してください。" >&2
+  printf '  %s\n' "${warnings[@]}" >&2
+fi
+windows_guide

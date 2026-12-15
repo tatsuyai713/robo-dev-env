@@ -8,6 +8,8 @@ dev-env/vendor/*
 
 .webtop-password
 .webtop-password.*
+# Written by containers/webtop/files/build-base-image.sh
+dev-env/containers/webtop/files/build-*.log
 
 # Local caches, historical device files and downloadable public datasets
 .pytest_cache/

@@ -13,7 +13,7 @@ case ${1:-} in
     exec /sdk/s1 lichtblick prepare ;;
   smoke) exec /sdk/s1 ros2 smoke ;;
   sim|record|demo|topic) ;;
-  *) echo "Expected prepare, smoke, sim, record or topic" >&2; exit 2 ;;
+  *) echo "Expected prepare, smoke, sim, record, demo or topic" >&2; exit 2 ;;
 esac
 source "$S1_ROS_WS/install/local_setup.bash"
 export RMW_IMPLEMENTATION=rmw_zenoh_cpp

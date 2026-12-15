@@ -1,6 +1,7 @@
 #pragma once
 #include "joint_io.hpp"
 #include <cerrno>
+#include <cstdio>
 #include <cstring>
 #include <fcntl.h>
 #include <poll.h>
@@ -204,6 +205,8 @@ class Dynamixel final : public JointIO {
     ~Dynamixel() override {
         try {
             stop();
+        } catch (const std::exception &err) {
+            std::fprintf(stderr, "torque release failed: %s\n", err.what());
         } catch (...) {
         }
     }

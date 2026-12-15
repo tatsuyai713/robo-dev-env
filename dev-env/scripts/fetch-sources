@@ -7,7 +7,7 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 group="${1:-core}"
 destination="${2:-$root/vendor}"
-case "$group" in core|tools|mcap|lichtblick|isaac|imitation|microduck|all) ;; *) exit 2 ;; esac
+case "$group" in core|tools|mcap|lichtblick|isaac|imitation|microduck|all) ;; *) echo "Usage: $0 [core|tools|mcap|lichtblick|isaac|imitation|microduck|all] [DEST]" >&2; exit 2 ;; esac
 mkdir -p "$destination"
 while read -r category name url revision; do
   [[ -n "$category" && "$category" != \#* ]] || continue

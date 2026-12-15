@@ -2,14 +2,14 @@
 
 ## ブラウザで始める
 
-以下は `dev-env` ディレクトリで実行します。既にセットアップ済みなら 2 行目から開始します。
+次のコマンドは `dev-env` ディレクトリで実行します。セットアップが済んでいれば、2 行目だけで構いません。
 
 ```bash
 ./scripts/run-dev setup
 ./scripts/run-dev gui
 ```
 
-端末に表示された KDE の URL を開き、ホストのユーザー名と setup で指定した KDE 用パスワードを使います。機体を接続せずに試すには **RoboMaster S1 → S1 Tour** を開きます。録画の再生だけならホストの [MCAP Navigator](https://127.0.0.1:8081/) からも利用できます。
+端末に KDE の URL が表示されるので、ブラウザで開き、ホストのユーザー名と setup で指定した KDE 用パスワードでログインします。機体をつながずに試すなら、**RoboMaster S1 → S1 Tour** を開いてください。録画を再生するだけであれば、ホストの [MCAP Navigator](https://127.0.0.1:8081/) からも開けます。
 
 | 操作 | コマンド |
 |---|---|
@@ -20,27 +20,31 @@
 | 終了 | `./scripts/run-dev stop`。事前に作業を保存 |
 | 引数を確認 | `./scripts/run-dev --help`、`./scripts/run-dev setup --help` |
 
+`doctor` は Docker と Compose の設定、開発イメージ、ローカル CA、サーバー証明書の残存期間（7 日）、S1 のモデルと記録サンプルを調べます。ゲートウェイ稼働中は公開ポートと Navigator への HTTPS 接続を確認し、KDE 稼働中はショートカットと Web 接続も調べます。WSL で Windows 側のブラウザを使う場合は、[Windows の CA 登録手順](docs/MD/Technical/Environment/18-workspace-details.md)も参照してください。
+
 ## 関連資料
 
-[機種別ガイドと詳細技術資料](docs/MD/README.md)
+[ドキュメント一覧](docs/MD/README.md)
 
-[RoboMaster S1 ｜ Android C++ アプリの作成・Wi-Fi 転送・ROS 2 トピック](docs/MD/Technical/RoboMaster-S1/04-robomaster-s1.md)
+[RoboMaster S1 の C++ アプリ開発](docs/MD/Technical/RoboMaster-S1/04-robomaster-s1.md)
 
-S1 の C++ アプリは Zenoh-Pico で ROS 2 トピックを購読・配信します。`./sdk/s1 launch` と `./sdk/s1 app-run` は PC の ROS 2 ブリッジとルーターを自動起動します。既定は `ROS_DOMAIN_ID=78`、`S1_ROS_PORT=7458` です。
+S1 の C++ アプリは、Zenoh-Pico を使って ROS 2 トピックを購読・配信します。PC 側の ROS 2 ブリッジとルーターは、リポジトリ直下で実行する `./sdk/s1 launch` と `./sdk/s1 app-run` が自動で起動します。既定値は `ROS_DOMAIN_ID=78`、`S1_ROS_PORT=7458` です。
 
-**robotd の通信・サーボ・IMU・Zenoh 接続**　[図解と仕様](docs/MD/Technical/Microduck/03-robotd-internals.md) ｜ [PDF](docs/PDF/Technical/Microduck/03-robotd-internals.pdf)
+robotd の通信、サーボ、IMU、Zenoh 接続については、[図解と仕様](docs/MD/Technical/Microduck/03-robotd-internals.md)（[PDF](docs/PDF/Technical/Microduck/03-robotd-internals.pdf)）を見てください。
 
-**Microduck 開発環境と SDK の技術解説**　[PDF](docs/PDF/Technical/Microduck/01-microduck-architecture.pdf) ｜ [Markdown・図と実装へのリンク](docs/MD/Technical/Microduck/01-microduck-architecture.md)
+Microduck 開発環境と SDK の技術解説は、[PDF](docs/PDF/Technical/Microduck/01-microduck-architecture.pdf) と [Markdown・図と実装へのリンク](docs/MD/Technical/Microduck/01-microduck-architecture.md) の両方で読めます。
 
 [lwrcl Yocto SDK・ARM64 コンテナの使い方](docs/MD/Technical/Microduck/11-lwrcl-yocto.md)
 
-`compose.yaml` は Web デスクトップ、ROS 2、観測、学習、クロスコンパイルを起動するための構成です。`containers/` はイメージ、`config/` は共通設定、`scripts/` はセットアップと操作コマンドを含みます。実機・シミュレーションのソースは [SDK](../sdk/README.md) にあります。
+このディレクトリの `compose.yaml` は、Web デスクトップ、ROS 2、観測、学習、クロスコンパイルを起動するための構成です。`containers/` にはイメージ、`config/` には共通設定、`scripts/` にはセットアップと操作のコマンドが入っています。実機とシミュレーションのソースは、ここではなく [SDK](../sdk/README.md) にあります。
 
-`dev-env/` で `./scripts/run-dev setup` を実行し、KDE 用パスワードを指定します。既定は英語表示で、日本語入力も利用できます。`--language ja` で日本語表示に切り替えられます。セットアップのたびに入力したパスワードは BuildKit のシークレットとして渡します。平文をファイルに保存しません。`gui` 起動時の再設定は不要です。非対話環境では `--password-file /dev/stdin` で標準入力から読み込めます。指定した既存ファイルは変更しません。`./scripts/run-dev gui` で起動し、[KDE デスクトップ](https://127.0.0.1:6443/) をホストと同じユーザー名で開きます。
+セットアップでは、`dev-env/` で `./scripts/run-dev setup` を実行し、KDE 用パスワードを指定します。KDE は既定で英語表示ですが、日本語入力は使えます。表示も日本語にしたいときは `--language ja` を付けてください。
 
-共通イメージを GHCR から取得する場合や公開する場合は [KDE イメージの構成と配布](containers/webtop/README.md) を参照してください。
+パスワードはセットアップのたびに入力し、BuildKit のシークレットとしてビルドに渡すので、平文をファイルに保存することはありません。Web ログイン用のユーザーイメージには PBKDF2-HMAC-SHA256 のハッシュを保存します。旧方式のイメージは `./scripts/run-dev setup` で再ビルドしてください。`gui` で起動するときに設定し直す必要もありません。対話できない環境では、`--password-file /dev/stdin` を付けると標準入力から読み込めます。既存のファイルを指定した場合も、そのファイルは変更しません。
 
-KDE のホスト名は `robot-desktop` です。変更する場合は `dev-env/.env` の `ROBOT_DESKTOP_HOSTNAME` を設定し、作業を保存してから `./scripts/run-dev gui` を実行してください。
+セットアップが済んだら `./scripts/run-dev gui` で起動し、[KDE デスクトップ](https://127.0.0.1:6443/) をホストと同じユーザー名で開きます。共通イメージを GHCR から取得する場合や公開する場合の手順は、[KDE イメージの構成と配布](containers/webtop/README.md) を見てください。
+
+KDE のホスト名は `robot-desktop` です。変えたいときは `dev-env/.env` に `ROBOT_DESKTOP_HOSTNAME` を設定し、作業を保存してから `./scripts/run-dev gui` を実行してください。
 
 | KDE のアイコン | 操作 |
 |---|---|
@@ -65,10 +69,12 @@ KDE のホスト名は `robot-desktop` です。変更する場合は `dev-env/.
 | Stop Container | 確認後、Desktop だけを停止する。再開はホストの `./scripts/run-dev gui` |
 | Enable USB Devices | 確認後、Desktop 内で USB とシリアルのデバイスノードを作成。以後は接続の変化を監視する |
 
-ホストの `dev-env/` で `./scripts/check-desktop` を実行すると、機種別フォルダを含むショートカット、アイコン画像、依存コマンド、標準バイナリ、操作対象の Desktop を検査します。停止、イメージ変更、USB の有効化は実行しません。コンテナ管理の各操作は、Compose のサービス ID と実行中の PID 名前空間を照合し、一致しない場合に中止します。
+これらのアイコンがそろっているかは、ホストの `dev-env/` で `./scripts/check-desktop` を実行すると調べられます。機種別フォルダを含むショートカット、アイコン画像、依存コマンド、標準バイナリ、操作対象の Desktop を検査するだけで、停止、イメージの変更、USB の有効化は行いません。なお、コンテナを管理する各操作は、Compose のサービス ID と実行中の PID 名前空間を照合し、一致しなければ中止します。
 
-KDE の `~/host_home` からホストユーザーのホーム全体に読み書きできます。`/host_home` も同じ場所を指します。隠しファイルや認証情報も含むため、信頼できるユーザーだけで利用してください。`dev-env/.env` の `ROBOT_HOST_HOME` に別のディレクトリの絶対パスを指定したり、`ROBOT_HOST_HOME_READ_ONLY=true` でこのマウントだけを読み取り専用にできます。設定変更は作業を保存してから `./scripts/run-dev gui` で反映します。
+KDE の `~/host_home` からは、ホストユーザーのホーム全体を読み書きできます。`/host_home` も同じ場所を指します。隠しファイルや認証情報まで含まれるので、信頼できるユーザーだけで使ってください。マウントする場所を変えるには、`dev-env/.env` の `ROBOT_HOST_HOME` に別のディレクトリの絶対パスを指定します。`ROBOT_HOST_HOME_READ_ONLY=true` を設定すると、このマウントだけが読み取り専用になります。どちらの設定も、作業を保存してから `./scripts/run-dev gui` を実行すると反映されます。
 
-ホストの `~/repos` は KDE の `~/host_home/repos` で参照します。開発用ターミナルは `/workspace` で起動します。
+ホストの `~/repos` は、KDE では `~/host_home/repos` として見えます。開発用ターミナルは `/workspace` で開きます。
 
-Host Shared Files の共有先は既定でホストの `$HOME/robot-dev-share` です。別のフォルダは `ROBOT_HOST_SHARE=/absolute/path ./scripts/run-dev gui` で指定できます。`/workspace` は開発環境、`/sdk` はソース、`/samples` は読み取り専用のサンプルです。Docker 操作はホストのソケットを使い、KDE ユーザーにもホスト Docker デーモンの操作権限が付きます。
+Host Shared Files の共有先は、既定ではホストの `$HOME/robot-dev-share` です。別のフォルダを使うときは、`ROBOT_HOST_SHARE=/absolute/path ./scripts/run-dev gui` のように指定して起動します。
+
+KDE の中では、`/workspace` が開発環境、`/sdk` がソース、`/samples` が読み取り専用のサンプルです。Docker の操作にはホストのソケットを使うため、KDE のユーザーにもホストの Docker デーモンを操作する権限が付きます。

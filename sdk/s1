@@ -16,7 +16,8 @@ s1 TRAINING train [--engine mujoco|isaac] [--seed N] [--physics-generations N]
 s1 TRAINING export APP
 s1 list | id   (one paired S1 is automatic, otherwise set S1_ID)
 s1 shuttle train RUN | sim RUN [--live] | bench RUN --raised [--live] [--no-camera]
-s1 policy train RUN | sil RUN | deploy RUN | real RUN | bench RUN --raised | run RUN [--wifi]
+s1 policy train RUN | build RUN | sil RUN | deploy RUN [ID] | real RUN [ID] | bench RUN [ID] --raised | run RUN [ID] [--wifi]
+s1 policy sim-build PROJECT | sim-deploy PROJECT | sim-run PROJECT [--live] [--x X --y Y]   (same as s1 APP build|deploy|run --sim)
 s1 restore | restore-check | pause | resume [microSD mount directory]
 s1 setup (initial USB provisioning)
 s1 pause|resume|restore-check|restore --usb [SERIAL] (explicit ADB maintenance)
@@ -29,12 +30,13 @@ s1 wifi-status [ID] [--watch --seconds N]
 s1 wifi-gateway [ID] [--seconds N] [--metrics-jsonl FILE] [--ros2] [VIDEO] [--mic-camera-off --mic-seconds N]
 s1 uart --serial SERIAL [--seconds N] [--wait-stopped N] | --replay FILE
 s1 hdvt-audit SERIAL
-s1 services SERIAL status|recover|restore|verify-boot
+s1 services SERIAL status|recover|verify-boot
 s1 ros2 build|sim|real|router|test|samples|check-samples|smoke|video-test|topic|ros2 [arguments]
 s1 new DIRECTORY
-s1 gateway [ID] [--sensors] [--ros2] [--pcm FILE | --mic-camera-off] [--mic-seconds N] [--router ENDPOINT] [--seconds N] [--h264 FILE_OR_FIFO | VIDEO]
+s1 gateway [ID] [--sensors] [--ros2] [--hz 1..50] [--impulse-g G] [--metrics-jsonl NEW_FILE] [--pcm FILE | --mic-camera-off] [--mic-seconds N] [--router ENDPOINT] [--prefix KEY] [--seconds N] [--h264 FILE_OR_FIFO | VIDEO]
 s1 gateway [ID] --sensors --bench [--seconds N]  (paired Wi-Fi, local only)
-s1 client [--router ENDPOINT] watch|raw|sensors|motion|encoders|gimbal|contact|impulse|impact|audio|display|led|tone|ping|rate|reset|drive|wheels|stop|video
+s1 gateway [ID] --sensors [--gimbal] [--blaster ir|gel]  (local only, without --router or --prefix)
+s1 client [--router ENDPOINT] [--prefix KEY] watch|raw|sensors|motion|encoders|gimbal|contact|impulse|impact|ir-hit|audio|display|led|tone|ping|rate|reset|drive|wheels|stop|video|gimbal-speed|gimbal-stop|blaster-led|fire
 s1 build DIRECTORY [arm64-v8a|armeabi-v7a|legacy|lwrcl32|host]
 s1 devices | usb auto | usb /dev/bus/usb/BBB/DDD | connect IP:PORT | disconnect IP:PORT
 s1 firmware directory ROOT | firmware device SERIAL [--runtime]
@@ -86,7 +88,8 @@ case $action in
     case $action in
       launch|app-deploy) [[ $# -ge 3 && $3 != -* ]] && explicit=true ;;
       wifi-deploy) [[ $# -ge 2 ]] && explicit=true ;;
-      speaker) [[ ${1:-} =~ ^(play|stop|volume)$ ]] || explicit=true ;;
+      speaker) [[ $# -gt 0 ]] || { usage; exit 2; }
+               [[ $1 =~ ^(play|stop|volume)$ ]] || explicit=true ;;
       *) [[ $# -gt 0 && $1 != -* ]] && explicit=true ;;
     esac
     if $explicit; then

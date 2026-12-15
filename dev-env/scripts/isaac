@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 case ${1:-} in -h|--help)
-  printf '使い方  %s %s\n%s\n' "$0" 'build|verify|train|import-microduck|run-microduck|train-microduck|train-s1|export-metrics|shell [ARGS...]' 'Isaac Lab を管理します。実行には NVIDIA の使用条件を確認し、同意する場合に ACCEPT_EULA=Y を指定してください。'
+  printf '使い方  %s %s\n%s\n' "$0" 'build|verify|train|import-microduck|run-microduck [--stream|--desktop]|train-microduck|train-s1 RUN [--seed N] [--physics-generations N]|export-metrics RUN_PATH|shell [ARGS...]' 'Isaac Lab を管理します。実行には NVIDIA の使用条件を確認し、同意する場合に ACCEPT_EULA=Y を指定してください。'
   exit 0 ;;
 esac
 set -euo pipefail

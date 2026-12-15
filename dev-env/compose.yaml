@@ -135,7 +135,8 @@ services:
     environment:
       HOME: /tmp
       RMW_IMPLEMENTATION: rmw_zenoh_cpp
-      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-77}
+      # scripts/workspace passes the caller's exported ROS_DOMAIN_ID. The default matches s1-sim.
+      ROS_DOMAIN_ID: ${ROBOT_S1_ROS_DOMAIN_ID:-77}
     volumes:
       - ${ROBOT_HOST_WORKSPACE:-.}/artifacts/s1-lichtblick/messages:/s1:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/scripts/s1-foxglove:/s1-foxglove:ro

@@ -446,7 +446,8 @@ RUN --mount=type=secret,id=user_password,required=true \
   USER_PASSWORD="$(cat /run/secrets/user_password)"; \
   test -n "${USER_PASSWORD}"; \
   echo "${TARGET_USER}:${USER_PASSWORD}" | chpasswd; \
-  # store auth secret/hash for web login \
+  # Store the PBKDF2 password hash and a random session key for web login. \
+  # auth-server.py, copied above, verifies the same format. \
   SECRET_SALT=$(openssl rand -hex 16); \
   env TARGET_USER="${TARGET_USER}" TARGET_PW="${USER_PASSWORD}" SECRET_SALT="${SECRET_SALT}" \
-    python3 -c "import json,hashlib,os;user=os.environ['TARGET_USER'];pw=os.environ['TARGET_PW'];salt=os.environ['SECRET_SALT'];pw_hash=hashlib.sha256((pw+salt).encode()).hexdigest();secret=hashlib.sha256((user+pw+salt).encode()).hexdigest();data={'user':user,'salt':salt,'pw_hash':pw_hash,'secret':secret};open('/etc/web-auth.json','w').write(json.dumps(data));os.chmod('/etc/web-auth.json',0o600)"
+    python3 -c "import json,hashlib,os,secrets;user=os.environ['TARGET_USER'];pw=os.environ['TARGET_PW'];salt=os.environ['SECRET_SALT'];iterations=600000;pw_hash=hashlib.pbkdf2_hmac('sha256',pw.encode(),salt.encode(),iterations).hex();secret=secrets.token_hex(32);data={'user':user,'salt':salt,'iterations':iterations,'pw_hash':pw_hash,'secret':secret};fd=os.open('/etc/web-auth.json',os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600);os.write(fd,json.dumps(data).encode());os.close(fd);os.chmod('/etc/web-auth.json',0o600)"

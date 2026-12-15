@@ -1,19 +1,19 @@
 # サンプル
 
-[RoboMaster S1 ｜ Android C++ アプリの作成・Wi-Fi 転送・観測](../dev-env/docs/MD/Technical/RoboMaster-S1/04-robomaster-s1.md)
+[RoboMaster S1 の C++ アプリ開発](../dev-env/docs/MD/Technical/RoboMaster-S1/04-robomaster-s1.md)
 
 - [microduck-app](microduck-app) は制御、機体接続、Zenoh 通信、単体テストを分離した CMake プロジェクトです。
-- [lwrcl](lwrcl) は Cyclone DDS、Fast DDS、Zenoh 共通の CMake プロジェクトです。
+- [lwrcl](lwrcl) は Cyclone DDS、Fast DDS、Zenoh のどれにも共通で使える CMake プロジェクトです。
 
-[公開 MCAP 4 件の内容と出典](../dev-env/docs/MD/Technical/Environment/07-public-mcap.md)を参照してください。再取得はリポジトリ直下から `./dev-env/scripts/prepare-assets public-mcap` を実行します。
+[公開 MCAP 4 件の内容と出典](../dev-env/docs/MD/Technical/Environment/07-public-mcap.md)は別のページにまとめています。取得し直すときは、リポジトリ直下で `./dev-env/scripts/prepare-assets public-mcap` を実行します。
 
-[MCAP Navigator](https://127.0.0.1:8081/) の `samples/` から公開データ、Microduck と S1 の走行例を開けます。新規記録は `recordings/` に表示されます。
+[MCAP Navigator](https://127.0.0.1:8081/) の `samples/` からは、公開データと、Microduck と S1 の走行例を開けます。新しく記録したものは `recordings/` に表示されます。
 
-`verify-policy/` と `verify-policy-final/` は検証用ポリシーとマニフェストです。
+`verify-policy/` と `verify-policy-final/` には、検証用のポリシーとマニフェストが入っています。
 
 ## RoboMaster S1 の MuJoCo 記録
 
-[表示の準備](../dev-env/docs/MD/Technical/RoboMaster-S1/05-s1-lichtblick.md) を済ませ、MCAP Navigator の **samples → s1** を開きます。最初は tour を選び、3D 表示、カメラ、車輪速度、IMU を同時に確認します。すべて PC で生成したシミュレーション記録です。
+[表示の準備](../dev-env/docs/MD/Technical/RoboMaster-S1/05-s1-lichtblick.md) を済ませてから、MCAP Navigator の **samples → s1** を開きます。最初に tour を選ぶと、3D 表示、カメラ、車輪速度、IMU を一度に見られます。ここにある記録は、すべて PC で生成したシミュレーションのものです。
 
 | 記録 | 確認する動き |
 |---|---|
@@ -28,9 +28,9 @@
 
 ## Microduck のセンサー記録
 
-MCAP Navigator の **samples → microduck** でファイルを選びます。[純正 robotd の歩行記録](microduck/robotd-walk-forward.mcap) は着座から起立、前進までの 800 周期（約 16 秒）を含みます。[検証方法](../dev-env/docs/MD/Technical/Microduck/04-robotd.md) で実測位置と推定位置を比較できます。
+MCAP Navigator の **samples → microduck** を開いてファイルを選びます。[純正 robotd の歩行記録](microduck/robotd-walk-forward.mcap) には、着座から起立、前進までの 800 周期（約 16 秒）が入っています。[検証方法](../dev-env/docs/MD/Technical/Microduck/04-robotd.md) の手順で、実測位置と推定位置を比べられます。
 
-以下の SDK の各記録は MuJoCo のシミュレーション 8 秒分です。実機の計測値とは異なります。
+次の表にある SDK の記録は、どれも MuJoCo のシミュレーション 8 秒分で、実機の計測値とは異なります。
 
 | ファイル | 指令 (前後 m/s, 左右 m/s, 旋回 rad/s) | 動作 |
 |---|---|---|
@@ -41,4 +41,4 @@ MCAP Navigator の **samples → microduck** でファイルを選びます。[�
 | [arc-right](microduck/arc-right.mcap) | 0.15, 0, −0.5 | 右へ弧を描いて前進 |
 | [reverse-command](microduck/reverse-command.mcap) | −0.28, 0, 0 | 後退指令に対してほぼ静止 |
 
-各ファイルには 50 Hz で IMU、TF、関節、機体姿勢、時刻、制御出力を各 400 件、RViz 用のメッシュ参照を 9 件収録しています。3D 表示には開発環境が配信する URDF と STL を使用します。標準バイナリをビルド済みの環境で `dev-env/scripts/record-microduck-samples` を実行すると不足分だけ再生成できます。
+各ファイルには 50 Hz で IMU、TF、関節、機体姿勢、時刻、制御出力を各 400 件、RViz 用のメッシュ参照を 9 件収録しています。3D 表示には、開発環境が配信する URDF と STL を使います。標準バイナリをビルド済みの環境であれば、`dev-env/scripts/record-microduck-samples` を実行すると、足りないファイルだけを生成し直せます。

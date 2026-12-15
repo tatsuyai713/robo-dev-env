@@ -1,24 +1,24 @@
-# 01　Microduck｜全体構成と通信境界
+# 01　Microduck のシステム構成と通信
 
 ## 01　純正 OS に自作アプリを追加する構成
 
-純正の robotd がセンサーの読み取りと歩行制御を担います。緑の領域は追加アプリです。stock 版と lwrcl 版は用途に応じて選びます。
+センサーの読み取りと歩行制御は、純正の robotd が担います。図の緑の領域が追加するアプリで、stock 版と lwrcl 版を用途に応じて選びます。
 
 ![機体外の PC、機体内 SDK、純正サービス間の接続](figures/architecture.svg)
 
-**PC からの観測**　SSH で純正ソケットを PC に転送すると、PC の Python ブリッジから robotd を直接購読できます。この経路には機体上の自作アプリは不要です。
+PC から観測するときは、SSH で純正ソケットを PC に転送します。こうすると PC の Python ブリッジから robotd を直接購読でき、機体上に自作アプリを置く必要はありません。
 
-**機体からの配信**　lwrcl 版が Zenoh に接続します。stock 版は機体内で処理を完結します。純正 OS の詳細は [02](02-microduck-internals.md)、通信契約は [03](03-robotd-internals.md) で説明します。
+機体から配信するのは lwrcl 版で、Zenoh に接続します。stock 版は機体内で処理が完結します。純正 OS の詳細は [02](02-microduck-internals.md)、通信契約は [03](03-robotd-internals.md) で説明します。
 
 ## 02　開発 PC と実機の役割
 
-同じ C++ プロジェクトを開発 PC と実機で使うために、制御ロジックを機体との通信から切り離す。PC ではセンサーをシミュレーションで再現し、実機では機体上で動くアプリがセンサーを読む。両者で共有するものはソースコードとデータの形式で、CPU ごとに実行ファイルを作る。
+同じ C++ プロジェクトを開発 PC と実機の両方で使えるように、制御ロジックを機体との通信から切り離しています。PC ではセンサーをシミュレーションで再現し、実機では機体上で動くアプリがセンサーを読みます。両者で共有するのはソースコードとデータの形式で、実行ファイルは CPU ごとに作ります。
 
 ![図1　開発 PC と実機をつなぐ構成](figures/duck-system.svg)
 
 ### 開発者の操作が届く先
 
-ブラウザーで KDE に接続し、エディターでソースを変更する。KDE の端末から起動したビルドはホストの Docker デーモンが処理する。ビルド用コンテナと SIL は KDE と並んで動き、終了後もホストに成果物が残る。Docker ソケットとホストのホームを共有するため、信頼できる利用者だけにデスクトップを公開する。
+開発者はブラウザで KDE に接続し、エディターでソースを変更します。KDE のターミナルからビルドを起動すると、実際に処理するのはホストの Docker デーモンです。ビルド用コンテナと SIL は KDE と並んで動き、終了したあともホストに成果物が残ります。この構成では Docker ソケットとホストのホームを共有するので、デスクトップは信頼できる利用者だけに公開してください。
 
 | 場所 | 管理する内容 | 開発者が触るもの |
 |---|---|---|
@@ -29,7 +29,7 @@
 
 ### 最初の一巡
 
-セットアップ済みのリポジトリ直下で実行する。初期設定では速度を計算して表示するところまでを確認できる。機体への出力は無効になっている。
+セットアップ済みのリポジトリ直下で、次のコマンドを実行します。初期設定では機体への出力が無効になっているので、確かめられるのは速度を計算して表示するところまでです。
 
 ```bash
 ./sdk/microduck new my_duck
@@ -37,17 +37,17 @@
 ./sdk/microduck sil duck_node --backend robotd
 ```
 
-**読み進め方**　02〜03 はビルドと依存関係、04〜05 は制御とシミュレーション、06〜07 は観測と実測例、08 は実機への配布を扱う。
+このあとは、03〜04 でビルドと依存関係、05〜06 で制御とシミュレーション、07〜08 で観測と実測例、09 で実機への配布を扱います。
 
 ## 03　同じ CMake プロジェクトから三つの実行環境へ
 
-ビルド時の `--target` は CPU と依存ライブラリの組み合わせを決める。純正機で動かす場合は `stock` を選ぶ。OS が Yocto で構築されていても、実機に lwrcl 一式が入っているとは限らない。
+ビルド時の `--target` で、CPU と依存ライブラリの組み合わせが決まります。純正機で動かす場合は `stock` を選びます。OS が Yocto で構築されていても、実機に lwrcl 一式が入っているとは限りません。
 
 ![図2　ターゲットごとのビルド経路](figures/duck-build.svg)
 
 ### 依存関係を CMake のターゲットにまとめる
 
-`sdk/build` はプロジェクトのディレクトリを受け取り、コンテナ内の `/project` と `/sdk` にソースと SDK を読み取り専用でマウントする。CMake は `RobotSDK_DIR=/sdk/cmake` から設定を読み込む。次はテンプレートの依存関係を抜粋したもの。
+`sdk/build` はプロジェクトのディレクトリを受け取り、ソースと SDK をコンテナ内の `/project` と `/sdk` に読み取り専用でマウントします。CMake は `RobotSDK_DIR=/sdk/cmake` から設定を読み込みます。次のコードは、テンプレートの依存関係を抜粋したものです。
 
 ```cmake
 find_package(RobotSDK CONFIG REQUIRED)
@@ -60,19 +60,19 @@ else()
 endif()
 ```
 
-`RobotSDK::microduck` は機体 API と JSON ヘッダーを提供する。`stock` では通信ミドルウェアをリンクせず、`local.cpp` はゼロ速度を返す。純正機単独での自律動作は `behavior.cpp` に実装する。PC で同じ分岐を試すには `--target sil -- -DDUCK_MESSAGING=OFF` を指定する。
+`RobotSDK::microduck` は機体 API と JSON ヘッダーを提供します。`stock` では通信ミドルウェアをリンクせず、`local.cpp` がゼロ速度を返します。純正機だけで自律動作させる処理は `behavior.cpp` に実装します。同じ分岐を PC で試すには、`--target sil -- -DDUCK_MESSAGING=OFF` を指定します。
 
 ### ビルドの再利用と上書き
 
-プロジェクトのパスとイメージ ID からキャッシュキーを作り、対象と通信方式でビルド先を分ける。Ninja の後、sil では CTest に成功するとインストールする。出力先は対象別で、同名のアプリは上書きされる。並べて保管する場合は `-- -DDUCK_NAME=trial_a` のように名前を変える。CMake オプションもキャッシュされる。
+キャッシュキーはプロジェクトのパスとイメージ ID から作り、ビルド先は対象と通信方式で分けます。Ninja でビルドしたあと、sil では CTest に成功した場合にインストールします。出力先は対象ごとに分かれていて、同じ名前のアプリは上書きされます。並べて残しておきたい場合は、`-- -DDUCK_NAME=trial_a` のように名前を変えてください。CMake オプションもキャッシュに残ります。
 
-**インストール先**　`dev-env/artifacts/bin/` 以下の `yocto/x86_64/` が sil、`yocto/arm64/` が stock、`lwrcl/zenoh/` が yocto の既定値。ディレクトリ名に yocto が入る stock の場合も、実際に選ぶのは GNU の静的リンク用ツールチェーンである。
+インストール先は `dev-env/artifacts/bin/` 以下で、`yocto/x86_64/` が sil、`yocto/arm64/` が stock、`lwrcl/zenoh/` が yocto の既定値です。stock はディレクトリ名に yocto が入りますが、実際に選ぶのは GNU の静的リンク用ツールチェーンです。
 
-実装　[sdk/tools/build-project](../../../../../sdk/tools/build-project) ・ [RobotSDKConfig.cmake](../../../../../sdk/cmake/RobotSDKConfig.cmake) ・ [CMakeLists.txt](../../../../../samples/microduck-app/CMakeLists.txt)
+実装は [sdk/tools/build-project](../../../../../sdk/tools/build-project)、[RobotSDKConfig.cmake](../../../../../sdk/cmake/RobotSDKConfig.cmake)、[CMakeLists.txt](../../../../../samples/microduck-app/CMakeLists.txt) にあります。
 
 ## 04　GHCR の SDK と実行用 rootfs を使い分ける
 
-SDK イメージは x86_64 上で ARM64 のコードを生成する。rootfs は、そのコードが起動時に必要とするローダーと共有ライブラリを備えた ARM64 のファイルシステムである。両方を同じリリースから取得すると、ビルド時と実行時の依存関係を対応付けられる。
+SDK イメージは x86_64 上で ARM64 のコードを生成します。rootfs は ARM64 のファイルシステムで、そのコードが起動時に必要とするローダーと共有ライブラリを備えています。両方を同じリリースから取得すれば、ビルド時と実行時の依存関係を対応付けられます。
 
 ![図3　コンテナレジストリから実行まで](figures/duck-images.svg)
 
@@ -83,25 +83,25 @@ SDK イメージは x86_64 上で ARM64 のコードを生成する。rootfs は
 ./dev-env/scripts/run-dev lwrcl-yocto test
 ```
 
-1. `ghcr.io/tatsuyai713/` から図の 2 イメージを Pull し、ダイジェストを `artifacts/lwrcl-images.txt` に残す。既定のタグは latest。版を固定する例は `LWRCL_YOCTO_TAG=wrynose-10c7496`。
-2. C++ ヘッダーが不足する場合は Zenoh C のバージョン一致を検査して補完する。CDR はメッセージのバイト表現を決める。スタンドアロン CDR がない場合は SDK 内の Cyclone DDS C++ ソースから ARM64 向けに生成する。
-3. Yocto の環境設定が CMake にクロスコンパイラと対象機用のヘッダー・ライブラリ群（sysroot）を渡す。通常のビルドでは準備済みイメージを再利用する。
+1. `ghcr.io/tatsuyai713/` から図の 2 イメージを Pull し、ダイジェストを `artifacts/lwrcl-images.txt` に残します。既定のタグは wrynose-10c7496 です。最新のイメージを使うときは、`LWRCL_YOCTO_TAG=latest` のように指定します。
+2. C++ ヘッダーが足りない場合は、Zenoh C のバージョンが一致するかを検査したうえで補います。CDR はメッセージのバイト表現を決めるもので、スタンドアロン CDR がない場合は SDK 内の Cyclone DDS C++ ソースから ARM64 向けに生成します。
+3. Yocto の環境設定が、クロスコンパイラと対象機用のヘッダー・ライブラリ群（sysroot）を CMake に渡します。通常のビルドでは、準備済みのイメージを再利用します。
 
 ### QEMU が検証する範囲
 
-ARM64 の起動確認では QEMU に Cortex-A57 を指定する。動的リンクや通信の初期化を PC 上で確認できる。物理センサーの応答時間、実機のドライバー、モーターの挙動は検証範囲外となる。
+ARM64 の起動確認では、QEMU に Cortex-A57 を指定します。動的リンクや通信の初期化は PC 上で確かめられますが、物理センサーの応答時間、実機のドライバー、モーターの挙動は検証の範囲外です。
 
-Cyclone DDS の場合は共有メモリを 512 MiB 確保し、同一コンテナで RouDi の準備完了を待つ。QEMU 上の制約からこの経路ではマルチキャストを無効化する。Fast DDS と Zenoh は RouDi を起動しない。
+Cyclone DDS の場合は共有メモリを 512 MiB 確保し、同じコンテナの中で RouDi の準備が終わるのを待ちます。QEMU 上の制約があるため、この経路ではマルチキャストを無効にしています。Fast DDS と Zenoh では RouDi を起動しません。
 
-### 通信方式を選ぶ場面
+### 通信方式と用途
 
-ビルド時の `--backend` はリンクする通信ライブラリを決める。yocto では native、zenoh、cyclonedds、fastdds を選べる。実機配布では --transport で zenoh または native を指定する。
+ビルド時の `--backend` で、リンクする通信ライブラリが決まります。yocto では native、zenoh、cyclonedds、fastdds から選べます。実機に配布するときは、--transport で zenoh か native を指定します。
 
-実装　[setup-lwrcl-yocto](../../../../scripts/setup-lwrcl-yocto) ・ [LwrclYocto.Dockerfile](../../../../containers/LwrclYocto.Dockerfile) ・ [run-lwrcl-yocto](../../../../scripts/run-lwrcl-yocto)
+実装は [setup-lwrcl-yocto](../../../../scripts/setup-lwrcl-yocto)、[LwrclYocto.Dockerfile](../../../../containers/LwrclYocto.Dockerfile)、[run-lwrcl-yocto](../../../../scripts/run-lwrcl-yocto) にあります。
 
 ## 05　センサーを読んでから指令を出すまで
 
-`duck_node` のループは機体の状態が届くたびに進む。ソケット実装は 50 Hz で購読を要求する。20 ms は要求した周期であり、通信や推論を含む各処理の完了期限を保証するものではない。
+`duck_node` のループは、機体の状態が届くたびに進みます。ソケット実装は 50 Hz で購読を要求します。ただし 20 ms は要求した周期であって、通信や推論を含む各処理の完了期限を保証するものではありません。
 
 ![図4　Zenoh を使う構成の 1 周期](figures/duck-cycle.svg)
 
@@ -114,25 +114,25 @@ Cyclone DDS の場合は共有メモリを 512 MiB 確保し、同一コンテ�
 
 ### 指令が途絶えたときの注意
 
-250 ms の判定は、状態を受信してループが回ったときに働く。状態受信そのものが止まると判定も止まる。ソケット実装の受信タイムアウトは 5 秒。正常終了時のゼロ指令は例外終了時には保証されない。自作ドライバーでは通信断と異常終了を機体側でも検出し、指令を失効させる必要がある。
+250 ms の判定が働くのは、状態を受信してループが回ったときです。状態の受信そのものが止まると、判定も止まります。ソケット実装の受信タイムアウトは 5 秒です。また、正常終了時に送るゼロ指令は、例外終了時には保証されません。自作ドライバーでは、通信断と異常終了を機体側でも検出して、指令を失効させる必要があります。
 
 ### 速度が表示されても機体が動かない場合
 
-たとえば前進要求 0.15 m/s を受信し、状態が正常なら、ログに出る vx は制限後の 0.10 m/s になる。これは制御関数の戻り値であり、実測速度ではない。出力の有効化は、まず SIL 専用のビルドで確認する。
+たとえば前進要求 0.15 m/s を受信し、状態が正常であれば、ログに出る vx は制限後の 0.10 m/s になります。この値は制御関数の戻り値で、実測した速度ではありません。出力を有効にするときは、まず SIL 専用のビルドで試してください。
 
 ```bash
 ./sdk/build my_duck --target sil -- -DDUCK_COMMANDS=ON -DDUCK_FRAMES=0
 ```
 
-実装　[main.cpp](../../../../../samples/microduck-app/src/main.cpp) ・ [transport.cpp](../../../../../samples/microduck-app/src/transport.cpp) ・ [behavior.cpp](../../../../../samples/microduck-app/src/behavior.cpp) ・ [client.hpp](../../../../../sdk/robot/microduck/client.hpp)
+実装は [main.cpp](../../../../../samples/microduck-app/src/main.cpp)、[transport.cpp](../../../../../samples/microduck-app/src/transport.cpp)、[behavior.cpp](../../../../../samples/microduck-app/src/behavior.cpp)、[client.hpp](../../../../../sdk/robot/microduck/client.hpp) にあります。
 
 ## 06　純正制御を残す SIL と直接 MuJoCo の違い
 
-SIL（Software-in-the-Loop）では開発 PC 上のアプリがシミュレーターから状態を読み、計算した指令を返す。両経路は同じ x86_64 実行ファイルを使う。センサーの値は右から左へ、動作指令は左から右へ流れる。
+SIL（Software-in-the-Loop）では、開発 PC 上のアプリがシミュレーターから状態を読み、計算した指令を返します。二つの経路は、どちらも同じ x86_64 実行ファイルを使います。図では、センサーの値が右から左へ、動作指令が左から右へ流れます。
 
 ![図5　二つの SIL 経路](figures/duck-sil.svg)
 
-SIL 実行時の `--backend` はセンサーと指令の接続先を決める。実機の check と run で同じオプションを使う場合は、robotd、jsonl、direct のいずれかを指定する。
+SIL 実行時の `--backend` で、センサーと指令の接続先が決まります。実機の check と run で同じオプションを使う場合は、robotd、jsonl、direct のいずれかを指定します。
 
 ### 純正制御の挙動を調べる
 
@@ -140,7 +140,7 @@ SIL 実行時の `--backend` はセンサーと指令の接続先を決める。
 ./sdk/microduck sil duck_node --backend robotd
 ```
 
-セッションが MuJoCo の body_server を起動し、TCP 接続の準備を待って `robotd --sim` を起動する。専用ソケットの準備後にシミュレーション内で動作を有効化する。アプリは JSON-RPC の `robot.subscribe` を送り、`robot.state` の通知を受け取る。純正の指令調停と推論を含む動作を確認できる。
+セッションはまず MuJoCo の body_server を起動し、TCP 接続の準備ができるのを待ってから `robotd --sim` を起動します。専用ソケットの準備が終わると、シミュレーション内で動作を有効にします。アプリは JSON-RPC の `robot.subscribe` を送り、`robot.state` の通知を受け取ります。この経路では、純正の指令調停と推論を含めた動作を調べられます。
 
 ### 推論と物理モデルの挙動を調べる
 
@@ -148,7 +148,7 @@ SIL 実行時の `--backend` はセンサーと指令の接続先を決める。
 ./sdk/microduck sil duck_node --backend mujoco
 ```
 
-`direct.py` が Unix ソケットを開き、1 行 1 JSON の購読要求を待つ。ONNX による推論と MuJoCo の物理ステップを進め、関節角・速度・姿勢・角速度を返す。指令入力後に 0.5 秒以上更新がなければシミュレーターも速度をゼロにする。純正 robotd 固有の指令調停や保護処理は通らない。
+`direct.py` は Unix ソケットを開き、1 行 1 JSON の購読要求を待ちます。そのうえで ONNX による推論と MuJoCo の物理ステップを進め、関節角、速度、姿勢、角速度を返します。指令が入力されたあと 0.5 秒以上更新がなければ、シミュレーターの側でも速度をゼロにします。この経路は、純正 robotd 固有の指令調停や保護処理を通りません。
 
 ### 独自機体へ移す場合の変更点
 
@@ -158,15 +158,15 @@ SIL 実行時の `--backend` はセンサーと指令の接続先を決める。
 | 独自サービスへ接続する | 実機で `--backend jsonl --socket /run/microduck.sock` を指定する。 |
 | バスを直接扱う | `open_body()`、`read()`、`move()` を実装し、CMake の `DUCK_BODY_SOURCE` に指定する。バスの所有者は一つに限定する。 |
 
-実装　[robotd.py](../../../../../sdk/sim/microduck/robotd.py) ・ [direct.py](../../../../../sdk/sim/microduck/direct.py) ・ [Body の定義](../../../../../sdk/robot/microduck/body.hpp)
+実装は [robotd.py](../../../../../sdk/sim/microduck/robotd.py)、[direct.py](../../../../../sdk/sim/microduck/direct.py)、[Body の定義](../../../../../sdk/robot/microduck/body.hpp) にあります。
 
 ## 07　Zenoh のメッセージが画面と MCAP に届くまで
 
-ライブ表示と記録は同じトピックを別々に購読する。Lichtblick は WebSocket から現在の状態を描画し、MCAP Navigator は保存済みファイルを開く。録画を終了するまでライブ表示を待つ必要はない。
+ライブ表示と記録は、同じトピックを別々に購読します。Lichtblick は WebSocket から受け取った現在の状態を描画し、MCAP Navigator は保存済みのファイルを開きます。録画中もライブ表示を開けます。
 
 ![図6　観測ブリッジ・通信・記録の関係](figures/duck-data.svg)
 
-### トピックをどのように読み分けるか
+### 観測トピックと用途
 
 | トピック（/microduck 以下） | 型 | 何を確かめるか |
 |---|---|---|
@@ -178,25 +178,25 @@ SIL 実行時の `--backend` はセンサーと指令の接続先を決める。
 
 ### 観測時刻と記録時刻
 
-ブリッジはホストで状態を受け取った時刻を ROS のヘッダーに入れる。元の `t_ns` は状態 JSON に残る。MCAP 書き込みには rosbag2 と Zstd 圧縮を使う。入力と出力の遅延を調べるときは、各時刻の基準と、同じフレームを比較しているかを確認する。
+ブリッジは、ホストで状態を受け取った時刻を ROS のヘッダーに入れます。元の `t_ns` は状態 JSON に残ります。MCAP の書き込みには rosbag2 と Zstd 圧縮を使います。入力と出力の遅延を調べるときは、それぞれの時刻が何を基準にしているかと、同じフレームどうしを比べているかを確かめてください。
 
-開発 PC の既定の入口は HTTPS の 8080 番が Lichtblick、8081 番が Navigator、WSS の 8765 番がライブ接続。Compose 内の Zenoh ルーターは TCP 7447 番を使用し、既定では機体のネットワークに公開しない。
+開発 PC の既定の入口は、HTTPS の 8080 番が Lichtblick、8081 番が Navigator、WSS の 8765 番がライブ接続です。Compose 内の Zenoh ルーターは TCP 7447 番を使い、既定では機体のネットワークに公開しません。
 
-**切り分けの例**　IMU が更新され、`sdk/state` が現れない場合は、ブリッジから観測経路までは動作している。次にアプリの起動ログ、通信設定、`DUCK_MESSAGING` の値を確認する。local.cpp を選んだビルドは状態を配信しない。
+切り分けの例を一つ挙げます。IMU が更新されているのに `sdk/state` が現れない場合、ブリッジから観測経路までは動いています。この場合は、アプリの起動ログ、通信設定、`DUCK_MESSAGING` の値を調べます。なお、local.cpp を選んだビルドは状態を配信しません。
 
-実装　[bridge.py](../../../../../sdk/robot/microduck/bridge.py) ・ [robotd_session.py](../../../../../sdk/tools/robotd_session.py) ・ [MCAP 設定](../../../../config/mcap.yaml)
+実装は [bridge.py](../../../../../sdk/robot/microduck/bridge.py)、[robotd_session.py](../../../../../sdk/tools/robotd_session.py)、[MCAP 設定](../../../../config/mcap.yaml) にあります。
 
 ## 08　記録例から速度指令と IMU の関係を読む
 
-直接 MuJoCo の SIL で取得した MCAP を読み出した。上段は IMU の z 軸角速度、下段はアプリに送った前進速度の指令。横軸は最初の IMU の記録時刻を 0 秒とした経過時間で、下段の点は 1 件ずつの受信記録を示す。
+次の図は、直接 MuJoCo の SIL で取得した MCAP から描いたものです。上段は IMU の z 軸角速度、下段はアプリに送った前進速度の指令です。横軸は最初の IMU の記録時刻を 0 秒とした経過時間で、下段の点は受信記録を 1 件ずつ示しています。
 
 ![図7　MCAP の記録から描いた角速度と前進指令](figures/duck-record.svg)
 
 ### この記録から分かること
 
-最初の速度指令は約 1.37 秒後に記録された。指令は全 20 件とも 0.05 m/s。ジャイロのピークは指令より前に現れており、このピークを前進指令への応答とは解釈できない。最初の点より前の区間は指令の記録がない。
+最初の速度指令は約 1.37 秒後に記録されています。指令は全 20 件とも 0.05 m/s です。ジャイロのピークは指令より前に現れているので、このピークを前進指令への応答とは解釈できません。最初の点より前の区間には、指令の記録がありません。
 
-**速度要求の受信と、機体が前進したことは別々に確認する。** この試験は出力が無効な状態で受信経路を検証した。前進距離を測るには、出力を有効化した SIL で `sim/ground_truth` の前後の位置を比較する。z 軸角速度だけから前進距離は求められない。
+速度要求を受信したことと、機体が前進したことは、別々に確かめる必要があります。この試験は、出力が無効な状態で受信経路を検証したものです。前進距離を測るには、出力を有効にした SIL で `sim/ground_truth` の前後の位置を比べます。z 軸角速度だけからは、前進距離を求められません。
 
 | 記録条件 | 記録時間 | SDK 状態 | IMU | 速度指令 |
 |---|---:|---:|---:|---:|
@@ -204,13 +204,13 @@ SIL 実行時の `--backend` はセンサーと指令の接続先を決める。
 | 直接 MuJoCo | 2.979 秒 | 150 | 150 | 記録なし |
 | 直接 MuJoCo ＋指令入力 | 3.268 秒 | 150 | 150 | 20 |
 
-表は各セッションの metadata.yaml にある収録時間とメッセージ件数。アプリとブリッジの購読開始・終了時刻は独立している。件数差だけで欠落とは判定できない。
+表の値は、各セッションの metadata.yaml にある収録時間とメッセージ件数です。アプリとブリッジは購読の開始時刻と終了時刻がそれぞれ独立しているので、件数の差だけで欠落とは判定できません。
 
-出典　2026-12-13 のローカル記録。図は `mujoco-sil-20261213-060839-473881`、表の上 2 行は `robotd-sil-20261213-060727-123400` と `mujoco-sil-20261213-060640-255961`。
+図は、表の 3 行目（直接 MuJoCo ＋指令入力）の記録から描いています。図と表の記録は、いずれも PC 上の SIL で収録したものです（収録日 2026-12-13）。
 
 ## 09　実機に転送する前後で何を確認するか
 
-純正機向けの `stock` は静的 ARM64 実行ファイルを作る。独自構成の `yocto` は対象機の共有ライブラリを使う。転送コマンドの既定は stock。yocto への転送は Zenoh 版を対象とする。二つの配置先は独立している。
+純正機向けの `stock` では、静的 ARM64 実行ファイルを作ります。独自構成の `yocto` では、対象機の共有ライブラリを使います。転送コマンドの既定は stock で、yocto への転送は Zenoh 版が対象です。二つの配置先は独立しています。
 
 ![図8　転送・検査・実行を分けた手順](figures/duck-deploy.svg)
 
@@ -224,7 +224,7 @@ target=user@192.0.2.10
 ./sdk/microduck run duck_node "$target" --target stock
 ```
 
-ユーザー名とアドレスは実機に合わせる。SSH は登録済みのホスト鍵を検証し、非対話の公開鍵認証で接続する。機体の CPU が aarch64 であることと、転送したファイルが手元のビルドと一致することを確認する。run は標準出力と終了コードを端末に返す。
+ユーザー名とアドレスは実機に合わせてください。SSH は登録済みのホスト鍵を検証し、非対話の公開鍵認証で接続します。コマンドは、機体の CPU が aarch64 であることと、転送したファイルが手元のビルドと一致することを調べます。run は標準出力と終了コードを端末に返します。
 
 | 確認点 | stock | yocto ＋ Zenoh |
 |---|---|---|
@@ -234,6 +234,6 @@ target=user@192.0.2.10
 
 ### 検証済みの範囲
 
-PC 上で CTest、両 SIL、MCAP 記録、ARM64 エミュレーションと模擬ソケットを用いた SSH 転送・起動を確認した。実機固有のセンサー、サーボ、周期精度と機体上の権限は未確認。check はソケットの存在を調べる段階で、センサーの正常性は run の出力で判断する。
+CTest、両 SIL、MCAP 記録、ARM64 エミュレーションと模擬ソケットを用いた SSH 転送・起動は、PC 上で確認済みです。実機固有のセンサー、サーボ、周期精度と機体上の権限は未確認です。check が調べるのはソケットがあるかどうかまでで、センサーが正常かどうかは run の出力で判断します。
 
-詳しい手順　[実機接続と独自ドライバー](06-microduck-app.md) ・ [GHCR と Yocto](11-lwrcl-yocto.md) ・ [配布スクリプト](../../../../../sdk/microduck)
+詳しい手順は [実機接続と独自ドライバー](06-microduck-app.md)、[GHCR と Yocto](11-lwrcl-yocto.md)、[配布スクリプト](../../../../../sdk/microduck) を見てください。

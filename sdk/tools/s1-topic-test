@@ -6,7 +6,8 @@ source /opt/ros/jazzy/setup.bash
 export ROS_DOMAIN_ID=91
 export S1_ROS_PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
 source sdk/robot/s1/ros2/zenoh.bash
-export PYTHONPATH="$PWD/sdk:$PWD/dev-env/artifacts/s1-venv/lib/python3.12/site-packages:$PYTHONPATH"
+pyver=$(python3 -c 'import sys;print("python%d.%d"%sys.version_info[:2])')
+export PYTHONPATH="$PWD/sdk:$PWD/dev-env/artifacts/s1-venv/lib/$pyver/site-packages:$PYTHONPATH"
 base="$PWD/dev-env/artifacts"
 src="$base/zenoh-pico-1.10.2"
 if [[ ! -d "$src" ]]; then sdk/robot/s1/zenoh-pico/build; fi

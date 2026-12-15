@@ -10,9 +10,17 @@ struct Bus {
     std::vector<s1::RobotMode> modes;
     int mode_status = 0, fire_status = 0;
     std::atomic<bool> moving{false};
+    std::atomic<int> stop_status{0}, stops{0};
+    std::thread::id stopper;
     int gimbal_speed(const Bytes& p) {
         speeds.push_back(p);
-        moving = p[0] || p[1] || p[4] || p[5];
+        const bool move = p[0] || p[1] || p[4] || p[5];
+        if (!move) {
+            ++stops;
+            stopper = std::this_thread::get_id();
+            if (stop_status) return stop_status;
+        }
+        moving = move;
         return 0;
     }
     int robot_mode(s1::RobotMode m) { modes.push_back(m); return mode_status; }
@@ -77,6 +85,38 @@ int main() {
         check(bus.moving);
     }
     check(!bus.moving);  // destructor stops
+
+    // A stop that could not be sent is repeated until it is.
+    {
+        s1::BasicGimbalControl<Bus> gimbal(bus);
+        check(has(gimbal.apply("ENABLE"), "\"enabled\":true"));
+        check(has(gimbal.apply("SPEED 10 10"), "\"applied\":true"));
+        bus.stop_status = -2;
+        int n = bus.stops;
+        for (int i = 0; i < 200 && bus.stops < n + 6; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        check(bus.moving && bus.stops >= n + 6);
+        bus.stop_status = 0;
+        for (int i = 0; i < 100 && bus.moving; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        check(!bus.moving);
+        n = bus.stops;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        check(bus.stops == n);
+        // A new speed command replaces a pending stop instead of being cut short by it.
+        bus.stop_status = -2;
+        check(has(gimbal.apply("STOP"), "\"applied\":false"));
+        bus.stop_status = 0;
+        check(has(gimbal.apply("SPEED 10 10"), "\"applied\":true"));
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        check(bus.moving);
+        // The destructor still tries when the watchdog stop already failed.
+        bus.stop_status = -2;
+        n = bus.stops;
+        for (int i = 0; i < 200 && bus.stops < n + 6; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        check(bus.stops >= n + 6);
+    }
+    check(bus.stopper == std::this_thread::get_id());
+    bus.stop_status = 0;
+    bus.moving = false;
 
     {
         s1::BasicBlaster<Bus> blaster(bus);

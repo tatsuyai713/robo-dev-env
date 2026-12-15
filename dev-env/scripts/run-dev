@@ -8,6 +8,7 @@ usage() {
 
 初回    $0 setup   KDE・ROS 2・Isaac・両機種の SIM を準備
 起動    $0 gui                     起動後にブラウザの URL を表示
+        $0 run                     gui の別名
 確認    $0 urls                    接続先を再表示
         $0 status                  コンテナの状態と接続先
         $0 doctor                  Docker・証明書・サンプル・接続を診断
@@ -132,6 +133,10 @@ case "${1:-start}" in
       echo "ローカル CA がありません。$0 setup を実行してください。" >&2
       exit 1
     fi
+    if ! openssl x509 -in artifacts/robot-dev-ca.crt -noout -checkend 0 >/dev/null || ! ./scripts/setup-gateway --check; then
+      echo "TLS 証明書の期限が切れているか、ローカル CA と一致しません。dev-env/scripts/setup-gateway と dev-env/scripts/trust-host-ca を実行してください。" >&2
+      exit 1
+    fi
     if [[ ! -s artifacts/s1-lichtblick/model/s1.urdf ]] || ! docker image inspect robot-dev-s1-sim:jazzy >/dev/null 2>&1; then
       ./scripts/setup-s1-sim
     fi
@@ -192,13 +197,18 @@ case "${1:-start}" in
     fi
     for role in record sim bridge; do
       name="robot-dev-s1-kde-$role"
-      if [[ $(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project" }}' "$name" 2>/dev/null || :) == robot-dev-env ]]; then
-        docker kill --signal=SIGINT "$name" >/dev/null
+      if [[ $(docker inspect -f '{{.State.Running}} {{ index .Config.Labels "com.docker.compose.project" }}' "$name" 2>/dev/null || :) == 'true robot-dev-env' ]]; then
+        docker kill --signal=SIGINT "$name" >/dev/null 2>&1 || true
         timeout 12 docker wait "$name" >/dev/null 2>&1 || docker stop -t 3 "$name" >/dev/null 2>&1 || true
       fi
     done
+    # "compose stop" skips "compose run" sessions such as the S1 router and view, Isaac and training.
+    mapfile -t sessions < <(docker ps -q --filter label=com.docker.compose.project=robot-dev-env --filter label=com.docker.compose.oneoff=True)
+    if (( ${#sessions[@]} )); then
+      docker stop -t 30 "${sessions[@]}" >/dev/null 2>&1 || true
+    fi
     ./scripts/workspace stop robotd s1-adb
-    ./scripts/workspace stop router dev gateway lichtblick mcap-navigator foxglove desktop browser lwrcl microduck-observer
+    ./scripts/workspace stop router dev gateway lichtblick mcap-navigator foxglove desktop browser lwrcl microduck-observer microduck-isaac-observer
     echo "停止しました。次回は $0 gui で起動できます。"
     ;;
 esac

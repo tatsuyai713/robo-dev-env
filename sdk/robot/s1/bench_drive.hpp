@@ -11,7 +11,7 @@ template<class Bus> class BasicBenchDrive {
     bool enabled;
     std::mutex mu;
     std::condition_variable cv;
-    bool sdk_mode=false, quit=false, armed=false, moving=false;
+    bool sdk_mode=false, quit=false, armed=false, moving=false, unstopped=false;
     using Clock=std::chrono::steady_clock;
     Clock::time_point deadline{};
     std::thread watchdog;
@@ -20,12 +20,15 @@ template<class Bus> class BasicBenchDrive {
         int status=-1;
         for(int i=0;i<3 && status!=0;++i) status=bus.wheel_output({});
         armed=status==0;
+        unstopped=status!=0;
         return status;
     }
     void watch(){
         std::unique_lock<std::mutex> lock(mu);
         while(!quit){
             if(moving && (Clock::now()>=deadline || !bus.esc_fresh())) halt();
+            // A stop that was not acknowledged is repeated every period; it never re-arms.
+            else if(unstopped && bus.wheel_output({})==0) unstopped=false;
             cv.wait_for(lock,std::chrono::milliseconds(10));
         }
     }
@@ -35,7 +38,9 @@ public:
     }
     ~BasicBenchDrive(){
         if(!enabled) return;
-        { std::lock_guard<std::mutex> l(mu); quit=true; if(moving) halt(); if(sdk_mode) bus.chassis_sdk_mode(false); }
+        { std::lock_guard<std::mutex> l(mu); quit=true; if(moving || unstopped) halt();
+          if(unstopped) std::fprintf(stderr,"bench drive stop not confirmed\n");
+          if(sdk_mode) bus.chassis_sdk_mode(false); }
         cv.notify_one();
         watchdog.join();
     }

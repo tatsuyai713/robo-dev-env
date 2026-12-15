@@ -1,41 +1,41 @@
-# ロボットを動かし、学習して、実機で確かめる
+# robo-dev-env
 
-> **警告｜RoboMaster S1 が使用不能になるおそれがあります**
->
-> 操作ミスや書き込み中の電源断、予期しない不具合により、最悪の場合、機体が起動せず復旧できなくなります。**実機への SDK 導入・設定変更・操作は、すべてご自身の責任で行ってください。** 事前に復旧手順を確認し、リスクを受け入れられない場合は PC 上のシミュレーションだけをご利用ください。
+Microduck と RoboMaster S1 向けの開発環境と SDK です。Docker で開発用デスクトップを起動し、シミュレーション、学習、C++ アプリのビルド、実機への配布を行えます。動作の観測には Lichtblick、記録には MCAP を使います。
 
-最初は PC だけで試せます。機種を選び、最初のデモで Lichtblick に動きが表示されることを確認してください。
+## セットアップ
 
-| 機種 | 最初のデモ | 手順書 |
-|---|---|---|
-| Microduck | [立ち上がりと歩行を観測](dev-env/docs/MD/User/Microduck/01-drive.md) | [全章](dev-env/docs/MD/User/Microduck/00-start.md) |
-| RoboMaster S1 | [走行とカメラを観測](dev-env/docs/MD/User/RoboMaster-S1/01-drive.md) → [C++ アプリを作る・実機なしで推論を試す](dev-env/docs/MD/User/RoboMaster-S1/02-project.md) | [全章](dev-env/docs/MD/User/RoboMaster-S1/00-start.md) |
-
-## 初回の起動
-
-Ubuntu 24.04 の PC で Docker Engine と Compose v2 を準備し、このディレクトリで実行します。
+Ubuntu 24.04 の PC に Docker Engine と Compose v2 を用意し、リポジトリ直下で実行します。
 
 ```bash
 ./dev-env/scripts/run-dev setup  # 初回のみ
 ./dev-env/scripts/run-dev gui
 ```
 
-端末に表示された KDE の URL を開き、セットアップで指定したパスワードでログインします。RoboMaster S1 はブラウザ内の KDE で **Konsole** を開き、次を実行します。Microduck は [初回デモの手順](dev-env/docs/MD/User/Microduck/01-drive.md) を参照してください。
+端末に表示された KDE の URL をブラウザで開き、ホストのユーザー名とセットアップ時のパスワードでログインします。
+
+## デモ
+
+| 機種 | デモ | ガイド |
+|---|---|---|
+| Microduck | [立ち上がりと歩行](dev-env/docs/MD/User/Microduck/01-drive.md) | [Microduck](dev-env/docs/MD/User/Microduck/00-start.md) |
+| RoboMaster S1 | [走行とカメラ映像](dev-env/docs/MD/User/RoboMaster-S1/01-drive.md) | [RoboMaster S1](dev-env/docs/MD/User/RoboMaster-S1/00-start.md) |
+
+デモは PC のシミュレーターで動きます。S1 のデモは KDE の Konsole からも起動できます。
 
 ```bash
 s1 demo
 ```
 
-## 操作を終えたら
+デモの終了時に MCAP が保存され、保存先が端末に表示されます。
 
-デモは自動で停止し、MCAP を保存します。記録先は端末に表示されます。接続先の再表示は `./dev-env/scripts/run-dev urls`、診断は `./dev-env/scripts/run-dev doctor`、環境の停止は `./dev-env/scripts/run-dev stop` です。
+URL の再表示は `./dev-env/scripts/run-dev urls`、診断は `./dev-env/scripts/run-dev doctor`、停止は `./dev-env/scripts/run-dev stop` を使います。
 
-## 次のステップ
+> **警告｜RoboMaster S1 が使用不能になるおそれがあります**
+>
+> 操作ミス、書き込み中の電源断、不具合により、機体が起動せず復旧できない場合があります。実機への SDK 導入、設定変更、操作はご自身の責任で行い、作業前に復旧手順を確認してください。PC 上のシミュレーションも利用できます。
 
-[機種ごとの手順書](dev-env/docs/MD/User/README.md) で、MuJoCo または Isaac Sim での学習、C++ プログラムの作成、SIL、配布、記録の比較まで進めます。
+## ドキュメント
 
-[共通の推論 API](dev-env/docs/MD/Technical/Environment/17-policy-api.md) ｜ [詳細技術資料](dev-env/docs/MD/Technical/README.md) ｜ [調査記録](dev-env/docs/MD/Research/README.md)
-
-## OSS・第三者提供物
-
-[ライセンス一覧](dev-env/docs/MD/LICENSES.md)
+- [ユーザーガイド](dev-env/docs/MD/User/README.md)・[S1 の C++ アプリと学習プロジェクト](dev-env/docs/MD/User/RoboMaster-S1/02-project.md)
+- [技術資料](dev-env/docs/MD/Technical/README.md)・[共通の推論 API](dev-env/docs/MD/Technical/Environment/17-policy-api.md)
+- [試験・調査記録](dev-env/docs/MD/Research/README.md)・[ライセンス一覧](dev-env/docs/MD/LICENSES.md)

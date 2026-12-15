@@ -1,6 +1,6 @@
 # OSS・第三者提供物のライセンス一覧
 
-リポジトリに含むファイルと、セットアップやビルドで取得する主要な直接依存を区別して掲載します。OS パッケージや推移的依存を網羅した一覧ではありません。各配布物の LICENSE、NOTICE、ファイル内の表記を併せて確認してください。
+対象は、同梱ファイルと、セットアップやビルド時に取得する主な直接依存です。OS パッケージや推移的依存の利用条件は、それぞれの LICENSE、NOTICE、ファイル内の表記を参照してください。
 
 ## 同梱するソースと設定
 
@@ -10,11 +10,19 @@
 | RoboMaster の ROS 2 メッセージ | MIT、Jérôme Guzzi。[変更点と出典](../../../sdk/robot/s1/ros2/robomaster_msgs/NOTICE.md) |
 | Webtop コンテナ | [GNU GPL v3](../../containers/webtop/LICENSE)。VA-API の直列化用 C ファイルは MIT、drm-hdmi-builtin.patch は GPL-2.0 |
 | Chrome の seccomp 設定 | [Apache-2.0](../../config/chrome-seccomp.LICENSE) |
+| PixelFlux の wheel 4 本とパッチ 3 本 | 上流の [pixelflux](https://github.com/linuxserver/pixelflux) をビルドしたバイナリと、その変更差分。[版とハッシュ](../../containers/webtop/files/pixelflux/README.md)。ライセンスは要確認 |
+| Mesa 向けパッチ 8 本と Xvfb 向けパッチ | [patches/](../../containers/webtop/files/patches) にある上流ソースへの変更差分。Mesa と X.Org Server はどちらも MIT 系で、パッチもパッチ先の条件に従う |
+| WSL カーネル向けパッチ | ax88179_178a-nomaxmtu.patch と drm-hdmi-builtin.patch は Linux カーネルへの変更差分で、GPL-2.0 |
+| Lichtblick 向けパッチ | [mcap-selection.patch](../../containers/mcap-selection.patch) と [s1-led.patch](../../containers/s1-led.patch) は lichtblick への変更差分で、MPL-2.0 |
+| zenoh-pico 向けパッチ | [android.patch](../../../sdk/robot/s1/zenoh-pico/android.patch) は zenoh-pico への変更差分で、Apache-2.0 OR EPL-2.0 |
+| lwrcl 向けパッチ | [android-uds.patch](../../../sdk/cmake/android-uds.patch) は取得したソースへの変更差分で、パッチ先の条件に従う |
+| KDE のアイコンと壁紙 | [robot-icons/](../../containers/webtop/files/robot-icons) の Docker、Isaac、Lichtblick、MuJoCo のロゴと、[壁紙](../../config/desktop/microduck-eclipse.png)。各ロゴは提供元の商標で、出典と利用条件は要確認 |
+| DJI 純正の起動スクリプト | [dji_scratch.py.bak](../../../sdk/robot/s1/dji_scratch.py.bak) は機体から取得した純正ファイル、[dji_scratch.py](../../../sdk/robot/s1/dji_scratch.py) はそれに SDK の呼び出しを加えたもの。DJI の著作物で、再配布条件は未確認 |
 | PDF 用の Mermaid | [Mermaid 本体](https://github.com/mermaid-js/mermaid) は MIT。バンドル内の依存は各提供元の条件を参照 |
 
 ## セットアップ時に取得するリポジトリ
 
-[取得元と固定リビジョン](../../config/sources.lock) に合わせて、各名称から対象コミットにリンクしています。「要確認」はその版のリポジトリ全体に適用される条件を確認できなかったものです。
+[取得元と固定リビジョン](../../config/sources.lock) に合わせて、各リポジトリの名前から対象のコミットへリンクしています。「要確認」と書いたものは、その版のリポジトリ全体に適用される条件を確認できなかったものです。
 
 | リポジトリ | コミット | ライセンス・確認事項 |
 |---|---|---|
@@ -45,10 +53,13 @@
 | ONNX Runtime | 1.24.4 | MIT |
 | [better-actuator-models](https://github.com/Rhoban/bam/tree/7aa9bb8c2d6d926fb60972e3de121893a3d7d6ec) | 7aa9bb8c | Apache-2.0 |
 
-環境ごとの指定は [Microduck](../../config/microduck.requirements.txt)、[シミュレーション](../../config/simulation.requirements.txt)、[強化学習](../../config/rl.requirements.txt)、[S1 Wi-Fi](../../../sdk/robot/s1/wifi/requirements.txt)、[S1 ROS 2](../../../sdk/robot/s1/ros2/requirements.txt) を参照してください。
+環境ごとの指定は [Microduck](../../config/microduck.requirements.txt)、[シミュレーション](../../config/simulation.requirements.txt)、[強化学習](../../config/rl.requirements.txt)、[S1 Wi-Fi](../../../sdk/robot/s1/wifi/requirements.txt)、[S1 ROS 2](../../../sdk/robot/s1/ros2/requirements.txt) を見てください。
 
 ## コードと利用条件が異なる配布物
 
 - microduck_rl の [対象 3D モデル](https://github.com/pollen-robotics/microduck_rl/blob/5cb94acc14fdaeca0e0e2b20e076b18761db0aaf/LICENSE-MODELS.md) は Pollen Robotics の CC BY-NC-SA 4.0 です。
 - [学習済みポリシー](../../config/robotd-policies.lock) の ONNX ファイルは利用・再配布条件が未確認です。
+- 公開 MCAP 4 件の出典と利用条件は、[公開 MCAP サンプル](Technical/Environment/07-public-mcap.md) にまとめています。
+- コンテナのビルドでは、このほかに PyTorch、xacro、OpenH264、Android NDK、Rust ツールチェーン、uv、s6-overlay、Selkies、NVIDIA CUDA のベースイメージ、lwrcl の Yocto イメージなどを取得します。それぞれの条件は各提供元を確かめてください。
+- PDF の生成には markdown-it-py、Playwright、PyMuPDF を使います。PyMuPDF は AGPL-3.0 または商用ライセンスです。これらはリポジトリには含めていません。
 - Isaac Sim には NVIDIA の利用条件が適用されます。Isaac Lab のライセンスとは別に確認してください。

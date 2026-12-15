@@ -23,9 +23,10 @@ check 'Docker Compose v2' 'Docker Compose プラグインを導入してくだ�
 if (( errors )); then exit 1; fi
 check 'Compose 設定' 'dev-env/.env と compose.yaml を確認してください。' ./scripts/workspace --profile '*' config -q
 check 'ローカル CA' "$base setup を実行してください。" openssl x509 -in artifacts/robot-dev-ca.crt -noout -checkend 0
-for image in robot-dev:jazzy robot-dev-gateway:local robot-dev-lichtblick:local robot-dev-s1-sim:jazzy; do
+for image in robot-dev:jazzy robot-dev-ros:jazzy robot-dev-lwrcl:jazzy robot-dev-gateway:local robot-dev-lichtblick:local robot-dev-s1-sim:jazzy; do
   check "$image" "$base setup でイメージを準備してください。" docker image inspect "$image"
 done
+check 'サーバー証明書（7 日以上有効）' 'dev-env/scripts/setup-gateway と dev-env/scripts/trust-host-ca を実行してください。' ./scripts/setup-gateway --check 604800
 for path in ../samples/s1/tour.mcap ../samples/microduck/robotd-walk-forward.mcap artifacts/s1-lichtblick/model/s1.urdf; do
   check "$path" 'サンプルとセットアップの状態を確認してください。' test -s "$path"
 done
@@ -37,6 +38,8 @@ if [[ -n $(./scripts/workspace ps -q gateway) ]]; then
   check '公開 HTTPS ポート' "$base urls で接続先を確認してください。" ./scripts/access-guide start
   nav=$(./scripts/workspace port gateway 8081)
   check 'ブラウザ用の CA 信頼設定' 'dev-env/scripts/trust-host-ca を実行し、ブラウザを再起動してください。' curl -fsS --max-time 8 "https://$nav/api/health"
+  # The curl check covers the Linux side only. Windows browsers use the Windows store.
+  ./scripts/trust-host-ca --windows-guide
 else
   echo "  未起動のため接続試験を省略しました。$base gui で起動できます。"
 fi

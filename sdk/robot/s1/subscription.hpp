@@ -100,7 +100,7 @@ class SensorSubscription {
     unsigned expected_seq=0, expected_op=0, expected_peer=0;
     std::array<unsigned,4> esc_time{};
     std::array<long long,4> esc_stamp{};
-    unsigned seq = 1000 + getpid()%1000;
+    std::uint16_t seq = static_cast<std::uint16_t>(1000 + getpid()%1000);  // wire width
     std::string reason = "disabled";
     static unsigned crc(const Byte* p, size_t len, unsigned v, unsigned poly) {
         while (len--) {

@@ -284,6 +284,23 @@ class MediaTest(unittest.TestCase):
         self.assertTrue(handler.command(json.dumps(msg))['ok'])
         self.assertEqual(self.commands(), ['DRIVE 0.01 0 0'])
 
+    def test_wheel_rate_limit_matches_robot(self):
+        gateway = runpy.run_path(str(Path(__file__).resolve().parents[3] / 'tools/s1-zenoh-gateway'))
+        ok = '{"applied":true,"status":0,"error":null}'
+        self.replies(ok, ok)
+        handler = gateway['Gateway'](self.agent, 20, bench=True)
+        ids = iter(f'{n:032x}' for n in range(1, 100))
+
+        def command(**fields):
+            return handler.command(json.dumps(dict(id=next(ids), ts_ms=time.time_ns()//1000000, **fields)))
+
+        self.assertTrue(command(op='wheels', rad_s=[4, -4, 4, -4])['ok'])
+        self.assertTrue(command(op='drive', vx=.1, vy=.05, wz=.25)['ok'])
+        for bad in (dict(op='wheels', rad_s=[4.01, 0, 0, 0]), dict(op='wheels', rad_s=[0, 0, 0, -8]),
+                    dict(op='drive', vx=.15, vy=.15, wz=0), dict(op='drive', vx=.15, vy=0, wz=.4, preview=True)):
+            self.assertFalse(command(**bad)['ok'], bad)
+        self.assertEqual(self.commands(), ['OUTPUT WHEELS 4 -4 4 -4', 'OUTPUT DRIVE 0.1 0.05 0.25'])
+
     def test_gimbal_and_blaster_commands(self):
         gateway = runpy.run_path(str(Path(__file__).resolve().parents[3] / 'tools/s1-zenoh-gateway'))
         ok = '{"applied":true,"status":0,"error":null}'

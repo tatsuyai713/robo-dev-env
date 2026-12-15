@@ -237,8 +237,14 @@ void bus(const Options &o) {
         }
         io->stop();
     } catch (const std::exception &err) {
-        io->stop();
-        emit(health, {{"session", session}, {"seq", seq}, {"fault", err.what()}});
+        // A failed stop must not hide the fault report.
+        std::string fault = err.what();
+        try {
+            io->stop();
+        } catch (const std::exception &failed) {
+            fault += std::string("; stop failed: ") + failed.what();
+        }
+        emit(health, {{"session", session}, {"seq", seq}, {"fault", fault}});
         throw;
     }
     std::cerr << "mode=" << mode << " frames=" << seq << " writes=" << writes << " overruns=" << missed

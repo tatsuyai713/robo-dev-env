@@ -26,14 +26,15 @@ inline std::string result(const char* backend, int status, const char* error,
 //   ENABLE            switch the robot to free mode (chassis never follows)
 //   SPEED yaw pitch   deg/s, |v| <= 180, valid for 300 ms unless repeated
 //   STOP              zero speed
-// The watchdog sends zero speed when SPEED is not repeated in time, and the
-// destructor stops the gimbal when the session ends.
+// The watchdog sends zero speed when SPEED is not repeated in time, repeats a
+// stop that could not be sent, and the destructor stops the gimbal when the
+// session ends.
 template<class Bus> class BasicGimbalControl {
     using Clock = std::chrono::steady_clock;
     Bus& bus;
     std::mutex mu;
     std::condition_variable cv;
-    bool enabled = false, moving = false, quit = false;
+    bool enabled = false, moving = false, unstopped = false, quit = false;
     Clock::time_point deadline{};
     std::thread watchdog;
 
@@ -41,12 +42,15 @@ template<class Bus> class BasicGimbalControl {
         moving = false;
         int status = -1;
         for (int i = 0; i < 3 && status != 0; ++i) status = bus.gimbal_speed(gimbal_speed_payload(0, 0));
+        unstopped = status != 0;
         return status;
     }
     void watch() {
         std::unique_lock<std::mutex> lock(mu);
         while (!quit) {
             if (moving && Clock::now() >= deadline) halt();
+            // A stop that could not be sent is repeated every period.
+            else if (!moving && unstopped && bus.gimbal_speed(gimbal_speed_payload(0, 0)) == 0) unstopped = false;
             cv.wait_for(lock, std::chrono::milliseconds(10));
         }
     }
@@ -61,7 +65,8 @@ public:
         {
             std::lock_guard<std::mutex> lock(mu);
             quit = true;
-            if (moving) halt();
+            if (moving || unstopped) halt();
+            if (unstopped) std::fprintf(stderr, "gimbal stop not confirmed\n");
         }
         cv.notify_one();
         watchdog.join();
@@ -91,6 +96,7 @@ public:
                 try {
                     const auto payload = gimbal_speed_payload(yaw, pitch);
                     status = bus.gimbal_speed(payload);
+                    if (status == 0) unstopped = false;  // superseded by this command
                     moving = status == 0 && (yaw != 0 || pitch != 0);
                     deadline = Clock::now() + timeout;
                     error = "gimbal speed not sent";

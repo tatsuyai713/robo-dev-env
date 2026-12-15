@@ -60,6 +60,22 @@ class StatusRetryTest(unittest.TestCase):
         self.agent.request.assert_called_once()
         self.sleep.assert_not_called()
 
+    def test_quit_failure_keeps_original_error(self):
+        self.agent.request.side_effect = ['READY', ConnectionResetError()]
+        with self.assertRaisesRegex(ValueError, 'original'):
+            with client.wifi_agent('fake', None):
+                raise ValueError('original')
+        self.assertEqual([c.args[0] for c in self.agent.request.call_args_list], ['SDK', 'QUIT'])
+        self.agent.request.reset_mock()
+        self.agent.request.side_effect = ['READY', 'unexpected']
+        with self.assertRaisesRegex(RuntimeError, 'SDK shutdown failed'):
+            with client.wifi_agent('fake', None):
+                pass
+        self.agent.request.side_effect = ['READY', ConnectionResetError()]
+        with self.assertRaises(ConnectionResetError):
+            with client.wifi_agent('fake', None):
+                pass
+
     def fake_clock(self):
         clock = self.enterContext(patch.object(client.time, 'monotonic', return_value=0.0))
         def advance(seconds):

@@ -56,9 +56,9 @@ esac
 
 IMAGE_TAG="${IMAGE_NAME}-base-${TARGET_ARCH}-u${UBUNTU_VERSION}:${VERSION}"
 
-if ! docker images --format '{{.Repository}}:{{.Tag}}' | grep -q "^${IMAGE_TAG}$"; then
+if ! docker image inspect "${IMAGE_TAG}" >/dev/null 2>&1; then
   echo "Local image not found: ${IMAGE_TAG}" >&2
-  echo "Build it first (e.g. ./files/build-base-image.sh -a ${TARGET_ARCH} --ubuntu ${UBUNTU_VERSION} -v ${VERSION})." >&2
+  echo "Build it first (e.g. $(dirname "$0")/build-base-image.sh -i ${IMAGE_NAME} -a ${TARGET_ARCH} --ubuntu ${UBUNTU_VERSION} -v ${VERSION})." >&2
   exit 1
 fi
 
