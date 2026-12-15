@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '' 'GHCR の SDK と ARM64 イメージを取得して Yocto のビルド・実行環境を準備します。'
+  exit 0 ;;
+esac
+set -euo pipefail
+cd "$(dirname "$0")/.."
+./scripts/fetch-sources core
+tag=${LWRCL_YOCTO_TAG:-latest}
+sdk=ghcr.io/tatsuyai713/lwrcl-yocto-sdk:$tag
+runtime=ghcr.io/tatsuyai713/lwrcl-yocto:$tag
+docker pull --platform linux/amd64 "$sdk"
+docker pull --platform linux/arm64 "$runtime"
+for pair in dev:robot-dev:jazzy microduck-app:robot-dev-microduck-app:local lwrcl:robot-dev-lwrcl:jazzy; do
+  docker image inspect "${pair#*:}" >/dev/null 2>&1 || ./scripts/workspace build "${pair%%:*}"
+done
+build=(docker build -f containers/LwrclYocto.Dockerfile --build-arg "SDK_IMAGE=$sdk")
+for stage in native cross emulator; do
+  "${build[@]}" --target "$stage" -t "robot-dev-lwrcl-$stage:local" .
+done
+docker run --rm --network none -v robot-dev-lwrcl-tools:/tools --entrypoint bash robot-dev-lwrcl-emulator:local -ec '
+  install -m755 /usr/bin/qemu-aarch64-static /tools/qemu-aarch64-static'
+docker run --rm --network none -v robot-dev-lwrcl-tools:/tools --entrypoint bash robot-dev-lwrcl-native:local -ec '
+  mkdir -p /tools/native
+  cp -a /opt/zenoh/lib/libzenohc.so* /opt/zenoh-libs/lib/*.so* /tools/native/'
+docker tag "$runtime" robot-dev-lwrcl:yocto
+mkdir -p artifacts
+docker image inspect --format '{{.Id}} {{json .RepoDigests}}' "$runtime" "$sdk" > artifacts/lwrcl-images.txt
+cat artifacts/lwrcl-images.txt

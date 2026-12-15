@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=S1 MuJoCo SIM
+Exec=konsole --hold -e /workspace/scripts/s1-desktop sim
+Icon=/usr/local/share/robot-icons/mujoco.png
+Terminal=false
+Categories=Development;

@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""PC-owned releases and finite USB sessions for L1860, no init modifications."""
+import argparse
+import fcntl
+import hashlib
+import json
+import math
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import sys
+import time
+
+sdk = Path(__file__).resolve().parents[1]
+env = Path('/workspace') if sdk == Path('/sdk') else sdk.parent / 'dev-env'
+art = env / 'artifacts'
+base = art / 'bin/s1'
+store = base / 'releases'
+digest = re.compile('[a-f0-9]{64}')
+remote = re.compile('/data/robot-sdk-test-[0-9a-f]{16}')
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def save(path, obj):
+    temp = path.with_suffix('.tmp')
+    temp.write_text(json.dumps(obj, indent=2) + '\n')
+    temp.replace(path)
+
+
+def verify_frames(text, count):
+    frames = [json.loads(s) for s in text.splitlines() if s.startswith('{')]
+    require(len(frames) == count, 'frame count mismatch')
+    previous = -1
+    for n, frame in enumerate(frames):
+        require(frame['seq'] == n and frame['schema'] == 1 and math.isfinite(frame['value'])
+                and frame['mono_ns'] > previous, 'frame sequence/time/value mismatch')
+        previous = frame['mono_ns']
+    if count > 1:
+        print('mean interval (ms)', (previous - frames[0]['mono_ns']) / (count - 1) / 1e6)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('serial')
+    parser.add_argument('action', choices='hello video-info trial activate run rollback stock status recover'.split())
+    parser.add_argument('--app', choices=['s1_node','s1_health'], default='s1_node')
+    parser.add_argument('--frames', type=int, default=20)
+    parser.add_argument('--sensors', action='store_true')
+    args = parser.parse_args()
+    if args.action not in ('activate', 'trial') and '--app' in sys.argv:
+        parser.error('--app applies to trial and activate only')
+    require(1 <= args.frames <= 1200, 'expected 1..1200 frames')
+    require(re.fullmatch('[A-Za-z0-9._:-]+', args.serial), 'invalid serial')
+    folder = art / 's1-sessions' / hashlib.sha256(args.serial.encode()).hexdigest()[:16]
+    folder.mkdir(parents=True, exist_ok=True)
+    lock = (folder / 'lock').open('a')
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    state = folder / 'selection.json'
+    pending = folder / 'pending.json'
+    sel = json.loads(state.read_text()) if state.exists() else dict(active=None, previous=None)
+    if args.action == 'status':
+        print(sel, 'pending', pending.exists(), folder)
+        return
+    if args.action == 'stock':
+        require(not pending.exists(), 'recover interrupted session first')
+        if sel['active']:
+            save(state, dict(active=None, previous=sel['active']))
+        print('PC release deselected. No init changes.')
+        return
+    ws = [str(env / 'scripts/workspace'), 'exec', '-T', 's1-adb']
+    def invoke(*cmd, timeout=15):
+        return subprocess.check_output(ws + list(cmd), timeout=timeout, text=True).strip()
+    def shell(script, timeout=15):
+        return invoke('adb', '-s', args.serial, 'shell', script, timeout=timeout)
+    identity = shell('getprop ro.product.model; getprop ro.build.version.sdk; getprop ro.product.cpu.abi')
+    require(identity.splitlines() == ['L1860', '19', 'armeabi-v7a'], 'expected L1860 API 19 ARMv7')
+    def services():
+        lines = shell("getprop | grep 'init.svc.dji_'").splitlines()
+        require(any('init.svc.dji_camera]' in line for line in lines), 'no service snapshot')
+        return sorted(lines)
+    def cleanup():
+        info = json.loads(pending.read_text())
+        path = info['dir']
+        require(remote.fullmatch(path), 'invalid session path')
+        result = shell(f'if [ -e {path} ]; then [ ! -L {path} ] && [ -d {path} ] || exit 1; rm -f {path}/app && rmdir {path} || exit 1; fi; echo CLEAN')
+        require(result == 'CLEAN', 'cleanup incomplete')
+        now = services()
+        save(folder / (info['id'] + '.json'), dict(info, after=now))
+        require(info['before'] == now, 'DJI state changed. Inspect session log before retrying.')
+        pending.unlink()
+        print('Temporary app removed. DJI service states unchanged.')
+    if args.action == 'recover':
+        if pending.exists():
+            info = json.loads(pending.read_text())
+            require(time.time() >= info['expires'], 'wait until the finite session expires')
+            cleanup()
+        else:
+            print('No pending session')
+        return
+    require(not pending.exists(), 'recover interrupted session first')
+    hello = args.action == 'hello'
+    store.mkdir(exist_ok=True)
+    video = args.action == 'video-info'
+    if args.action in ('hello', 'video-info', 'trial', 'activate'):
+        source = base / 'legacy' / ('s1_hello' if hello else 's1_video_info' if video else args.app)
+        data = source.read_bytes()
+        require(data[:5] == b'\x7fELF\x01' and data[18:20] == b'\x28\0', 'expected ELF32 ARM')
+        sha = hashlib.sha256(data).hexdigest()
+        target = store / sha
+        if not target.exists():
+            temp = store / (sha + secrets.token_hex(8))
+            temp.write_bytes(data)
+            temp.replace(target)
+    else:
+        sha = sel['previous' if args.action == 'rollback' else 'active']
+        require(sha and digest.fullmatch(sha), 'no release selected')
+    require(hashlib.sha256((store / sha).read_bytes()).hexdigest() == sha, 'release hash mismatch')
+    token = secrets.token_hex(8)
+    path = '/data/robot-sdk-test-' + token
+    ident = str(time.time_ns()) + '-' + args.action
+    save(pending, dict(id=ident, dir=path, sha256=sha, before=services(), expires=time.time()+120))
+    print('session', folder / ident, sha, flush=True)
+    if shell(f'umask 077; mkdir {path} && echo READY') != 'READY':
+        pending.unlink()
+        raise RuntimeError('cannot create temporary directory')
+    try:
+        invoke('sh','-ec', '''
+            d=$(mktemp -d)
+            trap 'rm -f "$d/check"; rmdir "$d"' EXIT
+            adb -s "$1" push "/apps/releases/$2" "$3/app" >/dev/null
+            adb -s "$1" pull "$3/app" "$d/check" >/dev/null
+            echo "$2  $d/check" | sha256sum -c -
+        ''', 'sh', args.serial, sha, path)
+        flags = '' if hello or video else f'--local {args.frames}' + (' --sensors' if args.sensors else '')
+        result = shell(f'chmod 700 {path}/app && {path}/app {flags}; echo S1_EXIT=$?', 20+args.frames/20)
+        (folder / (ident + '.log')).write_text(result + '\n')
+        require(result.endswith('S1_EXIT=0'), result[-400:])
+        if video:
+            print(result)
+        elif hello:
+            require('Hello World!' in result and 'ABI=armeabi-v7a' in result, result)
+            print(result)
+        else:
+            verify_frames(result, args.frames)
+    except (subprocess.TimeoutExpired, KeyboardInterrupt):
+        print('Session interrupted. Use recover after the deadline.', file=sys.stderr)
+        raise
+    except Exception:
+        cleanup()
+        raise
+    cleanup()
+    if args.action in ('activate','rollback') and sha != sel['active']:
+        save(state, dict(active=sha, previous=sel['active']))
+        print('Selected on PC:', sha)
+
+
+if __name__ == '__main__':
+    main()

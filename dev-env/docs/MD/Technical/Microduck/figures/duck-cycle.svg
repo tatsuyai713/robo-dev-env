@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 390" width="960" height="390" font-family="Noto Sans CJK JP, sans-serif"><defs><marker id="arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#405971"/></marker></defs>
+<rect x="0" y="0" width="960" height="390" rx="9" fill="#f6f8fb"/>
+<rect x="17" y="16" width="176" height="48" rx="9" fill="#dbf4ee"/>
+<text x="105" y="47" text-anchor="middle" fill="#006e69" font-size="20" font-weight="700">機体 / SIL</text>
+<path d="M105 65 V365" stroke="#a5b5c6" stroke-width="2" fill="none" stroke-dasharray="6 5"/>
+<rect x="267" y="16" width="176" height="48" rx="9" fill="#e6effb"/>
+<text x="355" y="47" text-anchor="middle" fill="#225da0" font-size="20" font-weight="700">duck_node</text>
+<path d="M355 65 V365" stroke="#a5b5c6" stroke-width="2" fill="none" stroke-dasharray="6 5"/>
+<rect x="517" y="16" width="176" height="48" rx="9" fill="#e6effb"/>
+<text x="605" y="47" text-anchor="middle" fill="#225da0" font-size="20" font-weight="700">制御関数</text>
+<path d="M605 65 V365" stroke="#a5b5c6" stroke-width="2" fill="none" stroke-dasharray="6 5"/>
+<rect x="767" y="16" width="176" height="48" rx="9" fill="#ffefdf"/>
+<text x="855" y="47" text-anchor="middle" fill="#a9501d" font-size="20" font-weight="700">Zenoh</text>
+<path d="M855 65 V365" stroke="#a5b5c6" stroke-width="2" fill="none" stroke-dasharray="6 5"/>
+<path d="M105 109 H355" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<text x="230.0" y="100" text-anchor="middle" fill="#006e69" font-size="17" font-weight="600">① 状態を読む</text>
+<path d="M855 158 H355" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<text x="605.0" y="149" text-anchor="middle" fill="#122d48" font-size="17" font-weight="600">② 未処理の速度指令を取得</text>
+<path d="M355 207 H855" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<text x="605.0" y="198" text-anchor="middle" fill="#122d48" font-size="17" font-weight="600">③ 状態 JSON を送信</text>
+<path d="M355 256 H605" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<text x="480.0" y="247" text-anchor="middle" fill="#122d48" font-size="17" font-weight="600">④ 状態と指令</text>
+<path d="M605 305 H355" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<text x="480.0" y="296" text-anchor="middle" fill="#122d48" font-size="17" font-weight="600">⑤ 制限後の速度</text>
+<path d="M355 354 H105" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<text x="230.0" y="345" text-anchor="middle" fill="#006e69" font-size="17" font-weight="600">⑥ 有効時のみ送信</text>
+</svg>

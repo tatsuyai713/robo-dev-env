@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '[gui|check-encoder|COMPOSE_ARGS...]' '開発用の設定で Docker Compose を実行します。通常の起動と接続先の表示には run-dev gui を使います。'
+  exit 0 ;;
+esac
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# Read Compose locally. The host daemon resolves bind sources via ROBOT_HOST_WORKSPACE.
+if [[ ! -e .env ]]; then
+  (set -o noclobber; cat .env.example; printf 'ROBOT_UID=%s\nROBOT_GID=%s\n' "$(id -u)" "$(id -g)") > .env
+fi
+export ROBOT_UID="$(id -u)" ROBOT_GID="$(id -g)"
+export ROBOT_DESKTOP_USER="$(id -un)"
+export ROBOT_HOST_WORKSPACE="${ROBOT_HOST_WORKSPACE:-$PWD}"
+export ROBOT_HOST_SHARE="${ROBOT_HOST_SHARE:-$HOME/robot-dev-share}"
+export ROBOT_NAVIGATOR_CONFIG="${ROBOT_NAVIGATOR_CONFIG:-$HOME/.config/robot-dev-env/navigator}"
+mkdir -p artifacts/s1-lichtblick/model
+if [[ ! -f /sdk/sim/sil.py && ! -d "$ROBOT_NAVIGATOR_CONFIG" ]]; then
+  mkdir -p -m 700 "$ROBOT_NAVIGATOR_CONFIG"
+fi
+if [[ "${1:-}" == gui ]]; then
+  if [[ $# -ne 1 ]]; then
+    echo "GUI setup options belong to ./scripts/run-dev setup." >&2
+    exit 2
+  fi
+  if ! docker image inspect robot-dev-desktop:kde >/dev/null 2>&1; then
+    echo "Build the desktop image first with ./scripts/run-dev setup." >&2
+    exit 1
+  fi
+  mkdir -p -- "$ROBOT_HOST_SHARE"
+  set -- up -d --no-build --pull never --wait --wait-timeout 240 router dev desktop browser gateway foxglove lichtblick mcap-navigator microduck-observer
+fi
+if [[ $# == 0 ]]; then
+  set -- up -d --no-build --pull never router dev
+fi
+# Chrome rendering and Selkies encoding use separate devices and capabilities.
+nvidia=false
+if docker info --format '{{json .DiscoveredDevices}}' 2>/dev/null | grep -q 'nvidia.com/gpu=' ||
+   docker info --format '{{range $name, $runtime := .Runtimes}}{{$name}}{{println}}{{end}}' 2>/dev/null | grep -qx nvidia; then
+  nvidia=true
+fi
+gpu="${ROBOT_BROWSER_GPU:-auto}"
+if [[ "$gpu" == auto ]]; then
+  gpu=software
+  if "$nvidia"; then gpu=nvidia; fi
+fi
+export ROBOT_BROWSER_GPU="$gpu"
+encoder="${ROBOT_DESKTOP_ENCODER:-auto}"
+case "$encoder" in
+  auto|nvenc|software) ;;
+  *) echo "ROBOT_DESKTOP_ENCODER must be auto, nvenc or software" >&2; exit 2 ;;
+esac
+if [[ "${1:-}" != -f ]]; then
+  files=(-f compose.yaml)
+  if [[ "$gpu" == nvidia ]]; then files+=(-f compose.browser-nvidia.yaml); fi
+  selected=software
+  if [[ "$encoder" != software && "$nvidia" == true ]]; then
+    for node in /dev/dri/renderD*; do
+      driver="/sys/class/drm/${node##*/}/device/driver"
+      [[ -c "$node" && -L "$driver" && "$(basename "$(readlink -f "$driver")")" == nvidia ]] || continue
+      export ROBOT_NVENC_NODE="$node"
+      ROBOT_NVENC_GID=$(stat -c %g "$node")
+      export ROBOT_NVENC_GID
+      files+=(-f compose.desktop-nvidia.yaml)
+      selected=nvenc
+      break
+    done
+  fi
+  if [[ "$encoder" == nvenc && "$selected" != nvenc ]]; then
+    echo "NVENC requires NVIDIA Container Toolkit and an NVIDIA DRM render node." >&2
+    exit 1
+  fi
+  if [[ "${1:-}" == check-encoder ]]; then
+    if [[ "$selected" == software ]]; then
+      echo "Desktop encoder: CPU x264 (NVENC disabled or no NVIDIA DRM device available)"
+      exit 0
+    fi
+    # The bundled /usr/local/bin/ffmpeg lacks NVENC. Use Ubuntu's build.
+    docker compose "${files[@]}" run --rm --no-deps -T --pull never \
+      --user "$ROBOT_DESKTOP_USER" --entrypoint /usr/bin/ffmpeg desktop \
+      -nostdin -v error -f lavfi -i testsrc2=size=1440x900:rate=30 \
+      -frames:v 30 -c:v h264_nvenc -f null - || {
+        echo "NVENC test failed. Check NVIDIA video driver support or export ROBOT_DESKTOP_ENCODER=software." >&2
+        exit 1
+      }
+    echo "Desktop encoder: H.264 NVENC verified (30 frames, $ROBOT_NVENC_NODE)"
+    exit 0
+  fi
+  set -- "${files[@]}" "$@"
+fi
+exec docker compose "$@"

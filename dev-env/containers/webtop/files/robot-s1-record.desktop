@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=S1 SIM + Record MCAP
+Exec=konsole --hold -e /workspace/scripts/s1-desktop record
+Icon=media-record
+Terminal=false
+Categories=Development;

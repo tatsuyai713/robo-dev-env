@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 398" width="1000" height="398" font-family="Noto Sans CJK JP, sans-serif"><rect width="100%" height="100%" rx="18" fill="#f2f6fa"/><defs><marker id="end" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#466078"/></marker></defs>
+<text x="38" y="42" text-anchor="start" font-size="25" font-weight="700" fill="#173451">1 周期の順序と、遅れた目標の扱い</text>
+<text x="152" y="91" text-anchor="middle" font-size="19" font-weight="700" fill="#466078">周期開始</text>
+<path d="M152 102v217" stroke="#466078" stroke-dasharray="6 6" stroke-width="2"/>
+<text x="805" y="91" text-anchor="middle" font-size="19" font-weight="700" fill="#466078">次の周期　20 ms</text>
+<path d="M805 102v217" stroke="#466078" stroke-dasharray="6 6" stroke-width="2"/>
+<rect x="157" y="120" width="119" height="62" fill="#205da3" rx="9" stroke="none" stroke-width="1.6"/>
+<text x="216" y="159" text-anchor="middle" font-size="21" font-weight="700" fill="white">採取</text>
+<rect x="284" y="120" width="119" height="62" fill="#205da3" rx="9" stroke="none" stroke-width="1.6"/>
+<text x="343" y="159" text-anchor="middle" font-size="21" font-weight="700" fill="white">観測</text>
+<rect x="411" y="120" width="119" height="62" fill="#00796e" rx="9" stroke="none" stroke-width="1.6"/>
+<text x="470" y="159" text-anchor="middle" font-size="21" font-weight="700" fill="white">推論</text>
+<rect x="538" y="120" width="119" height="62" fill="#00796e" rx="9" stroke="none" stroke-width="1.6"/>
+<text x="597" y="159" text-anchor="middle" font-size="21" font-weight="700" fill="white">制限</text>
+<rect x="665" y="120" width="119" height="62" fill="#173451" rx="9" stroke="none" stroke-width="1.6"/>
+<text x="724" y="159" text-anchor="middle" font-size="21" font-weight="700" fill="white">書込み</text>
+<text x="83" y="158" text-anchor="middle" font-size="22" font-weight="700" fill="#00796e">通常</text>
+<text x="83" y="267" text-anchor="middle" font-size="22" font-weight="700" fill="#ac4d1a">遅延</text>
+<rect x="157" y="228" width="245" height="62" fill="#205da3" rx="9" stroke="none" stroke-width="1.6"/>
+<text x="280" y="267" text-anchor="middle" font-size="21" font-weight="700" fill="white">採取・観測</text>
+<rect x="411" y="228" width="433" height="62" fill="#ffe2d1" rx="9" stroke="none" stroke-width="1.6"/>
+<text x="625" y="267" text-anchor="middle" font-size="21" font-weight="700" fill="#ac4d1a">推論が期限を超過</text>
+<text x="911" y="266" text-anchor="middle" font-size="23" font-weight="700" fill="#ac4d1a">棄却</text>
+<text x="500" y="358" text-anchor="middle" font-size="20" font-weight="500" fill="#466078">各処理の幅は模式図。採取・推論開始・推論終了・書込み完了を実測する。</text>
+</svg>

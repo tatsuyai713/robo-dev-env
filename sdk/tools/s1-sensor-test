@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Exercise the real sensor subscription without drive or camera commands.
+set -euo pipefail
+[[ $# == 1 ]] || { echo "Usage: $0 SERIAL" >&2; exit 2; }
+cd "$(dirname "$0")/../.."
+d=$(mktemp -d "$PWD/dev-env/artifacts/s1-sensors-XXXXXXXX")
+echo "$d"
+./sdk/s1 gateway "$1" --sensors --hz 50 --seconds 16 >"$d/log" 2>&1 &
+pid=$!
+trap 'kill -TERM "$pid" 2>/dev/null || :; wait "$pid" || :' EXIT
+for i in {1..120}; do
+  grep -q '^READY' "$d/log" && break
+  kill -0 "$pid" || { cat "$d/log"; exit 1; }
+  sleep .1
+done
+grep -q '^READY' "$d/log"
+./sdk/s1 client motion --count 500 >"$d/motion.jsonl" &
+m=$!
+./sdk/s1 client encoders --count 500 >"$d/encoders.jsonl" &
+e=$!
+./sdk/s1 client raw --count 500 >"$d/raw.jsonl" &
+r=$!
+./sdk/s1 client sensors --count 500 >"$d/robot.jsonl"
+wait "$r"
+wait "$m"
+wait "$e"
+wait "$pid"
+trap - EXIT
+cat "$d/log"
+if grep -q 'unsubscribe not confirmed' "$d/log"; then exit 1; fi
+python3 - "$d" <<'PY'
+import json,sys,pathlib
+d=pathlib.Path(sys.argv[1])
+motion=list(map(json.loads,(d/'motion.jsonl').read_text().splitlines()))
+assert len(motion)==500 and not motion[-1]['dropped']
+q=sorted(row['queue_ns']/1e6 for row in motion if row['queue_ns'] is not None)
+assert all(len(row['value']['servo_channels'])==4 for row in motion)
+if q:
+    assert len(q)==500 and q[0]>=0
+    print('board queue ms median',q[250],'p95',q[475])
+else:
+    print('board queue timing unavailable on this firmware')
+pairs=list(zip(motion,motion[1:]))
+assert all(b["seq"]==a["seq"]+1 and (b["wire_seq"]-a["wire_seq"])%65536==1 for a,b in pairs)
+dt=sorted((b["mono_ns"]-a["mono_ns"])/1e6 for a,b in pairs)
+assert min(dt)>0
+rate=1000*len(dt)/sum(dt)
+print("motion Hz",round(rate,2),"median ms",round(dt[len(dt)//2],2),"p95 ms",round(dt[int(len(dt)*.95)],2))
+for k in ("imu","esc"):
+    changes=sum(a["value"][k]!=b["value"][k] for a,b in pairs)
+    print(k,"changes/s",round(changes*1000/sum(dt),2))
+    assert changes*1000/sum(dt)>20
+def read(name):
+    rows=list(map(json.loads,(d/(name+'.jsonl')).read_text().splitlines()))
+    assert len(rows)==500
+    assert all(b['seq']==a['seq']+1 and b['mono_ns']>a['mono_ns'] for a,b in zip(rows,rows[1:]))
+    return {x['seq']:x for x in rows}
+raw,robot=read('raw'),read('robot')
+enc=read('encoders')
+by_seq={x['seq']: x for x in motion}
+shared=enc.keys() & by_seq.keys()
+assert len(shared)>=450
+for seq in shared:
+    packet=enc[seq]
+    frame=by_seq[seq]
+    assert packet['mono_ns']==frame['mono_ns'] and packet['wire_seq']==frame['wire_seq']
+    values=packet['value']
+    assert values['order']==['FL','FR','RL','RR'] and values['estimated']
+    assert values['time_raw']==[frame['value']['esc']['time_raw'][i] for i in (1,0,2,3)]
+    assert len(values['relative_counts'])==4
+for seq in shared:
+    if seq-1 not in shared:
+        continue
+    a,b=enc[seq-1]['value'],enc[seq]['value']
+    for i,(j,sign) in enumerate(zip((1,0,2,3),(-1,1,-1,1))):
+        if b['fresh'][i]:
+            angles=[by_seq[s]['value']['esc']['angle_raw'][j] for s in (seq-1,seq)]
+            step=(angles[1]-angles[0]+16384)%32768-16384
+            assert b['relative_counts'][i]-a['relative_counts'][i]==sign*step
+print('encoders matched' ,len(shared),'fresh',sum(v['value']['chassis'] is not None for v in enc.values()))
+t=[v["mono_ns"] for v in raw.values()]
+print("raw Hz",round((len(t)-1)*1e9/(t[-1]-t[0]),2))
+assert all(all(x["value"] is not None for x in v["inputs"].values()) for v in raw.values())
+common=raw.keys() & robot.keys()
+assert len(common)>=450 and all(raw[k]['robot']==robot[k]['value'] for k in common)
+values=[x['value'] for x in robot.values() if x['value']]
+print('valid',len(values),'matched',len(common),'unique',len({v['payload_hex'] for v in values}))
+assert len(values)==500 and all(len(bytes.fromhex(v['payload_hex']))==151 for v in values)
+assert all(len(v['esc']['angle_raw'])==4 and len(v['imu']['gyro_raw'])==3
+           and len(v['imu']['accel_raw'])==3 and 0<=v['battery']['percent']<=100 for v in values)
+for i in range(4):
+    # Check the source clocks before resampling to the lower-priority raw topic.
+    source=len({v['value']['esc']['time_raw'][i] for v in motion})
+    sampled=len({v['esc']['time_raw'][i] for v in values})
+    print('ESC',i+1,'distinct times: motion',source,'raw',sampled)
+    assert source>400 and sampled>400
+print('PASS: four ESC clocks updated, IMU, battery and raw feedback received')
+PY

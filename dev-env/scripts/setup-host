@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '' 'KDE を含めずに開発環境をセットアップします。完了後は run-dev start を実行します。'
+  exit 0 ;;
+esac
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+exec "$root/scripts/run-dev" setup --headless "$@"

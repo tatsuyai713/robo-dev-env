@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+project(s1_zenoh_link LANGUAGES CXX)
+find_package(RobotSDK CONFIG REQUIRED)
+add_executable(zenoh_link main.cpp)
+target_link_libraries(zenoh_link PRIVATE RobotSDK::s1 RobotSDK::zenoh_pico)

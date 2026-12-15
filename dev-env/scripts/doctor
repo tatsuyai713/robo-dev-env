@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '' 'Docker、証明書、サンプル、起動中のサービスを確認します。実機は使用しません。'
+  exit 0 ;;
+esac
+set -euo pipefail
+cd "$(dirname "$0")/.."
+base=${ROBOT_RUN_COMMAND:-./scripts/run-dev}
+errors=0
+check() {
+  local label=$1 remedy=$2
+  shift 2
+  local report
+  if report=$("$@" 2>&1); then echo "  OK  $label"; else
+    echo "  NG  $label   $remedy" >&2
+    if [[ -n $report ]]; then tail -n 5 <<<"$report" >&2; fi
+    errors=$((errors+1))
+  fi
+}
+echo '開発環境の診断  |  実機には接続しません'
+check 'Docker デーモン' 'Docker を起動し、現在のユーザーのアクセス権を確認してください。' docker info
+check 'Docker Compose v2' 'Docker Compose プラグインを導入してください。' docker compose version
+if (( errors )); then exit 1; fi
+check 'Compose 設定' 'dev-env/.env と compose.yaml を確認してください。' ./scripts/workspace --profile '*' config -q
+check 'ローカル CA' "$base setup を実行してください。" openssl x509 -in artifacts/robot-dev-ca.crt -noout -checkend 0
+for image in robot-dev:jazzy robot-dev-gateway:local robot-dev-lichtblick:local robot-dev-s1-sim:jazzy; do
+  check "$image" "$base setup でイメージを準備してください。" docker image inspect "$image"
+done
+for path in ../samples/s1/tour.mcap ../samples/microduck/robotd-walk-forward.mcap artifacts/s1-lichtblick/model/s1.urdf; do
+  check "$path" 'サンプルとセットアップの状態を確認してください。' test -s "$path"
+done
+if [[ -n $(./scripts/workspace ps -q gateway) ]]; then
+  if [[ -n $(./scripts/workspace ps -q desktop) ]]; then
+    check 'KDE のショートカット' "$base gui で再同期してください。" ./scripts/check-desktop
+    check 'KDE・Lichtblick・Navigator・WSS' './scripts/check-web で詳細を確認してください。' ./scripts/check-web
+  fi
+  check '公開 HTTPS ポート' "$base urls で接続先を確認してください。" ./scripts/access-guide start
+  nav=$(./scripts/workspace port gateway 8081)
+  check 'ブラウザ用の CA 信頼設定' 'dev-env/scripts/trust-host-ca を実行し、ブラウザを再起動してください。' curl -fsS --max-time 8 "https://$nav/api/health"
+else
+  echo "  未起動のため接続試験を省略しました。$base gui で起動できます。"
+fi
+if (( errors )); then echo "$errors 件の項目を確認してください。" >&2; exit 1; fi
+echo '診断を完了しました。'

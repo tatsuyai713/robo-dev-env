@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '[BAG_DIRECTORY] [--gui] [--steps N] [--worker FILE]' 'Microduck の MuJoCo SIL を実行し、MCAP を記録します。ホストからは run-dev microduck --steps 400 を使います。'
+  exit 0 ;;
+esac
+set -e
+source /opt/ros/jazzy/setup.bash
+set -uo pipefail
+set -m
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+exec 9>>artifacts/.microduck.lock
+flock -n 9 || { echo "Another Microduck session owns /microduck topics" >&2; exit 1; }
+export MICRODUCK_LOCK_FD=9
+bag="artifacts/microduck-$(date +%Y%m%d-%H%M%S)-$$"
+if [[ $# -gt 0 && "$1" != --* ]]; then
+  bag="$1"
+  shift
+fi
+for option in "$@"; do
+  if [[ "$option" == --gui && -x /usr/local/bin/robot-desktop-launch ]]; then
+    /usr/local/bin/robot-desktop-launch lichtblick --microduck
+    set -- --wait-for-viewer "$@"
+    break
+  fi
+done
+mkdir -p "$(dirname "$bag")"
+ros2 bag record -s mcap --storage-config-file config/mcap.yaml \
+  --output "$bag" --disable-keyboard-controls --topics \
+  /tf /microduck/imu /microduck/clock /microduck/joint_states /microduck/base_pose /microduck/model \
+  /microduck/policy_step /microduck/lwrcl_status &
+recorder=$!
+finish() {
+  if [[ -n "$recorder" ]]; then
+    kill -INT "$recorder" 2>/dev/null || true
+    wait "$recorder"
+  fi
+}
+trap 'finish || true' EXIT
+"${ROBOT_PYTHON:-python3}" -m sim.microduck.sil --wait-for-recorder "$@"
+finish
+recorder=""
+ros2 bag info "$bag"

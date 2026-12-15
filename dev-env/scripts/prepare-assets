@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" 'microduck|isaac|tools|mcap|imitation|core|public-mcap' '必要なモデルやサンプルを取得します。例  ./scripts/prepare-assets microduck'
+  exit 0 ;;
+esac
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+./scripts/workspace build setup-tools
+exec ./scripts/workspace run --rm --no-deps -T --pull never setup-tools "$@"

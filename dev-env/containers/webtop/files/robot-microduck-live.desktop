@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Microduck Live
+Exec=/usr/local/bin/robot-desktop-launch lichtblick --microduck
+Icon=/usr/local/share/robot-icons/lichtblick.png
+Terminal=false
+Categories=Development;

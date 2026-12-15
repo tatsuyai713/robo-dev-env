@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Microduck MCAP Navigator
+Exec=/usr/local/bin/robot-desktop-launch mcap-navigator
+Icon=utilities-file-archiver
+Terminal=false
+Categories=Development;

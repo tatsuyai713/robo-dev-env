@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+set -euo pipefail
+action=${1:-}
+fail() {
+  printf '%s\n' "$1" >&2
+  kdialog --title "Robot Desktop" --error "$1" || true
+  exit 1
+}
+workspace=/workspace/scripts/workspace
+start_services() {
+  local output
+  if ! output=$("$workspace" up -d --no-recreate --no-build --pull never --wait --wait-timeout 240 "$@" 2>&1); then
+    fail "Cannot start $*: $output"
+  fi
+}
+case "$action" in
+  chrome|lichtblick|mcap-navigator)
+    shift
+    cd /workspace
+    if [[ "$action" == chrome ]]; then
+      start_services browser
+      if (( $# == 0 )); then set -- --new-window about:blank; fi
+    else
+      services=(gateway browser "$action")
+      url=https://gateway:8081/
+      if [[ "$action" == lichtblick ]]; then
+        services+=(foxglove)
+        url=https://gateway:8080/
+        if [[ "${1:-}" == --microduck ]]; then
+          url+='?robot=microduck&openIn=web&ds=foxglove-websocket&ds.url=wss%3A%2F%2Fgateway%3A8080%2Flive'
+          if [[ "${2:-}" == --robotd ]]; then url+='&source=robotd'; fi
+        fi
+      fi
+      start_services "${services[@]}"
+      set -- "--app=$url"
+    fi
+    "$workspace" exec -T -d browser /usr/bin/google-chrome "$@" || fail "Could not launch Chrome in the browser container."
+    ;;
+  shared) exec dolphin /host/shared ;;
+  terminal) exec konsole --workdir /workspace ;;
+  robotd)
+    if [[ -n "$("$workspace" ps -a --status running -q robotd)" ]]; then
+      exec "$0" lichtblick --microduck --robotd
+    fi
+    choices=(0 "Stand" 0.2 "Walk forward")
+    for app in /workspace/artifacts/bin/yocto/x86_64/*; do
+      [[ -f $app && -x $app && ! -L $app ]] && choices+=("app:${app##*/}" "Application • ${app##*/}")
+    done
+    speed=$(kdialog --title "Microduck robotd SIL" --menu "MuJoCo motion or x86_64 application" "${choices[@]}") || exit 0
+    if [[ $speed == app:* ]]; then
+      exec konsole --hold --workdir /workspace -e /workspace/scripts/run-dev robotd --program "${speed#app:}"
+    fi
+    exec konsole --hold --workdir /workspace -e /workspace/scripts/run-dev robotd --vx "$speed"
+    ;;
+  microduck|sil|program)
+    if [[ "$action" == microduck ]] && ! flock -n /workspace/artifacts/.microduck.lock true; then
+      kdialog --title "Microduck SIL" --sorry "A Microduck session is running. Stop it in Robot Control Center or its terminal before switching controllers."
+      exit 0
+    fi
+    case "$1" in
+      microduck) target=microduck; command=(/workspace/scripts/run-microduck --gui) ;;
+      sil) target=pendulum; command=(/workspace/scripts/run-sil --gui --realtime --steps 1500) ;;
+      program) target=app ;;
+    esac
+    options=()
+    for binary in /workspace/artifacts/bin/"$target"/*; do
+      [[ -f "$binary" && -x "$binary" ]] || continue
+      options+=("$binary" "${binary##*/}")
+    done
+    if (( ! ${#options[@]} )); then
+      kdialog --sorry "Build a program first with /sdk/build $target SOURCE.cpp"
+      exit 0
+    fi
+    worker=$(kdialog --title "Select executable" --menu "$target" "${options[@]}") || exit 0
+    if [[ "$target" == app ]]; then
+      exec konsole --hold --workdir /workspace -e "$worker"
+    fi
+    start_services router
+    exec konsole --hold --workdir /workspace -e "${command[@]}" --worker "$worker"
+    ;;
+  containers) exec /usr/bin/python3 /sdk/tools/robot_control.py ;;
+  isaac)
+    cd /workspace
+    if ! docker image inspect robot-dev-isaac:2.3.1 >/dev/null; then
+      echo 'Build the Isaac image with ./scripts/isaac build on the host.'
+      exit 1
+    fi
+    if [[ "${ACCEPT_EULA:-N}" != Y ]]; then
+      printf '%s\n' 'NVIDIA Isaac Sim license: https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-omniverse-license-agreement/'
+      read -r -p 'Accept the license and start Isaac Sim? [y/N] ' answer
+      [[ "$answer" == [yY] ]] || exit 0
+      export ACCEPT_EULA=Y
+    fi
+    if [[ ! -s artifacts/isaac/microduck/microduck.usd || ! -s artifacts/isaac/microduck/microduck_fixed.usd ]]; then
+      ./scripts/isaac import-microduck
+    fi
+    "$0" lichtblick
+    exec ./scripts/isaac run-microduck --steps 1500
+    ;;
+  *) exit 2 ;;
+esac

@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Read only the media/communications subset of an extracted Android system.
+set -euo pipefail
+sdk=$(cd "$(dirname "$0")/.." && pwd)
+if [[ $sdk == /sdk ]]; then envdir=/workspace; else envdir=$sdk/../dev-env; fi
+ws=$envdir/scripts/workspace
+[[ ( $# == 2 || ( $# == 3 && ${3:-} == --runtime ) ) && ( $1 == directory || $1 == device ) ]] || { echo "Usage: $0 {directory ROOT | device SERIAL} [--runtime]" >&2; exit 2; }
+mkdir -p "$envdir/artifacts"
+out=$(mktemp -d "$envdir/artifacts/s1-firmware-XXXXXXXX")
+echo "$out"
+if [[ $1 == device ]]; then
+    "$sdk/s1" inventory "$2" > "$out/inventory.txt"
+else
+    root=$(realpath -e -- "$2")
+    [[ -d $root ]] || exit 2
+fi
+exec > >(tee "$out/report.txt")
+count=0
+paths=(bin/dji_camera bin/dji_vision bin/dji_hdvt_uav bin/dji_network lib{,64}/libduml_{frwk,osal,databuffer}.so)
+if [[ ${3:-} == --runtime ]]; then
+    paths+=(lib/libduml_{buffer,dsocket,ffremux,hal,util}.so lib/lib{on2_base_common,tinyalsa,opencv_java}.so)
+    paths+=(bin/linker lib/lib{c,dl,m}.so)
+    mkdir -p "$out"/abi/system/{bin,lib}
+fi
+for path in "${paths[@]}"; do
+    file=$out/${path//\//_}
+    case "$path" in
+        bin/linker|lib/libc.so|lib/libdl.so|lib/libm.so) file=$out/abi/system/$path ;;
+    esac
+    if [[ $1 == device ]]; then
+        if ! "$ws" exec -T s1-adb sh -ec '
+            d=$(mktemp -d)
+            trap '\''rm -rf "$d"'\'' EXIT
+            adb -s "$1" pull "/system/$2" "$d/input" >/dev/null
+            cat "$d/input"
+        ' sh "$2" "$path" > "$file"; then
+            rm -f "$file"; echo "Unavailable: $path"; continue
+        fi
+    else
+        for candidate in "$root/system/$path" "$root/$path"; do
+            [[ -f $candidate ]] || continue
+            [[ $(realpath -e -- "$candidate") == "$root/"* ]] || continue
+            cp -- "$candidate" "$file"
+            break
+        done
+    fi
+    [[ -s $file ]] || continue
+    chmod 600 "$file"
+    echo "=== /system/$path ==="
+    sum=$(sha256sum "$file")
+    echo "${sum%% *}"
+    printf "%s  %s\n" "${sum%% *}" "${file#"$out/"}" >> "$out/SHA256SUMS"
+    case ${sum%% *} in
+        da1ccac46c2c56a70af21f6b0da747e84040ba2ea850a29e07af27bc3c21c90f) echo 'Matches collabnix/robomaster' ;;
+        19d957e93672ce105d09eec509ec2fb873c8eb69a9287e0a505a6438538b2b38) echo 'Matches measured L1860 HDVT (2026-12-14)' ;;
+    esac
+    docker run --rm -i --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory 512m --tmpfs /tmp:rw,noexec,size=128m --entrypoint bash robot-dev-android:ndk-r28c -ec '
+        cat > /tmp/input
+        tool=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf
+        "$tool" -h -d --dyn-syms /tmp/input > /tmp/info
+        grep -E "Class:|Machine:|NEEDED|UND.*(DataBuffer|databuffer|[Ee]ncode|[Dd]ecode|[Yy][Uu][Vv]|[Hh]264|socket|sendto|recvfrom|duss_event|ACamera|AMedia|V4L2|ioctl|mmap)" /tmp/info
+    ' < "$file"
+    count=$((count+1))
+done
+echo "ELF files: $count"
+(( count > 0 )) || { echo 'No supported files. Supply an extracted system directory or an authorized device.' >&2; exit 1; }

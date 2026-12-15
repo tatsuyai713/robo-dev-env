@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Microduck Wallpaper
+OnlyShowIn=KDE;
+Exec=/workspace/scripts/desktop-wallpaper
+NoDisplay=true

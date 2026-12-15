@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="680" viewBox="0 0 920 680" font-family="Noto Sans CJK JP,sans-serif">
+<rect x="3" y="3" width="914" height="155" rx="10" fill="#eaf2ff" stroke="#225298" stroke-width="2"/>
+<text x="25" y="37" text-anchor="start" font-size="24" font-weight="700" fill="#225298">機体外   /   開発 PC</text>
+<rect x="19" y="52" width="428" height="91" rx="10" fill="white" stroke="#225298" stroke-width="2"/>
+<text x="233" y="88" text-anchor="middle" font-size="23" font-weight="700" fill="#225298">ビルドと配布</text>
+<text x="233" y="120" text-anchor="middle" font-size="19" font-weight="400" fill="#172e42">ARM64 アプリを転送・起動</text>
+<rect x="473" y="52" width="428" height="91" rx="10" fill="white" stroke="#225298" stroke-width="2"/>
+<text x="687" y="88" text-anchor="middle" font-size="23" font-weight="700" fill="#225298">ROS 2・Zenoh ルーター</text>
+<text x="687" y="120" text-anchor="middle" font-size="19" font-weight="400" fill="#172e42">状態表示・MCAP 記録</text>
+<path d="M233 158v103 M226 251l7 10 7 -10 M226 168l7 -10 7 10" fill="none" stroke="#364860" stroke-width="3"/>
+<rect x="13" y="189" width="440" height="41" rx="10" fill="white" stroke="#d0dae4" stroke-width="2"/>
+<text x="233" y="217" text-anchor="middle" font-size="20" font-weight="600" fill="#172e42">LAN / SSH　両ビルド共通の配布</text>
+<path d="M687 158v103 M680 251l7 10 7 -10 M680 168l7 -10 7 10" fill="none" stroke="#364860" stroke-width="3"/>
+<rect x="467" y="189" width="440" height="41" rx="10" fill="white" stroke="#d0dae4" stroke-width="2"/>
+<text x="687" y="217" text-anchor="middle" font-size="20" font-weight="600" fill="#172e42">LAN / Zenoh over TCP　lwrcl 版のみ</text>
+<rect x="3" y="261" width="914" height="155" rx="10" fill="#e5f7f2" stroke="#006b5a" stroke-width="2"/>
+<text x="25" y="295" text-anchor="start" font-size="24" font-weight="700" fill="#006b5a">機体内   /   今回の SDK と自作アプリ（どちらかを選択）</text>
+<rect x="19" y="310" width="428" height="91" rx="10" fill="white" stroke="#006b5a" stroke-width="2"/>
+<text x="233" y="346" text-anchor="middle" font-size="23" font-weight="700" fill="#006b5a">stock 版アプリ</text>
+<text x="233" y="378" text-anchor="middle" font-size="19" font-weight="400" fill="#172e42">機体内で状態を読み取る</text>
+<rect x="473" y="310" width="428" height="91" rx="10" fill="white" stroke="#006b5a" stroke-width="2"/>
+<text x="687" y="346" text-anchor="middle" font-size="23" font-weight="700" fill="#006b5a">lwrcl 版アプリ</text>
+<text x="687" y="378" text-anchor="middle" font-size="19" font-weight="400" fill="#172e42">状態を ROS 2 トピックに変換</text>
+<path d="M233 416v103 M226 509l7 10 7 -10 M226 426l7 -10 7 10" fill="none" stroke="#364860" stroke-width="3"/>
+<rect x="13" y="447" width="440" height="41" rx="10" fill="white" stroke="#d0dae4" stroke-width="2"/>
+<text x="233" y="475" text-anchor="middle" font-size="20" font-weight="600" fill="#172e42">Unix ソケット / JSON-RPC 2.0</text>
+<path d="M687 416v103 M680 509l7 10 7 -10 M680 426l7 -10 7 10" fill="none" stroke="#364860" stroke-width="3"/>
+<rect x="467" y="447" width="440" height="41" rx="10" fill="white" stroke="#d0dae4" stroke-width="2"/>
+<text x="687" y="475" text-anchor="middle" font-size="20" font-weight="600" fill="#172e42">Unix ソケット / JSON-RPC 2.0</text>
+<rect x="3" y="519" width="914" height="155" rx="10" fill="#fff3df" stroke="#944713" stroke-width="2"/>
+<text x="25" y="553" text-anchor="start" font-size="24" font-weight="700" fill="#944713">機体内   /   純正 Linux と robotd</text>
+<rect x="19" y="568" width="428" height="91" rx="10" fill="white" stroke="#944713" stroke-width="2"/>
+<text x="233" y="604" text-anchor="middle" font-size="23" font-weight="700" fill="#944713">/run/robotd.sock</text>
+<text x="233" y="636" text-anchor="middle" font-size="19" font-weight="400" fill="#172e42">両ビルド共通の通信窓口</text>
+<rect x="473" y="568" width="428" height="91" rx="10" fill="white" stroke="#944713" stroke-width="2"/>
+<text x="687" y="604" text-anchor="middle" font-size="23" font-weight="700" fill="#944713">robotd</text>
+<text x="687" y="636" text-anchor="middle" font-size="19" font-weight="400" fill="#172e42">IMU・関節の読み取りと歩行制御</text>
+</svg>

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=MuJoCo SIL
+Comment=Run the MuJoCo viewer and publish real-time SIL telemetry
+Exec=/usr/local/bin/robot-desktop-launch sil
+Icon=/usr/local/share/robot-icons/mujoco.png
+Terminal=false
+Categories=Development;

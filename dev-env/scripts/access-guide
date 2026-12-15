@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '[gui|start|status]' '起動中のサービスの接続先とログイン手順を表示します。通常は run-dev urls を使います。'
+  exit 0 ;;
+esac
+# Report published ports, including changes made in .env after installation.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+mode=${1:-status}
+base=${ROBOT_RUN_COMMAND:-./scripts/run-dev}
+ws=./scripts/workspace
+if ! gateway=$("$ws" ps -q gateway); then exit 1; fi
+if [[ -z $gateway ]]; then
+  echo "ブラウザ用のサービスは停止中です。起動するには $base gui を実行してください。"
+  [[ $mode == status ]] && exit 0
+  exit 1
+fi
+endpoint() {
+  local published
+  published=$(docker port "$gateway" "$1/tcp") || return 1
+  printf '%s' "${published%%$'\n'*}"
+}
+kde=$(endpoint 6443)
+live=$(endpoint 8080)
+nav=$(endpoint 8081)
+socket=$(endpoint 8765)
+desktop=$("$ws" ps -q desktop)
+if [[ $mode != status ]]; then
+  echo "ブラウザ用のサービスを確認しています…"
+  probes=("https://$live/healthz" "https://$nav/api/health")
+  if [[ $mode == gui ]]; then
+    [[ -n $desktop ]] || { echo "KDE が起動していません。$base status で確認してください。" >&2; exit 1; }
+    probes+=("https://$kde/")
+  fi
+  for url in "${probes[@]}"; do
+    curl --cacert artifacts/robot-dev-ca.crt --silent --show-error --fail --output /dev/null \
+      --retry 4 --retry-connrefused --retry-delay 2 --max-time 12 "$url" || {
+        echo "接続できませんでした。$url での応答と $base doctor の結果を確認してください。" >&2
+        exit 1
+      }
+  done
+fi
+printf '\nロボット開発環境  |  この PC のブラウザで開いてください\n'
+if [[ -n $desktop ]]; then
+  login=$(docker exec "$desktop" printenv USER_NAME)
+  printf '  KDE デスクトップ    https://%s/\n  ユーザー名          %s\n  パスワード          初回 setup で指定した KDE 用パスワード\n' "$kde" "$login"
+else
+  echo "  KDE は停止中です。デスクトップを使うには $base gui を実行します。"
+fi
+cat <<GUIDE
+
+  MCAP Navigator      https://$nav/
+  Lichtblick Live     https://$live/
+  WebSocket           wss://$socket/
+GUIDE
+printf '\n接続先の再表示  %s urls\n動作診断        %s doctor\n終了            %s stop\n' "$base" "$base" "$base"

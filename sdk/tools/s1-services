@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Reversible USB-only profile for the current S1 boot. No boot files changed."""
+import argparse
+import fcntl
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+root = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(root / 'sdk'))
+from robot.s1.adb import onboard
+from robot.s1.feedback import sensor_frame
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('serial', type=str)
+parser.add_argument('action', choices=['status', 'recover', 'restore', 'verify-boot'])
+args = parser.parse_args()
+if not re.fullmatch('[a-zA-Z0-9_-]+', args.serial):
+    parser.error('USB serial required')
+targets = ('dji_vision', 'dji_camera', 'dji_sw_uav')
+
+
+def shell(command):
+    return subprocess.check_output([str(root/'dev-env/scripts/workspace'), 'exec', '-T',
+        's1-adb', 'adb', '-s', args.serial, 'shell', command], text=True, timeout=15).strip()
+
+
+def identity():
+    result = shell('getprop ro.product.model; getprop ro.build.version.sdk; cat /proc/sys/kernel/random/boot_id').splitlines()
+    if result[:2] != ['L1860', '19'] or len(result)!=3 or not re.fullmatch('[a-f0-9-]{36}', result[2]):
+        raise RuntimeError('expected S1 API 19 with boot ID')
+    return result[2]
+
+
+def states():
+    result = dict(re.findall(r'\[init.svc\.(dji_\w+)\]: \[(\w+)\]', shell('getprop | grep init.svc.dji')))
+    if any(result.get(k) not in ('running','stopped') for k in targets):
+        raise RuntimeError('unknown or transitioning services')
+    return result
+
+
+def change(name, action):
+    if action != 'start' or name not in targets or identity()!=boot:
+        raise RuntimeError('device changed')
+    print(action, name, flush=True)
+    shell(f'setprop ctl.{action} {name}')
+    time.sleep(2)
+    if states()[name] != ('running' if action=='start' else 'stopped'):
+        raise RuntimeError('transition failed '+name)
+
+
+def verify():
+    samples = []
+    with onboard(args.serial) as agent:
+        if agent.request('SENSORS') != 'OK':
+            raise RuntimeError('subscription failed')
+        for _ in range(12):
+            time.sleep(.09)
+            raw = agent.read()['vbus'].get('value')
+            if raw:
+                samples.append(sensor_frame(bytes.fromhex(raw)))
+    clocks = [len({s['esc']['time_raw'][i] for s in samples}) for i in range(4)]
+    imu = len({tuple(s['imu']['accel_raw']) for s in samples})
+    if min(clocks)<8 or imu<3 or not all(s['chassis_valid'] and s['battery']['voltage_raw'] for s in samples):
+        raise RuntimeError(f'invalid telemetry {clocks} {imu}')
+    print('ESC clocks', clocks, 'IMU samples', imu, 'battery %', samples[-1]['battery']['percent'], flush=True)
+
+
+def restore(names):
+    failures = []
+    for name in reversed(names):
+        try:
+            if states()[name]!='running':
+                change(name,'start')
+        except Exception as exc:
+            failures.append(str(exc))
+    if failures:
+        raise RuntimeError(failures)
+
+
+boot = identity()
+directory = root/'dev-env/artifacts/s1-services'
+directory.mkdir(exist_ok=True)
+path = directory / (args.serial+'-'+boot+'.json')
+lock = path.with_suffix('.lock').open('a')
+if args.action != 'status':
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit('S1 service transition already in progress')
+before = states()
+print(json.dumps(before), flush=True)
+if args.action == 'status':
+    sys.exit()
+if args.action == 'verify-boot':
+    expected = {'dji_camera':'stopped','dji_vision':'stopped','dji_sw_uav':'running'}
+    expected.update({k:'running' for k in ('dji_hdvt_uav','dji_sys','dji_monitor','dji_scratch','dji_network','dji_blackbox')})
+    if any(before.get(k)!=v for k,v in expected.items()):
+        sys.exit('unexpected boot services')
+    if not shell('busybox pidof s1_wifi') or not shell('busybox pidof s1_restore'):
+        sys.exit('launcher or service monitor missing')
+    verify()
+    if identity()!=boot or states()!=before:
+        sys.exit('device or services changed during verification')
+    print('Verified SDK boot profile and telemetry',boot)
+    sys.exit()
+if args.action == 'restore':
+    if not path.exists():
+        sys.exit('No saved changes for this boot')
+    restore(json.loads(path.read_text()))
+    verify()
+    path.unlink()
+elif args.action == 'recover':
+    restore(targets)
+print(json.dumps(states()))

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 502" width="1000" height="502" font-family="Noto Sans CJK JP, sans-serif"><rect width="100%" height="100%" rx="18" fill="#f2f6fa"/><defs><marker id="end" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#466078"/></marker></defs>
+<text x="45" y="42" text-anchor="start" font-size="25" font-weight="700" fill="#173451">歩行モデルを交換し、同じ robotd で比較する</text>
+<rect x="50.0" y="73" width="260" height="84" fill="white" rx="9" stroke="#00796e" stroke-width="1.6"/>
+<text x="180" y="107" text-anchor="middle" font-size="23" font-weight="700" fill="#00796e">学習済み ONNX</text>
+<text x="180" y="137" text-anchor="middle" font-size="18" font-weight="500" fill="#173451">walk スロット</text>
+<rect x="370.0" y="73" width="260" height="84" fill="white" rx="9" stroke="#00796e" stroke-width="1.6"/>
+<text x="500" y="107" text-anchor="middle" font-size="23" font-weight="700" fill="#00796e">robotd</text>
+<text x="500" y="137" text-anchor="middle" font-size="18" font-weight="500" fill="#173451">観測 → 推論 → 目標角</text>
+<rect x="690.0" y="73" width="260" height="84" fill="white" rx="9" stroke="#00796e" stroke-width="1.6"/>
+<text x="820" y="107" text-anchor="middle" font-size="23" font-weight="700" fill="#00796e">機体または MuJoCo</text>
+<text x="820" y="137" text-anchor="middle" font-size="18" font-weight="500" fill="#173451">関節・IMU の応答</text>
+<path d="M313 115h52" fill="none" stroke="#466078" stroke-width="2.5" marker-end="url(#end)"/>
+<path d="M633 115h52" fill="none" stroke="#466078" stroke-width="2.5" marker-end="url(#end)"/>
+<path d="M820 160v52H500v-51" fill="none" stroke="#466078" stroke-width="2.5" marker-end="url(#end)"/>
+<text x="660" y="202" text-anchor="middle" font-size="18" font-weight="500" fill="#466078">次周期のセンサー値</text>
+<path d="M409 160v92H180v42" fill="none" stroke="#466078" stroke-width="2.5" marker-end="url(#end)"/>
+<text x="274" y="244" text-anchor="middle" font-size="19" font-weight="500" fill="#466078">robot.state</text>
+<rect x="50.0" y="298" width="260" height="84" fill="white" rx="9" stroke="#205da3" stroke-width="1.6"/>
+<text x="180" y="332" text-anchor="middle" font-size="23" font-weight="700" fill="#205da3">状態購読</text>
+<text x="180" y="362" text-anchor="middle" font-size="18" font-weight="500" fill="#173451">Unix ソケット</text>
+<rect x="370.0" y="298" width="260" height="84" fill="white" rx="9" stroke="#205da3" stroke-width="1.6"/>
+<text x="500" y="332" text-anchor="middle" font-size="23" font-weight="700" fill="#205da3">ROS 2 ブリッジ</text>
+<text x="500" y="362" text-anchor="middle" font-size="18" font-weight="500" fill="#173451">関節・姿勢・生の状態</text>
+<rect x="690.0" y="298" width="260" height="84" fill="white" rx="9" stroke="#205da3" stroke-width="1.6"/>
+<text x="820" y="332" text-anchor="middle" font-size="23" font-weight="700" fill="#205da3">MCAP 記録</text>
+<text x="820" y="362" text-anchor="middle" font-size="18" font-weight="500" fill="#173451">基準版と候補版を比較</text>
+<path d="M313 340h52" fill="none" stroke="#466078" stroke-width="2.5" marker-end="url(#end)"/>
+<path d="M633 340h52" fill="none" stroke="#466078" stroke-width="2.5" marker-end="url(#end)"/>
+<path d="M954 115h21v319H820v-48" fill="none" stroke="#466078" stroke-width="2.5" marker-end="url(#end)"/>
+<text x="560" y="442" text-anchor="middle" font-size="19" font-weight="700" fill="#ac4d1a">SIL 限定　MuJoCo の真値を別に取得</text>
+</svg>

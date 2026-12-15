@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Lichtblick
+Comment=Observe live ROS 2 telemetry via WebSocket
+Exec=/usr/local/bin/robot-desktop-launch lichtblick
+Icon=/usr/local/share/robot-icons/lichtblick.png
+Terminal=false
+Categories=Development;

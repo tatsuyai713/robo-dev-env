@@ -1,0 +1,316 @@
+#!/usr/bin/env bash
+set -euo pipefail
+sdk=$(cd "$(dirname "$0")" && pwd)
+if [[ $sdk == /sdk ]]; then envdir=/workspace; else envdir=$sdk/../dev-env; fi
+ws=$envdir/scripts/workspace
+usage(){
+  cat <<'USAGE'
+s1 demo (MuJoCo simulation, live view and recording)
+s1 project new app NAME
+s1 project new training NAME
+s1 project new inference NAME --from TRAINING
+s1 project list | info NAME
+s1 APP build | deploy | run [--seconds N] [--camera live]
+s1 APP build --sim | deploy --sim | run --sim [--live] [--x X --y Y]
+s1 TRAINING train [--engine mujoco|isaac] [--seed N] [--physics-generations N]
+s1 TRAINING export APP
+s1 list | id   (one paired S1 is automatic, otherwise set S1_ID)
+s1 shuttle train RUN | sim RUN [--live] | bench RUN --raised [--live] [--no-camera]
+s1 policy train RUN | sil RUN | deploy RUN | real RUN | bench RUN --raised | run RUN [--wifi]
+s1 restore | restore-check | pause | resume [microSD mount directory]
+s1 setup (initial USB provisioning)
+s1 pause|resume|restore-check|restore --usb [SERIAL] (explicit ADB maintenance)
+s1 wifi-deploy [ID] BINARY
+s1 speaker [ID] play FILE [--volume 0..80] | volume 0..80 | stop
+s1 app-new DIRECTORY | app-build PROJECT TARGET [-- -D...]
+s1 launch [ID] PROJECT TARGET [--seconds N] [VIDEO] [-- -D...]
+s1 app-deploy [ID] PROJECT TARGET | app-run [ID] [--seconds N] [VIDEO]
+s1 wifi-status [ID] [--watch --seconds N]
+s1 wifi-gateway [ID] [--seconds N] [--metrics-jsonl FILE] [--ros2] [VIDEO] [--mic-camera-off --mic-seconds N]
+s1 uart --serial SERIAL [--seconds N] [--wait-stopped N] | --replay FILE
+s1 hdvt-audit SERIAL
+s1 services SERIAL status|recover|restore|verify-boot
+s1 ros2 build|sim|real|router|test|samples|check-samples|smoke|video-test|topic|ros2 [arguments]
+s1 new DIRECTORY
+s1 gateway [ID] [--sensors] [--ros2] [--pcm FILE | --mic-camera-off] [--mic-seconds N] [--router ENDPOINT] [--seconds N] [--h264 FILE_OR_FIFO | VIDEO]
+s1 gateway [ID] --sensors --bench [--seconds N]  (paired Wi-Fi, local only)
+s1 client [--router ENDPOINT] watch|raw|sensors|motion|encoders|gimbal|contact|impulse|impact|audio|display|led|tone|ping|rate|reset|drive|wheels|stop|video
+s1 build DIRECTORY [arm64-v8a|armeabi-v7a|legacy|lwrcl32|host]
+s1 devices | usb auto | usb /dev/bus/usb/BBB/DDD | connect IP:PORT | disconnect IP:PORT
+s1 firmware directory ROOT | firmware device SERIAL [--runtime]
+s1 session SERIAL hello|video-info|trial|activate|run|rollback|stock|status|recover [--frames N] [--sensors] [--app s1_node|s1_health]
+s1 probe SERIAL | inventory SERIAL
+s1 photo SERIAL OUTPUT.jpg
+s1 snapshot SERIAL /dev/videoN
+s1 deploy SERIAL [NAME] | check SERIAL [NAME]
+s1 run SERIAL PC_WIFI_IP [FRAMES] [--sensors]   (S1_APP=s1_node)
+s1 router PC_WIFI_IP
+s1 zenoh SERIAL ROUTER_IP [NAME]   (deploy NAME first, default s1_lwrcl)
+[S1_LWRCL_BACKEND=native|zenoh] s1 exec SERIAL NAME   (standalone program without arguments)
+s1 observe PC_WIFI_IP ROBOT_WIFI_IP [FRAMES]
+s1 lichtblick prepare|sim|real [ID] [VIDEO]|view|record|test [--seconds N] [--no-view] [--no-record]
+s1 test | view | stop
+VIDEO: (--camera live | --camera FRAMES | --onboard-pattern FRAMES) [--camera-size 1280x720|640x360] [--vision bright] (default 1280x720)
+USAGE
+}
+ip(){
+  local a
+  [[ $1 =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+  for a in ${1//./ }; do (( 10#$a <= 255 )) || return 1; done
+  [[ $1 != 0.0.0.0 && $1 != 255.255.255.255 ]]
+}
+adbctl(){ "$ws" exec -T s1-adb adb "$@"; }
+view(){
+  local url='https://gateway:8080/?robot=s1&openIn=web&ds=foxglove-websocket&ds.url=wss%3A%2F%2Fgateway%3A8080%2Flive'
+  [[ -n $("$ws" ps -q desktop) ]] || { echo "Start the KDE desktop with run-dev gui first" >&2; exit 1; }
+  "$ws" up -d --no-recreate --no-build --pull never --wait --wait-timeout 240 gateway browser foxglove lichtblick
+  "$ws" exec -T -d browser /usr/bin/google-chrome "--app=$url"
+}
+unset S1_USER_PROJECT
+action=${1:-help}
+shift || :
+units="$sdk/robot/s1/wifi/units.py"
+paired_id(){ python3 -B "$units" id "$@"; }
+# Only the USB maintenance commands use the ADB selector. Resolve Wi-Fi
+# destinations before building, sending a command, or replacing an app.
+case $action in
+  pause|resume|restore-check|restore)
+    if [[ ${1:-} == --usb ]]; then
+      shift
+      exec "$sdk/robot/s1/wifi/cli" "$action" "$@"
+    fi
+    exec python3 -B "$sdk/robot/s1/wifi/card.py" "$action" "$@" ;;
+  list|id) exec python3 -B "$units" "$action" ;;
+  wifi-status|wifi-gateway|app-run|gateway|speaker|wifi-deploy|launch|app-deploy)
+    explicit=false
+    case $action in
+      launch|app-deploy) [[ $# -ge 3 && $3 != -* ]] && explicit=true ;;
+      wifi-deploy) [[ $# -ge 2 ]] && explicit=true ;;
+      speaker) [[ ${1:-} =~ ^(play|stop|volume)$ ]] || explicit=true ;;
+      *) [[ $# -gt 0 && $1 != -* ]] && explicit=true ;;
+    esac
+    if $explicit; then
+      unit=$(paired_id "$1"); shift
+    else
+      unit=$(paired_id)
+    fi
+    set -- "$unit" "$@" ;;
+  lichtblick)
+    if [[ ${1:-} == real ]]; then
+      shift
+      if [[ $# -gt 0 && $1 != -* ]]; then unit=$(paired_id "$1"); shift
+      else unit=$(paired_id); fi
+      set -- real "$unit" "$@"
+    fi ;;
+
+esac
+case $action in
+  demo) [[ $# == 0 ]] || { usage; exit 2; }; exec "$envdir/scripts/s1-desktop" demo ;;
+  project) exec python3 -B "$sdk/tools/s1-project" project "$@" ;;
+  shuttle) exec "$sdk/tools/s1-shuttle" "$@" ;;
+  policy) exec "$sdk/tools/s1-policy" "$@" ;;
+  lichtblick) exec python3 -B "$sdk/tools/s1-lichtblick" "$@" ;;
+  setup|wifi-deploy|app-new|app-build|launch|app-deploy|app-run|wifi-status|wifi-gateway) exec "$sdk/robot/s1/wifi/cli" "$action" "$@" ;;
+  speaker) PYTHONPATH="$sdk${PYTHONPATH:+:$PYTHONPATH}" exec "${S1_PYTHON:-$envdir/artifacts/s1-venv/bin/python}" -B -m robot.s1.speaker "$@" ;;
+  hdvt-audit) exec python3 -B "$sdk/tools/s1-hdvt-audit" "$@" ;;
+  services) exec python3 -B "$sdk/tools/s1-services" "$@" ;;
+  ros2) exec "$sdk/robot/s1/ros2/cli" "$@" ;;
+  photo) exec "$sdk/tools/s1-photo" "$@" ;;
+  uart) exec "${S1_PYTHON:-$envdir/artifacts/s1-venv/bin/python}" -B "$sdk/tools/s1-uart" "$@" ;;
+  gateway|client) exec "${S1_PYTHON:-$envdir/artifacts/s1-venv/bin/python}" -B "$sdk/tools/s1-zenoh-$action" "$@" ;;
+  session) exec "$sdk/tools/s1-session" "$@" ;;
+  firmware) exec "$sdk/tools/s1-firmware" "$@" ;;
+  help|--help|-h) usage; exit ;;
+  new) [[ $# == 1 ]] || exit 2; mkdir -- "$1"; cp -R "$sdk/../samples/robomaster-s1/." "$1/"; exit ;;
+  build)
+    [[ $# == 1 || $# == 2 ]] || { usage; exit 2; }
+    if [[ ${2:-} == legacy ]]; then exec "$sdk/build" "$1" --target s1-legacy; fi
+    if [[ ${2:-} == lwrcl32 ]]; then exec "$sdk/build" "$1" --target s1-lwrcl; fi
+    if [[ ${2:-} == host ]]; then exec "$sdk/build" "$1" --target s1-host; fi
+    if [[ $# == 2 ]]; then exec "$sdk/build" "$1" --target s1 --abi "$2"; fi
+    "$sdk/build" "$1" --target s1-legacy
+    for abi in arm64-v8a armeabi-v7a; do "$sdk/build" "$1" --target s1 --abi "$abi"; done
+    exit ;;
+  router)
+    [[ $# == 1 ]] && ip "$1" || { usage; exit 2; }
+    "$ws" up -d --no-build --no-recreate --pull never --wait router
+    exec "$ws" run --name robot-dev-s1-router --rm --no-deps -T --pull never \
+      -e ZENOH_ROUTER_CONFIG_URI=/workspace/config/s1-router.json5 -p "$1:7447:7447/tcp" router ;;
+  stop)
+    if docker ps -q --filter name=^/robot-dev-s1-router$ | grep -q .; then docker stop robot-dev-s1-router; fi
+    if docker ps -q --filter name=^/robot-dev-s1-observer$ | grep -q .; then docker stop -t 20 robot-dev-s1-observer; fi
+    "$ws" stop s1-adb; exit ;;
+  view) view; exit ;;
+  test|observe)
+    ports=()
+    if [[ $action == test ]]; then
+      "$sdk/build" "$sdk/../samples/robomaster-s1" --target s1-host
+      args=(--test --frames 30)
+    else
+      [[ $# == 2 || $# == 3 ]] && ip "$1" && ip "$2" && [[ ${3:-0} =~ ^[0-9]+$ ]] || { usage; exit 2; }
+      ports=(-p "$1:17651:17651/udp")
+      args=(--peer "$2" --frames "${3:-0}")
+    fi
+    "$ws" up -d --no-recreate --no-build --pull never --wait router
+    if [[ $action == observe && -n $("$ws" ps -q desktop) ]]; then view; fi
+    exec "$ws" run --name robot-dev-s1-observer --rm --no-deps -T --pull never "${ports[@]}" s1-observer python3 -m tools.s1_observer "${args[@]}" ;;
+  devices|usb|connect|disconnect|probe|inventory|snapshot|zenoh|deploy|check|run|exec) ;;
+  *) exec python3 -B "$sdk/tools/s1-project" "$action" "$@" ;;
+esac
+mkdir -p "$envdir/artifacts/bin/s1"
+if [[ $action == usb ]]; then
+  if [[ $# == 1 && $1 == auto ]]; then
+    devices=()
+    for path in /sys/bus/usb/devices/*; do
+      [[ -r $path/idVendor && -r $path/idProduct ]] || continue
+      [[ $(<"$path/idVendor"):$(<"$path/idProduct") == 2ca3:001f ]] || continue
+      printf -v device_path '/dev/bus/usb/%03d/%03d' "$(<"$path/busnum")" "$(<"$path/devnum")"
+      devices+=("$device_path")
+    done
+    [[ ${#devices[@]} == 1 ]] || { echo "Expected one DJI 2ca3:001f USB device, found ${#devices[@]}" >&2; exit 1; }
+    set -- "${devices[0]}"
+    echo "DJI USB device $1"
+  fi
+  [[ $# == 1 && $1 =~ ^/dev/bus/usb/[0-9]{3}/[0-9]{3}$ ]] || { usage; exit 2; }
+  cd "$envdir"
+  printf 'services:\n  s1-adb:\n    devices: ["%s:%s:rw"]\n' "$1" "$1" |
+    "$ws" -f compose.yaml -f - up -d --no-build --pull never --wait s1-adb
+  adbctl devices -l
+  exit
+fi
+"$ws" up -d --no-recreate --no-build --pull never --wait s1-adb
+case "$action" in
+  devices) adbctl devices -l; exit ;;
+  connect|disconnect)
+    [[ $# == 1 && $1 =~ ^[0-9.]+:[0-9]{1,5}$ ]] && ip "${1%:*}" || { usage; exit 2; }
+    adbctl "$action" "$1"
+    if [[ $action == connect ]]; then adbctl -s "$1" get-state; fi
+    exit ;;
+esac
+serial=${1:?Specify the ADB serial from devices}
+shift
+device(){ adbctl -s "$serial" "$@"; }
+[[ $(device get-state | tr -d '\r') == device ]] || { echo "Not an authorized ADB device" >&2; exit 1; }
+if [[ $action == inventory ]]; then
+  report=$(mktemp "$envdir/artifacts/s1-inventory-XXXXXXXX.txt")
+  device shell "$(cat "$sdk/tools/s1-inventory.sh")" | tr -d '\r' | tee "$report"
+  echo "$report"
+  exit
+fi
+prop(){ device shell getprop "$1" | tr -d '\r\n'; }
+api=$(prop ro.build.version.sdk)
+abis=$(prop ro.product.cpu.abilist)
+[[ -n $abis ]] || abis=$(prop ro.product.cpu.abi)
+printf 'Device %s / Android API %s / %s\n' "$serial" "$api" "$abis"
+[[ $api =~ ^[0-9]+$ && $api -ge 16 ]] || { echo "Requires Android API 16+" >&2; exit 1; }
+case ",$abis," in
+  *,arm64-v8a,*) abi=arm64-v8a ;;
+  *,armeabi-v7a,*) abi=armeabi-v7a ;;
+  *) echo "Unsupported ABI: $abis" >&2; exit 1 ;;
+esac
+
+name=${S1_APP:-s1_node}
+if [[ $action != run ]]; then name=${1:-$name}; fi
+if [[ $action == zenoh ]]; then
+  [[ $# == 1 || $# == 2 ]] && ip "$1" || { usage; exit 2; }
+  name=${2:-s1_lwrcl}
+fi
+[[ $action == snapshot || $name =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]] || exit 2
+if [[ $action == snapshot ]]; then
+  [[ $# -eq 1 && $1 =~ ^/dev/video[0-9]+$ ]] || { usage; exit 2; }
+  name=s1_snapshot
+fi
+variant=$abi
+if (( api < 21 )); then
+  [[ $abi == armeabi-v7a ]] || { echo "Legacy requires ARMv7" >&2; exit 1; }
+  variant=legacy
+fi
+if [[ $action == probe ]]; then echo "Application variant: $variant"; device shell id; exit; fi
+if [[ -n ${S1_LWRCL_BACKEND:-} ]]; then
+  [[ $S1_LWRCL_BACKEND =~ ^(native|zenoh)$ && $api -ge 24 &&
+     $action =~ ^(deploy|check|exec)$ ]] || { echo "Use deploy/check/exec on Android API 24+" >&2; exit 2; }
+  abi=${S1_LWRCL_ABI:-$abi}
+  [[ $abi =~ ^(arm64-v8a|armeabi-v7a)$ && ,$abis, == *,$abi,* ]] || exit 2
+  variant=$S1_LWRCL_BACKEND-$abi
+elif [[ $name == s1_lwrcl || $action == zenoh || ${S1_LWRCL32:-0} == 1 ]]; then
+  [[ $api -ge 24 && ,$abis, == *,armeabi-v7a,* ]] || { echo "Direct LWRCL requires API 24+ and ARMv7. Use s1_node with observe." >&2; exit 1; }
+  variant=lwrcl32
+  abi=armeabi-v7a
+fi
+app="/apps/$variant/$name"
+remote=/data/local/tmp/robot-sdk/$name
+details=$("$ws" exec -T s1-adb file -b "$app")
+case "$abi:$details" in
+  arm64-v8a:*aarch64*linker64*|armeabi-v7a:*ARM*bin/linker,*) ;;
+  *) echo "Unexpected Android binary: $details" >&2; exit 1 ;;
+esac
+verify(){
+  "$ws" exec -T s1-adb sh -ec '
+    tmp=$(mktemp -d)
+    trap '\''rm -r "$tmp"'\'' EXIT
+    adb -s "$1" pull "$2" "$tmp/copy" >/dev/null
+    cmp "$3" "$tmp/copy"
+    sha256sum "$3"
+  ' sh "$serial" "$1" "${2:-$app}"
+}
+if [[ $variant == lwrcl32 || -n ${S1_LWRCL_BACKEND:-} ]]; then
+  libdir=/data/local/tmp/robot-sdk/lib-$name
+  if [[ -n ${S1_LWRCL_BACKEND:-} ]]; then
+    remote=/data/local/tmp/robot-sdk/$variant/$name/$name
+    libdir=${remote%/*}/lib
+  fi
+  if [[ $action == deploy ]]; then device shell mkdir -p "$libdir"; fi
+  for lib in "$envdir/artifacts/bin/s1/$variant/lib/"*.so; do
+    base=${lib##*/}
+    [[ -f $lib && $base =~ ^lib[A-Za-z0-9_.+-]+\.so$ ]] || exit 1
+    src=/apps/$variant/lib/$base
+    if [[ $action == deploy ]]; then
+      device push "$src" "$libdir/$base.new"
+      verify "$libdir/$base.new" "$src"
+      device shell "chmod 600 $libdir/$base.new && mv -f $libdir/$base.new $libdir/$base"
+    else
+      verify "$libdir/$base" "$src"
+    fi
+  done
+fi
+if [[ $action == deploy ]]; then
+  stage="$remote.upload-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+  device shell mkdir -p /data/local/tmp/robot-sdk
+  trap 'device shell rm "$stage" >/dev/null 2>&1 || true' EXIT
+  device push "$app" "$stage"
+  verify "$stage"
+  device shell "chmod 700 $stage && mv -f $stage $remote"
+  trap - EXIT
+  exit
+fi
+verify "$remote"
+device shell "test -x $remote"
+if [[ $action == snapshot ]]; then
+  dest="/data/local/tmp/robot-sdk/frame-$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n').jpg"
+  trap 'device shell rm -f "$dest" >/dev/null 2>&1 || true' EXIT
+  result=$(device shell "set -- $1 ${2:-normal} $dest
+$(cat "$sdk/tools/s1-camera.sh")" | tr -d '\r') || { echo "$result" >&2; exit 1; }
+  echo "$result"
+  grep -qx SNAPSHOT_OK <<<"$result" || exit 1
+  out=$(mktemp "$envdir/artifacts/s1-camera-XXXXXXXX.jpg")
+  if ! "$ws" exec -T s1-adb sh -ec '
+    tmp=$(mktemp -d)
+    trap '\''rm -r "$tmp"'\'' EXIT
+    adb -s "$1" pull "$2" "$tmp/frame" >/dev/null
+    test "$(file -b --mime-type "$tmp/frame")" = image/jpeg
+    cat "$tmp/frame"
+  ' sh "$serial" "$dest" > "$out"; then rm -f "$out"; exit 1; fi
+  echo "$out"
+  exit
+fi
+if [[ $action == zenoh ]]; then
+  [[ ${ROS_DOMAIN_ID:-42} =~ ^[0-9]+$ ]] || exit 2
+  device shell "LD_LIBRARY_PATH=$libdir ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-42} ZENOH_ROUTER=tcp/$1:7447 $remote"
+elif [[ $action == exec && -n ${libdir:-} ]]; then
+  device shell "LWRCL_IPC_DIR=/data/local/tmp/robot-sdk/ipc LD_LIBRARY_PATH=$libdir $remote"
+elif [[ $action == exec ]]; then
+  device shell "$remote"
+elif [[ $action == run ]]; then
+  [[ $# -ge 1 && $# -le 3 && ${2:-0} =~ ^[0-9]+$ && ( -z ${3:-} || $3 == --sensors ) ]] && ip "$1" || { usage; exit 2; }
+  device shell "$remote $1 ${2:-0} ${3:-}"
+fi

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '[BUILD_OPTIONS...]' 'Android NDK と S1 用 SDK、サンプルをビルドします。実機への配布は行いません。'
+  exit 0 ;;
+esac
+set -euo pipefail
+cd "$(dirname "$0")/.."
+./scripts/fetch-sources core
+./scripts/workspace build android s1-adb "$@"
+docker build --pull=false -t robot-dev-s1:ndk-r23c -f containers/S1Legacy.Dockerfile containers
+../sdk/s1 build ../samples/robomaster-s1
+./scripts/setup-s1-lwrcl

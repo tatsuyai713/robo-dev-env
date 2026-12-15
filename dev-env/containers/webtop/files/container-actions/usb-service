@@ -1,0 +1,4 @@
+#!/usr/bin/with-contenv bash
+set -eu
+while [[ ! -e /run/robot-usb-enabled ]]; do sleep 2; done
+exec /usr/local/bin/fix-usb-perms.sh --daemon 2

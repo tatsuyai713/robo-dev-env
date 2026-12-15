@@ -1,0 +1,7 @@
+{
+  mode: "client",
+  connect: { endpoints: ["tcp/router:7447"] },
+  // Each Compose service has its own IPC namespace. Use TCP for all payloads.
+  transport: { shared_memory: { enabled: false } },
+  scouting: { multicast: { enabled: false } },
+}

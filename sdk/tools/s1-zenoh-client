@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+"""PC client for the S1 chassis and telemetry bridge. Requires eclipse-zenoh 1.x."""
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import queue
+import re
+import signal
+import sys
+import tempfile
+import threading
+import time
+import uuid
+
+
+def byte(text):
+    value = int(text)
+    if not 0 <= value <= 255:
+        raise argparse.ArgumentTypeError("expected 0..255")
+    return value
+
+
+def arguments():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--router", default="tcp/127.0.0.1:7447")
+    parser.add_argument("--prefix", default="robot/s1")
+    commands = parser.add_subparsers(dest="op", required=True)
+    for name, topic in (("watch", "state"), ("raw", "sensors/raw"), ("sensors", "sensors/robot"), ("motion", "sensors/motion"), ("display","display/requested"), ("gimbal","sensors/gimbal"), ("contact","sensors/contact"), ("impulse","sensors/impulse"), ("impact", "sensors/impact"), ("ir-hit", "sensors/ir_hit"), ("encoders", "sensors/encoders")):
+        watch = commands.add_parser(name, help=f"stream JSON samples from {topic}")
+        watch.set_defaults(stream=topic)
+        watch.add_argument("--count", type=int, default=1, help="0 for continuous output")
+        watch.add_argument("--timeout", type=float, default=5, help="seconds without samples")
+    tones=('success','effect','c','e','g')
+    commands.add_parser('tone').add_argument('note',choices=tones)
+    led=commands.add_parser('led')
+    led.add_argument('zone',choices=('front','rear','left','right','chassis','upper_left','upper_right','upper','all'))
+    led.add_argument('rgb',nargs=3,type=int)
+    led.add_argument('--effect',choices=('off','on','flash','breathe','marquee'),default='on')
+    led.add_argument('--flash-hz',type=int,choices=range(1,11),default=2)
+    led.add_argument('--mask',type=lambda x:int(x,0),default=255)
+    led.add_argument('--note',choices=tones)
+    aim = commands.add_parser("gimbal-speed", help="gimbal speed in deg/s for a bounded time, then stop (gateway --gimbal)")
+    aim.add_argument("yaw", type=float, help="deg/s, positive turns right, absolute limit 180")
+    aim.add_argument("pitch", type=float, help="deg/s, positive raises, absolute limit 180")
+    aim.add_argument("--duration", type=float, required=True, help="seconds, 0.1 to 5, then send gimbal stop")
+    commands.add_parser("gimbal-stop", help="send zero gimbal speed")
+    blaster_led = commands.add_parser("blaster-led", help="barrel LED brightness")
+    blaster_led.add_argument("brightness", type=byte, metavar="0..255")
+    blaster_led.add_argument("--off", action="store_true")
+    fire = commands.add_parser("fire", help="fire the blaster once per call (gateway --blaster)")
+    fire.add_argument("kind", choices=("ir", "gel"))
+    fire.add_argument("--count", type=int, choices=range(1, 6), default=1, metavar="1..5")
+    audio = commands.add_parser("audio",help="record PCM to WAV")
+    audio.add_argument("file",type=Path)
+    audio.add_argument("--duration",type=float,default=5)
+    audio.add_argument("--channels",type=int,choices=(1,2),default=2)
+    video = commands.add_parser("video", help="save Annex B H.264 from the first SPS")
+    video.add_argument("file", type=Path, metavar="FILE.h264")
+    video.add_argument("--duration", type=float, default=10, help="capture seconds including sync (max 3600)")
+    for name in ("ping", "reset", "stop"):
+        commands.add_parser(name)
+    commands.add_parser("rate").add_argument("hz", type=int, choices=range(1, 51))
+    drive = commands.add_parser("drive", help="bounded chassis velocity followed by stop")
+    drive.add_argument("vx", type=float, help="forward m/s, absolute limit 0.15")
+    drive.add_argument("vy", type=float, help="lateral m/s, absolute limit 0.15")
+    drive.add_argument("wz", type=float, help="yaw rad/s, absolute limit 0.4")
+    wheels = commands.add_parser("wheels", help="wheel velocities in rad/s, absolute limit 8")
+    for wheel in ("FL", "FR", "RL", "RR"):
+        wheels.add_argument(wheel.lower(), type=float, metavar=wheel)
+    for motion in (drive, wheels):
+        mode = motion.add_mutually_exclusive_group(required=True)
+        mode.add_argument("--duration", type=float, help="seconds, 0.1 to 2, then send stop")
+        mode.add_argument("--preview", action="store_true", help="request one calculation only")
+    args = parser.parse_args()
+    args.prefix = args.prefix.rstrip("/")
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]+(?:/[a-zA-Z0-9_.-]+)*", args.prefix):
+        parser.error("expected a concrete key prefix")
+    if hasattr(args, "stream"):
+        if args.count < 0 or not math.isfinite(args.timeout) or args.timeout <= 0:
+            parser.error(f"{args.op} requires nonnegative count and positive finite timeout")
+    if args.op == "video":
+        if not 0 < args.duration <= 3600:
+            parser.error("video duration must be positive and at most 3600 seconds")
+        if os.path.lexists(args.file):
+            parser.error(f"refusing to overwrite {args.file}")
+    if args.op in ("drive", "wheels") and not args.preview and not 0.1 <= args.duration <= 2:
+        parser.error("duration must be 0.1 to 2 seconds")
+    if args.op == "gimbal-speed":
+        if not (math.isfinite(args.yaw) and math.isfinite(args.pitch)
+                and abs(args.yaw) <= 180 and abs(args.pitch) <= 180):
+            parser.error("gimbal speed limit is 180 deg/s")
+        if not 0.1 <= args.duration <= 5:
+            parser.error("duration must be 0.1 to 5 seconds")
+    if args.op == "wheels":
+        args.rad_s = [args.fl, args.fr, args.rl, args.rr]
+        if not all(abs(speed) <= 8 for speed in args.rad_s):
+            parser.error("each wheel speed must be in [-8, 8] rad/s")
+    if args.op == "drive":
+        if not (abs(args.vx) <= .15 and abs(args.vy) <= .15 and abs(args.wz) <= .4):
+            parser.error("chassis limits exceeded (0.15 m/s, 0.15 m/s, 0.4 rad/s)")
+    return args
+
+
+def receive(inbox, deadline, request_id=None):
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            sample = inbox.get(timeout=remaining)
+        except queue.Empty:
+            break
+        try:
+            data = json.loads(sample.payload.to_bytes())
+            if not isinstance(data, dict):
+                continue
+            if request_id is not None and data.get("id") != request_id:
+                continue
+            line = json.dumps(data, ensure_ascii=False, allow_nan=False)
+        except (ValueError, RecursionError):
+            continue
+        print(line, flush=True)
+        if request_id is not None and data.get("ok") is not True:
+            raise RuntimeError(data.get("error") or "command not acknowledged")
+        return
+    raise TimeoutError(f"no ack for {request_id}" if request_id else "state timeout")
+
+
+# Annex B start code (three or four bytes), then the NAL header.
+NAL = re.compile(rb"\x00\x00\x00?\x01([\x00-\x7f])")
+
+
+def capture(session, args):
+    topic = args.prefix + "/camera/h264"
+    inbox = queue.Queue(maxsize=256)
+    overflow = threading.Event()
+
+    def enqueue(sample):
+        try:
+            inbox.put_nowait(sample)
+        except queue.Full:
+            overflow.set()
+
+    carry = b""
+    chunks = received = sps = pps = idr = 0
+    first = last = None
+    synced = False
+    # Keep incomplete streams private. Link only if the destination is still free.
+    with tempfile.TemporaryDirectory(dir=args.file.parent) as folder:
+        temp = Path(folder) / "stream.h264"
+        with temp.open("xb") as out, session.declare_subscriber(topic, enqueue):
+            start = time.monotonic()
+            end = start + args.duration
+            while not overflow.is_set():
+                remaining = end - time.monotonic()
+                if remaining <= 0:
+                    break
+                try:
+                    chunk = inbox.get(timeout=remaining).payload.to_bytes()
+                except queue.Empty:
+                    break
+                if not chunk:  # End marker after the last complete access unit.
+                    break
+                last = time.monotonic()
+                if first is None:
+                    first = last
+                chunks += 1
+                received += len(chunk)
+                data = carry + chunk
+                # Only an unfinished prefix can span samples. Never count a
+                # three-byte start code wholly inside the carry a second time.
+                offset = len(carry) if sps else None
+                for match in NAL.finditer(data):
+                    if match.end() <= len(carry):
+                        continue
+                    kind = match[1][0] & 31
+                    if kind == 7:
+                        if not sps:
+                            offset = match.start()
+                        sps += 1
+                    elif kind == 8 and sps:
+                        pps += 1
+                    elif kind == 5 and pps:
+                        idr += 1
+                        synced = True
+                if offset is not None:
+                    out.write(data[offset:])
+                carry = data[-4:]
+            written = out.tell()
+            elapsed = time.monotonic() - start
+        stats = dict(topic=topic, chunks=chunks, received_bytes=received,
+                     bytes=written, skipped_bytes=received-written,
+                     first_chunk_s=round(first-start, 4) if first else None,
+                     arrival_span_s=round(last-first, 4) if first else None,
+                     elapsed_s=round(elapsed, 3), sps=sps, pps=pps, idr=idr,
+                     overflow=overflow.is_set())
+        if overflow.is_set() or not synced:
+            print(json.dumps(stats), file=sys.stderr)
+            raise RuntimeError("video queue overflow" if overflow.is_set()
+                               else "no ordered SPS/PPS/IDR headers before timeout")
+        os.link(temp, args.file)
+        print(json.dumps(dict(stats, file=str(args.file))), flush=True)
+
+
+def run(session, args):
+    if args.op == "audio":
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+        from robot.s1.audio import record
+        result=record(session,f"{args.prefix}/audio/pcm/48000/{args.channels}",args.file,
+                      args.duration,channels=args.channels)
+        print(json.dumps(result))
+        return
+    if args.op == "video":
+        return capture(session, args)
+    inbox = queue.Queue(maxsize=256)
+
+    def enqueue(sample):
+        try:
+            inbox.put_nowait(sample)
+        except queue.Full:
+            pass
+
+    watch = hasattr(args, "stream")
+    topic = args.prefix + "/" + (args.stream if watch else "ack")
+    with session.declare_subscriber(topic, enqueue):
+        if watch:
+            n = 0
+            while not args.count or n < args.count:
+                receive(inbox, time.monotonic() + args.timeout)
+                n += 1
+            return
+        with session.declare_publisher(args.prefix + "/cmd") as publisher:
+            def send(op, deadline=None, **fields):
+                request_id = uuid.uuid4().hex
+                packet = dict(id=request_id, op=op, ts_ms=time.time_ns() // 1000000, **fields)
+                publisher.put(json.dumps(packet, allow_nan=False))
+                receive(inbox, deadline or time.monotonic() + 3, request_id)
+
+            if args.op=='led':
+                return send('led',zone=args.zone,rgb=args.rgb,effect=args.effect,flash_hz=args.flash_hz,mask=args.mask,note=args.note)
+            if args.op=='tone':
+                return send('tone',note=args.note)
+            if args.op=='blaster-led':
+                return send('blaster_led',brightness=args.brightness,effect='off' if args.off else 'on')
+            if args.op=='fire':
+                # Exactly one request. Never retried, even without an ack.
+                return send('fire',kind=args.kind,count=args.count)
+            if args.op=='gimbal-stop':
+                return send('gimbal_stop')
+            if args.op=='gimbal-speed':
+                start = time.monotonic()
+                end = start + args.duration
+                tick = 0
+                try:
+                    while time.monotonic() < end:
+                        tick += 1
+                        deadline = min(start + tick / 10, end)
+                        if deadline <= time.monotonic():
+                            raise TimeoutError("missed gimbal deadline")
+                        send('gimbal', deadline, yaw=args.yaw, pitch=args.pitch)
+                        time.sleep(max(0, deadline - time.monotonic()))
+                finally:
+                    send('gimbal_stop')
+                return
+            if args.op not in ("drive", "wheels"):
+                send(args.op, **({"hz": args.hz} if args.op == "rate" else {}))
+                return
+            fields = (dict(rad_s=args.rad_s) if args.op == "wheels"
+                      else dict(vx=args.vx, vy=args.vy, wz=args.wz))
+            if args.preview:
+                send(args.op, preview=True, **fields)
+                return
+            # No retries or bursts. Require an ack before the next velocity update.
+            start = time.monotonic()
+            end = start + args.duration
+            tick = 0
+            try:
+                while time.monotonic() < end:
+                    tick += 1
+                    deadline = min(start + tick / 10, end)
+                    if deadline <= time.monotonic():
+                        raise TimeoutError("missed drive deadline")
+                    send(args.op, deadline, **fields)
+                    time.sleep(max(0, deadline - time.monotonic()))
+            finally:
+                send("stop")
+
+
+def main():
+    args = arguments()
+    try:
+        import zenoh
+    except ImportError:
+        sys.exit("Install the PC dependency with python3 -m pip install 'eclipse-zenoh>=1,<2'")
+    config = zenoh.Config()
+    config.insert_json5("mode", '"client"')
+    config.insert_json5("connect/endpoints", json.dumps([args.router]))
+    config.insert_json5("scouting/multicast/enabled", "false")
+    with zenoh.open(config) as session:
+        run(session, args)
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except Exception as error:
+        sys.exit(f"s1-zenoh-client: {error}")

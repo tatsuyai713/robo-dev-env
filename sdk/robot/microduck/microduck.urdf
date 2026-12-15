@@ -1,0 +1,729 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="microduck">
+  <!-- Visual conversion of Pollen Robotics microduck_rl, robot_walk_backlash.xml. See LICENSE-MODELS.md for STL terms. -->
+  <link name="trunk_base">
+    <visual>
+      <origin xyz="-0.0348254 -0 -0.00752904" rpy="3.1241393714709633 0.0 -1.5707963267948966" />
+      <geometry>
+        <mesh filename="assets/np_f550_f570_3200mah.stl" />
+      </geometry>
+      <material name="trunk_base_0">
+        <color rgba="0.34902 0.376471 0.4 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.00514386 -0 -0.0175" rpy="0.0 0.0 1.5707963267948963" />
+      <geometry>
+        <mesh filename="assets/right_shell.stl" />
+      </geometry>
+      <material name="trunk_base_1">
+        <color rgba="0.85098 0.85098 0.839216 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.00714386 -0.0175 -0.005" rpy="0.0 0.0 0.0" />
+      <geometry>
+        <mesh filename="assets/22x16x4_bearing__configuration__22x16x4_sealed.stl" />
+      </geometry>
+      <material name="trunk_base_2">
+        <color rgba="0.811765 0.858824 0.898039 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.00714386 0.0175 0.0115" rpy="0 -1.5707963267948966 -3.141592653589793" />
+      <geometry>
+        <mesh filename="assets/xl330_pg.stl" />
+      </geometry>
+      <material name="trunk_base_3">
+        <color rgba="0.286275 0.286275 0.286275 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.00514386 -0 -0.0175" rpy="0.0 0.0 1.5707963267948963" />
+      <geometry>
+        <mesh filename="assets/left_shell.stl" />
+      </geometry>
+      <material name="trunk_base_4">
+        <color rgba="0.85098 0.85098 0.839216 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0.0228561 -0 0.0545" rpy="1.5707963267948966 0.0 1.5707963267948966" />
+      <geometry>
+        <mesh filename="assets/shaft_sleeve.stl" />
+      </geometry>
+      <material name="trunk_base_5">
+        <color rgba="0.34902 0.376471 0.4 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.00514386 -0 -0.0175" rpy="0.0 0.0 1.5707963267948963" />
+      <geometry>
+        <mesh filename="assets/trunk_base.stl" />
+      </geometry>
+      <material name="trunk_base_6">
+        <color rgba="0.34902 0.376471 0.4 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.00714386 -0.0175 0.0115" rpy="0 -1.5707963267948966 -3.141592653589793" />
+      <geometry>
+        <mesh filename="assets/xl330_pg.stl" />
+      </geometry>
+      <material name="trunk_base_7">
+        <color rgba="0.286275 0.286275 0.286275 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.00514386 -0 -0.0175" rpy="0.0 0.0 1.5707963267948963" />
+      <geometry>
+        <mesh filename="assets/power_support.stl" />
+      </geometry>
+      <material name="trunk_base_8">
+        <color rgba="0.8 0.776471 0.713725 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0.0318561 0.0225 0.0347" rpy="0.0 0.0 0.0" />
+      <geometry>
+        <mesh filename="assets/th_6p_l5_8_w5_8_p2_00_ls4_5_tl.stl" />
+      </geometry>
+      <material name="trunk_base_9">
+        <color rgba="1 0.756863 0.054902 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.00714386 0.0175 -0.005" rpy="0.0 0.0 0.0" />
+      <geometry>
+        <mesh filename="assets/22x16x4_bearing__configuration__22x16x4_sealed.stl" />
+      </geometry>
+      <material name="trunk_base_10">
+        <color rgba="0.811765 0.858824 0.898039 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="left_hip_yaw" type="continuous">
+    <parent link="trunk_base" />
+    <child link="yaw2roll" />
+    <origin xyz="0.00714386 0.0175 -0.005" rpy="3.141592653589793 0.0 0.0" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <joint name="neck_pitch" type="continuous">
+    <parent link="trunk_base" />
+    <child link="cable_guide" />
+    <origin xyz="0.0271439 0.0145 0.0325" rpy="-1.5707963267948963 -0.0 3.141592653589793" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <joint name="right_hip_yaw" type="continuous">
+    <parent link="trunk_base" />
+    <child link="yaw2roll_2" />
+    <origin xyz="0.00714386 -0.0175 -0.005" rpy="3.141592653589793 0.0 0.0" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <link name="yaw2roll">
+    <visual>
+      <origin xyz="-0.002 0.0175 0.0125" rpy="3.141592653589793 0.0 -1.5707963267948963" />
+      <geometry>
+        <mesh filename="assets/yaw2roll.stl" />
+      </geometry>
+      <material name="yaw2roll_0">
+        <color rgba="0.34902 0.376471 0.4 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.0001 0 0.0125" rpy="3.141592653589793 -0.0 3.141592653589793" />
+      <geometry>
+        <mesh filename="assets/xl330_pg.stl" />
+      </geometry>
+      <material name="yaw2roll_1">
+        <color rgba="0.286275 0.286275 0.286275 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.0166 0 0.0125" rpy="0 -1.5707963267948966 -0.0" />
+      <geometry>
+        <mesh filename="assets/22x16x4_bearing__configuration__22x16x4_sealed.stl" />
+      </geometry>
+      <material name="yaw2roll_2">
+        <color rgba="0.811765 0.858824 0.898039 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="left_hip_roll" type="continuous">
+    <parent link="yaw2roll" />
+    <child link="hip_l" />
+    <origin xyz="0.0166 0 0.0125" rpy="0 -1.5707963267948966 -3.141592653589793" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <link name="hip_l">
+    <visual>
+      <origin xyz="0 -0.0175 -0.0185" rpy="-1.5707963267948966 0.0 1.5707963267948966" />
+      <geometry>
+        <mesh filename="assets/hip_l.stl" />
+      </geometry>
+      <material name="hip_l_0">
+        <color rgba="0.8 0.776471 0.713725 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="left_hip_pitch" type="continuous">
+    <parent link="hip_l" />
+    <child link="upper_leg_left" />
+    <origin xyz="-0 0.021 -0.0185" rpy="0 1.5707963267948966 1.5707963267948966" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <link name="upper_leg_left">
+    <visual>
+      <origin xyz="0.0357771 -0.022 0.0165" rpy="0 -1.5707963267948966 1.5707963267948966" />
+      <geometry>
+        <mesh filename="assets/xl330_mg.stl" />
+      </geometry>
+      <material name="upper_leg_left_0">
+        <color rgba="0.286275 0.286275 0.286275 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0 -0 -0.0385" rpy="0 -1.5707963267948966 -3.141592653589793" />
+      <geometry>
+        <mesh filename="assets/upper_leg_rigidity_plate_left.stl" />
+      </geometry>
+      <material name="upper_leg_left_1">
+        <color rgba="0.8 0.776471 0.713725 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.0357771 -0.022 0.004" rpy="3.141592653589793 0.0 -1.5707963267948963" />
+      <geometry>
+        <mesh filename="assets/22x16x4_bearing__configuration__22x16x4_sealed.stl" />
+      </geometry>
+      <material name="upper_leg_left_2">
+        <color rgba="0.811765 0.858824 0.898039 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0 0 -0.0383" rpy="0 -1.5707963267948966 -3.141592653589793" />
+      <geometry>
+        <mesh filename="assets/upper_leg_left.stl" />
+      </geometry>
+      <material name="upper_leg_left_3">
+        <color rgba="0.85098 0.85098 0.839216 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0 -0 0.0165" rpy="0 -1.5707963267948966 0.0" />
+      <geometry>
+        <mesh filename="assets/xl330_mg.stl" />
+      </geometry>
+      <material name="upper_leg_left_4">
+        <color rgba="0.286275 0.286275 0.286275 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0 -0 0.004" rpy="3.141592653589793 -0.0 3.141592653589793" />
+      <geometry>
+        <mesh filename="assets/22x16x4_bearing__configuration__22x16x4_sealed.stl" />
+      </geometry>
+      <material name="upper_leg_left_5">
+        <color rgba="0.811765 0.858824 0.898039 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="left_knee" type="continuous">
+    <parent link="upper_leg_left" />
+    <child link="leg_left" />
+    <origin xyz="0.0357771 -0.022 -0" rpy="3.141592653589793 0.0 -1.5707963267948963" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <link name="leg_left">
+    <visual>
+      <origin xyz="0.0357771 0.022 0.038" rpy="0 1.5707963267948966 -3.141592653589793" />
+      <geometry>
+        <mesh filename="assets/leg_left.stl" />
+      </geometry>
+      <material name="leg_left_0">
+        <color rgba="0.8 0.776471 0.713725 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.042 0 -0.012" rpy="0 -1.5707963267948966 -3.141592653589793" />
+      <geometry>
+        <mesh filename="assets/xl330_pg.stl" />
+      </geometry>
+      <material name="leg_left_1">
+        <color rgba="0.286275 0.286275 0.286275 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="left_ankle" type="continuous">
+    <parent link="leg_left" />
+    <child link="ankle_left" />
+    <origin xyz="0.042 0 -0.0265" rpy="3.141592653589793 0.0 -1.5707963267948963" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <link name="ankle_left">
+    <visual>
+      <origin xyz="-0.022 0.00622291 -0.0646" rpy="0 -1.5707963267948966 -1.5707963267948966" />
+      <geometry>
+        <mesh filename="assets/bearing_f6700.stl" />
+      </geometry>
+      <material name="ankle_left_0">
+        <color rgba="0.917647 0.917647 0.917647 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0.022 0.00622291 -0.0646" rpy="0 -1.5707963267948966 -1.5707963267948966" />
+      <geometry>
+        <mesh filename="assets/ankle_left.stl" />
+      </geometry>
+      <material name="ankle_left_1">
+        <color rgba="0.972549 0.529412 0.00392157 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0.022 0.00622291 -0.0646" rpy="0 -1.5707963267948966 -1.5707963267948966" />
+      <geometry>
+        <mesh filename="assets/foot_left.stl" />
+      </geometry>
+      <material name="ankle_left_2">
+        <color rgba="0.972549 0.529412 0.00392157 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0.022 0.00622291 -0.0646" rpy="0 -1.5707963267948966 -1.5707963267948966" />
+      <geometry>
+        <mesh filename="assets/sole_left__insert_molding.stl" />
+      </geometry>
+      <material name="ankle_left_3">
+        <color rgba="0.980392 0.713725 0.00392157 1" />
+      </material>
+    </visual>
+  </link>
+  <link name="cable_guide">
+    <visual>
+      <origin xyz="-0 0 0.0145" rpy="0 -1.5707963267948966 -1.5707963267948966" />
+      <geometry>
+        <mesh filename="assets/xl330_mg.stl" />
+      </geometry>
+      <material name="cable_guide_0">
+        <color rgba="0.286275 0.286275 0.286275 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.0219921 0.0500906 0.01" rpy="0 1.5707963267948966 -1.5707963267948966" />
+      <geometry>
+        <mesh filename="assets/cable_guide.stl" />
+      </geometry>
+      <material name="cable_guide_1">
+        <color rgba="0.262745 0.282353 0.301961 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-7.482e-06 -0.0500229 0.0145" rpy="0 -1.5707963267948966 1.5707963267948966" />
+      <geometry>
+        <mesh filename="assets/xl330_pg.stl" />
+      </geometry>
+      <material name="cable_guide_2">
+        <color rgba="0.286275 0.286275 0.286275 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.0219925 0.0499771 0.003" rpy="0 1.5707963267948966 -1.5707963267948966" />
+      <geometry>
+        <mesh filename="assets/neck.stl" />
+      </geometry>
+      <material name="cable_guide_3">
+        <color rgba="0.8 0.8 0.8 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="head_pitch" type="continuous">
+    <parent link="cable_guide" />
+    <child link="neck_pitch" />
+    <origin xyz="-7.482e-06 -0.0500229 0" rpy="3.141592653589793 0.0 3.141592653589793" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <link name="neck_pitch">
+    <visual>
+      <origin xyz="-0.05 -0.022 -0.0146" rpy="0 -1.5707963267948966 -3.141592653589793" />
+      <geometry>
+        <mesh filename="assets/shaft_sleeve.stl" />
+      </geometry>
+      <material name="neck_pitch_0">
+        <color rgba="0.34902 0.376471 0.4 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.0287931 -0.0146" rpy="0 -1.5707963267948966 1.5707963267948966" />
+      <geometry>
+        <mesh filename="assets/neck_pitch.stl" />
+      </geometry>
+      <material name="neck_pitch_1">
+        <color rgba="0.701961 0.682353 0.623529 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="head_yaw" type="continuous">
+    <parent link="neck_pitch" />
+    <child link="yaw_bearing_surface" />
+    <origin xyz="0 -0.0167931 -0.0146" rpy="0 -1.5707963267948966 1.5707963267948966" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <link name="yaw_bearing_surface">
+    <visual>
+      <origin xyz="-0 0 0.012" rpy="0.0 0.0 0.0" />
+      <geometry>
+        <mesh filename="assets/yaw_roll_motion.stl" />
+      </geometry>
+      <material name="yaw_bearing_surface_0">
+        <color rgba="0.768627 0.886275 0.952941 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.0165" rpy="0 -1.5707963267948966 3.141592653589793" />
+      <geometry>
+        <mesh filename="assets/xl330_pg.stl" />
+      </geometry>
+      <material name="yaw_bearing_surface_1">
+        <color rgba="0.286275 0.286275 0.286275 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.012" rpy="-0.0 0.0 -0.0" />
+      <geometry>
+        <mesh filename="assets/yaw_bearing_surface.stl" />
+      </geometry>
+      <material name="yaw_bearing_surface_2">
+        <color rgba="0.262745 0.282353 0.301961 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0" rpy="-0.0 0.0 -0.0" />
+      <geometry>
+        <mesh filename="assets/22x16x4_bearing__configuration__22x16x4_sealed.stl" />
+      </geometry>
+      <material name="yaw_bearing_surface_3">
+        <color rgba="0.811765 0.858824 0.898039 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="head_roll" type="continuous">
+    <parent link="yaw_bearing_surface" />
+    <child link="bottom_head_shell" />
+    <origin xyz="0 0.016 0.0165" rpy="-1.5707963267948963 0.0 -0.0" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <link name="bottom_head_shell">
+    <visual>
+      <origin xyz="0 0 -0.03" rpy="3.141592653589793 0.0 0.0" />
+      <geometry>
+        <mesh filename="assets/22x16x4_bearing__configuration__22x16x4_sealed.stl" />
+      </geometry>
+      <material name="bottom_head_shell_0">
+        <color rgba="0.811765 0.858824 0.898039 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0 -0.000100355 0.0161943" rpy="-1.570796326794922 -1.5620696674262164 -1.570796326794922" />
+      <geometry>
+        <mesh filename="assets/xl330_pg.stl" />
+      </geometry>
+      <material name="bottom_head_shell_1">
+        <color rgba="0.286275 0.286275 0.286275 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0 -0.0156 -0.0616" rpy="0.0 -0.0 3.141592653589793" />
+      <geometry>
+        <mesh filename="assets/prt0001.stl" />
+      </geometry>
+      <material name="bottom_head_shell_2">
+        <color rgba="0.262745 0.282353 0.301961 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.0256 -0.0032 -0.016" rpy="0.0 0.0 -3.141592653589793" />
+      <geometry>
+        <mesh filename="assets/xl330_pg.stl" />
+      </geometry>
+      <material name="bottom_head_shell_3">
+        <color rgba="0.286275 0.286275 0.286275 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="3.172e-08 0.00440131 -0.0161508" rpy="1.5707963267948963 0.0 0.0" />
+      <geometry>
+        <mesh filename="assets/soft_mouth_top.stl" />
+      </geometry>
+      <material name="bottom_head_shell_4">
+        <color rgba="0.980392 0.713725 0.00392157 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0 0.0046 -0.016" rpy="1.5707963267948963 0.0 0.0" />
+      <geometry>
+        <mesh filename="assets/face_part.stl" />
+      </geometry>
+      <material name="bottom_head_shell_5">
+        <color rgba="0.8 0.776471 0.713725 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0 0.0046 -0.016" rpy="1.5707963267948963 0.0 0.0" />
+      <geometry>
+        <mesh filename="assets/eye.stl" />
+      </geometry>
+      <material name="bottom_head_shell_6">
+        <color rgba="1 0.756863 0.054902 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0 0 0.004" rpy="3.141592653589793 0.0 0.0" />
+      <geometry>
+        <mesh filename="assets/22x16x4_bearing__configuration__22x16x4_sealed.stl" />
+      </geometry>
+      <material name="bottom_head_shell_7">
+        <color rgba="0.811765 0.858824 0.898039 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0 0.0044 -0.016" rpy="1.5707963267948963 0.0 0.0" />
+      <geometry>
+        <mesh filename="assets/top_head_shell.stl" />
+      </geometry>
+      <material name="bottom_head_shell_8">
+        <color rgba="0.901961 0.901961 0.901961 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0.0052 0.00322291 -0.038" rpy="1.5707963267948963 0.0 -3.141592653589793" />
+      <geometry>
+        <mesh filename="assets/bearing_f6700.stl" />
+      </geometry>
+      <material name="bottom_head_shell_9">
+        <color rgba="0.917647 0.917647 0.917647 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0.024 -0.0226 -0.0737" rpy="-1.5707963267948966 0.0 1.5707963267948966" />
+      <geometry>
+        <mesh filename="assets/flash_lens.stl" />
+      </geometry>
+      <material name="bottom_head_shell_10">
+        <color rgba="0.8 0.8 0.8 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0 0.0045 -0.016" rpy="1.5707963267948963 0.0 0.0" />
+      <geometry>
+        <mesh filename="assets/bottom_head_shell.stl" />
+      </geometry>
+      <material name="bottom_head_shell_11">
+        <color rgba="0.972549 0.529412 0.00392157 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="mouth" type="continuous">
+    <parent link="bottom_head_shell" />
+    <child link="jaw" />
+    <origin xyz="0.0401 -0.0032 -0.016" rpy="0 -1.5707963267948966 3.141592653589793" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <link name="jaw">
+    <visual>
+      <origin xyz="0.0003 -0.00759739 -0.0401" rpy="0 -1.5707963267948966 -1.5707963267948966" />
+      <geometry>
+        <mesh filename="assets/jaw_soft.stl" />
+      </geometry>
+      <material name="jaw_0">
+        <color rgba="0.980392 0.713725 0.00392157 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0 -0.0075 -0.0401" rpy="0 -1.5707963267948966 -1.5707963267948966" />
+      <geometry>
+        <mesh filename="assets/jaw.stl" />
+      </geometry>
+      <material name="jaw_1">
+        <color rgba="0.972549 0.529412 0.00392157 1" />
+      </material>
+    </visual>
+  </link>
+  <link name="yaw2roll_2">
+    <visual>
+      <origin xyz="0.0001 0 0.0125" rpy="3.141592653589793 0.0 3.141592653589793" />
+      <geometry>
+        <mesh filename="assets/xl330_pg.stl" />
+      </geometry>
+      <material name="yaw2roll_2_0">
+        <color rgba="0.286275 0.286275 0.286275 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.0166 0 0.0125" rpy="0 -1.5707963267948966 0.0" />
+      <geometry>
+        <mesh filename="assets/22x16x4_bearing__configuration__22x16x4_sealed.stl" />
+      </geometry>
+      <material name="yaw2roll_2_1">
+        <color rgba="0.811765 0.858824 0.898039 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0.002 0.0175 0.0125" rpy="3.141592653589793 0.0 -1.5707963267948963" />
+      <geometry>
+        <mesh filename="assets/yaw2roll.stl" />
+      </geometry>
+      <material name="yaw2roll_2_2">
+        <color rgba="0.34902 0.376471 0.4 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="right_hip_roll" type="continuous">
+    <parent link="yaw2roll_2" />
+    <child link="hip_l_2" />
+    <origin xyz="0.0166 0 0.0125" rpy="1.5707963267948966 0.0 1.5707963267948966" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <link name="hip_l_2">
+    <visual>
+      <origin xyz="-0.0175 0 -0.0185" rpy="-1.5707963267948963 0.0 0.0" />
+      <geometry>
+        <mesh filename="assets/hip_l.stl" />
+      </geometry>
+      <material name="hip_l_2_0">
+        <color rgba="0.8 0.776471 0.713725 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="right_hip_pitch" type="continuous">
+    <parent link="hip_l_2" />
+    <child link="upper_leg_right" />
+    <origin xyz="0.021 0 -0.0185" rpy="0 1.5707963267948966 -0.0" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <link name="upper_leg_right">
+    <visual>
+      <origin xyz="0 -0 -0.0385" rpy="0 1.5707963267948966 0.0" />
+      <geometry>
+        <mesh filename="assets/upper_leg_rigidity_plate_right.stl" />
+      </geometry>
+      <material name="upper_leg_right_0">
+        <color rgba="0.8 0.776471 0.713725 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0 0 -0.0383" rpy="0 1.5707963267948966 0.0" />
+      <geometry>
+        <mesh filename="assets/upper_leg_right.stl" />
+      </geometry>
+      <material name="upper_leg_right_1">
+        <color rgba="0.85098 0.85098 0.839216 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.0357771 0.022 -0" rpy="0.0 -0.0 1.5707963267948963" />
+      <geometry>
+        <mesh filename="assets/22x16x4_bearing__configuration__22x16x4_sealed.stl" />
+      </geometry>
+      <material name="upper_leg_right_2">
+        <color rgba="0.811765 0.858824 0.898039 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.0357771 0.022 0.0165" rpy="0 -1.5707963267948966 -1.5707963267948966" />
+      <geometry>
+        <mesh filename="assets/xl330_mg.stl" />
+      </geometry>
+      <material name="upper_leg_right_3">
+        <color rgba="0.286275 0.286275 0.286275 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0 0 -0" rpy="0.0 0.0 -3.141592653589793" />
+      <geometry>
+        <mesh filename="assets/22x16x4_bearing__configuration__22x16x4_sealed.stl" />
+      </geometry>
+      <material name="upper_leg_right_4">
+        <color rgba="0.811765 0.858824 0.898039 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0 0 0.0165" rpy="0 -1.5707963267948966 -0.0" />
+      <geometry>
+        <mesh filename="assets/xl330_mg.stl" />
+      </geometry>
+      <material name="upper_leg_right_5">
+        <color rgba="0.286275 0.286275 0.286275 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="right_knee" type="continuous">
+    <parent link="upper_leg_right" />
+    <child link="leg_right" />
+    <origin xyz="0.0357771 0.022 -0" rpy="-3.141592653589793 0.0 1.5707963267948963" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <link name="leg_right">
+    <visual>
+      <origin xyz="0.042 -0 -0.012" rpy="0 -1.5707963267948966 3.141592653589793" />
+      <geometry>
+        <mesh filename="assets/xl330_pg.stl" />
+      </geometry>
+      <material name="leg_right_0">
+        <color rgba="0.286275 0.286275 0.286275 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="0.0357771 -0.022 0.038" rpy="0 -1.5707963267948966 -0.0" />
+      <geometry>
+        <mesh filename="assets/leg_right.stl" />
+      </geometry>
+      <material name="leg_right_1">
+        <color rgba="0.8 0.776471 0.713725 1" />
+      </material>
+    </visual>
+  </link>
+  <joint name="right_ankle" type="continuous">
+    <parent link="leg_right" />
+    <child link="ankle_right" />
+    <origin xyz="0.042 0 -0.0265" rpy="3.141592653589793 0.0 1.5707963267948963" />
+    <axis xyz="0 0 1" />
+  </joint>
+  <link name="ankle_right">
+    <visual>
+      <origin xyz="-0.022 -0.00622291 -0.0646" rpy="0 1.5707963267948966 -1.5707963267948966" />
+      <geometry>
+        <mesh filename="assets/sole_right__insert_molding.stl" />
+      </geometry>
+      <material name="ankle_right_0">
+        <color rgba="0.980392 0.713725 0.00392157 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0.022 -0.00622291 -0.0646" rpy="0 1.5707963267948966 -1.5707963267948966" />
+      <geometry>
+        <mesh filename="assets/ankle_right.stl" />
+      </geometry>
+      <material name="ankle_right_1">
+        <color rgba="0.972549 0.529412 0.00392157 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0.022 -0.00622291 -0.0646" rpy="0 1.5707963267948966 -1.5707963267948966" />
+      <geometry>
+        <mesh filename="assets/foot_right.stl" />
+      </geometry>
+      <material name="ankle_right_2">
+        <color rgba="0.972549 0.529412 0.00392157 1" />
+      </material>
+    </visual>
+    <visual>
+      <origin xyz="-0.022 0.00622291 -0.0646" rpy="0 -1.5707963267948966 -1.5707963267948966" />
+      <geometry>
+        <mesh filename="assets/bearing_f6700.stl" />
+      </geometry>
+      <material name="ankle_right_3">
+        <color rgba="0.917647 0.917647 0.917647 1" />
+      </material>
+    </visual>
+  </link>
+</robot>

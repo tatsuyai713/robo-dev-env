@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Explicit real-device capture test. Discard all pixels and PCM after validation.
+set -eo pipefail
+[[ $# == 1 || ( $# == 3 && $2 == --camera-size && ( $3 == 1280x720 || $3 == 640x360 ) ) ]] || {
+    echo "Usage: $0 SERIAL [--camera-size 1280x720|640x360]" >&2; exit 2;
+}
+size=${3:-1280x720}
+cd "$(dirname "$0")/../.."
+source /opt/ros/jazzy/setup.bash
+source "${S1_ROS_WS:-dev-env/artifacts/s1-ros2-jazzy}/install/local_setup.bash"
+export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-88}
+export S1_ROS_PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+source sdk/robot/s1/ros2/zenoh.bash
+./sdk/s1 wifi-gateway "$1" --camera 60 --camera-size "$size" --mic-camera-off --mic-seconds 2 --ros2 --seconds 18 &
+pid=$!
+trap 'kill -TERM "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
+python3 - "$size" <<'PY'
+from collections import Counter
+import sys
+width, height = map(int, sys.argv[1].split("x"))
+import time
+import rclpy
+from sensor_msgs.msg import Image, Imu
+from robomaster_msgs.msg import AudioData
+from ffmpeg_image_transport_msgs.msg import FFMPEGPacket
+
+rclpy.init()
+node = rclpy.create_node('s1_wifi_media_test')
+counts = Counter()
+def receive(key, msg):
+    if key == 'camera/image_color':
+        assert (msg.width, msg.height, msg.encoding) == (width, height, 'bgr8')
+        assert len(msg.data) == msg.step * msg.height
+    elif key == 'camera/image_color/ffmpeg':
+        assert (msg.width, msg.height) == (width, height)
+        assert msg.encoding.startswith('h264;') and msg.pts == counts[key]
+    elif key == 'camera/audio_raw':
+        assert len(msg.data) == 480
+    counts[key] += 1
+
+try:
+    for key, cls in [('camera/image_color', Image), ('camera/image_color/ffmpeg', FFMPEGPacket),
+                     ('imu', Imu), ('camera/audio_raw', AudioData)]:
+        node.create_subscription(cls, key, lambda msg, k=key: receive(k, msg), 100)
+    deadline = time.monotonic() + 14
+    while time.monotonic() < deadline:
+        rclpy.spin_once(node, timeout_sec=.1)
+    print(dict(counts))
+    assert counts['imu'] > 0 and counts['camera/audio_raw'] == 200
+    assert counts['camera/image_color'] == counts['camera/image_color/ffmpeg'] == 60
+finally:
+    node.destroy_node()
+    rclpy.try_shutdown()
+PY
+wait "$pid"
+trap - EXIT
+echo "PASS Wi-Fi H.264, ROS 2 ffmpeg image transport, PCM and IMU"

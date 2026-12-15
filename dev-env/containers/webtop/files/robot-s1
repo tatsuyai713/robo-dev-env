@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ ! -x /sdk/s1 ]]; then
+  echo 'S1 SDK が /sdk にマウントされていません。KDE コンテナを再起動してください。' >&2
+  exit 1
+fi
+exec /sdk/s1 "$@"

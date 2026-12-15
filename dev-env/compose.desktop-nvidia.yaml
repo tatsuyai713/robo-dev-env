@@ -1,0 +1,19 @@
+services:
+  desktop:
+    environment:
+      ENCODER: nvidia
+      GPU_VENDOR: nvidia
+      NVIDIA_DRIVER_CAPABILITIES: video,compute,utility,graphics,display
+      # Keep Plasma on Xvfb. Chrome uses its own Vulkan device.
+      NVIDIA_X11_ZINK: "false"
+    devices:
+      - "${ROBOT_NVENC_NODE}:${ROBOT_NVENC_NODE}:rw"
+    group_add:
+      - "${ROBOT_NVENC_GID}"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

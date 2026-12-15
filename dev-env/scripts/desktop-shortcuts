@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '' 'KDE 内で Microduck と RoboMaster S1 のショートカットを同期します。'
+  exit 0 ;;
+esac
+# Update only launchers supplied by this workspace, including older KDE images.
+set -euo pipefail
+desktop="$HOME/Desktop"
+src=${ROBOT_DESKTOP_SOURCE:-/workspace/containers/webtop/files}
+data="$HOME/.local/share"
+if [[ ${1:-} == --launch ]]; then
+  # Only known, installed shortcuts can start an action. Never execute file contents.
+  exec python3 - "$desktop" "$src" "${2:-}" <<'PYTHON'
+from pathlib import Path
+import os, shlex, sys
+from configparser import ConfigParser
+desktop, src, selected = map(Path, sys.argv[1:])
+for entry in src.glob("robot-*.desktop"):
+    if entry.stem not in {"robot-microduck", "robot-robotd", "robot-isaac"} and not entry.stem.startswith(("robot-microduck-", "robot-s1-")):
+        continue
+    config = ConfigParser(interpolation=None)
+    config.read(entry)
+    item = config["Desktop Entry"]
+    folder = "RoboMaster S1" if entry.stem.startswith("robot-s1-") else "Microduck"
+    if selected == desktop / folder / (item["Name"] + ".robot") and not selected.is_symlink():
+        args = shlex.split(item["Exec"])
+        os.chdir("/workspace")
+        os.execvp(args[0], args)
+sys.exit("Unknown robot shortcut")
+PYTHON
+fi
+mkdir -p "$data/mime/packages" "$data/applications"
+xml="$data/mime/packages/robot-workspace.xml"
+tmp=$(mktemp)
+trap 'unlink "$tmp"' EXIT
+echo '<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">' > "$tmp"
+for folder in Microduck 'RoboMaster S1'; do
+  mkdir -p "$desktop/$folder"
+  color=green
+  if [[ $folder == 'RoboMaster S1' ]]; then color=orange; fi
+  if [[ ! -e "$desktop/$folder/.directory" ]]; then
+    printf '[Desktop Entry]\nIcon=folder-%s\n' "$color" >"$desktop/$folder/.directory"
+  fi
+done
+for file in "$src"/robot-{microduck,robotd,isaac,microduck-*,s1-*}.desktop; do
+  name=${file##*/}
+  folder=Microduck
+  if [[ $name == robot-s1-* ]]; then folder='RoboMaster S1'; fi
+  target="$desktop/$folder/$name"
+  label=$(sed -n 's/^Name=//p' "$file")
+  icon=$(sed -n 's/^Icon=//p' "$file")
+  mime=application/x-${name%.desktop}
+  printf '<mime-type type="%s"><comment>%s</comment><glob pattern="%s.robot"/><icon name="%s"/></mime-type>\n' "$mime" "$label" "$label" "$icon" >> "$tmp"
+  shortcut="$desktop/$folder/$label.robot"
+  if [[ ! -e $shortcut ]]; then printf '%s\n' "$name" > "$shortcut"; fi
+  if cmp -s "$file" "$target"; then unlink "$target"; fi
+  if cmp -s "$file" "$desktop/$name"; then unlink "$desktop/$name"; fi
+done
+echo '</mime-info>' >> "$tmp"
+handler="$data/applications/robot-workspace-open.desktop"
+if ! cmp -s "$tmp" "$xml" || [[ ! -s $handler || ! -s $data/mime/mime.cache ]]; then
+  types=$(sed -n 's/^<mime-type type="\([^"]*\)".*/\1;/p' "$tmp" | tr -d '\n')
+  cat >"$handler" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Robot Workspace
+NoDisplay=true
+Exec=/workspace/scripts/desktop-shortcuts --launch %f
+MimeType=$types
+EOF
+  install -m644 "$tmp" "$xml"
+  update-mime-database "$data/mime"
+  if command -v kbuildsycoca5 >/dev/null && [[ -n ${DISPLAY:-} ]]; then kbuildsycoca5; fi
+fi

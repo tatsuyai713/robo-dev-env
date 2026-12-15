@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Microduck SIL
+Comment=Run the official Microduck model and policy in MuJoCo
+Exec=/usr/local/bin/robot-desktop-launch microduck
+Icon=/samples/microduck-render.png
+Terminal=false
+Categories=Development;

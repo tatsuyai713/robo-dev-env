@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22)
+project(s1_capacity LANGUAGES CXX)
+add_executable(s1_capacity main.cpp)
+target_compile_features(s1_capacity PRIVATE cxx_std_17)
+target_compile_options(s1_capacity PRIVATE -O3 -mfpu=neon -ffp-contract=off -fno-vectorize -fno-slp-vectorize)

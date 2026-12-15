@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 470" width="1000" height="470" font-family="Noto Sans CJK JP, sans-serif"><rect width="100%" height="100%" rx="18" fill="#f2f6fa"/><defs><marker id="end" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#466078"/></marker></defs>
+<text x="40" y="41" text-anchor="start" font-size="25" font-weight="700" fill="#173451">ビルド・配備・運用の境界</text>
+<rect x="28" y="62" width="944" height="119" fill="white" rx="9" stroke="none" stroke-width="1.6"/>
+<rect x="28" y="62" width="156" height="119" fill="#205da3" rx="9" stroke="none" stroke-width="1.6"/>
+<text x="106" y="113" text-anchor="middle" font-size="20" font-weight="700" fill="white">開発 PC</text>
+<text x="106" y="142" text-anchor="middle" font-size="20" font-weight="700" fill="white">x86_64</text>
+<text x="320" y="112" text-anchor="middle" font-size="21" font-weight="700" fill="#205da3">C++・ONNX</text>
+<text x="320" y="144" text-anchor="middle" font-size="17" font-weight="500" fill="#173451">ソース・モデル</text>
+<path d="M419 121h40" fill="none" stroke="#466078" stroke-width="2.5" marker-end="url(#end)"/>
+<text x="570" y="112" text-anchor="middle" font-size="21" font-weight="700" fill="#205da3">SIL・CTest</text>
+<text x="570" y="144" text-anchor="middle" font-size="17" font-weight="500" fill="#173451">MuJoCo ／ ログ再生</text>
+<path d="M669 121h40" fill="none" stroke="#466078" stroke-width="2.5" marker-end="url(#end)"/>
+<text x="820" y="112" text-anchor="middle" font-size="21" font-weight="700" fill="#205da3">Yocto SDK</text>
+<text x="820" y="144" text-anchor="middle" font-size="17" font-weight="500" fill="#173451">ARM64 へビルド</text>
+<rect x="28" y="194" width="944" height="119" fill="white" rx="9" stroke="none" stroke-width="1.6"/>
+<rect x="28" y="194" width="156" height="119" fill="#00796e" rx="9" stroke="none" stroke-width="1.6"/>
+<text x="106" y="245" text-anchor="middle" font-size="20" font-weight="700" fill="white">機体</text>
+<text x="106" y="274" text-anchor="middle" font-size="20" font-weight="700" fill="white">ARM64</text>
+<text x="320" y="244" text-anchor="middle" font-size="21" font-weight="700" fill="#00796e">センサー I/O</text>
+<text x="320" y="276" text-anchor="middle" font-size="17" font-weight="500" fill="#173451">IMU・関節角</text>
+<path d="M419 253h40" fill="none" stroke="#466078" stroke-width="2.5" marker-end="url(#end)"/>
+<text x="570" y="244" text-anchor="middle" font-size="21" font-weight="700" fill="#00796e">制御プロセス</text>
+<text x="570" y="276" text-anchor="middle" font-size="17" font-weight="500" fill="#173451">観測・推論・制限</text>
+<path d="M669 253h40" fill="none" stroke="#466078" stroke-width="2.5" marker-end="url(#end)"/>
+<text x="820" y="244" text-anchor="middle" font-size="21" font-weight="700" fill="#00796e">出力ドライバー</text>
+<text x="820" y="276" text-anchor="middle" font-size="17" font-weight="500" fill="#173451">独立監視・バス所有</text>
+<rect x="28" y="326" width="944" height="119" fill="white" rx="9" stroke="none" stroke-width="1.6"/>
+<rect x="28" y="326" width="156" height="119" fill="#ac4d1a" rx="9" stroke="none" stroke-width="1.6"/>
+<text x="106" y="377" text-anchor="middle" font-size="20" font-weight="700" fill="white">計測系</text>
+<text x="106" y="406" text-anchor="middle" font-size="20" font-weight="700" fill="white">別プロセス</text>
+<text x="320" y="376" text-anchor="middle" font-size="21" font-weight="700" fill="#ac4d1a">Native 購読</text>
+<text x="320" y="408" text-anchor="middle" font-size="17" font-weight="500" fill="#173451">状態・目標・時刻</text>
+<path d="M419 385h40" fill="none" stroke="#466078" stroke-width="2.5" marker-end="url(#end)"/>
+<text x="570" y="376" text-anchor="middle" font-size="21" font-weight="700" fill="#ac4d1a">ローカル記録</text>
+<text x="570" y="408" text-anchor="middle" font-size="17" font-weight="500" fill="#173451">欠落数を保存</text>
+<path d="M669 385h40" fill="none" stroke="#466078" stroke-width="2.5" marker-end="url(#end)"/>
+<text x="820" y="376" text-anchor="middle" font-size="21" font-weight="700" fill="#ac4d1a">PC へ転送</text>
+<text x="820" y="408" text-anchor="middle" font-size="17" font-weight="500" fill="#173451">Zenoh → ROS 2</text>
+</svg>

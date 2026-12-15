@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "environment": "InvertedPendulum-v5",
+  "seed": 42,
+  "num_timesteps": 128,
+  "sha256": "f4bc4dbd4a0013001132ce12b4017fc831bd7e28c1ab417cdcb32438e2703091",
+  "observation": [
+    "slider_position_m",
+    "hinge_angle_rad",
+    "slider_velocity_m_s",
+    "hinge_velocity_rad_s"
+  ],
+  "observation_dtype": "float64",
+  "action_dtype": "float32",
+  "action_shape": [
+    1
+  ],
+  "action_bounds": [
+    [
+      -3.0
+    ],
+    [
+      3.0
+    ]
+  ],
+  "normalization": "none",
+  "step_seconds": 0.04
+}

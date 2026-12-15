@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Read-only S1 UART telemetry to local Zenoh. Never changes service state."""
+import argparse
+from contextlib import contextmanager
+import json
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import sys
+import time
+import zenoh
+
+root = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(root / 'sdk'))
+from robot.s1.telemetry_stream import decode_chassis163, TelemetryStream
+from robot.s1.encoder import EncoderTracker
+from robot.s1.feedback import ChassisContactTracker
+
+
+@contextmanager
+def receiver(serial, seconds, wait):
+    if not re.fullmatch('[a-zA-Z0-9_-]+', serial):
+        raise ValueError('USB serial required')
+    adb = [str(root/'dev-env/scripts/workspace'), 'exec','-T','s1-adb','adb','-s',serial]
+    def shell(cmd):
+        return subprocess.check_output(adb+['shell',cmd], text=True, timeout=10).strip()
+    if shell('getprop ro.product.model; getprop ro.build.version.sdk').splitlines()!=['L1860','19']:
+        raise RuntimeError('requires an initialized S1 with HDVT already stopped')
+    path = '/data/robot-sdk-uart-'+secrets.token_hex(8)
+    if shell(f'umask 077; mkdir {path} && echo OK')!='OK':
+        raise RuntimeError('cannot stage receiver')
+    try:
+        subprocess.run(adb+['push','/apps/legacy/s1_uart_sample',path+'/app'], check=True,timeout=15)
+        if wait:
+            print('STAGED',flush=True)
+        cmd = (f'cd {path} && chmod 700 app || exit 1; n={wait}; '
+               'while [ "$n" -gt 0 ] && [ "$(getprop init.svc.dji_hdvt_uav)" != stopped ]; '
+               'do n=$((n-1)); sleep 1; done; '
+               f'./app {seconds} || echo ERROR rc=$?')
+        with subprocess.Popen(adb+['shell',cmd],stdout=subprocess.PIPE,text=True) as proc:
+            try:
+                yield proc.stdout
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+    finally:
+        shell(f'cd {path} && rm -f app && cd / && rmdir {path}')
+
+
+def live(lines):
+    index=0
+    for line in lines:
+        fields=line.split()
+        if not fields:
+            continue
+        if fields[0]=='HEADER':
+            print(line.strip(),flush=True)
+            continue
+        if fields[0]=='END'  and int(fields[1])==index and index:
+            print(line.strip(),flush=True)
+            return
+        if len(fields)!=5 or fields[0]!='UART' or int(fields[1])!=index+1:
+            raise RuntimeError('invalid receiver output '+repr(line[:96]))
+        index+=1
+        yield int(fields[2]),int(fields[3]),decode_chassis163(bytes.fromhex(fields[4]))
+    raise RuntimeError('UART stream ended without completion')
+
+
+def replay(path):
+    parser=TelemetryStream()
+    prev=None
+    start=time.monotonic_ns()
+    with path.open('rb') as source:
+        while chunk:=source.read(4096):
+            for row in parser.feed(chunk):
+                value=row['value']
+                if value['kind']!='chassis163':
+                    continue
+                tick=value['time_ms']
+                if prev is not None:
+                    delta=(tick-prev)&0xffffffff
+                    if delta>2000:
+                        raise ValueError('discontinuous recording')
+                    start+=delta*1000000
+                    time.sleep(max(0,(start-time.monotonic_ns())/1e9))
+                prev=tick
+                yield start,row['wire_seq'],value
+    if prev is None:
+        raise ValueError('no supported chassis frames')
+
+
+def publish(session, rows, source, prefix):
+    tracker=EncoderTracker()
+    contacts=ChassisContactTracker()
+    previous=None
+    gaps=0
+    print('READY',prefix,flush=True)
+    for index,(stamp,wire,value) in enumerate(rows,1):
+        tick=value['time_ms']
+        # Other UART notifications share the wire sequence. Use the chassis
+        # clock for continuity, retaining the real sequence in every message.
+        if previous is not None and not 18 <= ((tick-previous)&0xffffffff) <= 22:
+            gaps+=1
+        previous=tick
+        estimate=tracker.update(value['esc'],(index+gaps)&65535,stamp)
+        base=dict(seq=index, mono_ns=stamp, wire_seq=wire, source=source, clock_gaps=gaps)
+        contact=contacts.update(value,stamp)
+        if contact:
+            session.put(prefix+'/sensors/contact',json.dumps(dict(base,value=contact)))
+        for key,body in [('motion',value),('encoders',estimate),('robot',value)]:
+            session.put(prefix+'/sensors/'+key,json.dumps(dict(base,value=body),allow_nan=False))
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    group=parser.add_mutually_exclusive_group(required=True)
+    group.add_argument('--serial')
+    group.add_argument('--replay',type=Path)
+    parser.add_argument('--seconds',type=int,default=30)
+    parser.add_argument('--wait-stopped',type=int,choices=range(31),default=0,metavar='SECONDS')
+    args=parser.parse_args()
+    if not 1<=args.seconds<=600:
+        parser.error('expected 1..600 seconds')
+    cfg=zenoh.Config()
+    cfg.insert_json5('mode','"peer"')
+    cfg.insert_json5('scouting/multicast/enabled','false')
+    cfg.insert_json5('scouting/gossip/enabled','false')
+    cfg.insert_json5('listen/endpoints','["tcp/127.0.0.1:7447"]')
+    with zenoh.open(cfg) as session:
+        if args.replay:
+            publish(session,replay(args.replay),'uart_replay','robot/s1/replay')
+        else:
+            with receiver(args.serial,args.seconds,args.wait_stopped) as lines:
+                publish(session,live(lines),'uart','robot/s1')
+
+
+if __name__=='__main__':
+    main()

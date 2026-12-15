@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Host-side smoke test against the L1860 API 19 linker, without a robot connection.
+set -euo pipefail
+[[ $# == 1 ]] || { echo "Usage: $0 FIRMWARE_DIR" >&2; exit 2; }
+system=$(realpath -e "$1/abi/system")
+root=$(cd "$(dirname "$0")"/../.. && pwd)
+app=$root/dev-env/artifacts/bin/s1/legacy/s1_node
+qemu=${QEMU_ARM_STATIC:-$(command -v qemu-arm-static || true)}
+qemu=$(realpath -e "${qemu:-$root/dev-env/artifacts/tools/qemu-arm-static}")
+for file in "$system"/bin/linker "$system"/lib/lib{c,dl,m}.so "$app" "$qemu"; do
+    [[ -f $file && -s $file ]] || { echo "Missing $file" >&2; exit 1; }
+done
+image=robot-dev-android:ndk-r28c
+props=$(docker volume create)
+trap 'docker volume rm "$props" >/dev/null' EXIT
+# KitKat expects a root-owned, read-only property area. Use empty test data.
+python3 -c 'import struct,sys; sys.stdout.buffer.write(struct.pack("<IIII",20,0,0x504f5250,0xfc6ed0ab).ljust(131072,b"\0"))' |
+    docker run --rm -i --pull never --network none --read-only --cap-drop ALL \
+      -v "$props:/props" --entrypoint sh "$image" -ec 'umask 222; cat > /props/empty'
+for opt in '' --sensors; do
+    result=$(docker run --rm --init --pull never --network none --read-only --cap-drop ALL \
+        --security-opt no-new-privileges --user "$(id -u):$(id -g)" --memory 512m \
+        --mount "type=volume,src=$props,dst=/dev/__properties__,volume-subpath=empty,readonly" \
+        -v "$system:/system:ro" -v "$app:/node:ro" -v "$qemu:/qemu:ro" \
+        --entrypoint /qemu "$image" -cpu cortex-a15 /node 127.0.0.1 2 ${opt:+"$opt"} 2>&1) || {
+            echo "$result" >&2; exit 1;
+        }
+    echo "$result"
+    [[ "$result" == *'"seq":0'* && "$result" != *'"gyro"'* && "$result" != *'"accel"'* ]]
+    [[ -z $opt || $result == *'Android sensors unavailable'* ]]
+done

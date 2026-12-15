@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Explicit real-device capture test. Discard all pixels and predictions after validation.
+set -eo pipefail
+[[ $# == 1 || ( $# == 3 && $2 == --camera-size && ( $3 == 1280x720 || $3 == 640x360 ) ) ]] || {
+    echo "Usage: $0 SERIAL [--camera-size 1280x720|640x360]" >&2; exit 2;
+}
+size=${3:-1280x720}
+cd "$(dirname "$0")/../.."
+source /opt/ros/jazzy/setup.bash
+source "${S1_ROS_WS:-dev-env/artifacts/s1-ros2-jazzy}/install/local_setup.bash"
+export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-88}
+export S1_ROS_PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+source sdk/robot/s1/ros2/zenoh.bash
+./sdk/s1 wifi-gateway "$1" --camera 60 --camera-size "$size" --vision bright --ros2 --seconds 17 &
+pid=$!
+trap 'kill -TERM "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
+python3 - "$size" <<'PY'
+from collections import defaultdict
+from statistics import median
+import sys
+import time
+import rclpy
+from geometry_msgs.msg import PointStamped
+from std_msgs.msg import Float32, UInt32
+from sensor_msgs.msg import Image
+from ffmpeg_image_transport_msgs.msg import FFMPEGPacket
+
+width, height = map(int, sys.argv[1].split('x'))
+rclpy.init()
+node = rclpy.create_node('s1_vision_test')
+streams = defaultdict(list)
+types = {'vision/frame_index': UInt32, 'vision/bright_region': PointStamped,
+         'vision/confidence': Float32, 'vision/inference_us': UInt32,
+         'camera/image_color': Image, 'camera/image_color/ffmpeg': FFMPEGPacket}
+
+
+def receive(key, msg):
+    if key.startswith('camera/'):
+        assert (msg.width, msg.height) == (width, height)
+    if key == 'vision/bright_region':
+        assert 0 <= msg.point.x <= 1 and 0 <= msg.point.y <= 1
+    if hasattr(msg, 'header'):
+        stamp = msg.header.stamp
+        streams[key].append((stamp.sec, stamp.nanosec))
+    else:
+        streams[key].append(msg.data)
+
+
+try:
+    for key, cls in types.items():
+        node.create_subscription(cls, key, lambda msg, k=key: receive(k, msg), 100)
+    deadline = time.monotonic() + 14
+    while time.monotonic() < deadline and any(len(streams[k]) < 60 for k in types):
+        rclpy.spin_once(node, timeout_sec=.1)
+    print({k:len(v) for k,v in streams.items()})
+    assert all(len(streams[k]) == 60 for k in types)
+    assert streams['vision/frame_index'] == list(range(60))
+    assert all(0 <= v <= 1 for v in streams['vision/confidence'])
+    assert streams['vision/bright_region'] == streams['camera/image_color/ffmpeg']
+    assert streams['camera/image_color'] == streams['camera/image_color/ffmpeg']
+    print('Inference median (us)', median(streams['vision/inference_us']))
+finally:
+    node.destroy_node()
+    rclpy.try_shutdown()
+PY
+wait "$pid"
+trap - EXIT
+echo "PASS S1 camera, NEON and ROS 2 ffmpeg $size"

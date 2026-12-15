@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Google Chrome
+Type=Application
+Exec=/usr/local/bin/robot-desktop-launch chrome %U
+Icon=google-chrome
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;

@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '[core|tools|mcap|lichtblick|isaac|imitation|microduck|all] [DEST]' 'sources.lock に従い固定バージョンを取得します。既定の対象は core です。'
+  exit 0 ;;
+esac
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+group="${1:-core}"
+destination="${2:-$root/vendor}"
+case "$group" in core|tools|mcap|lichtblick|isaac|imitation|microduck|all) ;; *) exit 2 ;; esac
+mkdir -p "$destination"
+while read -r category name url revision; do
+  [[ -n "$category" && "$category" != \#* ]] || continue
+  [[ "$group" == "$category" || "$group" == all ]] || continue
+  checkout="$destination/$name"
+  if [[ ! -e "$checkout" ]]; then
+    temporary="$(mktemp -d "$destination/.$name.XXXXXX")"
+    trap 'rm -rf -- "$temporary"' EXIT
+    git -C "$temporary" init -q
+    git -C "$temporary" remote add origin "$url"
+    git -C "$temporary" fetch --depth 1 origin "$revision"
+    git -C "$temporary" checkout --detach FETCH_HEAD
+    git -c "url.https://github.com/.insteadOf=git@github.com:" -C "$temporary" submodule update --init --recursive --depth 1
+    mv -T -- "$temporary" "$checkout"
+    trap - EXIT
+  fi
+  # Only migrate clean detached checkouts of known workspace pins.
+  current=$(git -C "$checkout" rev-parse HEAD)
+  previous='^(b157b1fb246da6d94fc1fa031f895a9ce5ccfecf|645ba56c1d78390d5750b60563d126b091113a64)$'
+  if [[ $name == lwrcl && $current != "$revision" && $current =~ $previous ]] &&
+     ! git -C "$checkout" symbolic-ref -q HEAD >/dev/null &&
+     [[ -z $(git -C "$checkout" status --porcelain) ]]; then
+    git -C "$checkout" fetch --no-recurse-submodules --depth 1 "$url" "$revision"
+    git -C "$checkout" checkout --detach "$revision"
+    git -C "$checkout" submodule update --init --recursive --depth 1
+  fi
+  [[ "$(git -C "$checkout" rev-parse HEAD)" == "$revision" ]] || {
+    echo "Unexpected revision in $checkout (expected $revision)" >&2
+    exit 1
+  }
+  if git -C "$checkout" submodule status --recursive | grep -E '^[-+U]'; then
+    echo "Submodule checkout differs from lock in $checkout" >&2
+    exit 1
+  fi
+done < "$root/config/sources.lock"

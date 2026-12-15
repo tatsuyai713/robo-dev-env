@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Finite microphone capture with an already stopped camera.
+umask 077
+set -euo pipefail
+usage(){ echo "Usage: $0 SERIAL --camera-off [--stream [SECONDS (1..600)]]" >&2; exit 2; }
+[[ ( ${2:-} == --camera-off ) && ( $# == 2 || ( $# -le 4 && ${3:-} == --stream ) ) ]] || usage
+seconds=${4-2}
+[[ $seconds =~ ^[1-9][0-9]{0,2}$ && $seconds -le 600 ]] || usage
+root=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$root"
+ws=(dev-env/scripts/workspace exec -T s1-adb)
+device(){ "${ws[@]}" adb -s "$1" "${@:2}"; }
+serial=$1
+[[ $(device "$serial" shell getprop ro.product.model | tr -d '\r') == L1860 ]]
+out=$(mktemp -d "$root/dev-env/artifacts/s1-mic-XXXXXXXX")
+echo "$out"
+folder=/data/robot-sdk-test-$(od -An -N8 -tx1 /dev/urandom |tr -d ' \n')
+echo "$folder" > "$out/device-path.txt"
+device "$serial" shell "umask 077; mkdir $folder && echo READY" | tr -d '\r' |grep -x READY
+cleanup(){
+  local rc=$?
+  trap - EXIT
+  trap '' HUP INT TERM PIPE
+  # Wait for the app to acknowledge cancellation before removing its marker.
+  # Request cancellation before checking restoration in case the USB stream ended early.
+  local recovery='
+    cd FOLDER || exit 1
+    : >cancel
+    if [ -f armed ]; then
+      n=0
+      while [ -f armed ] && [ "$n" -lt 5 ]; do sleep 1; n=$((n+1)); done
+      [ ! -f armed ] || exit 1
+    fi
+    rm -f app sample cancel armed && cd / && rmdir FOLDER && echo REMOVED
+  '
+  if ! device "$serial" shell "${recovery//FOLDER/$folder}" | tr -d '\r' | grep -x REMOVED >&2; then
+    echo "Cannot confirm cleanup. Verify dji_camera and $folder on reconnection." >&2
+    rc=1
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP PIPE
+"${ws[@]}" sh -ec '
+  d=$(mktemp -d)
+  trap '\''rm -f "$d/app"; rmdir "$d"'\'' EXIT
+  adb -s "$1" push /apps/legacy/s1_mic "$2/app" >/dev/null
+  adb -s "$1" pull "$2/app" "$d/app" >/dev/null
+  cmp /apps/legacy/s1_mic "$d/app"
+' sh "$serial" "$folder"
+remote='
+set -e
+cd FOLDER
+umask 077
+chmod 700 app
+  [ "$(getprop init.svc.dji_camera)" = stopped ] || { echo CAMERA_NOT_STOPPED; exit 1; }
+child=
+restore() {
+  rc=$?
+  trap - EXIT
+  trap "" HUP INT TERM PIPE
+  if [ -n "$child" ]; then
+    kill "$child" 2>/dev/null || :
+    wait "$child" 2>/dev/null || :
+  fi
+  rm -f armed
+  [ "$(getprop init.svc.dji_camera)" = stopped ] || { echo CAMERA_STATE_CHANGED; exit 1; }
+  echo CAMERA_STILL_OFF
+  exit "$rc"
+}
+trap restore EXIT
+trap "exit 1" HUP INT TERM PIPE
+: >armed
+[ "$(getprop init.svc.dji_camera)" = stopped ]
+[ ! -f cancel ]
+./app 200 >sample &
+child=$!
+rc=0
+wait "$child" || rc=$?
+child=
+[ "$rc" = 0 ] || exit "$rc"
+echo CAPTURED
+'
+if [[ ${3:-} == --stream ]]; then
+  remote=${remote/200 >sample/--stream $seconds}
+  device "$serial" shell "${remote/FOLDER/$folder}" | awk -v logfile="$out/status.txt" -v expected="$((seconds*100))" '
+    { sub(/\r+$/, "") }
+    /^PCM / {
+      if (NF != 3 || $2 != count+0 || length($3) != 3840 || $3 ~ /[^0-9a-f]/) exit 1
+      count++; print; fflush(); next
+    }
+    {print > logfile; print > "/dev/stderr"}
+    END { if (count != expected) exit 1 }
+  ' &
+  wait "$!"
+else
+  device "$serial" shell "${remote/FOLDER/$folder}" | tr -d '\r' | tee "$out/status.txt"
+fi
+grep -qx CAMERA_STILL_OFF "$out/status.txt"
+grep -qx CAPTURED "$out/status.txt"
+if [[ ${3:-} == --stream ]]; then exit 0; fi
+"${ws[@]}" sh -ec '
+  d=$(mktemp -d)
+  trap '\''rm -f "$d/sample"; rmdir "$d"'\'' EXIT
+  adb -s "$1" pull "$2/sample" "$d/sample" >/dev/null
+  cat "$d/sample"
+' sh "$serial" "$folder" >"$out/audio.pcm"
+[[ $(stat -c %s "$out/audio.pcm") == 384000 ]]

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -eo pipefail
+sdk=$(cd "$(dirname "$0")/.." && pwd)
+if [[ $sdk == /sdk ]]; then dev=/workspace; else dev="$sdk/../dev-env"; fi
+cd "$dev"
+case ${1:-} in
+  train|sim|bench) ;;
+  *) echo 'sdk/s1 shuttle train RUN | sim RUN [--live] | bench RUN --raised [--live] [--no-camera]'; exit 0 ;;
+esac
+site="$dev/artifacts/s1-venv/lib/python3.12/site-packages"
+export PYTHONPATH="$site:${PYTHONPATH:-}" OPENBLAS_NUM_THREADS=1
+if [[ "$1" != train ]]; then
+  source /opt/ros/jazzy/setup.bash
+  if [[ $sdk == /sdk ]]; then
+    export S1_ROS_WS=${S1_ROS_WS:-$dev/artifacts/s1-ros2-container-jazzy}
+    [[ -e $S1_ROS_WS/install/local_setup.bash ]] || "$sdk/s1" ros2 build
+  fi
+  source "${S1_ROS_WS:-$dev/artifacts/s1-ros2-jazzy}/install/local_setup.bash"
+  export ROS_DOMAIN_ID=94
+  export S1_ROS_PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
+  source "$sdk/robot/s1/ros2/zenoh.bash"
+  export S1_ROS_ROUTER=false
+fi
+entry="$sdk/sim/learning/s1/shuttle_run.py"
+if [[ -n ${S1_USER_PROJECT:-} ]]; then
+  [[ $S1_USER_PROJECT =~ ^[a-z][a-z0-9_-]{0,48}$ ]] || exit 2
+  entry="$dev/artifacts/s1-projects/$S1_USER_PROJECT/main.py"
+  export PYTHONPATH="$sdk/sim/learning/s1:$PYTHONPATH"
+fi
+exec /usr/bin/python3 -B "$entry" "$@"

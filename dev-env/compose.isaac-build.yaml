@@ -1,0 +1,21 @@
+services:
+  isaac-base:
+    profiles: [isaac-build]
+    image: robot-dev-isaac:2.3.1-base
+    build:
+      context: ./vendor/IsaacLab
+      dockerfile: docker/Dockerfile.base
+      args:
+        ISAACSIM_BASE_IMAGE_ARG: nvcr.io/nvidia/isaac-sim
+        ISAACSIM_VERSION_ARG: "5.1.0"
+        ISAACSIM_ROOT_PATH_ARG: /isaac-sim
+        ISAACLAB_PATH_ARG: /workspace/isaaclab
+        DOCKER_USER_HOME_ARG: /root
+  isaac:
+    profiles: [isaac]
+    image: robot-dev-isaac:2.3.1
+    build:
+      context: ./containers
+      dockerfile: Isaac.Dockerfile
+      additional_contexts:
+        isaac-base: service:isaac-base

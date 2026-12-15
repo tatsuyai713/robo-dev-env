@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.22)
+project(my_s1_app LANGUAGES CXX)
+
+if(ANDROID)
+  find_package(RobotSDK CONFIG REQUIRED)
+else()
+  find_package(Threads REQUIRED)
+  find_package(zenohpico CONFIG REQUIRED)
+  add_library(RobotSDK::zenoh_pico ALIAS zenohpico::zenohpico_static)
+endif()
+add_executable(my_app main.cpp)
+target_compile_features(my_app PRIVATE cxx_std_17)
+target_link_libraries(my_app PRIVATE RobotSDK::zenoh_pico)

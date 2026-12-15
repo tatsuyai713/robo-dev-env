@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Robot Control Center
+Comment=Manage development containers on the host Docker daemon
+Exec=/usr/local/bin/robot-desktop-launch containers
+Icon=/usr/local/share/robot-icons/docker.png
+Terminal=false
+Categories=Development;

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Robot Development Terminal
+Comment=Open the robot workspace with ROS 2 and simulation tools
+Exec=/usr/local/bin/robot-desktop-launch terminal
+Icon=utilities-terminal
+Terminal=false
+Categories=Development;

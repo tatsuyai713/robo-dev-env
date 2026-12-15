@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>S1 | 計測ログ</title>
+<style>
+body{margin:0;background:#0c1823;color:#e3effa;font:16px/1.7 system-ui}main{max-width:700px;margin:8vh auto;padding:24px}
+header{color:#71dfd1;letter-spacing:3px;font-size:13px}h1{font-size:26px}
+section{border:1px solid #395064;border-radius:15px;padding:24px;margin:24px 0;background:#122536}
+button,label{display:inline-block;font:inherit;color:inherit;background:#22425d;padding:9px 16px;border:0;border-radius:8px;cursor:pointer;margin:4px}
+button:disabled{opacity:.45;cursor:default}input{max-width:100%}p{color:#aac6dd}
+#lamp{display:inline-block;border-radius:50%;width:18px;height:18px;background:#496176;margin-right:14px}
+#lamp.on{background:#8effcd;box-shadow:0 0 22px #66ffc7}
+output{display:block;font:22px/2 monospace;overflow-wrap:anywhere}progress{width:100%;accent-color:#71dfd1}
+</style>
+<main><header>S1 &nbsp; / &nbsp; OFFLINE</header><h1>計測ログの再生</h1>
+<p>PC 内だけで動作します。機体への接続や送信はありません。</p>
+<input type="file" id="file" aria-label="計測ログ" accept=".log,.jsonl,.txt">
+<section><span id="lamp"></span><span id="status">待機中</span>
+<output id="sample">SEQ — &nbsp; VALUE —</output><progress id="progress" value="0" max="1"></progress>
+<p id="note">session が保存した計測用 .log を選択してください。</p></section>
+<button id="play" disabled>再生</button><button id="stop" disabled>停止</button><button id="test">表示の点灯確認</button></main>
+<script>
+const el=id=>document.getElementById(id);
+let rows=[],timer,light;
+function pulse(){clearTimeout(light);el('lamp').className='on';light=setTimeout(()=>el('lamp').className='',350)}
+function halt(){clearTimeout(timer);el('stop').disabled=true;el('play').disabled=!rows.length;el('status').textContent='停止中'}
+el('test').onclick=pulse;
+el('stop').onclick=halt;
+el('file').onchange=async()=>{
+ rows=[];halt();el('progress').value=0;el('sample').textContent='SEQ —  VALUE —';
+ try{
+ const f=el('file').files[0];if(!f||f.size>4000000)throw Error();
+ const data=(await f.text()).split(/\r?\n/).filter(x=>x.startsWith('{')).map(x=>JSON.parse(x));
+ if(!data.length||data.some((r,i)=>r.schema!==1||r.seq!==i||!Number.isFinite(r.value)||!Number.isSafeInteger(r.mono_ns)||(i&&r.mono_ns<=data[i-1].mono_ns)))throw Error();
+ rows=data;el('play').disabled=false;el('progress').max=rows.length;
+ el('note').textContent=rows.length+' フレーム ｜ value の単位はアプリで決まります。';
+ el('status').textContent='読込完了';pulse()
+ }catch{el('status').textContent='読込失敗';el('note').textContent='ファイル形式と連番を確認してください。'}
+};
+el('play').onclick=()=>{
+ el('play').disabled=true;el('stop').disabled=false;el('status').textContent='再生中';
+ const start=performance.now();
+ function show(i){
+ const r=rows[i];if(i===0)pulse();
+ el('sample').textContent='SEQ '+r.seq+'  VALUE '+r.value;
+ el('progress').value=i+1;
+ if(i+1===rows.length){halt();el('status').textContent='再生完了';pulse();return}
+ timer=setTimeout(()=>show(i+1),Math.max(0,(rows[i+1].mono_ns-rows[0].mono_ns)/1e6-performance.now()+start));
+ }
+ show(0)
+};
+</script></html>

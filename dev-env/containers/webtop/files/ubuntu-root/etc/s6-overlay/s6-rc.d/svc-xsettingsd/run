@@ -1,0 +1,20 @@
+#!/usr/bin/with-contenv bash
+
+TARGET_USER="${CUSTOM_USER:-${USER_NAME:-root}}"
+
+# bail early on xfce based systems or wayland
+if which xfce4-session > /dev/null 2>&1 || [[ "${PIXELFLUX_WAYLAND}" == "true" ]]; then
+  sleep infinity
+fi
+
+# Keep XSettings in sync with the configured DPI. Xft/DPI uses 1024ths.
+DPI_VALUE="${DPI:-96}"
+if [[ ! "${DPI_VALUE}" =~ ^[0-9]+$ ]] || (( DPI_VALUE <= 0 )); then
+  DPI_VALUE=96
+fi
+echo "Xft/DPI $((DPI_VALUE * 1024))" > "${HOME}/.xsettingsd"
+chown "$TARGET_USER:$TARGET_USER" "${HOME}/.xsettingsd"
+
+# run
+exec s6-setuidgid "$TARGET_USER" \
+  xsettingsd

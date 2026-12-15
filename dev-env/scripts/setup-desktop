@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '[--without-isaac] [--language ja|en] [--password-file FILE]' 'KDE と開発コンテナを準備します。初回は KDE 用のパスワードを指定します。GPU 学習が不要な場合は --without-isaac を使えます。KDE なしの導入には run-dev setup --headless を使います。'
+  exit 0 ;;
+esac
+set -euo pipefail
+caller=${ROBOT_CALLER_DIR:-$PWD}
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+include_isaac=true
+language=en
+password_source=
+while (( $# > 0 )); do
+  case "$1" in
+    --without-isaac) include_isaac=false ;;
+    --language) language="${2:?Specify ja or en}"; shift ;;
+    --password-file) password_source="${2:?Specify a password file}"; shift ;;
+    *) echo "Usage: $0 [--without-isaac] [--language ja|en] [--password-file FILE]" >&2; exit 2 ;;
+  esac
+  shift
+done
+case "$language" in
+  ja) locale=ja_JP.UTF-8; locale_languages=ja_JP:ja ;;
+  en) locale=en_US.UTF-8; locale_languages=en_US:en ;;
+  *) echo "Unsupported KDE language: $language" >&2; exit 2 ;;
+esac
+if [[ -n "$password_source" ]]; then
+  if [[ $password_source != /* ]]; then password_source="$caller/$password_source"; fi
+  [[ -r $password_source ]] || { echo "パスワードファイルを読めません。$password_source" >&2; exit 2; }
+  password="$(cat -- "$password_source")"
+elif [[ -t 0 ]]; then
+  echo "KDE のログイン名は $(id -un) です。ブラウザから使うパスワードを設定します。"
+  IFS= read -r -s -p 'KDE 用パスワード  ' password
+  printf '\n'
+  IFS= read -r -s -p '確認用にもう一度入力  ' confirmation
+  printf '\n'
+  [[ "$password" == "$confirmation" ]] || { echo "Passwords differ." >&2; exit 2; }
+  unset confirmation
+else
+  echo "Use --password-file FILE for non-interactive KDE setup." >&2
+  exit 2
+fi
+if [[ -z "$password" || "$password" == *$'\n'* || "$password" == *$'\r'* ]]; then
+  echo "The KDE password must be a nonempty single line." >&2
+  exit 2
+fi
+echo "1/5  HTTPS とブラウザの証明書を準備します。管理者認証が必要な場合があります。"
+scripts/setup-gateway
+scripts/trust-host-ca
+echo "2/5  Microduck と ROS 2 のコンテナを構築します。"
+scripts/prepare-assets microduck
+scripts/workspace build router dev lwrcl mujoco-rl lichtblick
+echo "3/5  RoboMaster S1 の SIM と Android SDK を準備します。"
+scripts/setup-s1-sim
+scripts/setup-android
+echo "4/5  robotd、Yocto とサンプルをビルドします。"
+scripts/workspace build robotd
+scripts/workspace build microduck-app
+scripts/setup-lwrcl-yocto
+for target in sil stock yocto; do
+  ../sdk/build ../samples/microduck-app --target "$target"
+done
+../sdk/build defaults
+echo "5/5  KDE のデスクトップと選択した学習環境を構築します。"
+printf '%s\n' "$password" | scripts/build-desktop "$locale" "$locale_languages"
+unset password
+scripts/workspace check-encoder
+if "$include_isaac"; then
+  scripts/prepare-assets isaac
+  scripts/workspace -f compose.yaml -f compose.isaac-build.yaml --profile isaac-build build isaac
+fi

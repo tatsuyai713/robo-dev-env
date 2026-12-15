@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 376" width="960" height="376" font-family="Noto Sans CJK JP, sans-serif"><defs><marker id="arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#405971"/></marker></defs>
+<rect x="0" y="0" width="960" height="376" rx="9" fill="#f6f8fb"/>
+<rect x="19" y="14" width="274" height="46" rx="9" fill="#e6effb"/>
+<text x="156" y="44" text-anchor="middle" fill="#225da0" font-size="20" font-weight="700">SDK クライアント</text>
+<path d="M156 62 V360" stroke="#a6bccd" stroke-width="2" fill="none" stroke-dasharray="6 5"/>
+<rect x="673" y="14" width="274" height="46" rx="9" fill="#dbf4ee"/>
+<text x="810" y="44" text-anchor="middle" fill="#006e69" font-size="20" font-weight="700">robotd</text>
+<path d="M810 62 V360" stroke="#a6bccd" stroke-width="2" fill="none" stroke-dasharray="6 5"/>
+<path d="M156 104 H810" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<text x="483" y="95" text-anchor="middle" fill="#225da0" font-size="18" font-weight="600">connect(AF_UNIX)   /run/robotd.sock</text>
+<path d="M156 153 H810" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<text x="483" y="144" text-anchor="middle" fill="#225da0" font-size="18" font-weight="600">robot.subscribe   id = 1   hz = 50</text>
+<path d="M810 202 H156" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<text x="483" y="193" text-anchor="middle" fill="#006e69" font-size="18" font-weight="600">応答   id = 1   result.accepted = true</text>
+<path d="M810 251 H156" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<text x="483" y="242" text-anchor="middle" fill="#006e69" font-size="18" font-weight="600">通知   robot.state   params に状態一式</text>
+<path d="M810 300 H156" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<text x="483" y="291" text-anchor="middle" fill="#006e69" font-size="18" font-weight="600">通知   robot.state   次の制御周期</text>
+<path d="M156 349 H810" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<text x="483" y="340" text-anchor="middle" fill="#225da0" font-size="18" font-weight="600">任意の指令   robot.move   id = 2</text>
+</svg>

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '' '開発コンテナで Microduck の走行例を作成します。既存のサンプルは保持します。'
+  exit 0 ;;
+esac
+set -euo pipefail
+cd "$(dirname "$0")/.."
+if [[ ! -f /.dockerenv || ! -d /sdk ]]; then
+  exec ./scripts/workspace exec -T -e ROS_DOMAIN_ID=92 dev ./scripts/record-microduck-samples
+fi
+mkdir -p /samples/microduck
+record() {
+  local name=$1
+  shift
+  local out="/samples/microduck/$name.mcap"
+  [[ ! -e "$out" ]] || { echo "Already recorded $out"; return; }
+  local stage
+  stage=$(mktemp -d)
+  ./scripts/run-microduck "$stage/$name" --steps 400 --twist "$@"
+  mv "$stage/$name/${name}_0.mcap" "$out"
+  unlink "$stage/$name/metadata.yaml"
+  rmdir "$stage/$name" "$stage"
+}
+record stand 0 0 0
+record walk-forward 0.22 0 0
+record reverse-command -0.28 0 0
+record turn-left 0 0 1.25
+record arc-right 0.15 0 -0.5
+record sidestep 0 0.28 0

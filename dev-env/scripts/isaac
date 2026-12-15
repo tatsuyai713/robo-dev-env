@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" 'build|verify|train|import-microduck|run-microduck|train-microduck|train-s1|export-metrics|shell [ARGS...]' 'Isaac Lab を管理します。実行には NVIDIA の使用条件を確認し、同意する場合に ACCEPT_EULA=Y を指定してください。'
+  exit 0 ;;
+esac
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+action="${1:-verify}"
+if [[ $# -gt 0 ]]; then shift; fi
+case "$action" in verify|train|shell|build|export-metrics|import-microduck|run-microduck|train-microduck|train-s1) ;; *) echo "Unknown Isaac action: $action" >&2; exit 2 ;; esac
+if [[ "$action" != build && "${ACCEPT_EULA:-N}" != Y ]]; then
+  echo "Review the NVIDIA license and set ACCEPT_EULA=Y to use the Isaac image." >&2
+  exit 2
+fi
+mkdir -p artifacts/isaac
+compose=(./scripts/workspace)
+train=(./isaaclab.sh -p scripts/reinforcement_learning/rsl_rl/train.py --task Isaac-Cartpole-Direct --headless --logger tensorboard)
+require_microduck_usd() {
+  if [[ ! -s artifacts/isaac/microduck/microduck.usd ]]; then
+    echo "Generate the Microduck USD first with: ACCEPT_EULA=Y ./scripts/isaac import-microduck" >&2
+    exit 1
+  fi
+}
+case "$action" in
+  build)
+    ./scripts/prepare-assets isaac
+    exec "${compose[@]}" -f compose.yaml -f compose.isaac-build.yaml --profile isaac-build build isaac "$@"
+    ;;
+  verify) exec "${compose[@]}" run --rm isaac "${train[@]}" --num_envs 32 --max_iterations 2 --seed 42 "$@" ;;
+  train) exec "${compose[@]}" run --rm isaac "${train[@]}" "$@" ;;
+  import-microduck)
+    if [[ ! -d vendor/microduck_rl ]]; then
+      echo "Fetch the Microduck model with ./scripts/prepare-assets microduck first." >&2
+      exit 1
+    fi
+    mkdir -p artifacts/isaac/microduck
+    "${compose[@]}" run --rm -T --no-deps --pull never dev python /sdk/sim/microduck/isaac/export_mjcf.py
+    "${compose[@]}" run --rm --pull never isaac ./isaaclab.sh -p scripts/tools/convert_mjcf.py \
+      logs/mjcf/microduck.xml logs/microduck/microduck_fixed.usd --headless --fix-base \
+      --kit_args "--enable isaacsim.asset.importer.mjcf" "$@"
+    exec "${compose[@]}" run --rm --pull never isaac ./isaaclab.sh -p scripts/tools/convert_mjcf.py \
+      logs/mjcf/microduck.xml \
+      logs/microduck/microduck.usd --headless --kit_args "--enable isaacsim.asset.importer.mjcf" "$@"
+    ;;
+  run-microduck)
+    require_microduck_usd
+    stream=()
+    launch=(--headless)
+    if [[ "${1:-}" == --stream ]]; then
+      shift
+      stream=(-e PUBLIC_IP=127.0.0.1 -p 127.0.0.1:49100:49100/tcp -p 127.0.0.1:47998:47998/udp)
+      launch=(--livestream 1)
+    elif [[ "${1:-}" == --desktop ]]; then
+      shift
+      stream=(-e DISPLAY=:1 -e QT_X11_NO_MITSHM=1)
+      launch=()
+    fi
+    "${compose[@]}" up -d --no-build --pull never router dev foxglove lichtblick microduck-isaac-observer
+    directory="$("${compose[@]}" exec -T dev mktemp -d artifacts/isaac/microduck/run.XXXXXXXX)"
+    "${compose[@]}" exec -T dev chmod 755 "$directory"
+    "${compose[@]}" exec -T dev /usr/local/bin/robot-entrypoint /usr/bin/python3 \
+      /sdk/sim/microduck/isaac/relay.py "$directory" &
+    relay=$!
+    trap '"${compose[@]}" exec -T dev touch "$directory/.finished"; wait "$relay" || true' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    status=0
+    "${compose[@]}" run --rm -T --pull never "${stream[@]}" isaac \
+      ./isaaclab.sh -p /microduck-isaac/scene.py \
+      --trace "logs/${directory#artifacts/isaac/}/trace.jsonl" "${launch[@]}" "$@" || status=$?
+    "${compose[@]}" exec -T dev touch "$directory/.finished"
+    relay_status=0
+    wait "$relay" || relay_status=$?
+    trap - EXIT INT TERM
+    if (( status != 0 )); then exit "$status"; fi
+    exit "$relay_status"
+    ;;
+  train-s1)
+    [[ ${1:-} =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$ ]] || {
+      echo "Usage: $0 train-s1 RUN [--seed N] [--physics-generations N]" >&2; exit 2; }
+    run=$1; shift
+    options=()
+    while (( $# )); do
+      [[ $1 =~ ^--(seed|physics-generations)$ && ${2:-} =~ ^[0-9]+$ ]] || {
+        echo "Expected --seed N or --physics-generations N" >&2; exit 2; }
+      options+=("$1" "$2"); shift 2
+    done
+    project_mount=()
+    if [[ ${S1_TRAIN_PROJECT:-} == "$run" ]]; then
+      project_mount=(-v "${ROBOT_HOST_WORKSPACE:-$PWD}/artifacts/s1-projects/$run:/s1-project:ro" -e S1_PROJECT_DIR=/s1-project)
+    fi
+    mkdir -p artifacts/s1-training
+    mkdir "artifacts/s1-training/$run"
+    root=${ROBOT_HOST_WORKSPACE:-$PWD}
+    exec "${compose[@]}" run --rm -T --no-deps --pull never \
+      -v "$root/../sdk:/sdk:ro" -v "$root/artifacts/s1-training/$run:/s1-result" \
+      "${project_mount[@]}" isaac ./isaaclab.sh -p /sdk/sim/learning/s1/isaac_train.py "${options[@]}"
+    ;;
+  train-microduck)
+    require_microduck_usd
+    exec "${compose[@]}" run --rm --pull never isaac ./isaaclab.sh -p /microduck-isaac/train.py \
+      --task Isaac-Microduck-Balance-Direct-v0 --headless --logger tensorboard "$@"
+    ;;
+  export-metrics)
+    [[ $# == 1 ]] || { echo "Usage: $0 export-metrics RUN_PATH_RELATIVE_TO_artifacts/isaac" >&2; exit 2; }
+    exec "${compose[@]}" run --rm -T isaac ./isaaclab.sh -p /robot-learning/export_isaac_metrics.py "logs/$1"
+    ;;
+  shell) exec "${compose[@]}" run --rm isaac "$@" ;;
+esac

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '' 'S1 専用の Zenoh ルーターと読み取り用の WebSocket ブリッジを開始するコンテナ用スクリプトです。'
+  exit 0 ;;
+esac
+# S1-specific graph. Only the router is forwarded to a loopback port on the PC.
+set -eo pipefail
+export AMENT_PREFIX_PATH="/s1:$AMENT_PREFIX_PATH"
+export LD_LIBRARY_PATH="/s1/lib:$LD_LIBRARY_PATH"
+export ZENOH_CONFIG_OVERRIDE='listen/endpoints=["tcp/0.0.0.0:7447"]'
+/opt/ros/jazzy/lib/rmw_zenoh_cpp/rmw_zenohd &
+router=$!
+trap 'kill "$router" "${bridge:-}" 2>/dev/null || true; wait || true' EXIT
+trap 'exit 0' INT TERM
+export ZENOH_CONFIG_OVERRIDE='mode="client";connect/endpoints=["tcp/127.0.0.1:7447"];connect/timeout_ms=5000;connect/exit_on_failure=true'
+/opt/ros/jazzy/lib/foxglove_bridge/foxglove_bridge --ros-args \
+  -p port:=8765 -p 'capabilities:=[connectionGraph]' -p sysinfo:=false &
+bridge=$!
+wait -n "$router" "$bridge"

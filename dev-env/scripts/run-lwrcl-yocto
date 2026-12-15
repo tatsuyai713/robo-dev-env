@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '{cyclonedds|fastdds|zenoh|native} NAME [ARGS...]' 'ビルド済みの ARM64 プログラムを Yocto コンテナで実行します。'
+  exit 0 ;;
+esac
+set -euo pipefail
+cd "$(dirname "$0")/.."
+backend=${1:-}
+backend=${backend,,}
+name=${2:-}
+if [[ ! $backend =~ ^(cyclonedds|fastdds|zenoh|native)$ || ! $name =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]; then
+  echo "Usage: $0 {cyclonedds|fastdds|zenoh|native} NAME [ARGS...]" >&2
+  exit 2
+fi
+shift 2
+[[ -x artifacts/bin/lwrcl/$backend/$name ]] || { echo "Build $name with sdk/build lwrcl first" >&2; exit 1; }
+app=/apps/$backend/$name
+run=(./scripts/workspace run --rm --no-deps --pull never -T)
+if [[ $backend != cyclonedds ]]; then
+  exec "${run[@]}" lwrcl-arm64 "$app" "$@"
+fi
+# Keep RouDi and the application in the same IPC and filesystem namespaces.
+id=$("${run[@]}" -d lwrcl-arm64)
+trap 'docker stop -t 3 "$id" >/dev/null 2>&1 || true' EXIT
+for ((i=0; i<100; ++i)); do
+  log=$(docker logs "$id" 2>&1) || { echo "$log" >&2; exit 1; }
+  if [[ $log == *"RouDi is ready for clients"* ]]; then
+    echo "$log"
+    # qemu-user cannot translate IP_MULTICAST_IF. Keep the iceoryx PSMX active.
+    config='<CycloneDDS><Domain><General><AllowMulticast>false</AllowMulticast><Interfaces><PubSubMessageExchange type="iox" library="psmx_iox" config="LOG_LEVEL=WARN;"/></Interfaces></General></Domain></CycloneDDS>'
+    docker exec -e "CYCLONEDDS_URI=$config" "$id" /tools/qemu-aarch64-static -cpu cortex-a57 "$app" "$@"
+    exit 0
+  fi
+  sleep .1
+done
+echo "RouDi startup timeout: $log" >&2
+exit 1

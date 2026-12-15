@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '[microduck]' 'lwrcl コンテナ内で診断ノードを起動します。LWRCL_BACKEND は zenoh または native です。'
+  exit 0 ;;
+esac
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+backend=${LWRCL_BACKEND:-zenoh}
+backend=${backend,,}
+[[ $backend == zenoh || $backend == native ]] || exit 2
+"$root/scripts/build-native" "$backend"
+# The ROS Zenoh vendor library may share a SONAME with the lwrcl build.
+export LD_LIBRARY_PATH="${ZENOH_PREFIX:-/opt/zenoh}/lib:${LWRCL_PREFIX:-/opt/zenoh-libs}/lib"
+case "${1:-}" in
+  "") program=robot_diagnostic ;;
+  microduck) program=microduck_observer ;;
+  *) echo "Usage: $0 [microduck]" >&2; exit 2 ;;
+esac
+exec "${ROBOT_BUILD_ROOT:-$root/artifacts/build}/$backend/$program"

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+./scripts/fetch-sources microduck
+./scripts/fetch-sources core
+directory=vendor/microduck-policies
+mkdir -p "$directory"
+while read -r checksum name; do
+  policy="$directory/$name.onnx"
+  if [[ ! -f "$policy" ]]; then
+    temp="$(mktemp "$directory/.$name.XXXXXX")"
+    trap 'rm -f -- "$temp"' EXIT
+    curl -fsSL --retry 3 -o "$temp" \
+      "https://huggingface.co/pollen-robotics/microduck-policies/resolve/236d1835b03ac7b45d962efbf2fe3a6940206112/$name.onnx"
+    printf '%s  %s\n' "$checksum" "$temp" | sha256sum -c -
+    mv "$temp" "$policy"
+  fi
+  printf '%s  %s\n' "$checksum" "$policy" | sha256sum -c -
+  chmod 644 "$policy"
+done < config/robotd-policies.lock

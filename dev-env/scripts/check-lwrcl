@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '' 'lwrcl の SIL・Yocto・Android 用サンプルをビルドして検査します。'
+  exit 0 ;;
+esac
+set -euo pipefail
+cd "$(dirname "$0")/.."
+sdk=../sdk
+src=../samples/lwrcl
+if [[ -x /sdk/build ]]; then sdk=/sdk; src=/samples/lwrcl; fi
+"$sdk/build" "$src" --target sil --backend native
+./scripts/check-lwrcl-yocto
+for abi in arm64-v8a armeabi-v7a; do
+  for backend in native zenoh; do
+    "$sdk/build" "$src" --target android --abi "$abi" --backend "$backend"
+  done
+done
+bash "$sdk/tests/s1-compat.sh"

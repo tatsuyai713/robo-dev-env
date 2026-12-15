@@ -1,0 +1,41 @@
+#!/bin/sh
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '' '証明書用コンテナの内部処理です。通常は setup-gateway を使います。'
+  exit 0 ;;
+esac
+set -eu
+umask 077
+cd /tls
+valid_certificate() {
+  openssl verify -CAfile ca.crt -verify_hostname gateway server.crt &&
+  openssl verify -CAfile ca.crt -verify_hostname localhost server.crt &&
+  openssl verify -CAfile ca.crt -verify_ip 127.0.0.1 server.crt &&
+  openssl x509 -checkend 604800 -noout -in server.crt &&
+  test -s server.key &&
+  test "$(openssl pkey -in server.key -pubout)" = "$(openssl x509 -in server.crt -pubkey -noout)"
+}
+if ! valid_certificate >/dev/null 2>&1; then
+  temp=$(mktemp -d)
+  trap 'rm -rf "$temp"' EXIT
+  openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 400 \
+    -subj "/CN=Robot Development Local CA" -keyout "$temp/ca.key" -out "$temp/ca.crt" \
+    -addext "basicConstraints=critical,CA:TRUE,pathlen:0" -addext "keyUsage=critical,keyCertSign,cRLSign"
+  openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+    -subj /CN=localhost -keyout "$temp/server.key" -out "$temp/server.csr"
+  printf '%s\n' 'subjectAltName=DNS:localhost,DNS:gateway,IP:127.0.0.1,IP:::1' \
+    'basicConstraints=critical,CA:FALSE' 'extendedKeyUsage=serverAuth' > "$temp/ext"
+  openssl x509 -req -in "$temp/server.csr" -CA "$temp/ca.crt" -CAkey "$temp/ca.key" \
+    -CAcreateserial -days 365 -extfile "$temp/ext" -out "$temp/server.crt"
+  install -m600 "$temp/server.key" server.key
+  install -m644 "$temp/server.crt" server.crt
+  install -m644 "$temp/ca.crt" ca.crt
+fi
+valid_certificate >/dev/null
+mkdir -p /profile/.pki/nssdb
+db=sql:/profile/.pki/nssdb
+test -f /profile/.pki/nssdb/cert9.db || certutil -N --empty-password -d "$db"
+certutil -D -d "$db" -n RobotDev 2>/dev/null || true
+certutil -A -d "$db" -n RobotDev -t 'C,,' -i ca.crt
+chown -R "$ROBOT_UID:$ROBOT_GID" /profile/.pki
+chown "$ROBOT_UID:$ROBOT_GID" /profile
+cat ca.crt

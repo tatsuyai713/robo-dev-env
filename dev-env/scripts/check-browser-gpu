@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '' 'KDE でブラウザを開いた後に Chrome の描画環境を確認します。'
+  exit 0 ;;
+esac
+set -euo pipefail
+cd "$(dirname "$0")/.."
+./scripts/workspace exec -T browser bash -eu <<'CHECK'
+gpu=$(pgrep -f '^/opt/google/chrome/chrome --type=gpu-process' | head -1)
+if [[ -z "$gpu" ]]; then
+  echo "Open Lichtblick or MCAP Navigator in KDE first." >&2
+  exit 1
+fi
+tr '\0' '\n' <"/proc/$gpu/cmdline" | grep -oE -- '--use-angle=[a-z0-9_-]+'
+if ! ls -l "/proc/$gpu/fd" | grep -q ' -> /dev/nvidia[0-9]'; then
+  echo "Chrome has not opened an NVIDIA GPU." >&2
+  exit 1
+fi
+echo "NVIDIA device open by Chrome GPU process $gpu"
+nvidia-smi --query-gpu=name,memory.used,utilization.gpu --format=csv
+CHECK

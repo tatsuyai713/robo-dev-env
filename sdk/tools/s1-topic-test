@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# No S1 device or Wi-Fi pairing required.
+set -eo pipefail
+cd "$(dirname "$0")/../.."
+source /opt/ros/jazzy/setup.bash
+export ROS_DOMAIN_ID=91
+export S1_ROS_PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
+source sdk/robot/s1/ros2/zenoh.bash
+export PYTHONPATH="$PWD/sdk:$PWD/dev-env/artifacts/s1-venv/lib/python3.12/site-packages:$PYTHONPATH"
+base="$PWD/dev-env/artifacts"
+src="$base/zenoh-pico-1.10.2"
+if [[ ! -d "$src" ]]; then sdk/robot/s1/zenoh-pico/build; fi
+d="$base/s1-pico-host"
+cmake -S "$src" -B "$d" -DCMAKE_INSTALL_PREFIX="$d/install" -DCMAKE_INSTALL_LIBDIR=lib \
+  -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF -DZ_FEATURE_SCOUTING=0 \
+  -DZ_FEATURE_LINK_UDP_UNICAST=0 -DZ_FEATURE_LINK_UDP_MULTICAST=0 -DZ_FEATURE_MULTICAST_TRANSPORT=0
+cmake --build "$d" --parallel 5
+cmake --install "$d"
+g++ -std=c++17 -DZENOH_C_STANDARD=11 -DZENOH_LINUX -DZENOH_COMPILER_GCC -isystem "$d/install/include" \
+  sdk/robot/s1/template/main.cpp "$d/install/lib/libzenohpico.a" -pthread -lrt -o "$d/my_app"
+g++ -std=c++17 -I sdk/robot samples/robomaster-s1/tests/topic_link.cpp -o "$d/link"
+ZENOH_CONFIG_OVERRIDE="listen/endpoints=[\"tcp/127.0.0.1:$S1_ROS_PORT\"]" \
+    /opt/ros/jazzy/lib/rmw_zenoh_cpp/rmw_zenohd >"$d/router.log" 2>&1 &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
+sleep .5
+timeout 25 python3 -B sdk/robot/s1/ros2/s1_ros2/test/user_topics.py "$d"

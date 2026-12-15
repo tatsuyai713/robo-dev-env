@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '[LOCALE [LANGUAGES]]' 'KDE イメージを構築します。パスワードは標準入力の先頭行から受け取ります。通常は run-dev setup を使います。'
+  exit 0 ;;
+esac
+set -euo pipefail
+cd "$(dirname "$0")/.."
+base_image=robot-dev-desktop-base:local
+if [[ -n ${ROBOT_DESKTOP_BASE_IMAGE:-} ]]; then
+  base_image=$ROBOT_DESKTOP_BASE_IMAGE
+  docker image inspect "$base_image" >/dev/null 2>&1 || docker pull --platform linux/amd64 "$base_image"
+elif docker image inspect robot-dev-desktop-base:local >/dev/null 2>&1; then
+  base_image=robot-dev-desktop-base:local
+elif docker image inspect ghcr.io/tatsuyai713/robot-kde-base:1.0.0 >/dev/null 2>&1; then
+  base_image=ghcr.io/tatsuyai713/robot-kde-base:1.0.0
+elif docker pull --platform linux/amd64 ghcr.io/tatsuyai713/robot-kde-base:1.0.0; then
+  base_image=ghcr.io/tatsuyai713/robot-kde-base:1.0.0
+else
+  echo "共通イメージを取得できなかったため、ローカルで構築します。" >&2
+  scripts/build-desktop-base </dev/null
+fi
+echo "KDE 共通イメージ: $base_image" >&2
+[[ $(docker image inspect --format '{{index .Config.Labels "io.robot-dev.desktop.role"}}' "$base_image") == base ]] ||
+  { echo "Robot KDE 共通イメージを指定してください: $base_image" >&2; exit 2; }
+desktop="$PWD/containers/webtop/files"
+IFS= read -r -s KDE_BUILD_PASSWORD
+[[ -n "$KDE_BUILD_PASSWORD" ]] || exit 2
+export KDE_BUILD_PASSWORD
+locale=${1:-en_US.UTF-8}
+locale_languages=${2:-en_US:en}
+# The upstream ja profile provisions CJK fonts, fcitx and the Japanese keyboard.
+# DESKTOP_LANG controls the actual UI independently.
+docker build --platform linux/amd64 --build-context robot_workspace=. --build-context robot_sdk=../sdk --secret id=user_password,env=KDE_BUILD_PASSWORD \
+  --build-arg BASE_IMAGE="$base_image" --build-arg "USER_NAME=$(id -un)" \
+  --build-arg USER_LANGUAGE=ja \
+  --build-arg USER_LANG_ENV=ja_JP.UTF-8 --build-arg USER_LANGUAGE_ENV=ja_JP:ja \
+  --build-arg "DESKTOP_LANG=$locale" --build-arg "DESKTOP_LANGUAGE=$locale_languages" \
+  --build-arg "DESKTOP_BUILD_NONCE=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" \
+  --build-arg "USER_UID=$(id -u)" --build-arg "USER_GID=$(id -g)" \
+  -f "$desktop/linuxserver-kde.user.dockerfile" -t robot-dev-desktop:kde "$desktop"

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Host Shared Files
+Exec=/usr/local/bin/robot-desktop-launch shared
+Icon=system-file-manager
+Terminal=false
+Categories=FileManager;

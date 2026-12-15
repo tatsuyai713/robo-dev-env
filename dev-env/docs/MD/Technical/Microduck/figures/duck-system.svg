@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 355" width="960" height="355" font-family="Noto Sans CJK JP, sans-serif"><defs><marker id="arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#405971"/></marker></defs>
+<rect x="0" y="0" width="960" height="355" rx="9" fill="#f6f8fb"/>
+<text x="170" y="32" text-anchor="middle" fill="#405971" font-size="17" font-weight="700">開発 PC</text>
+<text x="480" y="32" text-anchor="middle" fill="#405971" font-size="17" font-weight="700">ビルド・実行</text>
+<text x="790" y="32" text-anchor="middle" fill="#405971" font-size="17" font-weight="700">出力と観測</text>
+<rect x="35" y="49" width="270" height="70" rx="9" fill="#e6effb"/>
+<text x="170" y="79" text-anchor="middle" fill="#225da0" font-size="20" font-weight="700">ブラウザー</text>
+<text x="170" y="104" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">HTTPS → KDE / Selkies</text>
+<rect x="345" y="49" width="270" height="70" rx="9" fill="#e9eef3"/>
+<text x="480" y="79" text-anchor="middle" fill="#122d48" font-size="20" font-weight="700">ホストの Docker</text>
+<text x="480" y="104" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">Compose・一時コンテナ</text>
+<rect x="655" y="49" width="270" height="70" rx="9" fill="#ffefdf"/>
+<text x="790" y="79" text-anchor="middle" fill="#a9501d" font-size="20" font-weight="700">GHCR</text>
+<text x="790" y="104" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">SDK と ARM64 rootfs</text>
+<rect x="35" y="149" width="270" height="70" rx="9" fill="#e6effb"/>
+<text x="170" y="179" text-anchor="middle" fill="#225da0" font-size="20" font-weight="700">ソースと SDK</text>
+<text x="170" y="204" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">プロジェクトを共有</text>
+<rect x="345" y="149" width="270" height="70" rx="9" fill="#e9eef3"/>
+<text x="480" y="179" text-anchor="middle" fill="#122d48" font-size="20" font-weight="700">CMake + Ninja</text>
+<text x="480" y="204" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">対象ごとにコンパイル</text>
+<rect x="655" y="149" width="270" height="70" rx="9" fill="#ffefdf"/>
+<text x="790" y="179" text-anchor="middle" fill="#a9501d" font-size="20" font-weight="700">ARM64 実行ファイル</text>
+<text x="790" y="204" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">SSH で実機へ転送</text>
+<rect x="35" y="249" width="270" height="70" rx="9" fill="#dbf4ee"/>
+<text x="170" y="279" text-anchor="middle" fill="#006e69" font-size="20" font-weight="700">MuJoCo</text>
+<text x="170" y="304" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">センサーと運動を生成</text>
+<rect x="345" y="249" width="270" height="70" rx="9" fill="#dbf4ee"/>
+<text x="480" y="279" text-anchor="middle" fill="#006e69" font-size="20" font-weight="700">x86_64 SIL</text>
+<text x="480" y="304" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">duck_node と ROS 2</text>
+<rect x="655" y="249" width="270" height="70" rx="9" fill="#dbf4ee"/>
+<text x="790" y="279" text-anchor="middle" fill="#006e69" font-size="20" font-weight="700">ライブ表示・記録</text>
+<text x="790" y="304" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">Lichtblick / MCAP</text>
+<path d="M305 84l39 0" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<path d="M655 84l-39 0" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<path d="M170 119l0 29" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<path d="M480 119l0 29" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<path d="M305 184l39 0" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<path d="M615 184l39 0" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<path d="M480 219l0 29" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<path d="M305 284l39 0" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<path d="M345 284l-39 0" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<path d="M615 284l39 0" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+</svg>

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=S1 Live
+Exec=/workspace/scripts/s1-desktop view
+Icon=/usr/local/share/robot-icons/lichtblick.png
+Terminal=false
+Categories=Development;

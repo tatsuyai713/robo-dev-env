@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '' '起動中の KDE のショートカット、アイコン、実行ファイルを検査します。'
+  exit 0 ;;
+esac
+set -euo pipefail
+cd "$(dirname "$0")/.."
+./scripts/workspace exec -T -e XDG_CURRENT_DESKTOP=KDE -e KDE_FULL_SESSION=true -e KDE_SESSION_VERSION=5 --user "$(id -un)" desktop /usr/bin/python3 /sdk/tools/check_desktop.py

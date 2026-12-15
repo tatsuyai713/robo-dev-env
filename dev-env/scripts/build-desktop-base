@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+usage() { echo "Usage: $0 [--push ghcr.io/owner/image:version]"; }
+default_upstream=ghcr.io/tatsuyai713/webtop-kde-base-amd64-u24.04:1.2.0
+upstream=${WEBTOP_BASE_IMAGE:-$default_upstream}
+case ${1:-} in
+  --help|-h) usage; exit 0 ;;
+  --push)
+    [[ $# == 2 && $2 =~ ^ghcr\.io/[a-z0-9_.-]+/[a-z0-9_.-]+:[A-Za-z0-9_.-]+$ ]] || { usage >&2; exit 2; }
+    [[ $upstream == "$default_upstream" ]] || { echo "Release builds require the standard Webtop base." >&2; exit 2; }
+    docker pull --platform linux/amd64 "$upstream"
+    # Refresh both source stages before a release.
+    scripts/workspace build lwrcl android ;;
+  '') [[ $# == 0 ]] || exit 2 ;;
+  *) usage >&2; exit 2 ;;
+esac
+for stage in lwrcl:jazzy android:ndk-r28c; do
+  docker image inspect "robot-dev-$stage" >/dev/null 2>&1 || scripts/workspace build "${stage%:*}"
+done
+docker image inspect "$upstream" >/dev/null 2>&1 || docker pull --platform linux/amd64 "$upstream"
+args=(--tag robot-dev-desktop-base:local)
+if (( $# )); then args+=(--tag "$2"); fi
+docker build --platform linux/amd64 --build-arg "BASE_IMAGE=$upstream" "${args[@]}" \
+  -f containers/webtop/files/robot-kde.base.dockerfile .
+if (( $# )); then docker push "$2"; fi

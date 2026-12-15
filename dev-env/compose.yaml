@@ -1,0 +1,436 @@
+name: robot-dev-env
+x-ros-env: &ros-env
+  RMW_IMPLEMENTATION: rmw_zenoh_cpp
+  PYTHONPATH: /sdk
+  ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-42}
+  ROS2CLI_NO_DAEMON: "1"
+  ZENOH_SESSION_CONFIG_URI: /workspace/config/session.json5
+  ZENOH_ROUTER: tcp/router:7447
+  HOME: /tmp/robot-home
+  ROBOT_BUILD_ROOT: /workspace/artifacts/container-build
+x-workspace: &workspace
+  user: "${ROBOT_UID:-1000}:${ROBOT_GID:-1000}"
+  working_dir: /workspace
+  volumes:
+    - ${ROBOT_HOST_WORKSPACE:-.}:/workspace
+    - ${ROBOT_HOST_WORKSPACE:-.}/../sdk:/sdk
+    - ${ROBOT_HOST_WORKSPACE:-.}/../samples:/samples
+  environment: *ros-env
+services:
+  gateway:
+    image: robot-dev-gateway:local
+    build:
+      context: .
+      dockerfile: containers/Gateway.Dockerfile
+    ports:
+      - "127.0.0.1:${DESKTOP_TLS_PORT:-6443}:6443"
+      - "127.0.0.1:${LICHTBLICK_PORT:-8080}:8080"
+      - "127.0.0.1:${MCAP_NAVIGATOR_PORT:-8081}:8081"
+      - "127.0.0.1:${FOXGLOVE_PORT:-8765}:8765"
+    volumes:
+      - tls:/tls:ro
+    healthcheck:
+      test: ["CMD", "curl", "--cacert", "/tls/ca.crt", "-fsS", "https://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 4s
+      retries: 12
+      start_period: 15s
+  certificates:
+    profiles: [setup]
+    image: robot-dev-gateway:local
+    environment:
+      ROBOT_UID: ${ROBOT_UID:-1000}
+      ROBOT_GID: ${ROBOT_GID:-1000}
+    entrypoint: ["/usr/local/bin/setup-tls"]
+    volumes:
+      - tls:/tls
+      - chrome-profile:/profile
+  setup-tools:
+    <<: *workspace
+    profiles: [setup]
+    image: robot-dev-setup:24.04
+    build:
+      context: .
+      dockerfile: containers/Setup.Dockerfile
+    environment:
+      HOME: /tmp
+  router:
+    <<: *workspace
+    image: robot-dev-ros:jazzy
+    build:
+      context: .
+      dockerfile: containers/Dockerfile
+      target: ros
+    environment:
+      <<: *ros-env
+      ZENOH_ROUTER_CONFIG_URI: /workspace/config/router.json5
+    command: ["ros2", "run", "rmw_zenoh_cpp", "rmw_zenohd"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/7447"]
+      interval: 2s
+      timeout: 1s
+      retries: 20
+  dev:
+    <<: *workspace
+    image: robot-dev:jazzy
+    build:
+      context: .
+      dockerfile: containers/Dockerfile
+      target: dev
+    depends_on:
+      router:
+        condition: service_healthy
+    command: ["sleep", "infinity"]
+  microduck-app:
+    <<: *workspace
+    profiles: [robotd]
+    image: robot-dev-microduck-app:local
+    build:
+      context: .
+      dockerfile: containers/MicroduckApp.Dockerfile
+    init: true
+    stop_grace_period: 30s
+    shm_size: 512m
+    command: ["aarch64-linux-gnu-g++", "--version"]
+  robotd:
+    <<: *workspace
+    profiles: [robotd]
+    image: robot-dev-robotd:local
+    build:
+      context: ./vendor/microduck
+      dockerfile: ../../containers/Robotd.Dockerfile
+    init: true
+    stop_grace_period: 30s
+    shm_size: 512m
+    depends_on:
+      router:
+        condition: service_healthy
+    command: ["python3", "-m", "tools.robotd_session"]
+  foxglove:
+    <<: *workspace
+    profiles: [gui]
+    image: robot-dev-ros:jazzy
+    depends_on:
+      router:
+        condition: service_healthy
+    command: ["ros2", "launch", "foxglove_bridge", "foxglove_bridge_launch.xml", "port:=8765", "capabilities:=[connectionGraph]"]
+  s1-sim:
+    <<: *workspace
+    profiles: [s1-view]
+    image: robot-dev-s1-sim:jazzy
+    build:
+      context: .
+      dockerfile: containers/S1Simulation.Dockerfile
+    environment:
+      HOME: /tmp/s1-home
+      ROS_DOMAIN_ID: "77"
+      PYTHONDONTWRITEBYTECODE: "1"
+    init: true
+    entrypoint: ["/workspace/scripts/s1-sim-runtime"]
+  s1-foxglove:
+    profiles: [s1-view]
+    image: robot-dev-ros:jazzy
+    user: "${ROBOT_UID:-1000}:${ROBOT_GID:-1000}"
+    init: true
+    environment:
+      HOME: /tmp
+      RMW_IMPLEMENTATION: rmw_zenoh_cpp
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-77}
+    volumes:
+      - ${ROBOT_HOST_WORKSPACE:-.}/artifacts/s1-lichtblick/messages:/s1:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/scripts/s1-foxglove:/s1-foxglove:ro
+    command: ["/s1-foxglove"]
+  desktop:
+    profiles: [gui]
+    image: robot-dev-desktop:kde
+    hostname: ${ROBOT_DESKTOP_HOSTNAME:-robot-desktop}
+    working_dir: /workspace
+    environment:
+      <<: *ros-env
+      HOME: /home/${ROBOT_DESKTOP_USER:-${USER:-robot}}
+      USER_NAME: ${ROBOT_DESKTOP_USER:-${USER:-robot}}
+      ROBOT_BROWSER_GPU: ${ROBOT_BROWSER_GPU:-auto}
+      ROBOT_NAVIGATOR_CONFIG: ${ROBOT_NAVIGATOR_CONFIG:-${HOME}/.config/robot-dev-env/navigator}
+      HOST_HOSTNAME: ${ROBOT_DESKTOP_HOSTNAME:-robot-desktop}
+      ROBOT_HOST_WORKSPACE: ${ROBOT_HOST_WORKSPACE:-${PWD}}
+      ROBOT_HOST_HOME: ${ROBOT_HOST_HOME:-${HOME}}
+      ROBOT_HOST_HOME_READ_ONLY: "${ROBOT_HOST_HOME_READ_ONLY:-false}"
+      ROBOT_HOST_SHARE: ${ROBOT_HOST_SHARE:-${HOME}/robot-dev-share}
+      USER_UID: ${ROBOT_UID:-1000}
+      USER_GID: ${ROBOT_GID:-1000}
+      PUID: ${ROBOT_UID:-1000}
+      PGID: ${ROBOT_GID:-1000}
+      DISPLAY: ":1"
+      DISPLAY_WIDTH: "1440"
+      DISPLAY_HEIGHT: "900"
+      CUSTOM_RESOLUTION: 1440x900
+      # KWin OpenGL on Xvfb otherwise runs on llvmpipe.
+      KWIN_COMPOSE: "N"
+      ENCODER: software
+      GPU_VENDOR: none
+      SELKIES_FRAMERATE: "30"
+      START_DOCKER: "false"
+    volumes:
+      - ${ROBOT_HOST_WORKSPACE:-.}:/workspace
+      - ${ROBOT_HOST_WORKSPACE:-.}/../sdk:/sdk
+      - ${ROBOT_HOST_WORKSPACE:-.}/../samples:/samples:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/config/desktop/robot-wallpaper.desktop:/etc/xdg/autostart/robot-wallpaper.desktop:ro
+      - desktop-config:/config
+      - desktop-x11:/tmp/.X11-unix
+      - type: bind
+        source: ${ROBOT_HOST_HOME:-${HOME}}
+        target: /home/${ROBOT_DESKTOP_USER:-${USER:-robot}}/host_home
+        read_only: ${ROBOT_HOST_HOME_READ_ONLY:-false}
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${ROBOT_HOST_SHARE:-${HOME}/robot-dev-share}
+        target: /host/shared
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${ROBOT_DOCKER_SOCKET:-/var/run/docker.sock}
+        target: /var/run/docker.sock
+        bind:
+          create_host_path: false
+    depends_on:
+      router:
+        condition: service_healthy
+    # Desktop USB action creates local nodes for USB, ACM and USB serial only.
+    device_cgroup_rules:
+      - 'c 189:* rwm'
+      - 'c 166:* rwm'
+      - 'c 188:* rwm'
+    shm_size: 1gb
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:3000/"]
+      interval: 5s
+      timeout: 4s
+      retries: 36
+  browser:
+    hostname: robot-browser
+    init: true
+    profiles: [gui]
+    image: robot-dev-desktop:kde
+    user: "${ROBOT_UID:-1000}:${ROBOT_GID:-1000}"
+    entrypoint: ["sleep", "infinity"]
+    environment:
+      HOME: /profile
+      DISPLAY: ":1"
+      CHROME_EXTRA_FLAGS: "--no-first-run --no-default-browser-check --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./config/chrome-seccomp.json
+    shm_size: 1gb
+    volumes:
+      - desktop-x11:/tmp/.X11-unix:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/../sdk:/sdk:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/artifacts:/workspace/artifacts:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/../samples:/samples:ro
+      - chrome-profile:/profile
+      - ${ROBOT_HOST_SHARE:-${HOME}/robot-dev-share}:/profile/Downloads
+  lichtblick:
+    profiles: [gui]
+    image: robot-dev-lichtblick:local
+    build:
+      context: .
+      dockerfile: containers/Lichtblick.Dockerfile
+      additional_contexts:
+        observation: ../sdk/observation
+    environment:
+      ROBOT_VIEW: live
+    volumes:
+      - ${ROBOT_HOST_WORKSPACE:-.}/../sdk/observation:/opt/vendor/lichtblick/web/src/observation:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/artifacts/s1-lichtblick/model:/models/s1:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/../sdk/robot/microduck/microduck.urdf:/models/microduck.urdf:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/vendor/microduck_rl/src/mjlab_microduck/robot/microduck/assets:/models/assets:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/').then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1));"]
+      interval: 5s
+      timeout: 4s
+      retries: 36
+  mcap-navigator:
+    profiles: [gui]
+    image: robot-dev-lichtblick:local
+    user: "${ROBOT_UID:-1000}:${ROBOT_GID:-1000}"
+    environment:
+      HOME: /tmp
+      MCAP_SOURCES_FILE: /run/navigator/sources.json
+      MCAP_RCLONE: /usr/bin/rclone
+      RCLONE_CONFIG: /run/navigator/rclone.conf
+    volumes:
+      - ${ROBOT_NAVIGATOR_CONFIG:-${HOME}/.config/robot-dev-env/navigator}:/run/navigator:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/../sdk/observation:/opt/vendor/lichtblick/web/src/observation:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/artifacts/s1-lichtblick/model:/models/s1:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/../sdk/robot/microduck/microduck.urdf:/models/microduck.urdf:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/vendor/microduck_rl/src/mjlab_microduck/robot/microduck/assets:/models/assets:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/artifacts:/bags/recordings:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/../samples:/bags/samples:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/health').then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1));"]
+      interval: 5s
+      timeout: 4s
+      retries: 36
+  lwrcl-sdk:
+    profiles: [yocto]
+    image: robot-dev-lwrcl-cross:local
+    user: "${ROBOT_UID:-1000}:${ROBOT_GID:-1000}"
+    working_dir: /workspace
+    environment:
+      HOME: /tmp
+      LWRCL_SDK_CONTAINER: "1"
+    volumes:
+      - ${ROBOT_HOST_WORKSPACE:-.}:/workspace
+      - ${ROBOT_HOST_WORKSPACE:-.}/../sdk:/sdk:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/../samples:/samples:ro
+    entrypoint: ["/bin/bash", "/sdk/build", "lwrcl"]
+  lwrcl-arm64:
+    profiles: [yocto]
+    image: robot-dev-lwrcl:yocto
+    platform: linux/arm64
+    shm_size: 512m
+    volumes:
+      - lwrcl-tools:/tools:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/artifacts/bin/lwrcl:/apps:ro
+    entrypoint: ["/tools/qemu-aarch64-static", "-cpu", "cortex-a57"]
+    command: ["/usr/bin/iox-roudi"]
+  lwrcl:
+    <<: *workspace
+    profiles: [lwrcl]
+    image: robot-dev-lwrcl:jazzy
+    build:
+      context: .
+      dockerfile: containers/Dockerfile
+      target: lwrcl
+    depends_on:
+      router:
+        condition: service_healthy
+    command: ["./scripts/run-lwrcl-diagnostic"]
+  microduck-observer:
+    <<: *workspace
+    profiles: [lwrcl]
+    image: robot-dev-lwrcl:jazzy
+    environment:
+      <<: *ros-env
+      ROBOT_BUILD_ROOT: /workspace/artifacts/container-build/microduck-observer
+    depends_on:
+      router:
+        condition: service_healthy
+    command: ["./scripts/run-lwrcl-diagnostic", "microduck"]
+  microduck-isaac-observer:
+    <<: *workspace
+    profiles: [isaac]
+    image: robot-dev-lwrcl:jazzy
+    environment:
+      <<: *ros-env
+      MICRODUCK_ISAAC_OBSERVER: "1"
+      ROBOT_BUILD_ROOT: /workspace/artifacts/container-build/microduck-isaac-observer
+    depends_on:
+      router:
+        condition: service_healthy
+    command: ["./scripts/run-lwrcl-diagnostic", "microduck"]
+  mujoco-rl:
+    <<: *workspace
+    profiles: [rl]
+    image: robot-dev-mujoco-rl:jazzy
+    build:
+      context: .
+      dockerfile: containers/Dockerfile
+      target: mujoco-rl
+    depends_on:
+      router:
+        condition: service_healthy
+    command: ["python", "/sdk/sim/learning/train_mujoco.py", "--output", "artifacts/policy-mujoco"]
+  s1-adb:
+    profiles: [s1]
+    image: robot-dev-s1-adb:local
+    build:
+      context: .
+      dockerfile: containers/S1Adb.Dockerfile
+    volumes:
+      - s1-adb-keys:/root/.android
+      - ${ROBOT_HOST_WORKSPACE:-.}/artifacts/bin/s1:/apps:ro
+    healthcheck:
+      test: ["CMD", "adb", "devices"]
+      interval: 3s
+      timeout: 2s
+      retries: 8
+  s1-observer:
+    <<: *workspace
+    profiles: [s1]
+    image: robot-dev:jazzy
+    init: true
+    stop_grace_period: 20s
+    shm_size: 512m
+    command: ["python3", "-m", "tools.s1_observer", "--help"]
+  android:
+    <<: *workspace
+    profiles: [cross]
+    image: robot-dev-android:ndk-r28c
+    build:
+      context: .
+      dockerfile: containers/Dockerfile
+      target: android
+    command: ["./scripts/build-native", "android"]
+  microduck-train:
+    <<: *workspace
+    profiles: [microduck-training]
+    image: robot-dev-microduck:cuda12.9
+    build:
+      context: .
+      dockerfile: containers/MicroduckTraining.Dockerfile
+    working_dir: /workspace/vendor/microduck_rl
+    volumes:
+      - ${ROBOT_HOST_WORKSPACE:-.}:/workspace
+      - ${ROBOT_HOST_WORKSPACE:-.}/../sdk:/sdk
+      - ${ROBOT_HOST_WORKSPACE:-.}/artifacts/microduck-training:/workspace/vendor/microduck_rl/logs
+    environment:
+      HOME: /tmp
+      UV_PROJECT_ENVIRONMENT: /workspace/artifacts/microduck-training-env
+      UV_CACHE_DIR: /workspace/artifacts/microduck-training-cache
+    command: ["uv", "run", "--locked", "train", "Mjlab-Velocity-Flat-MicroDuck", "--env.scene.num-envs", "128"]
+    shm_size: 1gb
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+  isaac:
+    profiles: [isaac]
+    image: robot-dev-isaac:2.3.1
+    entrypoint: ["bash"]
+    working_dir: /workspace/isaaclab
+    environment:
+      ACCEPT_EULA: ${ACCEPT_EULA:-N}
+      PRIVACY_CONSENT: ${PRIVACY_CONSENT:-N}
+      OMNI_KIT_ALLOW_ROOT: "1"
+      ISAACSIM_PATH: /isaac-sim
+    volumes:
+      - ${ROBOT_HOST_WORKSPACE:-.}/artifacts/isaac:/workspace/isaaclab/logs
+      - ${ROBOT_HOST_WORKSPACE:-.}/../sdk/sim/learning:/robot-learning:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/../sdk/sim/microduck/isaac:/microduck-isaac:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/vendor/microduck_rl:/robot-microduck:ro
+      - isaac-cache:/root/.cache/ov
+      - desktop-x11:/tmp/.X11-unix:ro
+    shm_size: 2gb
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+volumes:
+
+  lwrcl-tools:
+    external: true
+    name: robot-dev-lwrcl-tools
+  s1-adb-keys:
+  tls:
+  chrome-profile:
+  desktop-config:
+  desktop-x11:
+  isaac-cache:

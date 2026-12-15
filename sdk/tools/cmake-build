@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+set -euo pipefail
+target=$1 backend=$2 dest=/artifacts/bin/$3 build=/artifacts/cmake/$4/$1-$2
+shift 4
+options=()
+case $target in
+  s1-legacy) options+=("-DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
+      "-DANDROID_ABI=$backend" -DANDROID_PLATFORM=android-16 -DANDROID_ARM_NEON=OFF -DANDROID_STL=c++_static) ;;
+  android) options+=("-DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
+      "-DANDROID_ABI=$ROBOT_ABI" -DANDROID_PLATFORM=android-24 -DANDROID_STL=c++_shared) ;;
+  s1-lwrcl) options+=("-DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
+      "-DANDROID_ABI=$backend" -DANDROID_PLATFORM=android-24 -DANDROID_STL=c++_shared) ;;
+  s1) options+=("-DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
+      "-DANDROID_ABI=$backend" -DANDROID_PLATFORM=android-21 -DANDROID_STL=c++_static) ;;
+  stock) options+=(-DCMAKE_TOOLCHAIN_FILE=/sdk/cmake/stock.cmake) ;;
+  yocto) options+=("-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE:?Load the Yocto SDK}") ;;
+esac
+if [[ -n ${S1_EXECUTABLE:-} ]]; then
+  exec >&2
+  # CMake's file API resolves the real path for subdirectories and OUTPUT_NAME.
+  build=/artifacts/.build
+  options+=("-DCMAKE_PROJECT_INCLUDE=/sdk/cmake/S1AppCPU.cmake" "-DS1_APP_CPUS=2,3" "-DS1_APP_DISTRIBUTE=ON")
+  mkdir -p "$build/.cmake/api/v1/query"
+  touch "$build/.cmake/api/v1/query/codemodel-v2"
+fi
+cmake -S /project -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DRobotSDK_DIR=/sdk/cmake -DROBOT_TARGET="$target" -DROBOT_BACKEND="$backend" \
+  -DCMAKE_INSTALL_PREFIX="$dest" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "${options[@]}" "$@"
+if [[ -n ${S1_EXECUTABLE:-} ]]; then
+  binary=$(python3 - "$build" "$S1_EXECUTABLE" <<'PYTHON'
+from pathlib import Path
+import json
+import sys
+base, target = Path(sys.argv[1]), sys.argv[2]
+reply = base / '.cmake/api/v1/reply'
+index = json.loads(max(reply.glob('index-*.json')).read_text())
+model = json.loads((reply / index['reply']['codemodel-v2']['jsonFile']).read_text())
+for item in model['configurations'][0]['targets']:
+    if item['name'] == target:
+        entry = json.loads((reply / item['jsonFile']).read_text())
+        if entry['type'] != 'EXECUTABLE':
+            sys.exit(f'{target} is not an executable')
+        print(base / entry['artifacts'][0]['path'])
+        break
+else:
+    sys.exit(f'No CMake target named {target}')
+PYTHON
+)
+  cmake --build "$build" --parallel 2 --target "$S1_EXECUTABLE"
+  ndk=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64
+  info=$("$ndk/bin/llvm-readelf" -hld "$binary")
+  grep -Eq 'Machine: +ARM$' <<<"$info" && grep -Fq 'Requesting program interpreter: /system/bin/linker]' <<<"$info" || {
+    echo "Expected an Android ARM executable" >&2; exit 1;
+  }
+  while read -r dep; do
+    [[ -f "$ndk/sysroot/usr/lib/arm-linux-androideabi/19/$dep" ]] || {
+      echo "Single-file S1 launcher cannot deploy $dep. Link it statically." >&2; exit 1;
+    }
+  done < <(sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' <<<"$info")
+  install -m 700 "$binary" "$build/.user-app"
+  mv -fT "$build/.user-app" "/artifacts/$S1_EXECUTABLE"
+  exit 0
+fi
+cmake --build "$build" --parallel 2
+if [[ $target == sil || $target == s1-host ]]; then
+  ctest --test-dir "$build" --output-on-failure
+fi
+cmake --install "$build"
+if [[ $target == s1-lwrcl || $target == android ]]; then
+  ndk=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64
+  runtime=$ndk/sysroot/usr/lib/arm-linux-androideabi
+  libs=/artifacts/s1-sdk/armeabi-v7a/lib
+  machine=ARM
+  if [[ $target == android && $ROBOT_ABI == arm64-v8a ]]; then
+    machine=AArch64
+    runtime=$ndk/sysroot/usr/lib/aarch64-linux-android
+    libs=/opt/android/zenoh/arm64-v8a/lib
+  fi
+  mkdir -p "$dest/lib"
+  declare -A seen=()
+  bundle(){
+    local dep source info
+    info=$("$ndk/bin/llvm-readelf" -hd "$1")
+    grep -q "Machine: .*$machine$" <<<"$info" || { echo "Unexpected ABI: $1" >&2; exit 1; }
+    while read -r dep; do
+      [[ -n $dep && -z ${seen[$dep]:-} ]] || continue
+      [[ $dep =~ ^lib[A-Za-z0-9_.+-]+\.so$ ]] || { echo "Invalid dependency: $dep" >&2; exit 1; }
+      seen[$dep]=1
+      [[ -e "$runtime/24/$dep" ]] && continue
+      source=$libs/$dep
+      [[ $dep != libc++_shared.so ]] || source=$runtime/$dep
+      cp -L "$source" "$dest/lib/$dep"
+      bundle "$dest/lib/$dep"
+    done < <(sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' <<<"$info")
+  }
+  while read -r binary || [[ -n $binary ]]; do
+    if [[ -f $binary && -x $binary ]]; then bundle "$binary"; fi
+  done < "$build/install_manifest.txt"
+fi

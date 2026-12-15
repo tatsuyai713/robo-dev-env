@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 255" width="960" height="255" font-family="Noto Sans CJK JP, sans-serif"><defs><marker id="arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#405971"/></marker></defs>
+<rect x="0" y="0" width="960" height="255" rx="9" fill="#f6f8fb"/>
+<text x="170" y="32" text-anchor="middle" fill="#405971" font-size="17" font-weight="700">入力と実測値</text>
+<text x="480" y="32" text-anchor="middle" fill="#405971" font-size="17" font-weight="700">robotd の制御周期</text>
+<text x="790" y="32" text-anchor="middle" fill="#405971" font-size="17" font-weight="700">出力とフィードバック</text>
+<rect x="35" y="49" width="270" height="70" rx="9" fill="#e6effb"/>
+<text x="170" y="79" text-anchor="middle" fill="#225da0" font-size="20" font-weight="700">① Sync Read</text>
+<text x="170" y="104" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">関節と胴体 IMU</text>
+<rect x="345" y="49" width="270" height="70" rx="9" fill="#e6effb"/>
+<text x="480" y="79" text-anchor="middle" fill="#225da0" font-size="20" font-weight="700">② 観測を組み立てる</text>
+<text x="480" y="104" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">実測値・前回行動・指令</text>
+<rect x="655" y="49" width="270" height="70" rx="9" fill="#e6effb"/>
+<text x="790" y="79" text-anchor="middle" fill="#225da0" font-size="20" font-weight="700">③ ONNX 推論</text>
+<text x="790" y="104" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">歩行時の関節行動</text>
+<rect x="35" y="149" width="270" height="70" rx="9" fill="#ffefdf"/>
+<text x="170" y="179" text-anchor="middle" fill="#a9501d" font-size="20" font-weight="700">⑥ サーボ内部</text>
+<text x="170" y="204" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">位置偏差からモーターを駆動</text>
+<rect x="345" y="149" width="270" height="70" rx="9" fill="#ffefdf"/>
+<text x="480" y="179" text-anchor="middle" fill="#a9501d" font-size="20" font-weight="700">⑤ Sync Write</text>
+<text x="480" y="204" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">15 軸の目標位置</text>
+<rect x="655" y="149" width="270" height="70" rx="9" fill="#ffefdf"/>
+<text x="790" y="179" text-anchor="middle" fill="#a9501d" font-size="20" font-weight="700">④ 目標角を決定</text>
+<text x="790" y="204" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">基準角・倍率・可動範囲</text>
+<path d="M305 84l39 0" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<path d="M615 84l39 0" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<path d="M790 119l0 29" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<path d="M655 184l-39 0" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<path d="M345 184l-39 0" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<path d="M170 149l0 -29" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+</svg>

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '' 'S1 用の MuJoCo コンテナと 3D モデルを準備し、ROS 2 と H.264 を自己試験します。'
+  exit 0 ;;
+esac
+set -euo pipefail
+cd "$(dirname "$0")/.."
+echo 'S1 用の MuJoCo、ROS 2 と MCAP モデルを準備しています…'
+ws=./scripts/workspace
+docker image inspect robot-dev:jazzy >/dev/null 2>&1 || "$ws" build dev
+"$ws" build s1-sim
+"$ws" run --rm -T --no-deps --pull never s1-sim prepare
+"$ws" run --rm -T --no-deps --pull never s1-sim smoke
+echo 'S1 の SIM と H.264 受信を確認しました。'

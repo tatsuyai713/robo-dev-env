@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""Request one stock S1 photo; leave the original on the SD card."""
+import argparse
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+from PIL import Image
+
+root = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(root / "sdk"))
+from robot.s1.adb import onboard
+
+WS = [str(root / "dev-env/scripts/workspace"), "exec", "-T", "s1-adb"]
+# KitKat toolbox lacks find on some images. Only list files under DCIM.
+LIST = r"""
+mounted=no
+while read -r device path type options rest; do
+    [ "$path" = /sdcard ] || continue
+    case ",$options," in *,rw,*) mounted=yes ;; esac
+done < /proc/mounts
+[ "$mounted" = yes ] || { echo NO_SD; exit; }
+[ "$(getprop init.svc.dji_camera)" = running ] || { echo NO_CAMERA; exit; }
+cd /sdcard/DCIM 2>/dev/null && [ ! -L /sdcard/DCIM ] || { echo NO_DCIM; exit; }
+echo BEGIN
+for f in ./* ./*/* ./*/*/*; do
+    case "$f" in *.[Jj][Pp][Gg]|*.[Jj][Pp][Ee][Gg]) ;; *) continue ;; esac
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    dir=${f%/*}
+    [ ! -L "$dir" ] && [ ! -L "${dir%/*}" ] || continue
+    echo "$f"
+done
+echo END
+"""
+
+
+def inventory(serial):
+    out = subprocess.check_output(WS + ["adb", "-s", serial, "shell", LIST], timeout=10)
+    lines = out.decode("utf8", "replace").replace("\r", "").splitlines()
+    errors = {"NO_SD": "no writable SD card mounted at /sdcard",
+              "NO_CAMERA": "stock camera unavailable; close other capture sessions",
+              "NO_DCIM": "missing or inaccessible /sdcard/DCIM"}
+    if lines and lines[0] in errors:
+        raise RuntimeError(errors[lines[0]])
+    if not lines or lines[0] != "BEGIN" or lines[-1] != "END":
+        raise RuntimeError("incomplete SD card inventory; check ADB")
+    return set(lines[1:-1])
+
+
+def photo(serial, dest):
+    if os.path.lexists(dest):
+        raise FileExistsError(f"refusing to overwrite {dest}")
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        local = Path(tmp) / "photo.jpg"
+        with onboard(serial) as agent:
+            before = inventory(serial)
+            ack = agent.request("PHOTO")
+            if ack != "camera_ack_0":
+                raise RuntimeError(f"camera busy or request not confirmed ({ack}); check SD before retry")
+        deadline = time.monotonic() + 10
+        previous = set()
+        while time.monotonic() < deadline:
+            time.sleep(.35)
+            new = inventory(serial) - before
+            if len(new) > 1:
+                raise RuntimeError("multiple new JPEG files; refusing ambiguous capture")
+            if new and new == previous:
+                break
+            previous = new
+        else:
+            raise TimeoutError("no new JPEG confirmed; check camera activity and SD free space")
+        name, = new
+        if not re.fullmatch(r"\./(?:[A-Za-z0-9_-]+/){0,2}[A-Za-z0-9_.-]+\.jpe?g", name, re.I | re.ASCII):
+            raise RuntimeError("unexpected JPEG filename")
+        with local.open("xb") as out:
+            subprocess.run(WS + ["sh", "-ec", """
+                d=$(mktemp -d)
+                trap 'rm -f "$d/photo"; rmdir "$d"' EXIT
+                adb -s "$1" pull "$2" "$d/photo" >/dev/null
+                cat "$d/photo"
+            """, "sh", serial, "/sdcard/DCIM/" + name[2:]], stdout=out, timeout=30, check=True)
+        with Image.open(local, formats=["JPEG"]) as image:
+            image.load()
+        os.link(local, dest)
+    print(dest)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("serial")
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    try:
+        photo(args.serial, args.output)
+    except (OSError, RuntimeError, subprocess.SubprocessError, Image.DecompressionBombError) as error:
+        sys.exit(str(error))

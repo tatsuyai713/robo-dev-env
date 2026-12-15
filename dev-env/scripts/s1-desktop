@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '[sim|record|demo|view|mcap|tour]' 'KDE で S1 の SIM、記録付き SIM、ライブ表示、MCAP 閲覧、サンプルの再生を選びます。SIM の終了は Ctrl+C です。'
+  exit 0 ;;
+esac
+# Run from KDE. The workspace helper resolves host bind paths for sibling containers.
+set -eo pipefail
+cd "$(dirname "$0")/.."
+ws="$PWD/scripts/workspace"
+sdk="$PWD/../sdk"
+if [[ $PWD == /workspace ]]; then sdk=/sdk; fi
+export S1_DESKTOP_SDK="$sdk"
+action=${1:-sim}
+case "$action" in
+  mcap) exec /usr/local/bin/robot-desktop-launch mcap-navigator ;;
+  tour) exec /usr/local/bin/robot-desktop-launch chrome "--app=https://gateway:8081/?ds=remote-file&ds.url=https://gateway:8081/api/file/samples/s1/tour.mcap" ;;
+  view)
+    if ! docker ps --filter label=com.docker.compose.service=s1-foxglove --filter label=com.docker.compose.project=robot-dev-env -q | grep -q .; then
+      kdialog --title "S1 Live" --yes-label "SIM を起動" --no-label "閉じる" --yesno $'観測できる S1 の配信がありません。\nMuJoCo SIM を起動して観測しますか？\n\n保存済みデータは S1 MCAP Navigator で開けます。' || exit 0
+      exec konsole --hold -e "$PWD/scripts/s1-desktop" sim
+    fi
+    exec "$sdk/s1" lichtblick view ;;
+  sim|record|demo) ;;
+  *) exit 2 ;;
+esac
+export ROS_DOMAIN_ID=77
+mkdir -p artifacts/s1-lichtblick
+if [[ -n $(docker ps -q --filter name=^/robot-dev-s1-kde-sim$) ]]; then
+  echo 'S1 SIM が起動中です。観測画面は S1 Live から開けます。'
+  exit 1
+fi
+if ! docker image inspect robot-dev-s1-sim:jazzy >/dev/null 2>&1; then
+  "$ws" build s1-sim
+fi
+"$ws" run --rm --no-deps --pull never -T s1-sim prepare
+exec 9>artifacts/s1-lichtblick/session.lock
+flock -n 9 || { echo 'Another S1 session is active. Use S1 Live to view it.'; exit 1; }
+"$ws" up -d --no-recreate --no-build --pull never --wait --wait-timeout 240 gateway lichtblick browser
+names=()
+cleanup() {
+  local name
+  for name in "${names[@]}"; do
+    docker kill --signal=SIGINT "$name" >/dev/null 2>&1 || continue
+    timeout 10 docker wait "$name" >/dev/null 2>&1 || docker stop -t 3 "$name" >/dev/null 2>&1 || true
+  done
+}
+trap cleanup EXIT
+trap 'exit 0' INT TERM HUP
+launch() {
+  local name="robot-dev-s1-kde-$1"
+  shift
+  "$ws" run --rm --no-deps --pull never -d --name "$name" "$@" >/dev/null
+  names=("$name" "${names[@]}")
+}
+launch bridge --use-aliases s1-foxglove
+launch sim s1-sim sim
+if [[ $action == record || $action == demo ]]; then
+  mapfile -t topics < <(python3 -B -c "import os, runpy; print(*runpy.run_path(os.environ['S1_DESKTOP_SDK']+'/tools/s1-lichtblick')['TOPICS'], sep='\\n')")
+  (( ${#topics[@]} )) || exit 1
+  bag="s1-sim-$(date +%Y%m%d-%H%M%S)-$$"
+  launch record s1-sim record "$bag" "${topics[@]}"
+  echo "保存先  dev-env/artifacts/$bag"
+  echo "再生    MCAP Navigator → Refresh → bags → recordings → $bag"
+fi
+echo 'S1 MuJoCo SIM を起動しました。この端末で Ctrl+C を押すと停止します。'
+"$sdk/s1" lichtblick view
+if [[ $action == demo ]]; then
+  "$ws" run --rm --no-deps --pull never -T s1-sim demo
+  exit 0
+fi
+while sleep 1; do
+  for name in "${names[@]}"; do
+    if [[ $(docker inspect -f '{{.State.Running}}' "$name" 2>/dev/null) != true ]]; then
+      echo "$name stopped unexpectedly" >&2
+      exit 1
+    fi
+  done
+done

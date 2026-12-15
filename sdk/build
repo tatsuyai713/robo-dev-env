@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ -d ${1:-} ]]; then exec "$(dirname "$0")/tools/build-project" "$@"; fi
+usage() {
+  echo "Usage: $0 PROJECT_DIR [--target sil|stock|yocto|android|s1|s1-host] [--abi ABI] [--backend zenoh|cyclonedds|fastdds|native]"
+  echo "       $0 SOURCE.cpp [--name NAME]"
+  echo "       $0 {app|pendulum|microduck} SOURCE.cpp [WEIGHTS.onnx] [--name NAME]"
+  echo "       $0 yocto SOURCE.cpp [--arch x86_64|arm64] [--name NAME]"
+  echo "       $0 lwrcl SOURCE.cpp [--backend cyclonedds|fastdds|zenoh|native] [--name NAME] [-- FLAGS...]"
+  echo "       $0 defaults"
+}
+case ${1:-} in
+  -h|--help) usage; exit 0 ;;
+  *.cpp) target=app ;;
+  app|pendulum|microduck|yocto|lwrcl|defaults) target=$1; shift ;;
+  *) usage >&2; exit 2 ;;
+esac
+if [[ $target == lwrcl && ${LWRCL_SDK_CONTAINER:-} == 1 ]]; then
+  exec /sdk/tools/build-lwrcl "$@"
+fi
+if [[ $target == lwrcl || ! -f /.dockerenv || ! -e /sdk/sim/native/worker.cpp ||
+      ( $target == yocto && ${MICRODUCK_TOOLCHAIN:-} != 1 ) ]]; then
+  if [[ -e /workspace/scripts/workspace ]]; then
+    root=/workspace
+  else
+    root="$(cd "$(dirname "$0")/../dev-env" && pwd)"
+  fi
+  service=dev
+  if [[ $target == yocto ]]; then
+    service=microduck-app
+  fi
+  volumes=()
+  args=()
+  previous=
+  for arg in "$@"; do
+    if [[ "$arg" != --* && "$previous" != --name && "$previous" != --arch && -f "$arg" ]]; then
+      src="$(realpath -- "$arg")"
+      if [[ -n ${ROBOT_HOST_WORKSPACE:-} ]]; then
+        case "$src" in
+          /sdk/*|/samples/*|/workspace/*) args+=("$src"); previous="$arg"; continue ;;
+          "$HOME"/host_home/*) src="$ROBOT_HOST_HOME/${src#"$HOME"/host_home/}" ;;
+          /host/shared/*) src="$ROBOT_HOST_SHARE/${src#/host/shared/}" ;;
+          *) echo "Use /workspace, /sdk, /samples, ~/host_home or /host/shared" >&2; exit 2 ;;
+        esac
+      fi
+      dir="/input/${#volumes[@]}"
+      volumes+=(-v "$(dirname "$src"):$dir:ro")
+      args+=("$dir/$(basename "$src")")
+    else
+      args+=("$arg")
+    fi
+    previous="$arg"
+  done
+  if [[ $target == lwrcl ]]; then
+    exec "$root/scripts/workspace" run --rm -T --no-deps --pull never "${volumes[@]}" lwrcl-sdk "${args[@]}"
+  fi
+  exec "$root/scripts/workspace" run --rm -T --no-deps --pull never "${volumes[@]}" "$service" /sdk/build "$target" "${args[@]}"
+fi
+if [[ $target == defaults ]]; then
+  /sdk/build pendulum /sdk/sim/native/pendulum/control.cpp --name balance
+  exec /sdk/build microduck /samples/controllers/walk.cpp --name walk
+fi
+[[ $# -gt 0 && -f $1 ]] || { usage >&2; exit 2; }
+src="$(realpath "$1")"
+shift
+name="$(basename "$src" .cpp)"
+policy=/workspace/vendor/microduck-policies/velstand.onnx
+if [[ $target == microduck && $# -gt 0 && $1 != --name ]]; then
+  policy="$(realpath "$1")"
+  shift
+fi
+arch=x86_64
+while (( $# >= 2 )); do
+  case $1 in
+    --name) name=$2 ;;
+    --arch)
+      [[ $target == yocto ]] || { usage >&2; exit 2; }
+      case $2 in
+        x86_64|x86|amd64) arch=x86_64 ;;
+        arm64|aarch64) arch=arm64 ;;
+        *) usage >&2; exit 2 ;;
+      esac ;;
+    *) usage >&2; exit 2 ;;
+  esac
+  shift 2
+done
+[[ $# == 0 && $name =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]] || { usage >&2; exit 2; }
+out=/workspace/artifacts/bin/$target
+if [[ $target == yocto ]]; then out+="/$arch"; fi
+mkdir -p "$out"
+tmp=$(mktemp -d "$out/.build.XXXXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+compiler=g++
+objects=()
+case $target in
+  yocto)
+    objects=(-static -I/opt/duck/include -pthread)
+    if [[ $arch == arm64 ]]; then
+      compiler=aarch64-linux-gnu-g++
+      objects+=(-march=armv8-a)
+    else
+      compiler=x86_64-linux-gnu-g++
+    fi
+    ;;
+  app) ;;
+  pendulum) objects=(-I/sdk/sim/native/pendulum /sdk/sim/native/worker.cpp) ;;
+  microduck)
+    cp "$policy" policy.onnx
+    /opt/sim/bin/python - <<'PY'
+import onnxruntime as ort
+s = ort.InferenceSession("policy.onnx", providers=["CPUExecutionProvider"])
+for nodes, width in [(s.get_inputs(), 61), (s.get_outputs(), 14)]:
+    if len(nodes) != 1 or nodes[0].type != "tensor(float)" or nodes[0].shape != [1, width]:
+        raise SystemExit(f"Expected one float32 tensor [1, {width}]")
+PY
+    ld -r -b binary policy.onnx -o policy.o
+    objcopy --rename-section .data=.rodata,alloc,load,readonly,data,contents policy.o
+    objects=(/sdk/sim/native/microduck_worker.cpp policy.o)
+    ;;
+esac
+"$compiler" -std=c++17 -O2 -Wall -Wextra -Wl,-z,noexecstack -I/sdk/robot "$src" "${objects[@]}" -o program
+mv -T program "$out/$name"
+echo "Built dev-env/${out#/workspace/}/$name"

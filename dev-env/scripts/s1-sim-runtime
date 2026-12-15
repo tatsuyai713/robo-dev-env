@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" 'prepare|smoke|sim|record|demo|topic' 'S1 コンテナ内の準備・試験・実行用です。通常は KDE で RoboMaster S1 → S1 MuJoCo SIM を開きます。'
+  exit 0 ;;
+esac
+set -eo pipefail
+mkdir -p "$HOME"
+source /opt/ros/jazzy/setup.bash
+export PYTHONPATH="/opt/sim/lib/python3.12/site-packages:${PYTHONPATH:-}"
+case ${1:-} in
+  prepare)
+    /sdk/s1 ros2 build
+    exec /sdk/s1 lichtblick prepare ;;
+  smoke) exec /sdk/s1 ros2 smoke ;;
+  sim|record|demo|topic) ;;
+  *) echo "Expected prepare, smoke, sim, record or topic" >&2; exit 2 ;;
+esac
+source "$S1_ROS_WS/install/local_setup.bash"
+export RMW_IMPLEMENTATION=rmw_zenoh_cpp
+export ZENOH_CONFIG_OVERRIDE='mode="client";connect/timeout_ms=10000;connect/exit_on_failure=true;connect/endpoints=["tcp/s1-foxglove:7447"]'
+case "$1" in
+  sim) exec ros2 launch s1_ros2 s1.launch.py sim:=true router:=false ;;
+  record)
+    bag=${2:?Specify a recording name}
+    [[ $bag =~ ^s1-(sim|observe)-[0-9]+-[0-9]+-[0-9]+$ ]] || exit 2
+    shift 2
+    exec ros2 bag record -s mcap --storage-config-file /workspace/config/mcap.yaml \
+      --disable-keyboard-controls --output "/workspace/artifacts/$bag" --topics "$@" ;;
+  demo) exec /usr/bin/python3 /sdk/policy/sim_demo.py ;;
+  topic) shift; exec ros2 topic "$@" ;;
+esac

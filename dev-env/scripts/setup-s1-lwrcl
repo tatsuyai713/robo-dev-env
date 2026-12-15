@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '' 'Android NDK イメージから S1 用の ARMv7 SDK を構築します。'
+  exit 0 ;;
+esac
+set -euo pipefail
+cd "$(dirname "$0")/.."
+image=robot-dev-android:ndk-r28c
+base=artifacts/s1-sdk
+mkdir -p "$base"
+key=$( { docker image inspect --format '{{.Id}}' "$image"; sha256sum scripts/build-s1-lwrcl; } | sha256sum | cut -d' ' -f1)
+if [[ ! -s $base/armeabi-v7a/lib/liblwrcl.so || $(cat "$base/key" 2>/dev/null || :) != "$key" ]]; then
+    tmp=$(mktemp -d "$base/.build-XXXXXXXX")
+    id=$(docker create --entrypoint bash "$image" /tmp/build-s1-lwrcl)
+    trap 'docker rm -f "$id" >/dev/null; rm -rf "$tmp"' EXIT
+    docker cp scripts/build-s1-lwrcl "$id:/tmp/build-s1-lwrcl"
+    docker start -a "$id"
+    test "$(docker inspect -f '{{.State.ExitCode}}' "$id")" = 0
+    docker cp "$id:/opt/android/zenoh/armeabi-v7a/." "$tmp/"
+    test -s "$tmp/lib/liblwrcl.so"
+    rm -rf "$base/armeabi-v7a"
+    mv "$tmp" "$base/armeabi-v7a"
+    echo "$key" > "$base/key"
+fi
+../sdk/s1 build ../samples/robomaster-s1 lwrcl32

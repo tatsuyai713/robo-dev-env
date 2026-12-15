@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# No device needed. Uses pkg-config or a host runtime with local SDK headers.
+set -eu
+cd "$(dirname "$0")/../.."
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+if pkg-config --exists openh264; then
+  read -r -a flags <<<"$(pkg-config --cflags --libs openh264)"
+else
+  flags=(-Idev-env/artifacts/openh264-2.5.0/codec/api -l:libopenh264.so.7)
+fi
+"${CXX:-c++}" -std=c++14 -Wall -Wextra -Isdk/robot \
+  samples/robomaster-s1/tests/h264_planes.cpp "${flags[@]}" -o "$out/test"
+"$out/test" > "$out/planes.h264"
+ffprobe -v error -count_frames -select_streams v:0 \
+  -show_entries stream=width,height,nb_read_frames,codec_name -of json \
+  "$out/planes.h264" > "$out/probe.json"
+python3 - "$out/probe.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1]) as f:
+    stream, = json.load(f)['streams']
+if (stream['codec_name'], stream['width'], stream['height'], int(stream['nb_read_frames'])) != ('h264', 640, 360, 30):
+    sys.exit(str(stream))
+print('PASS: 30 identical H.264 access units, 640x360, malformed planes rejected')
+PY
+"${CXX:-c++}" -std=c++14 -Wall -Wextra -Isdk/robot \
+  samples/robomaster-s1/src/encode.cpp "${flags[@]}" -o "$out/encode"
+python3 - "$out/encode" <<'PY'
+import subprocess
+import sys
+
+def encode(data, args, success=True):
+    result = subprocess.run([sys.argv[1], '2', *map(str, args)], input=data,
+                            capture_output=True, timeout=8)
+    if success != (result.returncode == 0):
+        sys.exit(f"unexpected encoder result {args} {result.stderr!r}")
+    return result.stdout
+
+ys, us = 1920, 1344
+y = bytes(range(256)) * 5
+uv = bytes([96, 152]) * 640
+packed = y * 720 + uv * 360
+header = bytes(32)
+gap = bytes(64)
+body = header + (y + bytes(ys-1280))*720 + gap
+offset = len(body)
+record = body + (uv + bytes(us-1280))*360
+layout = ['--nv12-layout', len(record), len(header), ys, offset, us]
+expected = encode(2*packed, ['--stdin'])
+encoded = encode(2*record, layout)
+if not encoded or encoded != expected:
+    sys.exit('NV12 record conversion failed')
+for fields in [
+    [1382432, 0, 1920, 921600, 1920],  # observed inconsistent metadata
+    [1382400, 0, 1280, 921599, 1280],  # overlap
+    [1382399, 0, 1280, 921600, 1280],  # truncated UV
+    [1382400, 100, 1280, 99, 1280],    # reversed offsets
+    [2**64, 0, 1280, 921600, 1280],
+]:
+    if encode(2*record, ['--nv12-layout', *fields], False):
+        sys.exit('invalid layout emitted data')
+if encode(record[:-1], layout, False):
+    sys.exit('incomplete first record emitted data')
+print('PASS: supplied NV12 records match packed input, bad offsets and sizes rejected')
+PY

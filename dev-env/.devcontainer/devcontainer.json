@@ -1,0 +1,16 @@
+{
+  "name": "Robot Development · KDE Selkies and ROS 2 Jazzy",
+  "dockerComposeFile": "../compose.yaml",
+  "service": "desktop",
+  "runServices": ["router", "desktop", "foxglove", "lichtblick"],
+  "workspaceFolder": "/workspace",
+  "remoteUser": "${localEnv:USER}",
+  "overrideCommand": false,
+  "shutdownAction": "none",
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-vscode.cpptools", "ms-python.python", "ms-vscode.cmake-tools"],
+      "settings": { "python.defaultInterpreterPath": "/opt/sim/bin/python" }
+    }
+  }
+}

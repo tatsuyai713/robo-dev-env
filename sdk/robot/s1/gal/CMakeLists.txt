@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22)
+project(s1_gal LANGUAGES CXX)
+add_executable(s1_gal test.cpp)
+target_compile_features(s1_gal PRIVATE cxx_std_17)
+target_link_libraries(s1_gal PRIVATE dl)

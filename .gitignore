@@ -1,0 +1,16 @@
+.env
+.venv*/
+__pycache__/
+dev-env/artifacts/*
+!dev-env/artifacts/.gitkeep
+dev-env/vendor/*
+.android/
+
+.webtop-password
+.webtop-password.*
+
+# Local caches, historical device files and downloadable public datasets
+.pytest_cache/
+*.py[cod]
+/archive/
+/samples/public-mcap/

@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""Launch one isolated ROS 2 graph, a read-only Foxglove bridge and the S1 viewer."""
+import argparse
+from contextlib import contextmanager, ExitStack
+from datetime import datetime
+import fcntl
+import os
+from pathlib import Path
+import shutil
+import signal
+import socket
+import subprocess as sp
+import sys
+import time
+from xml.etree import ElementTree as ET
+
+SDK = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SDK))
+from robot.s1.wifi import video_options
+
+DEV = Path('/workspace') if SDK == Path('/sdk') else SDK.parent / 'dev-env'
+WS = DEV / 'scripts/workspace'
+STAGE = DEV / 'artifacts/s1-lichtblick'
+ROS = [SDK / 's1', 'ros2']
+TOPICS = """
+/tf /tf_static /odom /joint_states /imu /battery /connected /state /diagnostics
+/sdk/watchdog /sdk/wheels /sdk/wheel_speeds /sdk/buttons /sdk/chassis /sdk/chassis_flags
+/user/hello /sdk/raw /sdk/ack /sdk/encoders /sdk/contact /sdk/impulse /sdk/display
+/camera/image_color/ffmpeg /camera/image_color /camera/audio_raw /sim/markers
+/vision/bright_region /vision/confidence /vision/inference_us /vision/frame_index
+/cmd_vel /cmd_gimbal /leds/color /leds/effect /camera/image_h264 /rl/cmd_vel /rl/goal /rl/distance /user/hello
+""".split()
+
+
+def prepare():
+    # Resolve colcon's absolute symlinks on the PC. The web server sees only
+    # model files, while the bridge receives only the extra ROS message types.
+    from ament_index_python.packages import get_package_prefix
+    from s1_ros2.model import description
+    model = STAGE / 'model'
+    model.mkdir(parents=True, exist_ok=True)
+    prefix = Path(get_package_prefix('robomaster_description')) / 'share/robomaster_description'
+    xml = description(prefix / 'urdf/robomaster_s1.urdf.xacro')
+    tree = ET.fromstring(xml)
+    for element in tree.findall('.//*[@filename]'):
+        uri = element.attrib['filename']
+        path = Path(uri.removeprefix('package://robomaster_description/'))
+        if len(path.parts) != 2 or path.parts[0] not in ('meshes', 'rviz_meshes'):
+            raise ValueError(f'Unexpected model path: {uri}')
+        (model / path.parent).mkdir(exist_ok=True)
+        shutil.copyfile(prefix / path, model / path)
+        element.set('filename', path.as_posix())
+    for folder in ('meshes', 'rviz_meshes'):
+        for image in (prefix / folder).glob('*.png'):
+            shutil.copyfile(image, model / folder / image.name)
+    # Lichtblick resolves some COLLADA textures by their image ID.
+    for suffix in ('', '_001'):
+        for texture in ('TOP_Base_Color', 'TOP_Normal_OpenGL'):
+            shutil.copyfile(model/'meshes'/f'{texture}.png', model/'meshes'/f'{texture}_png{suffix}')
+    ET.ElementTree(tree).write(model / 's1.urdf', encoding='utf-8', xml_declaration=True)
+    overlay = STAGE / 'messages'
+    (overlay / 'lib').mkdir(parents=True, exist_ok=True)
+    for package in ('robomaster_msgs', 'ffmpeg_image_transport_msgs'):
+        src = Path(get_package_prefix(package))
+        for lib in (src/'lib').glob(f'lib{package}__*.so'):
+            shutil.copyfile(lib, overlay/'lib'/lib.name)
+        for index in ('packages', 'rosidl_interfaces'):
+            entry = Path('share/ament_index/resource_index') / index / package
+            (overlay / entry.parent).mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src / entry, overlay / entry)
+        shutil.copytree(src/'share'/package/'msg', overlay/'share'/package/'msg', dirs_exist_ok=True)
+    print('Prepared', model/'s1.urdf', flush=True)
+
+
+def build():
+    out = Path(os.getenv('S1_ROS_WS', DEV/'artifacts'/('s1-ros2-container-jazzy' if SDK == Path('/sdk') else 's1-ros2-jazzy')))
+    if not (out/'install/setup.bash').is_file():
+        sp.run(ROS+['build'], check=True)
+    sp.run(['bash', '-ec', 'source /opt/ros/jazzy/setup.bash; source "$1"; exec python3 -B "$2" _prepare',
+            's1', out/'install/local_setup.bash', __file__], check=True)
+
+
+def view(*, session=False):
+    def url(host):
+        return (f'https://{host}/?robot=s1&openIn=web&ds=foxglove-websocket'
+                f'&ds.url=wss%3A%2F%2F{host.replace(":", "%3A")}%2Fs1-live')
+    print(url('127.0.0.1:'+os.getenv('LICHTBLICK_PORT','8080')), flush=True)
+    if sp.check_output([WS, 'ps', '-q', 'browser']).strip():
+        sp.run([WS, 'exec', '-T', '-d', 'browser', 'python3',
+                '/sdk/tools/s1-view-window', *(['--session'] if session else [])], check=True)
+
+
+@contextmanager
+def child(command):
+    proc = sp.Popen(command, start_new_session=True)
+    try:
+        yield proc
+    finally:
+        if proc.poll() is None:
+            proc.send_signal(signal.SIGINT)
+            try:
+                proc.wait(timeout=12)
+            except sp.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGTERM)
+                proc.wait(timeout=5)
+
+
+def wait_for(port, proc, host='127.0.0.1'):
+    for _ in range(150):
+        if proc.poll() is not None:
+            raise RuntimeError(f'Process exited before opening port {port}')
+        try:
+            with socket.create_connection((host, port), timeout=.2):
+                return
+        except OSError:
+            time.sleep(.1)
+    raise RuntimeError(f'Timeout waiting for port {port}')
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        return sock.getsockname()[1]
+
+
+@contextmanager
+def bridge(port, test):
+    # A distinct service alias avoids changing the Microduck ROS graph.
+    name = f'robot-dev-s1-view-{os.getpid()}'
+    command = [WS, 'run', '--rm', '--no-deps', '-T', '--pull', 'never', '--name', name]
+    container = SDK == Path('/sdk')
+    if not container:
+        command += ['-p', f'127.0.0.1:{port}:7447']
+    ws_port = None
+    if test:
+        ws_port = free_port()
+        if not container:
+            command += ['-p', f'127.0.0.1:{ws_port}:8765']
+    else:
+        command += ['--use-aliases']
+    proc = sp.Popen(command + ['s1-foxglove'], start_new_session=True)
+    try:
+        with ExitStack() as tunnels:
+            for local, remote in [(port, 7447), (ws_port, 8765)]:
+                if local is None:
+                    continue
+                if container:
+                    # Compose publishes ports on the host, outside KDE's loopback.
+                    wait_for(remote, proc, name)
+                    tunnels.enter_context(child(['socat', f'TCP4-LISTEN:{local},bind=127.0.0.1,reuseaddr,fork', f'TCP4:{name}:{remote}']))
+                wait_for(local, proc)
+            yield proc, ws_port
+    finally:
+        if proc.poll() is None:
+            sp.run(['docker', 'stop', '-t', '5', name], stdout=sp.DEVNULL)
+            proc.wait(timeout=10)
+
+
+@contextmanager
+def session_lock():
+    STAGE.mkdir(parents=True, exist_ok=True)
+    with (STAGE/'session.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def recorder(bag):
+    print('MCAP', bag, flush=True)
+    return child(ROS+['ros2','bag','record','-s','mcap',
+        '--storage-config-file',DEV/'config/mcap.yaml','--output',bag,
+        '--disable-keyboard-controls','--topics',*TOPICS])
+
+
+@contextmanager
+def live_session(port, bag=None, show=True, *, test=False):
+    """Own a read-only bridge and optional MCAP recorder for an external driver.
+
+    Set ROS_DOMAIN_ID before entering. Start the driver inside the context.
+    The yielded Popen list contains the bridge first, then the recorder if enabled.
+    """
+    port = int(port)
+    if not 1024 <= port <= 65535:
+        raise ValueError('Invalid S1_ROS_PORT')
+    if bag is not None and Path(bag).exists():
+        raise FileExistsError(f'MCAP output already exists: {bag}')
+    settings = {'S1_ROS_PORT': str(port), 'S1_ROS_ROUTER': 'false',
+                'ROS_DOMAIN_ID': os.getenv('ROS_DOMAIN_ID', '77')}
+    with session_lock(), ExitStack() as stack:
+        for key, value in settings.items():
+            if key in os.environ:
+                stack.callback(os.environ.__setitem__, key, os.environ[key])
+            else:
+                stack.callback(os.environ.pop, key, None)
+            os.environ[key] = value
+        build()
+        web, ws_port = stack.enter_context(bridge(port, test))
+        workers = [web]
+        if bag is not None:
+            workers.append(stack.enter_context(recorder(bag)))
+        if show and not test:
+            view(session=True)
+        if test:
+            workers.append(stack.enter_context(child(ROS+['sim','router:=false','rviz:=false'])))
+            sp.run(['node',SDK/'tools/s1-lichtblick-check.mjs',str(ws_port)], check=True, timeout=30)
+        yield workers
+
+
+def run(args):
+    test = args.mode == 'test'
+    real = args.mode == 'real'
+    port = free_port() if test else int(os.getenv('S1_ROS_PORT', '7458' if real else '7448'))
+    if not 1024 <= port <= 65535:
+        raise ValueError('Invalid S1_ROS_PORT')
+    os.environ['S1_ROS_PORT'] = str(port)
+    os.environ.setdefault('ROS_DOMAIN_ID', '78' if real else '77')
+    bag = DEV / 'artifacts' / (datetime.now().strftime('s1-'+args.mode+'-%Y%m%d-%H%M%S-')+str(os.getpid()))
+    duration = args.seconds if args.seconds is not None else (300 if real else 0)
+    print('ROS_DOMAIN_ID='+os.environ['ROS_DOMAIN_ID'], 'S1_ROS_PORT='+str(port), flush=True)
+    with ExitStack() as stack:
+        if args.mode == 'record':
+            workers = [stack.enter_context(recorder(bag))]
+        else:
+            workers = stack.enter_context(live_session(port, None if args.no_record else bag,
+                                                       show=not args.no_view, test=test))
+        if real:
+            cmd = [SDK/'s1', 'wifi-gateway', args.serial, '--ros2', '--seconds', str(duration)]
+            cmd.extend(video_options.video_args(args))
+            if args.mic_seconds:
+                cmd += ['--mic-camera-off', '--mic-seconds', str(args.mic_seconds)]
+            gateway = stack.enter_context(child(cmd))
+            workers.append(gateway)
+        elif args.mode == 'sim':
+            workers.append(stack.enter_context(child(ROS+['sim','router:=false','rviz:=false'])))
+        if not test:
+            start = time.monotonic()
+            try:
+                while not duration or time.monotonic()-start < duration:
+                    for proc in workers:
+                        if proc.poll() is not None:
+                            if real and proc is gateway and proc.returncode == 0:
+                                return
+                            raise RuntimeError(f'Unexpected process exit {proc.returncode}: {proc.args[0]}')
+                    time.sleep(.2)
+            except KeyboardInterrupt:
+                pass
+    if not args.no_record:
+        sp.run(ROS+['ros2','bag','info',bag], check=True)
+
+
+def main():
+    if sys.argv[1:] == ['_prepare']:
+        prepare()
+        return
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('mode', choices=['sim','real','record','prepare','view','test'])
+    p.add_argument('serial', nargs='?')
+    p.add_argument('--seconds', type=int)
+    video_options.add_video_options(p)
+    p.add_argument('--mic-seconds', type=int)
+    p.add_argument('--no-view', action='store_true')
+    p.add_argument('--no-record', action='store_true')
+    a = p.parse_args()
+    if (a.mode=='real') != bool(a.serial):
+        p.error('Only real requires SERIAL')
+    if a.seconds is not None and not 1 <= a.seconds <= 3500:
+        p.error('Expected 1..3500 seconds')
+    if a.mode=='real' and a.camera is None and a.onboard_pattern is None and a.mic_seconds is None:
+        a.camera='live'
+    video_options.check_video_options(p, a)
+    if a.mode != 'real' and (a.camera or a.onboard_pattern or a.mic_seconds is not None):
+        p.error('Media options require real mode')
+    if a.mic_seconds is not None and not 1 <= a.mic_seconds <= 600:
+        p.error('Expected 1..600 microphone seconds')
+    if a.mode in ('record','test') and a.no_record:
+        p.error('Recording is required here')
+    if a.mode == 'view':
+        return view()
+    if a.mode == 'prepare':
+        with session_lock():
+            return build()
+    run(a)
+
+
+if __name__ == '__main__':
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        main()
+    except (ValueError, OSError, RuntimeError, sp.SubprocessError) as error:
+        sys.exit(str(error))

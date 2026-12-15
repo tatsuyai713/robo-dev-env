@@ -1,0 +1,204 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export ROBOT_RUN_COMMAND="$0" ROBOT_CALLER_DIR="$PWD"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+usage() {
+  cat <<HELP
+ロボット開発環境  |  $0 コマンド [オプション]
+
+初回    $0 setup   KDE・ROS 2・Isaac・両機種の SIM を準備
+起動    $0 gui                     起動後にブラウザの URL を表示
+確認    $0 urls                    接続先を再表示
+        $0 status                  コンテナの状態と接続先
+        $0 doctor                  Docker・証明書・サンプル・接続を診断
+終了    $0 stop                    作業を保存してから実行
+
+setup [--language ja|en] [--password-file FILE] [--without-isaac]
+  標準では Isaac Lab も構築します。KDE 用パスワードは対話入力できます。
+setup --headless  KDE を除く開発環境を構築
+start             KDE なしで起動（引数省略時も同じ）
+shell             開発コンテナで Bash を開く
+microduck         KDE で Microduck SIL を実行
+robotd            純正 robotd と模擬機体を実行
+robotd-live SOCKET  転送済みの robotd ソケットを使う
+sil               KDE で倒立振子の MuJoCo SIL を実行
+s1-sim [--record]  KDE 上で S1 SIM を実行。Ctrl+C で記録を確定
+s1 setup          S1 の PC 向け SDK と SIM を構築
+s1 help           S1 SDK のコマンド一覧
+lwrcl-yocto       setup / test / BACKEND NAME
+
+詳しい使い方    $0 <コマンド> --help
+HELP
+}
+case "${1:-start}" in
+  -h|--help|help) usage; exit 0 ;;
+  gui|run|status|stop|start|urls|doctor)
+    if [[ ${2:-} == --help || ${2:-} == -h ]]; then usage; exit 0; fi
+    if (( $# > 1 )); then echo "引数を確認してください。$0 $1 --help" >&2; exit 2; fi ;;
+  s1-sim)
+    case ${2:-} in
+      -h|--help) echo "$0 s1-sim [--record]  gui 起動後に S1 をシミュレーション。終了は Ctrl+C です。"; exit 0 ;;
+      --record|"") ;;
+      *) echo "$0 s1-sim [--record]" >&2; exit 2 ;;
+    esac
+    if (( $# > 2 )); then echo "$0 s1-sim [--record]" >&2; exit 2; fi ;;
+  setup|microduck|sil|s1|lwrcl-yocto|shell|robotd|robotd-live)
+    if [[ ${2:-} == --help || ${2:-} == -h ]]; then
+      case $1 in
+        microduck|sil) exec "./scripts/run-$1" --help ;;
+        s1) exec ./scripts/run-dev s1 help ;;
+        setup) exec ./scripts/setup-desktop --help ;;
+        robotd|robotd-live) echo "$0 $1 [SOCKET は robotd-live のみ] [--program NAME] [--steps N] [--vx SPEED]" ;;
+        *) usage ;;
+      esac
+      exit 0
+    fi ;;
+  *) echo "不明なコマンドです。$1  /  $0 --help で一覧を確認できます。" >&2; exit 2 ;;
+esac
+case ${1:-start} in
+  doctor) exec ./scripts/doctor ;;
+  urls) exec ./scripts/access-guide ;;
+  s1) ;; # SDK help and offline commands do not require Docker.
+  *)
+    if ! docker compose version >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+      echo "Docker を使用できません。$0 doctor で確認してください。" >&2
+      exit 1
+    fi ;;
+esac
+trap 'echo "処理を完了できませんでした。$0 doctor で環境を確認してください。" >&2' ERR
+case ${1:-start} in
+  s1-sim|microduck|sil)
+    if [[ -z $(./scripts/workspace ps -q desktop) ]]; then
+      echo "先に $0 gui を実行して KDE を起動してください。" >&2
+      exit 1
+    fi ;;
+esac
+case "${1:-start}" in
+  s1-sim)
+    mode=sim
+    if [[ ${2:-} == --record ]]; then mode=record; fi
+    exec ./scripts/s1-desktop "$mode"
+    ;;
+  setup)
+    shift
+    if [[ "${1:-}" == --headless && $# -eq 1 ]]; then
+      ./scripts/setup-gateway
+      ./scripts/trust-host-ca
+      ./scripts/prepare-assets microduck
+      ./scripts/workspace build router dev lichtblick lwrcl mujoco-rl
+      ./scripts/setup-s1-sim
+      ./scripts/workspace build robotd
+      ./scripts/workspace build microduck-app
+      ./scripts/setup-lwrcl-yocto
+      ./scripts/setup-android
+      for target in sil stock yocto; do
+        ../sdk/build ../samples/microduck-app --target "$target"
+      done
+      ../sdk/build defaults
+      echo "準備が完了しました。次に $0 start を実行します。"
+      exit 0
+    fi
+    ./scripts/setup-desktop "$@"
+    echo "準備が完了しました。次に $0 gui を実行します。"
+    ;;
+  lwrcl-yocto)
+    shift
+    case ${1:-} in
+      setup) exec ./scripts/setup-lwrcl-yocto ;;
+      test) exec ./scripts/check-lwrcl-yocto ;;
+      *) exec ./scripts/run-lwrcl-yocto "$@" ;;
+    esac
+    ;;
+  s1)
+    shift
+    if [[ ${1:-} == setup ]]; then
+      [[ $# == 1 ]] || { echo "$0 s1 setup" >&2; exit 2; }
+      ./scripts/workspace build router dev
+      ./scripts/setup-s1-sim
+      ./scripts/setup-android
+      echo "S1 SDK と SIM の準備が完了しました。KDE での起動は $0 gui を使います。"
+      exit 0
+    fi
+    if [[ -x /sdk/s1 ]]; then exec /sdk/s1 "$@"; fi
+    exec ../sdk/s1 "$@"
+    ;;
+  start|run|gui)
+    mode=${1:-start}
+    if [[ $mode != start ]] && ! docker image inspect robot-dev-desktop:kde >/dev/null 2>&1; then
+      echo "KDE を初回セットアップしてください。$0 setup" >&2
+      exit 1
+    fi
+    if [[ ! -s artifacts/robot-dev-ca.crt ]]; then
+      echo "ローカル CA がありません。$0 setup を実行してください。" >&2
+      exit 1
+    fi
+    if [[ ! -s artifacts/s1-lichtblick/model/s1.urdf ]] || ! docker image inspect robot-dev-s1-sim:jazzy >/dev/null 2>&1; then
+      ./scripts/setup-s1-sim
+    fi
+    echo '起動中です。初回はブラウザ用の画面構築に数分かかります。'
+    if [[ $mode == start ]]; then
+      ./scripts/workspace up -d --no-build --pull never --wait --wait-timeout 240 router dev gateway lichtblick mcap-navigator foxglove microduck-observer
+    else
+      mode=gui
+      ./scripts/workspace gui
+      ./scripts/workspace exec -T --user "$(id -un)" desktop /workspace/scripts/desktop-shortcuts
+    fi
+    ./scripts/access-guide "$mode"
+    ;;
+  robotd|robotd-live)
+    mode=$1
+    shift
+    mounts=(-v robot-dev-lwrcl-tools:/tools:ro)
+    options=()
+    if [[ "$mode" == robotd-live ]]; then
+      socket=$(realpath -- "${1:?Specify the forwarded robotd socket}")
+      [[ -S "$socket" ]] || { echo "Expected a Unix socket: $socket" >&2; exit 2; }
+      mounts=(-v "$socket:/run/duck/robotd.sock:ro")
+      options=(--hardware)
+      shift
+    fi
+    ./scripts/workspace up -d --no-build --pull never --wait router
+    if [[ -x /usr/local/bin/robot-desktop-launch && -n "${ROBOT_HOST_WORKSPACE:-}" ]]; then
+      options+=(--wait-for-viewer)
+      /usr/local/bin/robot-desktop-launch lichtblick --microduck --robotd
+    elif [[ -n "$(./scripts/workspace ps -q desktop)" ]]; then
+      options+=(--wait-for-viewer)
+      ./scripts/workspace exec -T --user "$(id -un)" desktop /usr/local/bin/robot-desktop-launch lichtblick --microduck --robotd
+    fi
+    exec ./scripts/workspace run --rm --no-deps --pull never --name robot-dev-robotd-session "${mounts[@]}" robotd python3 -m tools.robotd_session "${options[@]}" "$@"
+    ;;
+  microduck)
+    shift
+    exec ./scripts/workspace exec --user "$(id -un)" desktop ./scripts/run-microduck --gui "$@"
+    ;;
+  sil)
+    shift
+    exec ./scripts/workspace exec --user "$(id -un)" desktop ./scripts/run-sil --gui --realtime --steps 1500 "$@"
+    ;;
+  shell)
+    shift
+    exec ./scripts/workspace exec dev /usr/local/bin/robot-entrypoint bash "$@"
+    ;;
+  status)
+    ./scripts/workspace --profile '*' ps
+    ./scripts/access-guide
+    ;;
+  stop)
+    if docker ps -q --filter name=^/robot-dev-robotd-session$ | grep -q .; then
+      docker stop -t 30 robot-dev-robotd-session
+    fi
+    if docker ps -q --filter name=^/robot-dev-s1-observer$ | grep -q .; then
+      docker stop -t 20 robot-dev-s1-observer
+    fi
+    for role in record sim bridge; do
+      name="robot-dev-s1-kde-$role"
+      if [[ $(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project" }}' "$name" 2>/dev/null || :) == robot-dev-env ]]; then
+        docker kill --signal=SIGINT "$name" >/dev/null
+        timeout 12 docker wait "$name" >/dev/null 2>&1 || docker stop -t 3 "$name" >/dev/null 2>&1 || true
+      fi
+    done
+    ./scripts/workspace stop robotd s1-adb
+    ./scripts/workspace stop router dev gateway lichtblick mcap-navigator foxglove desktop browser lwrcl microduck-observer
+    echo "停止しました。次回は $0 gui で起動できます。"
+    ;;
+esac

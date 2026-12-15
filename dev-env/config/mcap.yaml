@@ -1,0 +1,4 @@
+compression: Zstd
+compressionLevel: Fast
+noChunkCRC: false
+chunkSize: 786432

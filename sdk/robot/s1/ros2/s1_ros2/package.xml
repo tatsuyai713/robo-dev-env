@@ -1,0 +1,33 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>s1_ros2</name>
+  <version>0.1.0</version>
+  <description>ROS 2 interface for the Robot SDK S1 Zenoh gateway</description>
+  <maintainer email="maintainer@example.invalid">Robot SDK maintainers</maintainer>
+  <license>Proprietary</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
+  <depend>robomaster_msgs</depend>
+  <exec_depend>rmw_zenoh_cpp</exec_depend>
+  <depend>image_transport</depend>
+  <depend>rclcpp</depend>
+  <exec_depend>ffmpeg_image_transport</exec_depend>
+  <exec_depend>ffmpeg_image_transport_msgs</exec_depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>std_msgs</exec_depend>
+  <exec_depend>diagnostic_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <depend>sensor_msgs</depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>robomaster_description</exec_depend>
+  <exec_depend>xacro</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <exec_depend>visualization_msgs</exec_depend>
+  <exec_depend>python3-numpy</exec_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

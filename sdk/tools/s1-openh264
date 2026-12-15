@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/../.." && pwd)
+src=$root/dev-env/artifacts/openh264-2.5.0
+mkdir -p "$(dirname "$src")"
+if [[ ! -d $src ]]; then
+  git clone --depth 1 --branch v2.5.0 https://github.com/cisco/openh264.git "$src"
+fi
+[[ $(git -C "$src" rev-parse HEAD) == 8c7008aeb6335e7d36ab0d9a023a63f82a8eaac0 ]]
+docker run --rm --pull never --network none --user "$(id -u):$(id -g)" -v "$src:/src" -w /src \
+  --entrypoint bash robot-dev-s1:ndk-r23c -ec '
+  make -j4 OS=android ARCH=arm NDKROOT="$ANDROID_NDK_HOME" TARGET=android-19 USE_ASM=No libopenh264.a'

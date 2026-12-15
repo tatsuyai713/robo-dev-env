@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""One KDE app window for the local S1 live stream. Run in browser container."""
+import ctypes as c
+import fcntl
+
+import re
+import subprocess as sp
+import sys
+import time
+
+URL = ('https://gateway:8080/?robot=s1&openIn=web&ds=foxglove-websocket'
+       '&ds.url=wss%3A%2F%2Fgateway%3A8080%2Fs1-live')
+
+
+def windows():
+    tree = sp.check_output(['xwininfo', '-root', '-tree'], text=True)
+    return [int(x,16) for x in re.findall(
+        r'^\s*(0x[\da-f]+) "wss://gateway:8080/s1-live [–-] Lichtblick": '
+        r'\("gateway" "Google-chrome"\)', tree, re.M)]
+
+
+def retire(ids):
+    # Ask KWin to close only these app windows using EWMH. Never kill Chrome.
+    x = c.CDLL('libX11.so.6')
+    x.XOpenDisplay.restype = c.c_void_p
+    display = c.c_void_p(x.XOpenDisplay(None))
+    if not display:
+        raise RuntimeError('KDE display unavailable')
+    root = x.XDefaultRootWindow(display)
+    close = x.XInternAtom(display, b'_NET_CLOSE_WINDOW', 0)
+    class Message(c.Structure):
+        _fields_ = [('type', c.c_int), ('serial', c.c_ulong), ('send', c.c_int),
+                    ('display', c.c_void_p), ('window', c.c_ulong), ('atom', c.c_ulong),
+                    ('format', c.c_int), ('data', c.c_long*5), ('padding', c.c_long*16)]
+    for wid in ids:
+        event = Message(33, 0, 1, display, wid, close, 32, (0, 1, 0, 0, 0))
+        x.XSendEvent(display, root, 0, (1<<19)|(1<<20), c.byref(event))
+    x.XCloseDisplay(display)
+
+
+with open('/tmp/s1-view.lock','a') as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    existing = windows()
+    if existing and '--session' not in sys.argv:
+        retire(existing[1:])
+        sp.run(['xdotool','windowactivate',str(existing[0])],check=True)
+    else:
+        if existing:
+            retire(existing)
+            for _ in range(40):
+                if not windows():
+                    break
+                time.sleep(.05)
+        if not windows():
+            sp.Popen(['/usr/bin/google-chrome','--app='+URL], start_new_session=True)
+            for _ in range(100):
+                if windows():
+                    break
+                time.sleep(.1)

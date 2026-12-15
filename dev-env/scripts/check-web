@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '' 'run-dev gui の後で HTTPS、MCAP の部分取得、WebSocket を検査します。'
+  exit 0 ;;
+esac
+set -euo pipefail
+cd "$(dirname "$0")/.."
+./scripts/workspace exec -T dev python3 - <<'PY'
+import base64
+import hashlib
+import http.client
+import json
+import os
+import ssl
+
+context = ssl.create_default_context(cafile="/workspace/artifacts/robot-dev-ca.crt")
+for port, path in [(6443, "/"), (8080, "/"), (8081, "/api/health"), (8081, "/api/config"), (8080, "/live"), (8765, "/")]:
+    conn = http.client.HTTPSConnection("gateway", port, context=context, timeout=8)
+    headers = {}
+    if port == 8765 or path == "/live":
+        key = base64.b64encode(os.urandom(16)).decode()
+        headers = {"Upgrade": "websocket", "Connection": "Upgrade", "Sec-WebSocket-Key": key,
+                   "Sec-WebSocket-Version": "13", "Sec-WebSocket-Protocol": "foxglove.websocket.v1, foxglove.sdk.v1"}
+    conn.request("GET", path, headers=headers)
+    response = conn.getresponse()
+    if headers:
+        digest = hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()
+        ok = response.status == 101 and response.getheader("Sec-WebSocket-Accept") == base64.b64encode(digest).decode()
+    elif port == 8080:
+        location = response.getheader("Location", "")
+        ok = response.status == 302 and "ds=foxglove-websocket" in location and "wss%3A" in location
+        if ok:
+            conn.close()
+            conn.request("GET", location)
+            response = conn.getresponse()
+            ok = response.status == 200 and b'id="root"' in response.read()
+    elif path == "/api/config":
+        config = json.load(response)
+        ok = response.status == 200 and config.get("rootDir") == "/bags" and isinstance(config.get("sources"), list)
+        for sample in ("microduck/robotd-walk-forward.mcap", "s1/tour.mcap"):
+            if not ok:
+                break
+            conn.request("GET", "/api/file/samples/"+sample, headers={"Range": "bytes=0-7"})
+            chunk = conn.getresponse()
+            ok = chunk.status == 206 and chunk.read() == b"\x89MCAP0\r\n"
+            print(f"{sample} range HTTP {chunk.status}")
+        if ok:
+            conn.request("GET", "/models/s1/s1.urdf")
+            model = conn.getresponse()
+            ok = model.status == 200 and b'base_link' in model.read()
+            print(f"S1 URDF HTTP {model.status}")
+    elif port == 6443:
+        ok = response.status in (200, 302)
+    else:
+        ok = response.status == 200 and json.load(response)["ok"] is True
+    print(f"gateway:{port}{path} HTTP {response.status}", flush=True)
+    conn.close()
+    if not ok:
+        raise SystemExit("Web service check failed")
+PY

@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.19)
+project(robomaster_description)
+find_package(ament_cmake REQUIRED)
+install(DIRECTORY urdf meshes DESTINATION share/${PROJECT_NAME})
+install(FILES LICENSE NOTICE.md DESTINATION share/${PROJECT_NAME})
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+file(GLOB upstream_assets CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/meshes/*")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${upstream_assets} rviz_materials.py)
+execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/rviz_materials.py"
+  "${CMAKE_CURRENT_BINARY_DIR}/rviz_meshes" COMMAND_ERROR_IS_FATAL ANY)
+install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/rviz_meshes" DESTINATION share/${PROJECT_NAME})
+ament_package()

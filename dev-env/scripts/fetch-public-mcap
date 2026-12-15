@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '' 'セットアップコンテナ内で公開 MCAP を検証して保存します。通常は prepare-assets public-mcap を使います。'
+  exit 0 ;;
+esac
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+directory=/samples/public-mcap
+while read -r name url checksum; do
+  [[ -n "$name" && "$name" != \#* ]] || continue
+  file="$directory/$name"
+  mkdir -p "$(dirname "$file")"
+  if [[ -f "$file" ]]; then
+    printf '%s  %s\n' "$checksum" "$file" | sha256sum -c -
+    continue
+  fi
+  temporary="$(mktemp "${file}.part.XXXXXX")"
+  trap 'rm -f -- "$temporary"' EXIT
+  curl --fail --silent --show-error --location --retry 2 --max-filesize 200000000 \
+    -o "$temporary" "$url"
+  printf '%s  %s\n' "$checksum" "$temporary" | sha256sum -c -
+  chmod 644 "$temporary"
+  mv -T -- "$temporary" "$file"
+  trap - EXIT
+done < config/public-mcap.tsv

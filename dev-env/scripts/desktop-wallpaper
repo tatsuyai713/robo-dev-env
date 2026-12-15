@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '' 'KDE ログイン時にショートカットと初期壁紙を設定します。'
+  exit 0 ;;
+esac
+set -eu
+/workspace/scripts/desktop-shortcuts
+export QT_SELECT=qt5
+for attempt in {1..40}; do
+  if result=$(qdbus org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript '
+    var screens = desktops();
+    for (var i = 0; i < screens.length; i++) {
+      var d = screens[i];
+      if (d.wallpaperPlugin !== "org.kde.image") continue;
+      d.currentConfigGroup = ["Wallpaper", d.wallpaperPlugin, "General"];
+      if (!d.readConfig("Image", "")) {
+        d.writeConfig("Image", "file:///workspace/config/desktop/microduck-eclipse.png");
+      }
+    }
+    print(screens.length);
+  ' 2>/dev/null) && [[ "$result" =~ ^[1-9][0-9]*$ ]]; then
+    exit 0
+  fi
+  sleep 1
+done
+echo 'Plasma desktop unavailable for wallpaper setup' >&2
+exit 1

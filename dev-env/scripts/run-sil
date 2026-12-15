@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '[BAG_DIRECTORY] [--gui] [--realtime] [--steps N] [--worker FILE]' '倒立振子の SIL を起動して記録します。ホストからは run-dev sil を使います。'
+  exit 0 ;;
+esac
+set -e
+source /opt/ros/jazzy/setup.bash
+set -u -o pipefail
+set -m
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root"
+bag="artifacts/sil-$(date +%Y%m%d-%H%M%S)-$$"
+if [[ $# -gt 0 && "$1" != --* ]]; then
+  bag="$1"
+  shift
+fi
+[[ ! -e "$bag" ]] || { echo "Bag directory exists: $bag" >&2; exit 1; }
+scripts/record "$bag" &
+recorder=$!
+stop_recorder() {
+  if [[ -n "$recorder" ]]; then
+    kill -INT "$recorder" 2>/dev/null || true
+    wait "$recorder"
+  fi
+}
+trap 'stop_recorder || true' EXIT
+python_bin="${ROBOT_PYTHON:-python3}"
+"$python_bin" /sdk/sim/sil.py \
+  --wait-for-recorder "$@"
+stop_recorder
+recorder=""
+ros2 bag info "$bag"
+/usr/bin/python3 /sdk/sim/verify_mcap.py "$bag"

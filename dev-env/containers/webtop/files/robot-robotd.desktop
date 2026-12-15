@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Microduck robotd SIL
+Comment=Run the upstream robotd and stream telemetry in MuJoCo
+Exec=/usr/local/bin/robot-desktop-launch robotd
+Icon=/samples/microduck-render.png
+Terminal=false
+Categories=Development;

@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Check legacy S1 ELF dependency names offline. Does not run the application."""
+import argparse
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+
+def inspect(path, executable=False):
+    result = subprocess.run(
+        ["readelf", "-W", "-h", "-l", "-d", "--dyn-syms", str(path.resolve())],
+        capture_output=True, text=True, errors="replace", env={**os.environ, "LC_ALL": "C"})
+    text = result.stdout
+    if result.returncode or "Symbol table '.dynsym'" not in text:
+        raise ValueError(f"{path}: cannot read dynamic symbols")
+    if not (re.search(r"Class:\s+ELF32\b", text) and re.search(r"Machine:\s+ARM\b", text)
+            and "little endian" in text and "hard-float ABI" not in text):
+        raise ValueError(f"{path}: expected little-endian Android ARM32")
+    if executable and "[Requesting program interpreter: /system/bin/linker]" not in text:
+        raise ValueError(f"{path}: expected /system/bin/linker")
+    needed = re.findall(r"\(NEEDED\).*?\[([^\]]+)\]", text)
+    imports, exports = set(), set()
+    for line in text.splitlines():
+        fields = line.split()
+        if len(fields) < 8 or not re.fullmatch(r"\d+:", fields[0]):
+            continue
+        bind, visibility, index, name = fields[4:8]
+        # Android 4.4 does not match ELF symbol versions.
+        name = name.split("@", 1)[0]
+        if index == "UND":
+            if bind == "GLOBAL":
+                imports.add(name)
+        elif bind in ("GLOBAL", "WEAK") and visibility in ("DEFAULT", "PROTECTED"):
+            exports.add(name)
+    return needed, imports, exports
+
+
+def check(root, app):
+    needed, imports, exports = inspect(app, executable=True)
+    if not needed:
+        raise ValueError("no shared library dependencies")
+    print(f"{app.name}: DT_NEEDED {', '.join(needed)}")
+    print(f"Mandatory application imports: {len(imports)}")
+    objects = {app.name: imports}
+    visited, missing = set(), set()
+    while needed:
+        name = needed.pop()
+        if name in visited:
+            continue
+        visited.add(name)
+        if not re.fullmatch(r"lib[A-Za-z0-9_.+-]+\.so", name):
+            raise ValueError(f"unexpected dependency name {name!r}")
+        for candidate in (root/"abi/system/lib"/name, root/"system/lib"/name,
+                          root/"lib"/name, root/("lib_" + name), root/name):
+            if candidate.is_file():
+                dependencies, objects[name], provided = inspect(candidate)
+                exports.update(provided)
+                needed.extend(dependencies)
+                break
+        else:
+            missing.add(name)
+    for name in sorted(missing):
+        print(f"Missing library in snapshot: {name}", file=sys.stderr)
+    ok = not missing
+    for name, required in objects.items():
+        unresolved = sorted(required - exports)
+        if unresolved:
+            print(f"{name}: unresolved: {', '.join(unresolved)}", file=sys.stderr)
+            ok = False
+    if ok:
+        print(f"PASS: mandatory names resolved across {len(visited)} libraries (static check only)")
+    return ok
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("firmware_dir", type=Path, help="directory from sdk/s1 firmware --runtime")
+    parser.add_argument("executable", type=Path, help="legacy ARMv7 Android ELF")
+    args = parser.parse_args()
+    try:
+        sys.exit(0 if check(args.firmware_dir, args.executable) else 1)
+    except (OSError, ValueError) as exc:
+        sys.exit(str(exc))

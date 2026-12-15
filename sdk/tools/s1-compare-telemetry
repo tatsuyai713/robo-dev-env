@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Compare saved UART bytes with a simultaneous Zenoh motion.jsonl recording.
+
+The four ESC clocks in stock order identify a sample, not the transport
+sequence number. Byte-search evidence alone never verifies a DUML message.
+"""
+import argparse
+import json
+import math
+from pathlib import Path
+import sys
+from collections import Counter, defaultdict
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from robot.s1.telemetry_stream import TelemetryStream, decode_chassis163, chassis_offsets
+from robot.s1.feedback import sensor_frame
+
+
+def usable(value):
+    return (value['chassis_valid'] and any(value['esc']['time_raw'])
+            and value['battery']['voltage_raw'] > 0
+            and all(x is not None and math.isfinite(x)
+                    for axis in value['imu'].values() for x in axis)
+            and any(value['imu']['accel_raw']))
+
+
+def fields(data):
+    """Extract bytes without re-encoding floating point or signed zero."""
+    if len(data) == 163:
+        e,b=chassis_offsets(data)
+        return dict(esc=data[e:e+36], angles=data[e+8:e+16], clocks=data[e+16:e+32],
+                    imu=data[106:130], battery=data[b:b+10])
+    if len(data) == 151:
+        return dict(esc=data[2:38], angles=data[10:18], clocks=data[18:34],
+                    imu=data[74:98], battery=data[141:151])
+    raise ValueError('invalid motion payload length')
+
+
+def reference(path):
+    records = defaultdict(list)
+    skipped = 0
+    with path.open(encoding='utf8') as lines:
+        for number, line in enumerate(lines, 1):
+            try:
+                value = json.loads(line)['value']
+                if value is None:
+                    skipped += 1
+                    continue
+                data = bytes.fromhex(value['payload_hex'])
+                decoded = decode_chassis163(data) if len(data) == 163 else sensor_frame(data)
+                if not usable(decoded) or value.get('chassis_valid') is False:
+                    skipped += 1
+                    continue
+                sample = fields(data)
+                records[sample['clocks']].append((number, sample))
+            except (KeyError, ValueError, TypeError) as error:
+                raise ValueError(f'{path} line {number}: invalid motion record') from error
+    if not records:
+        raise ValueError('no motion samples with ESC clocks, IMU and battery')
+    return records, skipped
+
+
+def compare(binary, motion, limit):
+    records, skipped = reference(motion)
+    stream = TelemetryStream()
+    counts = Counter()
+    hits = set()
+    mismatches = []
+    locations, clock_locations = [], []
+    raw_clocks, raw_angles, raw_esc = set(), set(), set()
+    tail = b''
+    consumed = 0
+    with binary.open('rb') as source:
+        while chunk := source.read(65536):
+            for msg in stream.feed(chunk):
+                value = msg['value']
+                sample = fields(bytes.fromhex(value['payload_hex']))
+                key = sample['clocks']
+                counts[value['kind'] + '_frames'] += 1
+                counts['frames'] += 1
+                if not usable(value):
+                    counts['unusable'] += 1
+                    continue
+                if key not in records:
+                    counts['outside_reference'] += 1
+                    continue
+                # Some ESC samples repeat. Do not merge fields across rows.
+                choices = []
+                for number, ref in records[key]:
+                    diff = [name for name in ('angles', 'imu', 'battery')
+                            if ref[name] != sample[name]]
+                    choices.append((len(diff), number, diff))
+                _, line, errors = min(choices)
+                if errors:
+                    counts['mismatched'] += 1
+                    counts.update('mismatch_'+name for name in errors)
+                    if len(mismatches) < limit:
+                        mismatches.append(dict(wire_seq=msg['wire_seq'], closest_line=line,
+                                               differing_fields=errors))
+                else:
+                    counts['matched'] += 1
+                    hits.add(key)
+
+            # Match the clock vector at any alignment, including across reads.
+            # Also check the preceding angles, speeds and trailing status bytes.
+            buf = tail + chunk
+            base = consumed - len(tail)
+            for off in range(len(buf)-15):
+                key = buf[off:off+16]
+                if key not in records:
+                    continue
+                if key not in raw_clocks and len(clock_locations) < limit:
+                    clock_locations.append(dict(motion_line=records[key][0][0], clocks_offset=base+off))
+                raw_clocks.add(key)
+                for number, ref in records[key]:
+                    angles = off >= 8 and buf[off-8:off] == ref['angles']
+                    complete = off >= 16 and buf[off-16:off+20] == ref['esc']
+                    if angles:
+                        raw_angles.add(key)
+                    if complete and key not in raw_esc:
+                        raw_esc.add(key)
+                        if len(locations) < limit:
+                            locations.append(dict(motion_line=number, esc_offset=base+off-16,
+                                                  clocks_offset=base+off))
+            tail = buf[-35:]
+            consumed += len(chunk)
+    return dict(reference_unique_clocks=len(records), skipped_reference_rows=skipped,
+                bytes_read=consumed, valid_duml_frames=sum(stream.types.values()),
+                corrupt_duml_frames=stream.corrupt, trailing_bytes=len(stream.pending),
+                vbus=dict(counts), matched_unique_clocks=len(hits),
+                mismatch_examples=mismatches,
+                headerless_search=dict(unique_clocks=len(raw_clocks),
+                                       unique_clocks_and_angles=len(raw_angles),
+                                       unique_complete_esc=len(raw_esc),
+                                       clock_examples=clock_locations, complete_esc_examples=locations))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('uart', type=Path, help='saved binary receive stream')
+    parser.add_argument('motion', type=Path, help='simultaneous motion.jsonl')
+    parser.add_argument('--examples', type=int, default=8)
+    parser.add_argument('--min-matches', type=int, default=2,
+                        help='required distinct fully matched clock vectors (default 2)')
+    args = parser.parse_args()
+    if not args.uart.is_file() or not args.motion.is_file():
+        parser.error('supply regular recording files only')
+    if not 0 <= args.examples <= 1000 or args.min_matches < 1:
+        parser.error('invalid example count or match threshold')
+    try:
+        report = compare(args.uart, args.motion, args.examples)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    report['verified'] = (report['matched_unique_clocks'] >= args.min_matches
+                          and not report['vbus'].get('mismatched'))
+    print(json.dumps(report, indent=2))
+    return 0 if report['verified'] else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

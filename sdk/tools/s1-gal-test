@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Exercise the same video worker as the live camera, using generated test bars.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+serial=${1:?S1 serial required}
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+PYTHONPATH=sdk dev-env/artifacts/s1-venv/bin/python -B - "$serial" "$tmp/bars.h264" <<'PY'
+import sys
+import threading
+from robot.s1.wifi.client import wifi_agent
+with wifi_agent(sys.argv[1], None) as client, open(sys.argv[2], 'wb') as f:
+    client.publish_pattern(30, f.write, threading.Event(), "640x360")
+    result = client.request("VIDEO_SCALING")
+    print(result)
+    if result != "GAL2D 30 NATIVE 0":
+        raise SystemExit("Hardware scaling was not used for all frames")
+PY
+ffmpeg -loglevel error -i "$tmp/bars.h264" -pix_fmt yuv420p -f rawvideo "$tmp/out.yuv"
+python3 - "$tmp/out.yuv" <<'PY'
+import pathlib, sys
+data=pathlib.Path(sys.argv[1]).read_bytes()
+n=640*360
+assert len(data)==30*n*3//2
+for i in range(30):
+    base=i*n*3//2
+    # A moving marker occupies the first 198 output columns.
+    for x,ref in [(280,(145,54,34)),(440,(81,90,240)),(520,(41,240,110))]:
+        pos=base+180*640+x
+        uv=base+n+90*320+x//2
+        color=(data[pos],data[uv],data[uv+n//4])
+        if max(abs(a-b) for a,b in zip(color,ref))>12:
+            raise SystemExit(f'Frame {i} column {x}: {color} vs {ref}')
+print("PASS: 30 hardware-scaled and decoded 640x360 frames")
+PY

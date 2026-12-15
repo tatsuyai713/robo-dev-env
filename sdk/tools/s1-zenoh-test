@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Exercise a real Android agent without requesting motor or camera access.
+set -euo pipefail
+[[ $# == 1 || $# == 2 ]] || { echo "Usage: $0 SERIAL [30_FRAME_PATTERN.h264|--onboard]" >&2; exit 2; }
+root=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$root"
+out=$(mktemp -d "$root/dev-env/artifacts/s1-zenoh-test-XXXXXXXX")
+echo "$out"
+frames=45
+input=(--h264 "$out/source.h264")
+if [[ ${2:-} == --onboard ]]; then
+  frames=30
+  input=(--onboard-pattern "$frames")
+elif [[ $# == 2 ]]; then
+  cp "$2" "$out/source.h264"
+  frames=30
+else
+  ffmpeg -v error -f lavfi -i testsrc2=size=640x360:rate=15 -frames:v 45 \
+  -c:v libx264 -preset ultrafast -g 15 -f h264 "$out/source.h264"
+fi
+./sdk/s1 gateway "$1" "${input[@]}" --seconds 12 >"$out/gateway.log" 2>&1 &
+pid=$!
+trap 'kill -TERM "$pid" 2>/dev/null || :; wait "$pid" || :' EXIT
+for ((i=0; i<120; i++)); do
+  if grep -q '^READY' "$out/gateway.log"; then break; fi
+  kill -0 "$pid" || { cat "$out/gateway.log"; exit 1; }
+  sleep .1
+done
+grep -q '^READY' "$out/gateway.log"
+./sdk/s1 client video "$out/received.h264" --duration 5 >"$out/video.json" &
+receiver=$!
+{
+  ./sdk/s1 client ping
+  ./sdk/s1 client rate 10
+  ./sdk/s1 client reset
+  ./sdk/s1 client drive .1 0 0 --preview
+  ./sdk/s1 client drive 0 .1 0 --preview
+  ./sdk/s1 client drive 0 0 .2 --preview
+  ./sdk/s1 client wheels 1 2 3 4 --preview
+} >"$out/commands.jsonl"
+./sdk/s1 client watch --count 10 >"$out/state.jsonl"
+./sdk/s1 client raw --count 3 >"$out/raw.jsonl"
+wait "$receiver"
+if [[ ${2:-} == --onboard ]]; then
+  python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["chunks"]==30' "$out/video.json"
+else
+  cmp "$out/source.h264" "$out/received.h264"
+fi
+ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames,codec_name \
+  -of json "$out/received.h264" > "$out/decoded.json"
+wait "$pid"
+trap - EXIT
+cd "$out"
+python3 - "$frames" <<'PY'
+import json, sys
+def load(name):
+    with open(name + ".jsonl") as f:
+        return list(map(json.loads,f))
+cmd = load("commands")
+assert len(cmd) == 7 and all(item["ok"] for item in cmd)
+for item, expected in zip(cmd[3:], [[2]*4,[-2,2,2,-2],[-.8,.8,-.8,.8],[1,2,3,4]]):
+    assert item["wheels"]["rad_s"] == expected and not item["wheels"]["applied"]
+state = load("state")
+assert len(state)==10 and all(x["hz"]==10 for x in state)
+assert all(a["seq"] < b["seq"] and a["mono_ns"] < b["mono_ns"] for a,b in zip(state,state[1:]))
+assert state[-1]["wheels"]["stale"] and state[-1]["wheels"]["rad_s"] == [0]*4
+raw = load("raw")
+assert len(raw)==3 and all(x["cpu"]["value"] and x["encoder_ticks"]==[None]*4 for x in raw)
+video = json.load(open("decoded.json"))["streams"][0]
+assert video["codec_name"]=="h264" and int(video["nb_read_frames"])==int(sys.argv[1])
+print(f"PASS: 7 commands, 10 state, 3 raw, {sys.argv[1]} synthetic H.264 frames")
+PY

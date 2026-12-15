@@ -1,0 +1,96 @@
+import { s1Layout } from "./S1Layout";
+import { useEffect, useRef, type PropsWithChildren } from "react";
+import { useCurrentLayoutActions, useCurrentLayoutSelector } from "@lichtblick/suite-base/context/CurrentLayoutContext";
+import { useLayoutManager } from "@lichtblick/suite-base/context/LayoutManagerContext";
+
+
+const urdf = "f82838c0-8c40-4ce5-9443-4273bf06802e";
+const plot = {
+  xAxisVal: "timestamp", showLegend: true, isSynced: true, legendDisplay: "floating",
+  showXAxisLabels: true, showYAxisLabels: true, showPlotValuesInLegend: true,
+  ...(new URLSearchParams(location.search).get("robot") === "microduck" ? { followingViewWidth: 10 } : {}),
+};
+const imu = (field: string, unit: string) => ({
+  paths: ["x", "y", "z"].map((axis) => ({
+    value: `/microduck/imu.${field}.${axis}`, label: `${axis.toUpperCase()} (${unit})`,
+    enabled: true, timestampMethod: "receiveTime",
+  })),
+  ...plot,
+});
+const grid = "76e26367-0da2-4626-8df8-12ac3468098a";
+const data = {
+  layout: {
+    direction: "row" as const, splitPercentage: 56,
+    first: {
+      direction: "column" as const, first: "3D!microduck", second: "Plot!joints", splitPercentage: 70,
+    },
+    second: {
+      direction: "column" as const, first: "Plot!gyro", splitPercentage: 34,
+      second: { direction: "column" as const, first: "Plot!accel", second: "RawMessages!pose", splitPercentage: 52 },
+    },
+  },
+  configById: {
+    "Plot!gyro": imu("angular_velocity", "rad/s"),
+    "Plot!accel": imu("linear_acceleration", "m/s²"),
+    "3D!microduck": {
+      followTf: "trunk_base", followMode: "follow-position",
+      scene: { meshUpAxis: "z_up", transforms: { showLabel: false, axisScale: 0.01 } },
+      transforms: Object.fromEntries(
+        ("world trunk_base yaw2roll hip_l upper_leg_left leg_left ankle_left cable_guide " +
+         "neck_pitch yaw_bearing_surface bottom_head_shell jaw yaw2roll_2 hip_l_2 upper_leg_right " +
+         "leg_right ankle_right microduck_imu").split(" ").map((id) => [`frame:${id}`, { visible: false }]),
+      ),
+      cameraState: {
+        distance: 0.65, perspective: true, phi: 70, thetaOffset: 55, fovy: 45,
+        near: 0.005, far: 100, target: [0, 0, 0], targetOffset: [0, 0, 0.02],
+        targetOrientation: [0, 0, 0, 1],
+      },
+
+      layers: {
+        [urdf]: {
+          instanceId: urdf, layerId: "foxglove.Urdf", visible: true, label: "Microduck",
+          sourceType: "url", url: new URL("/models/microduck.urdf", location.origin).href,
+        },
+        [grid]: {
+          instanceId: grid, layerId: "foxglove.Grid", visible: true, frameLocked: true,
+          label: "Ground", frameId: "world", size: 2, divisions: 20, lineWidth: 1, color: "#7894ba",
+          position: [0, 0, 0], rotation: [0, 0, 0], order: 1,
+        },
+      },
+    },
+    "Plot!joints": {
+      paths: [2, 3, 4].map((index) => ({
+        value: `/microduck/joint_states.position[${index}]`,
+        enabled: true, timestampMethod: "receiveTime",
+      })),
+      ...plot,
+    },
+    "RawMessages!pose": { topicPath: "/microduck/base_pose", expansion: "all" },
+  },
+  globalVariables: {}, playbackConfig: { speed: 1 }, userNodes: {},
+};
+
+// Wait for Lichtblick to restore the user's layout before selecting the robot layout.
+export function RobotLayout({ children, robotd = false, s1 = false, playback = false }: PropsWithChildren<{robotd?: boolean; s1?: boolean; playback?: boolean}>) {
+  const name = s1 ? (playback ? "RoboMaster S1 • MCAP" : "RoboMaster S1 • Live")
+    : robotd ? "Microduck • robotd" : "Microduck • Kinematics and IMU";
+  const manager = useLayoutManager();
+  const { setSelectedLayoutId } = useCurrentLayoutActions();
+  const ready = useCurrentLayoutSelector((s) => s.selectedLayout?.data != undefined);
+  const started = useRef("");
+  useEffect(() => {
+    if (!ready || started.current === name) return;
+    started.current = name;
+    void (async () => {
+      // robot.state has orientation and gyro, but no accelerometer samples.
+      const layoutData = s1 ? s1Layout : robotd ? { ...data, configById: {
+        ...data.configById, "Plot!accel": imu("orientation", "quat"),
+      } } : data;
+      const layouts = await manager.getLayouts();
+      const layout = layouts.find((item) => item.name === name) ??
+        await manager.saveNewLayout({ name, data: layoutData, permission: "CREATOR_WRITE" });
+      if (started.current === name) setSelectedLayoutId(layout.id);
+    })();
+  }, [ready, manager, setSelectedLayoutId, name, robotd, s1]);
+  return <>{children}</>;
+}

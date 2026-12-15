@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+sdk=$(cd "$here/../../.." && pwd)
+if [[ $sdk == /sdk ]]; then dev=/workspace; else dev="$sdk/../dev-env"; fi
+venv="$dev/artifacts/s1-venv"
+python=${S1_PYTHON:-$venv/bin/python}
+action=$1; shift
+case "$action" in
+  app-new)
+    [[ $# == 1 ]] || exit 2
+    mkdir -- "$1"
+    cp -R "$here/../template/." "$1/"
+    exit ;;
+  app-build) exec "$here/../userbuild" "$@" ;;
+esac
+serial=${1:-auto}
+if (( $# )); then shift; fi
+[[ $serial =~ ^[a-zA-Z0-9_-]+$ ]] || exit 2
+if [[ $action == pause || $action == resume || $action == setup || $action == restore || $action == restore-check ]]; then
+  [[ $# == 0 ]] || exit 2
+  if ! docker image inspect robot-dev-s1-adb:local >/dev/null 2>&1; then
+    "$dev/scripts/workspace" build s1-adb
+  fi
+  if [[ $action == setup ]]; then
+    if ! docker image inspect robot-dev-s1:ndk-r23c >/dev/null 2>&1; then
+      if ! docker image inspect robot-dev-android:ndk-r28c >/dev/null 2>&1; then
+        "$dev/scripts/fetch-sources" core
+        "$dev/scripts/workspace" build android
+      fi
+      docker build -t robot-dev-s1:ndk-r23c -f "$dev/containers/S1Legacy.Dockerfile" "$dev/containers"
+    fi
+    if [[ ! -x "$python" ]]; then python3 -m venv "$venv"; fi
+    "$python" -m pip install -r "$here/requirements.txt"
+    "$here/build"
+  fi
+  "$sdk/s1" usb auto
+  serial=$(python3 -B "$here/provision.py" "$action" "$serial" --id-fd 3 3>&1 1>&2)
+  if [[ $action != setup ]]; then exit 0; fi
+  for i in {1..12}; do
+    if "$python" -B "$here/client.py" status "$serial" --verify-cpu 2>/dev/null; then exit 0; fi
+    sleep 1
+  done
+  exec "$python" -B "$here/client.py" status "$serial" --verify-cpu
+fi
+case "$action" in
+  launch|app-deploy)
+    [[ $# -ge 2 ]] || { echo "Specify CMake PROJECT and TARGET" >&2; exit 2; }
+    project=$1; target=$2; shift 2
+    runtime=()
+    while [[ $# -gt 0 && $1 != -- ]]; do runtime+=("$1"); shift; done
+    binary=$("$here/../userbuild" "$project" "$target" "$@")
+    [[ $action == launch ]] || action=deploy
+    exec "$python" -B "$here/client.py" "$action" "$serial" "$binary" "${runtime[@]}" ;;
+  wifi-deploy) action=deploy ;;
+  wifi-status) action=status ;;
+  app-run) action=run ;;
+  wifi-gateway) action=gateway ;;
+  *) exit 2 ;;
+esac
+exec "$python" -B "$here/client.py" "$action" "$serial" "$@"

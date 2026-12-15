@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Synthetic encoder verification. No camera open, no DJI service changes.
+set -euo pipefail
+[[ $# == 1 ]] || { echo "Usage: $0 SERIAL" >&2; exit 2; }
+root=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$root"
+ws=(dev-env/scripts/workspace exec -T s1-adb)
+device(){ "${ws[@]}" adb -s "$1" "${@:2}"; }
+serial=$1
+[[ $(device "$serial" shell getprop ro.product.model | tr -d '\r') == L1860 ]]
+out=$(mktemp -d "$root/dev-env/artifacts/s1-encoder-XXXXXXXX")
+echo "$out"
+folder=/data/robot-sdk-test-$(od -An -N8 -tx1 /dev/urandom |tr -d ' \n')
+echo "$folder" > "$out/device-path.txt"
+device "$serial" shell "umask 077; mkdir $folder && echo READY" | tr -d '\r' |grep -x READY
+cleanup(){
+  device "$serial" shell "rm -f $folder/app $folder/sample && rmdir $folder && echo REMOVED" |tr -d '\r'|grep -x REMOVED
+}
+trap cleanup EXIT
+"${ws[@]}" sh -ec '
+  d=$(mktemp -d)
+  trap '\''rm -f "$d/app"; rmdir "$d"'\'' EXIT
+  adb -s "$1" push /apps/legacy/s1_encode "$2/app" >/dev/null
+  adb -s "$1" pull "$2/app" "$d/app" >/dev/null
+  cmp /apps/legacy/s1_encode "$d/app"
+' sh "$serial" "$folder"
+device "$serial" shell "umask 077; chmod 700 $folder/app && $folder/app 30 --pattern >$folder/sample && echo ENCODED" |tr -d '\r'|tee "$out/status.txt"
+grep -qx ENCODED "$out/status.txt"
+"${ws[@]}" sh -ec '
+  d=$(mktemp -d)
+  trap '\''rm -f "$d/sample"; rmdir "$d"'\'' EXIT
+  adb -s "$1" pull "$2/sample" "$d/sample" >/dev/null
+  cat "$d/sample"
+' sh "$serial" "$folder" >"$out/pattern.h264"
+cleanup
+trap - EXIT
+ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=codec_name,width,height,nb_read_frames -of json "$out/pattern.h264" | tee "$out/decoded.json"
+python3 - "$out/decoded.json" <<'PY'
+import json, sys
+v=json.load(open(sys.argv[1]))['streams'][0]
+assert (v['codec_name'],v['width'],v['height'],v['nb_read_frames'])==('h264',640,360,'30')
+PY

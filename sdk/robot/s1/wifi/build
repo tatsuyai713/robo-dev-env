@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+sdk=$(cd "$(dirname "$0")/../../.." && pwd)
+if [[ $sdk == /sdk ]]; then
+  dev=/workspace
+  host_dev=${ROBOT_HOST_WORKSPACE:?ROBOT_HOST_WORKSPACE is required in the KDE container}
+  host_sdk="$host_dev/../sdk"
+else
+  dev="$sdk/../dev-env"
+  host_dev=$dev
+  host_sdk=$sdk
+fi
+src="$dev/artifacts/mbedtls-s1"
+if ! test -d "$src"; then
+  git clone --depth 1 --recursive --shallow-submodules --branch mbedtls-3.6.8 https://github.com/Mbed-TLS/mbedtls.git "$src"
+fi
+test "$(git -C "$src" rev-parse HEAD)" = 82e69999f91126589a28b70dd75b69fbcabe2711
+git -C "$src" diff --quiet HEAD
+docker run -e S1_HW_CPU4="${S1_HW_CPU4:-ON}" -e S1_CAMERA_GAL="${S1_CAMERA_GAL:-ON}" -e S1_APP_GRAPHICS="${S1_APP_GRAPHICS:-OFF}" --rm --pull never --user "$(id -u):$(id -g)" -e HOME=/tmp \
+ -v "$host_sdk:/sdk:ro" -v "$host_dev/artifacts:/artifacts" robot-dev-s1:ndk-r23c bash -ec '
+ cmake -S /sdk/robot/s1/wifi -B /artifacts/cmake/s1wifi -G Ninja \
+ -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+ -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-16 -DANDROID_STL=c++_static \
+ -DS1_HW_CPU4="$S1_HW_CPU4" -DS1_CAMERA_GAL="$S1_CAMERA_GAL" -DS1_APP_GRAPHICS="$S1_APP_GRAPHICS" -DANDROID_ARM_NEON=OFF -DCMAKE_BUILD_TYPE=Release -DENABLE_PROGRAMS=OFF -DENABLE_TESTING=OFF -DMBEDTLS_FATAL_WARNINGS=OFF
+ cmake --build /artifacts/cmake/s1wifi --parallel 5 --target s1_wifi
+'

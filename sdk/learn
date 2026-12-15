@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Train, edit, test, and deploy a goal-following policy from the host or KDE terminal."""
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess as sp
+import sys
+
+sdk = Path(__file__).resolve().parent
+dev = Path('/workspace') if sdk == Path('/sdk') else sdk.parent / 'dev-env'
+art = dev / 'artifacts'
+templates = sdk / 'policy'
+duck = sdk / 'microduck'
+s1 = sdk / 's1'
+source = sdk / 'sim/learning/s1'
+
+
+def call(*cmd):
+    print('+', *cmd, flush=True)
+    sp.run(cmd, check=True)
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def save(path, data):
+    tmp = path.with_suffix('.tmp')
+    tmp.write_text(json.dumps(data, indent=2)+'\n')
+    tmp.replace(path)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, epilog='Edit RUN/control.hpp after train. Use a new RUN for each model.')
+    parser.add_argument('mode', choices=['demo','train','init','build','sil','cross','deploy','real'])
+    parser.add_argument('robot', choices=['microduck','s1'])
+    parser.add_argument('run', nargs='?',help='Experiment ID')
+    parser.add_argument('--engine', choices=['mujoco','isaac'], default='mujoco')
+    parser.add_argument('--seed', type=int, default=43)
+    parser.add_argument('--live', action='store_true',help='Open Lichtblick for S1. Microduck SIL opens it when KDE is running.')
+    parser.add_argument('--host', help='Microduck SSH user@host')
+    parser.add_argument('--target', choices=['stock','yocto'], default='stock',help='Microduck runtime')
+    parser.add_argument('--router',help='Microduck Yocto Zenoh endpoint')
+    parser.add_argument('--drive', action='store_true',help='Required for real Microduck. S1 real runs inference only.')
+    a=parser.parse_args()
+    if a.mode=='demo':
+        if a.run: parser.error('demo takes only the robot name')
+        scripts=dev/'scripts'
+        if a.robot=='microduck': call(scripts/'run-dev','robotd','--vx','0.2','--steps','800')
+        else: call(scripts/'s1-desktop','demo')
+        return
+    if not a.run or not re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.-]{0,63}',a.run):
+        parser.error('Use a short, unique experiment ID')
+    is_s1 = a.robot=='s1'
+    if a.mode=='real' and (a.drive==is_s1):
+        parser.error('Microduck real requires --drive. S1 real only supports observation.')
+    if not is_s1 and a.mode in ('deploy','real') and not a.host:
+        parser.error('Provide --host user@host')
+    if is_s1 and (a.host or a.router or a.target!='stock'):
+        parser.error('S1 uses its paired Wi-Fi ID')
+    if a.router and a.target!='yocto':
+        parser.error('--router requires Yocto')
+    base=art/('s1-training' if is_s1 else 'microduck-goal')
+    base.mkdir(parents=True,exist_ok=True)
+    lock=(base/'.learn.lock').open('a')
+    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    run=base/a.run
+    user=run/'control.hpp'
+    if a.mode=='train':
+        if run.exists(): parser.error('Experiment exists. Pick another name or use init.')
+        if is_s1:
+            call(s1,'policy','train',a.run,'--engine',a.engine,'--seed',str(a.seed))
+        else:
+            call(sdk/'sim/microduck/train-goal',a.engine,a.run,'--seed',str(a.seed))
+    weights=run/'weights.hpp'
+    if not weights.is_file() or not (run/'manifest.json').is_file():
+        parser.error('No trained model. Start with train.')
+    if a.mode in ('init','train'):
+        if not user.exists(): shutil.copyfile(templates/'control.hpp',user)
+        print('Edit',user)
+        return
+    if not is_s1:
+        manifest = json.loads((run/'manifest.json').read_text())
+        if not manifest.get('exported') or manifest.get('sha256')!=digest(run/'policy.npy'):
+            parser.error('Microduck model failed evaluation or its digest changed.')
+    if not user.is_file(): parser.error('Run init first to create control.hpp')
+    inputs=[user,weights,run/'manifest.json',run/'policy.npy',source/'policy.hpp',templates/'robot_policy.hpp']
+    if is_s1:
+        inputs.extend(sorted(p for p in (source/'onboard').iterdir() if p.is_file()))
+        inputs.extend(sorted(p for p in (templates/'s1_lwrcl').glob('*') if p.is_file()))
+    else:
+        inputs.extend([templates/'duck.cpp',templates/'duck.cmake'])
+    def snapshot():
+        return {str(Path('sdk') / p.relative_to(sdk) if p.is_relative_to(sdk)
+                    else Path('dev-env') / p.relative_to(dev)): digest(p) for p in inputs}
+    hashes=snapshot()
+    proof=run/'verified.json'
+    project=run/'project'
+    if a.mode in ('build','sil'):
+        proof.unlink(missing_ok=True)
+        project.mkdir(exist_ok=True)
+        if is_s1:
+            if a.mode=='build': call(s1,'policy','build',a.run)
+            else:
+                call(s1,'policy','sil',a.run, *(['--live'] if a.live else []))
+        else:
+            for p in (user,weights,source/'policy.hpp',templates/'robot_policy.hpp'):
+                shutil.copyfile(p,project/p.name)
+            shutil.copyfile(templates/'duck.cpp',project/'main.cpp')
+            shutil.copyfile(templates/'duck.cmake',project/'CMakeLists.txt')
+            call(sdk/'build',project,'--target','sil')
+            if a.mode=='sil':
+                call(duck,'sil','goal_policy','--backend','robotd')
+        if snapshot()!=hashes: parser.error('Sources changed during test. Repeat sil.')
+        if a.mode=='sil':
+            save(proof,dict(inputs=hashes,project={p.name:digest(p) for p in project.iterdir() if p.is_file()}))
+        return
+    if not proof.exists() or json.loads(proof.read_text())!=dict(inputs=hashes,project={p.name:digest(p) for p in project.iterdir() if p.is_file()}):
+        parser.error('No matching SIL result. Repeat sil before cross or deploy.')
+    if is_s1:
+        if a.mode=='cross': call(s1,'app-build',project,'s1_policy')
+        else: call(s1,'policy',a.mode,a.run,*(['--live'] if a.mode=='real' and a.live else []))
+        return
+    if a.mode in ('cross','deploy'):
+        call(sdk/'build',project,'--target',a.target)
+        if a.mode=='cross': return
+    name='goal_policy'
+    target=[name,a.host,'--target',a.target]
+    image=art/'bin'/('yocto/arm64' if a.target=='stock' else 'lwrcl/zenoh')/name
+    deployed=run/'deployed.json'
+    if a.mode=='deploy':
+        call(duck,'deploy',*target)
+        call(duck,'check',*target)
+        save(deployed,dict(target=target,sha256=digest(image),proof=digest(proof)))
+    else:
+        if not deployed.exists() or json.loads(deployed.read_text())!=dict(target=target,sha256=digest(image),proof=digest(proof)):
+            parser.error('Repeat deploy for this robot, build and run')
+        call(duck,'run',*target,*(['--router',a.router] if a.router else []))
+
+
+if __name__=='__main__':
+    try: main()
+    except (OSError,sp.CalledProcessError,ValueError) as exc: sys.exit(str(exc))

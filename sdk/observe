@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""機体に指令を出さず、起動済みの ROS 2 セッションを観測します。"""
+import sys
+
+sys.dont_write_bytecode = True
+from observation.observe import main
+
+if __name__ == '__main__':
+    main()

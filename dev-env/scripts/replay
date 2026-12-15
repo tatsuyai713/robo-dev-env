@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" 'BAG_DIRECTORY' '開発コンテナ内で倒立振子の MCAP を /replay 以下に再配信します。閲覧のみなら MCAP Navigator を使います。'
+  exit 0 ;;
+esac
+set -e
+source /opt/ros/jazzy/setup.bash
+set -u -o pipefail
+if [[ "$#" != 1 ]]; then
+  echo "Usage: $0 BAG_DIRECTORY" >&2
+  exit 2
+fi
+exec ros2 bag play --input "$1" mcap --disable-keyboard-controls \
+  --topics /sil/joint_states /sil/clock /sil/step /sil/lwrcl_status --remap \
+  /sil/joint_states:=/replay/joint_states /sil/clock:=/replay/clock \
+  /sil/step:=/replay/step /sil/lwrcl_status:=/replay/lwrcl_status

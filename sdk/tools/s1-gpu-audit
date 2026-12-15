@@ -1,0 +1,35 @@
+#!/usr/bin/env python3
+"""Report GPU-related linkage without executing vendor binaries or accessing a device."""
+import argparse
+import hashlib
+from pathlib import Path
+import re
+import subprocess
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('firmware', type=Path, help='S1 firmware snapshot')
+parser.add_argument('libraries', type=Path, help='directory with libcnn.so, libGAL.so, libOpenCL.so')
+args = parser.parse_args()
+for directory, names in [
+    (args.firmware, ['bin_dji_vision', 'lib_libduml_hal.so', 'lib_libopencv_java.so']),
+    (args.libraries, ['libcnn.so', 'libGAL.so', 'libOpenCL.so']),
+]:
+    for name in names:
+        path = directory / name
+        data = path.read_bytes()
+        if data[:6] != b'\x7fELF\x01\x01' or data[18:20] != b'\x28\x00':
+            raise SystemExit(f'Expected ARM32 little endian ELF: {name}')
+        print(name, hashlib.sha256(data).hexdigest())
+        dyn = subprocess.check_output(['readelf', '-Wd', path], text=True)
+        print('  NEEDED', ', '.join(re.findall(r'\(NEEDED\).*?\[(.*?)\]', dyn)))
+        symbols = subprocess.check_output(['nm', '-D', path], text=True)
+        for line in symbols.splitlines():
+            fields = line.split()
+            if len(fields) < 2:
+                continue
+            kind, symbol = fields[-2:]
+            if (kind == 'U' and re.match(r'cnn_|gc_|gco|cl[A-Z]|egl|dlopen|dlsym', symbol)
+                    or symbol.startswith(('gc_', 'gcoSURF_FilterBlit', 'clGetPlatformIDs'))
+                    or 'gemmlowp' in symbol and 'NEON' in symbol and 'Run' in symbol):
+                print(' ', kind, symbol)
+        print('  2D / 3D entry points', *(symbols.count(' T '+prefix) for prefix in ('gco2D_', 'gco3D_')))

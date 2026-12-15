@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" 'COMMAND [ARGS...]' 'ROS 2 Jazzy の環境を読み込んで指定したコマンドを実行します。'
+  exit 0 ;;
+esac
+set -e
+source /opt/ros/jazzy/setup.bash
+exec "$@"

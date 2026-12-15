@@ -1,0 +1,53 @@
+<mujoco model="S1 planar SIL">
+  <compiler angle="radian"/>
+  <option timestep="0.002" integrator="implicitfast"/>
+  <visual><headlight ambient=".42 .42 .42" diffuse=".65 .65 .65"/><global offwidth="640" offheight="360"/><quality offsamples="0"/><map znear=".003"/></visual>
+  <asset>
+    <texture name="grid" type="2d" builtin="checker" rgb1=".24 .29 .34" rgb2=".55 .60 .64" width="256" height="256" mark="edge" markrgb=".1 .12 .15"/>
+    <material name="tile" texture="grid" texrepeat="4 4"/>
+  </asset>
+  <default>
+    <geom type="box" friction=".4 .01 .001" rgba=".23 .28 .33 1"/>
+    <default class="wheel">
+      <joint axis="0 1 0" armature=".002"/>
+      <geom type="cylinder" euler="1.570796 0 0" size=".05 .023" mass=".09" contype="0" conaffinity="0"/>
+    </default>
+  </default>
+  <worldbody>
+    <light pos="0 0 2" directional="true" castshadow="false"/>
+    <geom type="plane" size="2 2 .1" material="tile" contype="0" conaffinity="0"/>
+    <geom name="east" pos="2.01 0 .9" size=".01 2 .9" rgba=".22 .5 .85 1"/>
+    <geom name="west" pos="-2.01 0 .9" size=".01 2 .9" rgba=".98 .54 .23 1"/>
+    <geom name="north" pos="0 2.01 .9" size="2 .01 .9" rgba=".2 .65 .43 1"/>
+    <geom name="south" pos="0 -2.01 .9" size="2 .01 .9" rgba=".65 .3 .77 1"/>
+    <geom contype="0" conaffinity="0" pos="1.98 .58 .33" size=".01 .17 .33" rgba="1 .74 .14 1"/>
+    <geom contype="0" conaffinity="0" pos="1.98 -.6 .19" size=".01 .2 .19" rgba=".94 .28 .19 1"/>
+    <geom contype="0" conaffinity="0" pos="1.98 0 .24" size=".01 .08 .08" rgba=".94 .96 1 1"/>
+    <body name="base" pos="0 0 .08">
+      <joint name="x" type="slide" axis="1 0 0"/>
+      <joint name="y" type="slide" axis="0 1 0"/>
+      <joint name="yaw" axis="0 0 1"/>
+      <geom name="chassis" size=".16 .13 .047" mass="2.6"/>
+      <site name="imu" size=".001"/>
+      <body pos=".1 .1 -.03"><joint name="fl" class="wheel"/><geom class="wheel"/></body>
+      <body pos=".1 -.1 -.03"><joint name="fr" class="wheel"/><geom class="wheel"/></body>
+      <body pos="-.1 .1 -.03"><joint name="rl" class="wheel"/><geom class="wheel"/></body>
+      <body pos="-.1 -.1 -.03"><joint name="rr" class="wheel"/><geom class="wheel"/></body>
+      <body pos="0 0 .12555">
+        <joint name="pan" axis="0 0 1" range="-4.36332 4.36332" armature=".005"/>
+        <geom size=".038 .046 .026" mass=".12" contype="0" conaffinity="0"/>
+        <body>
+          <joint name="tilt" axis="0 1 0" range="-.610865 .349066" armature=".005"/>
+          <geom size=".05 .034 .025" mass=".1" contype="0" conaffinity="0"/>
+          <camera name="rgb" pos=".07453 .00034 .0295" xyaxes="0 -1 0 .04161 0 .99913" fovy="58.72"/>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <velocity joint="fl" kv=".2"/><velocity joint="fr" kv=".2"/>
+    <velocity joint="rl" kv=".2"/><velocity joint="rr" kv=".2"/>
+    <velocity joint="pan" kv=".4"/><velocity joint="tilt" kv=".4"/>
+  </actuator>
+  <sensor><accelerometer site="imu"/><gyro site="imu"/></sensor>
+</mujoco>

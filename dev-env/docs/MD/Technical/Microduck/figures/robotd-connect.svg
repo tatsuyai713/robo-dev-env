@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 355" width="960" height="355" font-family="Noto Sans CJK JP, sans-serif"><defs><marker id="arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#405971"/></marker></defs>
+<rect x="0" y="0" width="960" height="355" rx="9" fill="#f6f8fb"/>
+<text x="170" y="32" text-anchor="middle" fill="#405971" font-size="17" font-weight="700">起点</text>
+<text x="480" y="32" text-anchor="middle" fill="#405971" font-size="17" font-weight="700">接続経路</text>
+<text x="790" y="32" text-anchor="middle" fill="#405971" font-size="17" font-weight="700">接続先</text>
+<rect x="35" y="49" width="270" height="70" rx="9" fill="#e6effb"/>
+<text x="170" y="79" text-anchor="middle" fill="#225da0" font-size="20" font-weight="700">実機内のアプリ</text>
+<text x="170" y="104" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">stock 版 duck_node</text>
+<rect x="345" y="49" width="270" height="70" rx="9" fill="#e6effb"/>
+<text x="480" y="79" text-anchor="middle" fill="#225da0" font-size="20" font-weight="700">Unix ドメインソケット</text>
+<text x="480" y="104" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">/run/robotd.sock</text>
+<rect x="655" y="49" width="270" height="70" rx="9" fill="#e6effb"/>
+<text x="790" y="79" text-anchor="middle" fill="#225da0" font-size="20" font-weight="700">実機の robotd</text>
+<text x="790" y="104" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">UART → サーボと IMU</text>
+<rect x="35" y="149" width="270" height="70" rx="9" fill="#dbf4ee"/>
+<text x="170" y="179" text-anchor="middle" fill="#006e69" font-size="20" font-weight="700">PC からの観測</text>
+<text x="170" y="204" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">robotd-live ・ 購読のみ</text>
+<rect x="345" y="149" width="270" height="70" rx="9" fill="#dbf4ee"/>
+<text x="480" y="179" text-anchor="middle" fill="#006e69" font-size="20" font-weight="700">ホストのソケット</text>
+<text x="480" y="204" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">SSH StreamLocal 転送</text>
+<rect x="655" y="149" width="270" height="70" rx="9" fill="#dbf4ee"/>
+<text x="790" y="179" text-anchor="middle" fill="#006e69" font-size="20" font-weight="700">機体のソケット</text>
+<text x="790" y="204" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">/run/robotd.sock</text>
+<rect x="35" y="249" width="270" height="70" rx="9" fill="#ffefdf"/>
+<text x="170" y="279" text-anchor="middle" fill="#a9501d" font-size="20" font-weight="700">PC での SIL</text>
+<text x="170" y="304" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">一時ソケットへ接続</text>
+<rect x="345" y="249" width="270" height="70" rx="9" fill="#ffefdf"/>
+<text x="480" y="279" text-anchor="middle" fill="#a9501d" font-size="20" font-weight="700">robotd --sim</text>
+<text x="480" y="304" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">TCP 127.0.0.1:7801</text>
+<rect x="655" y="249" width="270" height="70" rx="9" fill="#ffefdf"/>
+<text x="790" y="279" text-anchor="middle" fill="#a9501d" font-size="20" font-weight="700">body_server</text>
+<text x="790" y="304" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">MuJoCo の模擬機体</text>
+<path d="M305 84l39 0" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<path d="M615 84l39 0" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<path d="M305 184l39 0" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<path d="M615 184l39 0" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<path d="M305 284l39 0" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+<path d="M615 284l39 0" stroke="#405971" stroke-width="2" fill="none" marker-end="url(#arrow)" />
+</svg>

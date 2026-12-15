@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22)
+project(cpu_probe LANGUAGES CXX)
+add_executable(cpu_probe main.cpp)
+target_compile_options(cpu_probe PRIVATE -O3 -mfpu=neon)
+target_compile_features(cpu_probe PRIVATE cxx_std_17)

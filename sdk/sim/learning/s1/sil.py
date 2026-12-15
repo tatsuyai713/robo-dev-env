@@ -1,0 +1,144 @@
+"""Run the compiled S1 policy against MuJoCo on an isolated ROS 2 Zenoh router."""
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import subprocess
+import time
+
+import rclpy
+from geometry_msgs.msg import Point, Twist, Vector3
+from std_msgs.msg import Float32
+from train import SPEED, TOLERANCE
+from s1_ros2.bridge import Driver
+from s1_ros2.model import description
+from ament_index_python.packages import get_package_share_directory
+
+
+class World:
+    def __init__(self, node, goal):
+        self.node = node
+        self.goal = goal
+        self.sim = node.robot
+        self.last = None
+        self.received = 0
+        self.max_axis = 0.
+        self.target = node.create_publisher(Point, '/rl/goal', 10)
+        self.distance = node.create_publisher(Float32, '/rl/distance', 10)
+        self.sub = node.create_subscription(Twist, '/rl/cmd_vel', self.command, 10)
+    def command(self, msg):
+        linear, angular = msg.linear, msg.angular
+        if (not math.isfinite(linear.x) or not math.isfinite(linear.y) or
+                linear.z != 0 or angular != Vector3()):
+            raise ValueError('Invalid planar velocity')
+        self.max_axis = max(self.max_axis, abs(linear.x), abs(linear.y))
+        if self.max_axis > SPEED + 1e-6:
+            raise ValueError('Policy exceeded axis speed limit')
+        self.last = (linear.x, linear.y)
+        self.received += 1
+
+    def step(self, publish_odom):
+        vx, vy = self.last or (0., 0.)
+        self.sim.apply('drive', vx=vx, vy=vy, wz=0.)
+        self.node.sim_step(time.monotonic(), dt=.05, publish_odom=publish_odom)
+        if self.sim.contact:
+            raise RuntimeError('Simulation wall contact')
+        self.target.publish(self.goal)
+        distance = math.hypot(self.goal.x-self.sim.x, self.goal.y-self.sim.y)
+        self.distance.publish(Float32(data=distance))
+        return distance
+
+
+def run(node, args, report):
+    world = World(node, Point(x=args.x, y=args.y))
+    app = subprocess.Popen([str(args.binary.resolve())])
+    try:
+        start = last_pose = time.monotonic()
+        stopped = 0
+        pause = None
+        for _ in range(360):
+            if app.poll() is not None:
+                raise RuntimeError(f'Policy exited early with status {app.returncode}')
+            # Inject a real odometry dropout during motion. Keep advancing the
+            # simulator and applying every command, including stale responses.
+            distance = world.step(pause is None or report['stale_odom_zero'])
+            if pause is None or report['stale_odom_zero']:
+                last_pose = time.monotonic()
+            count = world.received
+            deadline = time.monotonic() + (.5 if count == 0 else .18)
+            while count == world.received and time.monotonic() < deadline:
+                rclpy.spin_once(node, timeout_sec=max(0., deadline-time.monotonic()))
+            if count == world.received:
+                if count == 0 and time.monotonic()-start < 2:
+                    continue
+                raise RuntimeError('Timed out waiting for /rl/cmd_vel')
+            zero = world.last == (0., 0.)
+            if pause is None:
+                if not zero:
+                    pause = last_pose
+            elif not report['stale_odom_zero']:
+                gap = time.monotonic()-pause
+                if gap >= .30 and not zero:
+                    raise RuntimeError('Nonzero command after stale odometry')
+                if zero and gap >= .20:
+                    report.setdefault('first_stale_zero_s', round(gap, 4))
+                    if gap >= .40:
+                        report['stale_odom_zero'] = True
+                continue
+            elif distance <= TOLERANCE and zero:
+                stopped += 1
+                if stopped >= 3:
+                    report.update(success=True, reached=True, seconds=round(time.monotonic()-start, 3))
+                    return
+            else:
+                stopped = 0
+        raise RuntimeError('Goal not reached and stopped within SIL time budget')
+    finally:
+        report.update(commands=world.received, max_axis_m_s=world.max_axis,
+                      x=world.sim.x, y=world.sim.y, sim_seconds=round(world.sim.elapsed, 3),
+                      distance_m=math.hypot(args.x-world.sim.x, args.y-world.sim.y))
+        if app.poll() is None:
+            app.terminate()
+            try:
+                app.wait(timeout=2.)
+            except subprocess.TimeoutExpired:
+                app.kill()
+                app.wait()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('binary', type=Path)
+    parser.add_argument('--report', type=Path, required=True)
+    parser.add_argument('--x', type=float, default=.2)
+    parser.add_argument('--y', type=float, default=.1)
+    args = parser.parse_args()
+    if not TOLERANCE < math.hypot(args.x, args.y) <= .85:
+        parser.error('choose a goal more than 5 cm and at most 85 cm from the origin')
+    if os.getenv('RMW_IMPLEMENTATION') != 'rmw_zenoh_cpp' or not os.getenv('ZENOH_CONNECT'):
+        parser.error('set RMW_IMPLEMENTATION=rmw_zenoh_cpp and ZENOH_CONNECT')
+    report = dict(goal=[args.x, args.y], success=False, reached=False, stale_odom_zero=False,
+                  speed_limit_m_s=SPEED, tolerance_m=TOLERANCE, binary=str(args.binary))
+    args.report.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        rclpy.init(args=[])
+        root = Path(get_package_share_directory('robomaster_description'))
+        node = Driver(sil_model=description(root/'urdf/robomaster_s1.urdf.xacro'))
+        node.timer.cancel()  # lockstep with the 20 Hz compiled policy
+        try:
+            run(node, args, report)
+        finally:
+            node.close()
+            rclpy.shutdown()
+    except Exception as error:
+        report.update(success=False, error=str(error))
+        raise
+    finally:
+        data = json.dumps(report, indent=2, allow_nan=False)
+        args.report.write_text(data+'\n')
+        print(data)
+
+
+if __name__ == '__main__':
+    main()

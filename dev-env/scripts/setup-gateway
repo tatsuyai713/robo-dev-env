@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '' 'ゲートウェイと開発用 TLS 証明書を準備します。公開 CA は artifacts/robot-dev-ca.crt に保存します。'
+  exit 0 ;;
+esac
+set -euo pipefail
+cd "$(dirname "$0")/.."
+./scripts/workspace build gateway
+ca="$(mktemp artifacts/.robot-dev-ca.XXXXXX)"
+trap 'rm -f "$ca"' EXIT
+./scripts/workspace run --rm -T --no-deps --pull never certificates > "$ca"
+grep -q '^-----BEGIN CERTIFICATE-----' "$ca"
+chmod 644 "$ca"
+mv "$ca" artifacts/robot-dev-ca.crt

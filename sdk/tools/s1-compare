@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Compare sanitized, named ELF sets from s1-firmware; never execute inputs.
+set -euo pipefail
+[[ $# == 2 ]] || { echo "Usage: $0 DEVICE_DIR PUBLIC_DIR" >&2; exit 2; }
+docker run --rm --network none --pull never --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --user "$(id -u):$(id -g)" -v "$(realpath -e "$1"):/input:ro" -v "$(realpath -e "$2"):/public:ro" \
+  --entrypoint bash robot-dev-android:ndk-r28c -ec '
+  set -o pipefail
+  cd /input
+  for f in bin_dji_{camera,vision,network,hdvt_uav} lib_libduml_{frwk,osal,databuffer}.so /public/bin_dji_hdvt_uav; do
+    echo ==="$f"
+    "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" --dyn-syms --wide "$f" |
+      awk '\''$5=="GLOBAL" && $8!=""{print ($7=="UND"?"I":"E"),$8}'\''
+  done' | python3 -c '
+import sys
+symbols = {}
+for line in sys.stdin:
+    if line.startswith("==="):
+        key = line.strip()[3:]
+        symbols[key] = (set(), set())
+    else:
+        tag,name = line.split()[:2]
+        symbols[key][tag=="E"].add(name)
+if len(symbols)!=8:
+    sys.exit("incomplete ELF set")
+print("file imports exports matches_frwk matches_osal matches_databuffer")
+for f,(imports,exports) in symbols.items():
+    print(f,len(imports),len(exports),*[len(imports & exp) for lib,(_,exp) in symbols.items() if lib.startswith("lib_")])
+a,b=[i for f,(i,e) in symbols.items() if "hdvt" in f]
+print("hdvt imports: shared",len(a&b),"device only",len(a-b),"public only",len(b-a))
+print("device-only imports", *sorted(a-b))
+for f,(imports,_) in symbols.items():
+    if f.startswith("bin_"):
+        print(f, "media-related references:", *sorted(x for x in imports if any(k in x.lower() for k in ("jpeg","on2","encode","vpu","isp_","yuv","wpa_","shm","frame","image","h264","video","camera","mmap","databuffer","pcmdata"))))
+'

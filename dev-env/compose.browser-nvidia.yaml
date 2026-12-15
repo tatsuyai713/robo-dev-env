@@ -1,0 +1,13 @@
+services:
+  browser:
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: graphics,display,utility,compute
+      # Xvfb lacks DRI3 presentation. Use Vulkan for ANGLE WebGL, not for X11 composition.
+      CHROME_EXTRA_FLAGS: "--no-first-run --no-default-browser-check --use-gl=angle --use-angle=vulkan --disable-gpu-compositing --disable-features=Vulkan --ignore-gpu-blocklist --enable-gpu"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

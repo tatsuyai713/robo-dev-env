@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" font-family="Noto Sans CJK JP, sans-serif"><defs><marker id="arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#405971"/></marker></defs>
+<rect x="0" y="0" width="960" height="400" rx="9" fill="#f6f8fb"/>
+<text x="30" y="36" text-anchor="start" fill="#122d48" font-size="21" font-weight="700">1 回の読出し要求　｜　開始アドレス 124 ・ 12 バイト / 台</text>
+<text x="30" y="78" text-anchor="start" fill="#006e69" font-size="19" font-weight="700">胴体 IMU    ID 200</text>
+<rect x="30" y="94" width="446" height="69" rx="9" fill="#d7f3ec"/>
+<text x="253.0" y="122" text-anchor="middle" fill="#006e69" font-size="19" font-weight="700">角速度  x, y, z</text>
+<text x="253.0" y="147" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">符号付き 16 bit × 3</text>
+<rect x="480" y="94" width="446" height="69" rx="9" fill="#c3e9df"/>
+<text x="703.0" y="122" text-anchor="middle" fill="#006e69" font-size="19" font-weight="700">四元数  x, y, z</text>
+<text x="703.0" y="147" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">半精度浮動小数点 × 3</text>
+<text x="67" y="185" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">124</text>
+<text x="142" y="185" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">125</text>
+<text x="217" y="185" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">126</text>
+<text x="292" y="185" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">127</text>
+<text x="367" y="185" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">128</text>
+<text x="442" y="185" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">129</text>
+<text x="517" y="185" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">130</text>
+<text x="592" y="185" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">131</text>
+<text x="667" y="185" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">132</text>
+<text x="742" y="185" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">133</text>
+<text x="817" y="185" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">134</text>
+<text x="892" y="185" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">135</text>
+<text x="30" y="212" text-anchor="start" fill="#225da0" font-size="19" font-weight="700">サーボ    各 ID 共通</text>
+<rect x="30" y="228" width="146" height="69" rx="9" fill="#deebfc"/>
+<text x="103.0" y="256" text-anchor="middle" fill="#225da0" font-size="19" font-weight="700">PWM</text>
+<text x="103.0" y="281" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">2 B</text>
+<rect x="180" y="228" width="146" height="69" rx="9" fill="#c9def7"/>
+<text x="253.0" y="256" text-anchor="middle" fill="#225da0" font-size="19" font-weight="700">電流</text>
+<text x="253.0" y="281" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">2 B</text>
+<rect x="330" y="228" width="296" height="69" rx="9" fill="#deebfc"/>
+<text x="478.0" y="256" text-anchor="middle" fill="#225da0" font-size="19" font-weight="700">速度</text>
+<text x="478.0" y="281" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">4 B</text>
+<rect x="630" y="228" width="296" height="69" rx="9" fill="#c9def7"/>
+<text x="778.0" y="256" text-anchor="middle" fill="#225da0" font-size="19" font-weight="700">位置</text>
+<text x="778.0" y="281" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">4 B</text>
+<text x="67" y="319" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">124</text>
+<text x="142" y="319" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">125</text>
+<text x="217" y="319" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">126</text>
+<text x="292" y="319" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">127</text>
+<text x="367" y="319" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">128</text>
+<text x="442" y="319" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">129</text>
+<text x="517" y="319" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">130</text>
+<text x="592" y="319" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">131</text>
+<text x="667" y="319" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">132</text>
+<text x="742" y="319" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">133</text>
+<text x="817" y="319" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">134</text>
+<text x="892" y="319" text-anchor="middle" fill="#405971" font-size="16" font-weight="500">135</text>
+<rect x="30" y="340" width="896" height="44" rx="9" fill="#ffefdf"/>
+<text x="478" y="369" text-anchor="middle" fill="#a9501d" font-size="18" font-weight="700">書込みは別の一括命令　｜　各サーボへ Goal Position（目標位置）を送る</text>
+</svg>

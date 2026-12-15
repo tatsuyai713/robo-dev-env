@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+set -euo pipefail
+usage() {
+  echo "$0 nodes build --target sil|yocto | nodes sil [--steps N] [--model PATH]" >&2
+  echo "$0 new DIR | build DIR [--target sil|stock|yocto]" >&2
+  echo "$0 sil NAME [--backend robotd|mujoco] [--steps N]" >&2
+  echo "$0 {deploy|check|run} NAME USER@HOST [--target stock|yocto] [--transport zenoh|native] [--router tcp/host:7447] [--backend robotd|jsonl|direct] [--socket PATH]" >&2
+  exit 2
+}
+if [[ ${1:-} == nodes ]]; then
+  shift
+  exec "$(dirname "$0")/tools/microduck-nodes" "$@"
+fi
+if [[ ${1:-} == new ]]; then
+  [[ $# == 2 ]] || usage
+  src="$(dirname "$0")/../samples/microduck-app"
+  [[ -f "$src/CMakeLists.txt" ]] || exit 1
+  mkdir -- "$2"
+  cp -R "$src/." "$2/"
+  exit 0
+fi
+if [[ ${1:-} == build ]]; then
+  shift
+  build="$(dirname "$0")/build"
+  if [[ -d ${1:-} ]]; then exec "$build" "$@"; fi
+  "$build" yocto "$@" --arch x86_64
+  exec "$build" yocto "$@" --arch arm64
+fi
+[[ $# -ge 2 && $2 =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || usage
+mode=$1 name=$2
+shift 2
+if [[ -e /workspace/scripts/run-dev ]]; then
+  workspace=/workspace
+else
+  workspace="$(cd "$(dirname "$0")/../dev-env" && pwd)"
+fi
+case "$mode" in
+  sil) exec "$workspace/scripts/run-dev" robotd --program "$name" "$@" ;;
+  deploy|check|run) [[ $# -ge 1 && $1 =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]] || usage ;;
+  *) usage ;;
+esac
+target=$1
+shift
+backend=robotd
+profile=stock
+transport=zenoh
+router=
+socket=
+while (( $# >= 2 )); do
+  case $1 in
+    --backend) backend=$2 ;;
+    --socket) socket=$2 ;;
+    --transport) transport=$2 ;;
+    --target) profile=$2 ;;
+    --router) router=$2 ;;
+    *) usage ;;
+  esac
+  shift 2
+done
+[[ $# == 0 ]] || usage
+case "$backend" in
+  robotd) socket=${socket:-/run/robotd.sock} ;;
+  direct) socket=/dev/null ;;
+  jsonl) socket=${socket:-/run/microduck.sock} ;;
+  *) usage ;;
+esac
+[[ $socket =~ ^/[A-Za-z0-9_./-]+$ ]] || usage
+case $profile in
+  stock) folder=yocto/arm64; [[ -z $router && $transport == zenoh ]] || usage ;;
+  yocto)
+    [[ $transport == zenoh || ( $transport == native && -z $router ) ]] || usage
+    folder=lwrcl/$transport ;;
+  *) usage ;;
+esac
+[[ -z $router || $router =~ ^tcp/[A-Za-z0-9.-]+:[0-9]{1,5}$ ]] || usage
+[[ -f "$workspace/artifacts/bin/$folder/$name" && ! -L "$workspace/artifacts/bin/$folder/$name" ]] ||
+  { echo "Build $name with --target $profile first" >&2; exit 1; }
+# For an observer SSH tunnel, the local ROS graph owns the domain. A stock
+# robot or a deployment without a router retains its existing environment.
+domain=
+if [[ "$mode" == run && -n "$router" ]]; then
+  domain=${ROS_DOMAIN_ID:-}
+  if [[ -z "$domain" && "$router" == tcp/127.0.0.1:7447 ]]; then
+    cid=$("$workspace/scripts/workspace" ps -q router)
+    if [[ -n "$cid" ]]; then domain=$(docker exec "$cid" printenv ROS_DOMAIN_ID); fi
+  fi
+  [[ -z "$domain" || ( "$domain" =~ ^[0-9]{1,3}$ && 10#$domain -le 232 ) ]] || usage
+fi
+host_workspace=${ROBOT_HOST_WORKSPACE:-$workspace}
+ssh_dir=${ROBOT_HOST_HOME:-$HOME}/.ssh
+port=${MICRODUCK_PORT:-22}
+[[ $port =~ ^[0-9]{1,5}$ ]] || usage
+exec docker run --rm -i --pull never --network host --user "$(id -u):$(id -g)" \
+  --mount "type=bind,src=$host_workspace/artifacts/bin/$folder/$name,dst=/app,readonly" \
+  --mount "type=bind,src=${MICRODUCK_KEY:-$ssh_dir/id_ed25519},dst=/key,readonly" \
+  --mount "type=bind,src=${MICRODUCK_KNOWN_HOSTS:-$ssh_dir/known_hosts},dst=/known_hosts,readonly" \
+  robot-dev-microduck-app:local bash -seu -- "$mode" "$name" "$target" "$port" "$backend" "$socket" "$profile" "$router" "$transport" "$domain" <<'REMOTE'
+mode=$1 name=$2 target=$3 backend=$5 socket=$6 profile=$7 router=$8 transport=$9 domain=${10}
+aarch64-linux-gnu-readelf -h /app | grep -q 'Machine:.*AArch64' || exit 2
+if [[ $profile == stock ]] && aarch64-linux-gnu-readelf -l /app | grep -q INTERP; then
+  echo "Stock deployment requires a static executable" >&2
+  exit 2
+fi
+remote=.microduck/bin
+if [[ $profile == yocto ]]; then remote=.microduck/$transport/bin; fi
+hash=$(sha256sum /app | cut -d' ' -f1)
+echo "$name SHA256=$hash"
+ssh_cmd=(ssh -T -F /dev/null -p "$4" -i /key -o IdentitiesOnly=yes -o BatchMode=yes
+  -o ConnectTimeout=8 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/known_hosts "$target")
+check='set -eu; test "$(uname -m)" = aarch64 || { echo "Expected aarch64" >&2; exit 1; }; umask 077; cd "$HOME"'
+if [[ $mode == deploy ]]; then
+  "${ssh_cmd[@]}" "$check
+    mkdir -p $remote
+    cd $remote
+    tmp=\$(mktemp .upload.XXXXXX)
+    trap 'rm -f \"\$tmp\"' EXIT
+    cat > \"\$tmp\"
+    echo '$hash  '\"\$tmp\" | sha256sum -c -
+    chmod 700 \"\$tmp\"
+    mv -f \"\$tmp\" '$name'
+    echo 'Installed $name'" </app
+else
+  "${ssh_cmd[@]}" "$check
+    cd $remote
+    echo '$hash  $name' | sha256sum -c -
+    if [ '$profile' = yocto ] && [ '$transport' = native ]; then
+      test -r /opt/native-libs/lib/liblwrcl_native.so && test -r /opt/native-libs/lib/libstd_msgs.so ||
+        { echo 'Missing Yocto Native runtime' >&2; exit 1; }
+    elif [ '$profile' = yocto ]; then
+      test -r /opt/zenoh-libs/lib/liblwrcl.so && test -r /opt/zenoh/lib/libzenohc.so ||
+        { echo 'Missing Yocto Zenoh runtime' >&2; exit 1; }
+    fi
+    if [ '$mode' = check ]; then
+      test -x './$name'
+      [ '$backend' = direct ] || test -S '$socket' || { echo 'Missing socket $socket' >&2; exit 1; }
+      echo 'Ready: $name ($backend at $socket)'
+      exit 0
+    fi
+    if [ -n '$router' ]; then export ZENOH_ROUTER='$router'; fi
+    if [ -n '$domain' ]; then export ROS_DOMAIN_ID='$domain'; fi
+    export MICRODUCK_BACKEND='$backend' MICRODUCK_SOCKET='$socket'
+    exec './$name' " </dev/null
+fi
+REMOTE

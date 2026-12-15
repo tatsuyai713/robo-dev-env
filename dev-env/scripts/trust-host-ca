@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '' 'ローカル CA をホストとブラウザの信頼ストアに登録します。管理者認証が必要です。'
+  exit 0 ;;
+esac
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ca="$PWD/artifacts/robot-dev-ca.crt"
+target=/usr/local/share/ca-certificates/robot-dev-ca.crt
+nickname='Robot Development Local CA'
+openssl verify -check_ss_sig -CAfile "$ca" "$ca"
+openssl x509 -in "$ca" -noout -ext basicConstraints | grep -q 'CA:TRUE'
+openssl x509 -in "$ca" -noout -subject -fingerprint -sha256
+# Only export the validated public certificate, never copy additional PEM blocks.
+public=$(mktemp)
+trap 'rm -f "$public"' EXIT
+openssl x509 -in "$ca" -out "$public"
+cmp -s "$public" "$ca" || { echo 'Expected one PEM certificate' >&2; exit 1; }
+
+nss() {
+  docker run --rm --network none --user "$(id -u):$(id -g)" \
+    -v "$db:/db" -v "$public:/ca.crt:ro" robot-dev-gateway:local certutil "$@" -d sql:/db
+}
+chrome="${XDG_DATA_HOME:-$HOME/.local/share}/pki/nssdb"
+if [[ ! -f "$chrome/cert9.db" && -f "$HOME/.pki/nssdb/cert9.db" ]]; then
+  chrome="$HOME/.pki/nssdb"
+fi
+mkdir -p "$chrome"
+shopt -s nullglob
+for db in "$chrome" "$HOME/.pki/nssdb" "$HOME"/.mozilla/firefox/* \
+          "$HOME"/snap/firefox/common/.mozilla/firefox/* "$HOME"/.var/app/org.mozilla.firefox/.mozilla/firefox/*; do
+  if [[ ! -f "$db/cert9.db" ]]; then
+    [[ "$db" == "$chrome" ]] || continue
+    nss -N --empty-password
+  fi
+  if nss -L -n "$nickname" -r > /dev/null 2>&1; then
+    if ! cmp -s <(nss -L -n "$nickname" -r) <(openssl x509 -in "$public" -outform DER); then
+      nss -D -n "$nickname"
+    fi
+  fi
+  nss -A -n "$nickname" -t 'C,,' -i /ca.crt
+  cmp <(nss -L -n "$nickname" -r) <(openssl x509 -in "$public" -outform DER)
+  echo "Trusted in $db"
+done
+
+admin() {
+  if (( EUID == 0 )); then "$@"
+  elif [[ -t 0 ]] || sudo -n true 2>/dev/null; then sudo "$@"
+  elif [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] && command -v pkexec >/dev/null; then pkexec "$@"
+  else echo "Run ./scripts/trust-host-ca in a host terminal for administrator authentication." >&2; return 1
+  fi
+}
+if ! cmp -s "$public" "$target"; then
+  admin /usr/bin/install -m 0644 -o root -g root "$public" "$target"
+fi
+if ! openssl verify -CAfile /etc/ssl/certs/ca-certificates.crt -no-CApath -no-CAstore "$public" >/dev/null 2>&1; then
+  admin /usr/sbin/update-ca-certificates
+fi
+openssl verify -CAfile /etc/ssl/certs/ca-certificates.crt -no-CApath -no-CAstore "$public"

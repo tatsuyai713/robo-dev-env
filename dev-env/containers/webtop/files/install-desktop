@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+printf 'LANG=%s\nLANGUAGE=%s\nLC_ALL=%s\n' "$LANG" "$LANGUAGE" "$LC_ALL" > /etc/default/locale
+sed -i -E '/^(LANG|LANGUAGE|LC_ALL)=/d' /etc/environment
+cat /etc/default/locale >> /etc/environment
+printf '[Formats]\nLANG=%s\n\n[Translations]\nLANGUAGE=%s\n' "$LANG" "$LANGUAGE" > "$HOME/.config/plasma-localerc"
+printf '[General]\nOverrideLanguageLocale=%s\n' "${LANG%%.*}" > "$HOME/.config/plasma-locales-settings.json"
+chown "$USER_NAME:$(id -gn "$USER_NAME")" "$HOME/.config/"{plasma-localerc,plasma-locales-settings.json}
+ln -sfn "$HOME/host_home" /host_home
+install -Dm755 robot-desktop-launch /usr/local/bin/robot-desktop-launch
+install -d /usr/local/share/robot-icons
+install -m644 robot-icons/*.png /usr/local/share/robot-icons/
+install -m755 robot-*.desktop /usr/share/applications/
+install -m755 -o "$USER_NAME" -g "$(id -gn "$USER_NAME")" robot-*.desktop container-*.desktop "/home/$USER_NAME/Desktop/"
+# Browser hooks run as root and can leave the XDG parent directories root-owned.
+owner="$USER_NAME:$(id -gn "$USER_NAME")"
+mkdir -p "$HOME/.local/share/applications"
+chown "$owner" "$HOME/.config" "$HOME/.local" "$HOME/.local/share" "$HOME/.local/share/applications"
+runuser -u "$USER_NAME" -- env HOME="/home/$USER_NAME" ROBOT_DESKTOP_SOURCE=/opt/desktop bash /opt/desktop/desktop-shortcuts
+runuser -u "$USER_NAME" -- env HOME="/home/$USER_NAME" bash -ec '
+  export XDG_CONFIG_HOME="$HOME/.config"
+  # Kubuntu 24.04 ships a dark Plasma panel but defaults Qt views to KubuntuLight.
+  # Apply the full palette before first login, including Dolphin and GTK dialogs.
+  kwriteconfig5 --file kdeglobals --group KDE --key LookAndFeelPackage org.kubuntu.desktop
+  kwriteconfig5 --file plasmarc --group Theme --key name kubuntu
+  kwriteconfig5 --file kdeglobals --group Icons --key Theme breeze-dark
+  xvfb-run -a dbus-run-session -- plasma-apply-colorscheme BreezeDark
+  test "$(kreadconfig5 --file kdeglobals --group General --key ColorScheme)" = BreezeDark
+  for version in 3.0 4.0; do
+    mkdir -p "$XDG_CONFIG_HOME/gtk-$version"
+    kwriteconfig5 --file "$XDG_CONFIG_HOME/gtk-$version/settings.ini" --group Settings --key gtk-application-prefer-dark-theme true
+  done
+  for mime in text/html application/xhtml+xml x-scheme-handler/http x-scheme-handler/https; do
+    kwriteconfig5 --file mimeapps.list --group "Default Applications" --key "$mime" robot-chrome.desktop
+  done
+  kwriteconfig5 --file kdeglobals --group General --key BrowserApplication robot-chrome.desktop
+  test "$(xdg-mime query default x-scheme-handler/https)" = robot-chrome.desktop
+'

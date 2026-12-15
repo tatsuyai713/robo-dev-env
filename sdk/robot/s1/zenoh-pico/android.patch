@@ -1,0 +1,80 @@
+--- a/src/system/unix/system.c
++++ b/src/system/unix/system.c
+@@ -22,7 +22,13 @@
+ #include "zenoh-pico/utils/result.h"
+ 
+ #if defined(ZENOH_LINUX)
+-#include <sys/random.h>
++#include <sys/types.h>
++// API 16 has arc4random_buf, but no getrandom syscall wrapper.
++static ssize_t getrandom(void *buf, size_t len, unsigned int flags) {
++    (void)flags;
++    arc4random_buf(buf, len);
++    return (ssize_t)len;
++}
+ #include <sys/time.h>
+ #endif
+ 
+@@ -88,6 +94,7 @@
+ }
+ 
+ void z_random_fill(void *buf, size_t len) {
++    if (len == 0) return;
+ #if defined(ZENOH_LINUX)
+     while (getrandom(buf, len, 0) <= 0) {
+         ZP_ASM_NOP;
+@@ -114,7 +121,7 @@
+ 
+ z_result_t _z_task_detach(_z_task_t *task) { _Z_CHECK_SYS_ERR(pthread_detach(*task)); }
+ 
+-z_result_t _z_task_cancel(_z_task_t *task) { _Z_CHECK_SYS_ERR(pthread_cancel(*task)); }
++z_result_t _z_task_cancel(_z_task_t *task) { (void)task; return -1; /* Bionic has no pthread_cancel. */ }
+ 
+ void _z_task_exit(void) { pthread_exit(NULL); }
+ 
+@@ -157,13 +164,8 @@
+ 
+ /*------------------ Condvar ------------------*/
+ z_result_t _z_condvar_init(_z_condvar_t *cv) {
+-    pthread_condattr_t attr;
+-    pthread_condattr_init(&attr);
+-#ifndef ZENOH_MACOS
+-    // macos does not have pthread_condattr_setclock function
+-    pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+-#endif
+-    _Z_CHECK_SYS_ERR(pthread_cond_init(cv, &attr));
++    // Use Bionic's monotonic wait directly below API 21.
++    _Z_CHECK_SYS_ERR(pthread_cond_init(cv, NULL));
+ }
+ 
+ z_result_t _z_condvar_drop(_z_condvar_t *cv) { _Z_CHECK_SYS_ERR(pthread_cond_destroy(cv)); }
+@@ -176,7 +178,7 @@
+ 
+ z_result_t _z_condvar_wait_until(_z_condvar_t *cv, _z_mutex_t *m, const z_clock_t *abstime) {
+ #ifndef ZENOH_MACOS
+-    int error = pthread_cond_timedwait(cv, m, abstime);
++    int error = pthread_cond_timedwait_monotonic_np(cv, m, abstime);
+ #else
+     // pthread_cond_timedwait does not work for macos since it assumes REALTIME_CLOCK
+     // while z_clock_t corresponds to MONOTONIC_CLOCK.
+--- a/cmake/platforms/linux.cmake
++++ b/cmake/platforms/linux.cmake
+@@ -5,7 +5,6 @@
+     "${PROJECT_SOURCE_DIR}/src/system/unix/network.c"
+     "${PROJECT_SOURCE_DIR}/src/link/transport/udp/raweth_unix.c"
+     "${PROJECT_SOURCE_DIR}/src/link/transport/tcp/tcp_posix.c"
+-    "${PROJECT_SOURCE_DIR}/src/link/transport/udp/udp_posix.c"
+     "${PROJECT_SOURCE_DIR}/src/link/transport/serial/tty_posix.c")
+ if(ZP_UDP_MULTICAST_ENABLED)
+   list(APPEND ZP_PLATFORM_SOURCE_FILES
+--- a/src/link/transport/tcp/tcp_posix.c
++++ b/src/link/transport/tcp/tcp_posix.c
+@@ -211,7 +211,7 @@
+ 
+ static z_result_t _z_tcp_posix_accept(const _z_sys_net_socket_t *sock_in, _z_sys_net_socket_t *sock_out) {
+     struct sockaddr naddr;
+-    unsigned int nlen = sizeof(naddr);
++    socklen_t nlen = sizeof(naddr);
+     sock_out->_fd = -1;
+     int con_socket = accept(sock_in->_fd, &naddr, &nlen);
+     if (con_socket < 0) {

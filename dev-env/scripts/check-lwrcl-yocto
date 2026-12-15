@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '' 'Yocto 用サンプルを 4 バックエンドでビルドして実行します。'
+  exit 0 ;;
+esac
+set -euo pipefail
+cd "$(dirname "$0")/.."
+build=../sdk/build
+src=../samples/lwrcl
+if [[ -e /sdk/build ]]; then
+  build=/sdk/build
+  src=/samples/lwrcl
+fi
+for backend in cyclonedds fastdds zenoh native; do
+  "$build" "$src" --target yocto --backend "$backend"
+  log=$(./scripts/run-lwrcl-yocto "$backend" status) || { echo "$log" >&2; exit 1; }
+  printf '%s\n' "$log"
+  [[ $log == *"Published /microduck/status"* ]] || exit 1
+  if [[ $backend == native ]]; then [[ $log == *"Native loopback OK"* ]]; fi
+  if [[ $backend == cyclonedds ]]; then
+    [[ $log == *"RouDi is ready for clients"* ]] || exit 1
+  fi
+done
+# Check interoperability between single-file and CMake consumers of the SDK.
+"$build" lwrcl "$src/status.cpp" --backend native --name status_single
+# Both QEMU processes must see the same private IPC directory.
+id=$(./scripts/workspace run --no-deps --pull never -T -d lwrcl-arm64 /apps/native/status_single --send)
+trap 'docker rm -f "$id" >/dev/null' EXIT
+docker exec "$id" /tools/qemu-aarch64-static -cpu cortex-a57 /apps/native/status --receive
+[[ $(docker wait "$id") == 0 ]]

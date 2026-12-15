@@ -1,0 +1,6532 @@
+[
+  {
+    "layer": "ROS2",
+    "module": "arm",
+    "api": "parameter:arm.enabled",
+    "signature": "arm.enabled = false",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 293,
+    "summary": "モジュール有効化の宣言。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "arm",
+    "api": "parameter:arm.right_motor.zero",
+    "signature": "arm.right_motor.zero = 1024",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/arm.py",
+    "line": 49,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "arm",
+    "api": "parameter:arm.left_motor.zero",
+    "signature": "arm.left_motor.zero = 1024",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/arm.py",
+    "line": 50,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "arm",
+    "api": "parameter:arm.right_motor.angle",
+    "signature": "arm.right_motor.angle = -0.274016",
+    "returns": "float",
+    "source": "robomaster_ros/robomaster_ros/modules/arm.py",
+    "line": 51,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "arm",
+    "api": "parameter:arm.left_motor.angle",
+    "signature": "arm.left_motor.angle = 0.073304",
+    "returns": "float",
+    "source": "robomaster_ros/robomaster_ros/modules/arm.py",
+    "line": 52,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "arm",
+    "api": "parameter:arm.right_motor.direction",
+    "signature": "arm.right_motor.direction = -1",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/arm.py",
+    "line": 53,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "arm",
+    "api": "parameter:arm.left_motor.direction",
+    "signature": "arm.left_motor.direction = 1",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/arm.py",
+    "line": 54,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "arm",
+    "api": "parameter:arm.right_motor.index",
+    "signature": "arm.right_motor.index = 1",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/arm.py",
+    "line": 55,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "arm",
+    "api": "parameter:arm.left_motor.index",
+    "signature": "arm.left_motor.index = 0",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/arm.py",
+    "line": 56,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "arm",
+    "api": "publisher:arm_position",
+    "signature": "arm_position()",
+    "returns": "geometry_msgs/msg/PointStamped",
+    "source": "robomaster_ros/robomaster_ros/modules/arm.py",
+    "line": 76,
+    "summary": "arm_position を配信。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "arm",
+    "api": "parameter:arm.rate",
+    "signature": "arm.rate = 10",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/arm.py",
+    "line": 83,
+    "summary": "utils.py の rate() で周波数を宣言。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "arm",
+    "api": "publisher:servo_raw_state",
+    "signature": "servo_raw_state()",
+    "returns": "robomaster_msgs/msg/ServoRawState",
+    "source": "robomaster_ros/robomaster_ros/modules/arm.py",
+    "line": 86,
+    "summary": "servo_raw_state を配信。アームとサーボの両モジュールに宣言あり。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "arm",
+    "api": "action:move_arm",
+    "signature": "move_arm(robomaster_msgs/action/MoveArm.Goal)",
+    "returns": "robomaster_msgs/action/MoveArm.Result, robomaster_msgs/action/MoveArm.Feedback",
+    "source": "robomaster_ros/robomaster_ros/modules/arm.py",
+    "line": 90,
+    "summary": "move_arm をアクション受付。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "arm",
+    "api": "subscriber:cmd_arm",
+    "signature": "cmd_arm(geometry_msgs/msg/Vector3)",
+    "returns": "void",
+    "source": "robomaster_ros/robomaster_ros/modules/arm.py",
+    "line": 96,
+    "summary": "cmd_arm を購読。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "arm",
+    "api": "subscriber:target_arm_position",
+    "signature": "target_arm_position(geometry_msgs/msg/Point)",
+    "returns": "void",
+    "source": "robomaster_ros/robomaster_ros/modules/arm.py",
+    "line": 98,
+    "summary": "target_arm_position を購読。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "battery",
+    "api": "parameter:battery.enabled",
+    "signature": "battery.enabled = false",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 293,
+    "summary": "モジュール有効化の宣言。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "battery",
+    "api": "publisher:battery",
+    "signature": "battery()",
+    "returns": "sensor_msgs/msg/BatteryState",
+    "source": "robomaster_ros/robomaster_ros/modules/battery.py",
+    "line": 34,
+    "summary": "battery を配信。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "camera",
+    "api": "parameter:camera.enabled",
+    "signature": "camera.enabled = false",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 293,
+    "summary": "モジュール有効化の宣言。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "camera",
+    "api": "parameter:camera.video.raw",
+    "signature": "camera.video.raw = 2",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/camera.py",
+    "line": 94,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "camera",
+    "api": "parameter:camera.video.h264",
+    "signature": "camera.video.h264 = 2",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/camera.py",
+    "line": 95,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "camera",
+    "api": "parameter:camera.video.ffmpeg",
+    "signature": "camera.video.ffmpeg = 2",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/camera.py",
+    "line": 96,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "camera",
+    "api": "parameter:camera.video.protocol",
+    "signature": "camera.video.protocol = \"tcp\"",
+    "returns": "str",
+    "source": "robomaster_ros/robomaster_ros/modules/camera.py",
+    "line": 98,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "camera",
+    "api": "parameter:camera.video.resolution",
+    "signature": "camera.video.resolution = 360",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/camera.py",
+    "line": 100,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "camera",
+    "api": "parameter:camera.video.rate",
+    "signature": "camera.video.rate = -1.0",
+    "returns": "float",
+    "source": "robomaster_ros/robomaster_ros/modules/camera.py",
+    "line": 102,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "camera",
+    "api": "subscriber:camera/config",
+    "signature": "camera/config(robomaster_msgs/msg/CameraConfig)",
+    "returns": "void",
+    "source": "robomaster_ros/robomaster_ros/modules/camera.py",
+    "line": 110,
+    "summary": "camera/config を購読。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "camera",
+    "api": "publisher:camera/image_color",
+    "signature": "camera/image_color()",
+    "returns": "sensor_msgs/msg/Image",
+    "source": "robomaster_ros/robomaster_ros/modules/camera.py",
+    "line": 120,
+    "summary": "camera/image_color を配信。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "camera",
+    "api": "publisher:camera/image_h264",
+    "signature": "camera/image_h264()",
+    "returns": "robomaster_msgs/msg/H264Packet",
+    "source": "robomaster_ros/robomaster_ros/modules/camera.py",
+    "line": 129,
+    "summary": "camera/image_h264 を配信。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "camera",
+    "api": "publisher:camera/image_color/ffmpeg",
+    "signature": "camera/image_color/ffmpeg()",
+    "returns": "ffmpeg_image_transport_msgs/msg/FFMPEGPacket",
+    "source": "robomaster_ros/robomaster_ros/modules/camera.py",
+    "line": 138,
+    "summary": "camera/image_color/ffmpeg を配信。FFmpeg 用メッセージパッケージが必要。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "camera",
+    "api": "parameter:camera.video.calibration_file",
+    "signature": "camera.video.calibration_file = \"\"",
+    "returns": "str",
+    "source": "robomaster_ros/robomaster_ros/modules/camera.py",
+    "line": 145,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "camera",
+    "api": "publisher:camera/camera_info",
+    "signature": "camera/camera_info()",
+    "returns": "sensor_msgs/msg/CameraInfo",
+    "source": "robomaster_ros/robomaster_ros/modules/camera.py",
+    "line": 158,
+    "summary": "camera/camera_info を配信。キャリブレーション設定に依存。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "camera",
+    "api": "parameter:camera.audio.raw",
+    "signature": "camera.audio.raw = 2",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/camera.py",
+    "line": 181,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "camera",
+    "api": "parameter:camera.audio.opus",
+    "signature": "camera.audio.opus = 2",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/camera.py",
+    "line": 182,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "camera",
+    "api": "parameter:camera.audio.level",
+    "signature": "camera.audio.level = 2",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/camera.py",
+    "line": 183,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "camera",
+    "api": "publisher:camera/audio_raw",
+    "signature": "camera/audio_raw()",
+    "returns": "robomaster_msgs/msg/AudioData",
+    "source": "robomaster_ros/robomaster_ros/modules/camera.py",
+    "line": 190,
+    "summary": "camera/audio_raw を配信。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "camera",
+    "api": "publisher:camera/audio_opus",
+    "signature": "camera/audio_opus()",
+    "returns": "robomaster_msgs/msg/AudioOpus",
+    "source": "robomaster_ros/robomaster_ros/modules/camera.py",
+    "line": 199,
+    "summary": "camera/audio_opus を配信。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "camera",
+    "api": "publisher:camera/audio_level",
+    "signature": "camera/audio_level()",
+    "returns": "robomaster_msgs/msg/AudioLevel",
+    "source": "robomaster_ros/robomaster_ros/modules/camera.py",
+    "line": 208,
+    "summary": "camera/audio_level を配信。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "camera",
+    "api": "parameter:camera.count_subs_period",
+    "signature": "camera.count_subs_period = 1.0",
+    "returns": "float",
+    "source": "robomaster_ros/robomaster_ros/modules/camera.py",
+    "line": 215,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "chassis",
+    "api": "parameter:chassis.enabled",
+    "signature": "chassis.enabled = false",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 293,
+    "summary": "モジュール有効化の宣言。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "chassis",
+    "api": "parameter:chassis.twist_to_wheel_speeds",
+    "signature": "chassis.twist_to_wheel_speeds = false",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/modules/chassis.py",
+    "line": 110,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "chassis",
+    "api": "parameter:chassis.force_level",
+    "signature": "chassis.force_level = false",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/modules/chassis.py",
+    "line": 115,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "chassis",
+    "api": "parameter:chassis.odom_twist_from_pose_diff",
+    "signature": "chassis.odom_twist_from_pose_diff = false",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/modules/chassis.py",
+    "line": 137,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "chassis",
+    "api": "parameter:chassis.odom_twist_in_odom",
+    "signature": "chassis.odom_twist_in_odom = false",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/modules/chassis.py",
+    "line": 142,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "chassis",
+    "api": "parameter:chassis.error.linear_velocity.xy",
+    "signature": "chassis.error.linear_velocity.xy = 0.005",
+    "returns": "float",
+    "source": "robomaster_ros/robomaster_ros/modules/chassis.py",
+    "line": 150,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "chassis",
+    "api": "parameter:chassis.error.angular_velocity.xy",
+    "signature": "chassis.error.angular_velocity.xy = 0.01",
+    "returns": "float",
+    "source": "robomaster_ros/robomaster_ros/modules/chassis.py",
+    "line": 157,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "chassis",
+    "api": "parameter:chassis.error.angular_velocity.z",
+    "signature": "chassis.error.angular_velocity.z = 0.03",
+    "returns": "float",
+    "source": "robomaster_ros/robomaster_ros/modules/chassis.py",
+    "line": 163,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "chassis",
+    "api": "parameter:chassis.imu.include_orientation",
+    "signature": "chassis.imu.include_orientation = true",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/modules/chassis.py",
+    "line": 169,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "chassis",
+    "api": "parameter:chassis.error.linear_acceleration.xyz",
+    "signature": "chassis.error.linear_acceleration.xyz = 0.1",
+    "returns": "float",
+    "source": "robomaster_ros/robomaster_ros/modules/chassis.py",
+    "line": 174,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "chassis",
+    "api": "publisher:odom",
+    "signature": "odom()",
+    "returns": "nav_msgs/msg/Odometry",
+    "source": "robomaster_ros/robomaster_ros/modules/chassis.py",
+    "line": 181,
+    "summary": "odom を配信。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "chassis",
+    "api": "publisher:imu",
+    "signature": "imu()",
+    "returns": "sensor_msgs/msg/Imu",
+    "source": "robomaster_ros/robomaster_ros/modules/chassis.py",
+    "line": 182,
+    "summary": "imu を配信。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "chassis",
+    "api": "publisher:state",
+    "signature": "state()",
+    "returns": "robomaster_msgs/msg/ChassisStatus",
+    "source": "robomaster_ros/robomaster_ros/modules/chassis.py",
+    "line": 183,
+    "summary": "state を配信。制限付き S1 バックエンドでは状態更新の購読を行わない。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "chassis",
+    "api": "parameter:chassis.rate",
+    "signature": "chassis.rate = 10",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/chassis.py",
+    "line": 185,
+    "summary": "utils.py の rate() で周波数を宣言。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "chassis",
+    "api": "parameter:chassis.status.rate",
+    "signature": "chassis.status.rate = 1",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/chassis.py",
+    "line": 186,
+    "summary": "utils.py の rate() で周波数を宣言。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "chassis",
+    "api": "subscriber:cmd_vel",
+    "signature": "cmd_vel(geometry_msgs/msg/Twist)",
+    "returns": "void",
+    "source": "robomaster_ros/robomaster_ros/modules/chassis.py",
+    "line": 193,
+    "summary": "cmd_vel を購読。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "chassis",
+    "api": "subscriber:cmd_wheels",
+    "signature": "cmd_wheels(robomaster_msgs/msg/WheelSpeeds)",
+    "returns": "void",
+    "source": "robomaster_ros/robomaster_ros/modules/chassis.py",
+    "line": 194,
+    "summary": "cmd_wheels を購読。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "chassis",
+    "api": "action:move",
+    "signature": "move(robomaster_msgs/action/Move.Goal)",
+    "returns": "robomaster_msgs/action/Move.Result, robomaster_msgs/action/Move.Feedback",
+    "source": "robomaster_ros/robomaster_ros/modules/chassis.py",
+    "line": 200,
+    "summary": "move をアクション受付。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "chassis",
+    "api": "service:engage_wheels",
+    "signature": "engage_wheels(std_srvs/srv/SetBool.Request)",
+    "returns": "std_srvs/srv/SetBool.Response",
+    "source": "robomaster_ros/robomaster_ros/modules/chassis.py",
+    "line": 204,
+    "summary": "engage_wheels をサービス受付。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "client",
+    "api": "parameter:lib_log_level",
+    "signature": "lib_log_level = \"ERROR\"",
+    "returns": "str",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 107,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "client",
+    "api": "parameter:sdk_backend",
+    "signature": "sdk_backend = \"official\"",
+    "returns": "str",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 109,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "client",
+    "api": "parameter:conn_type",
+    "signature": "conn_type = \"sta\"",
+    "returns": "str",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 137,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "client",
+    "api": "parameter:discovery_timeout",
+    "signature": "discovery_timeout = 3.0",
+    "returns": "float",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 139,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "client",
+    "api": "parameter:reconnect",
+    "signature": "reconnect = true",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 153,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "client",
+    "api": "publisher:connected",
+    "signature": "connected()",
+    "returns": "std_msgs/msg/Bool",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 206,
+    "summary": "connected を配信。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "client",
+    "api": "parameter:tf_prefix",
+    "signature": "tf_prefix = \"\"",
+    "returns": "str",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 208,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "client",
+    "api": "publisher:joint_states_p",
+    "signature": "joint_states_p()",
+    "returns": "sensor_msgs/msg/JointState",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 210,
+    "summary": "joint_states_p を配信。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "decompress_h264",
+    "api": "subscriber:image_h264",
+    "signature": "image_h264(robomaster_msgs/msg/H264Packet)",
+    "returns": "void",
+    "source": "robomaster_ros/robomaster_ros/decompress_h264.py",
+    "line": 46,
+    "summary": "image_h264 を購読。カメラ側の camera/image_h264 と名前空間やリマップを照合する。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "decompress_h264",
+    "api": "publisher:image_raw",
+    "signature": "image_raw()",
+    "returns": "sensor_msgs/msg/Image",
+    "source": "robomaster_ros/robomaster_ros/decompress_h264.py",
+    "line": 48,
+    "summary": "image_raw を配信。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "display_battery",
+    "api": "subscriber:battery",
+    "signature": "battery(sensor_msgs/msg/BatteryState)",
+    "returns": "void",
+    "source": "robomaster_ros/robomaster_ros/display_battery.py",
+    "line": 24,
+    "summary": "battery を購読。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "display_battery",
+    "api": "publisher:leds/effect",
+    "signature": "leds/effect()",
+    "returns": "robomaster_msgs/msg/LEDEffect",
+    "source": "robomaster_ros/robomaster_ros/display_battery.py",
+    "line": 26,
+    "summary": "leds/effect を配信。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "display_battery",
+    "api": "parameter:side",
+    "signature": "side = \"left\"",
+    "returns": "str",
+    "source": "robomaster_ros/robomaster_ros/display_battery.py",
+    "line": 27,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "gripper",
+    "api": "parameter:gripper.enabled",
+    "signature": "gripper.enabled = false",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 293,
+    "summary": "モジュール有効化の宣言。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "gripper",
+    "api": "parameter:gripper.open",
+    "signature": "gripper.open = false",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/modules/gripper.py",
+    "line": 95,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "gripper",
+    "api": "publisher:gripper",
+    "signature": "gripper()",
+    "returns": "robomaster_msgs/msg/GripperState",
+    "source": "robomaster_ros/robomaster_ros/modules/gripper.py",
+    "line": 118,
+    "summary": "gripper を配信。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "gripper",
+    "api": "action:gripper",
+    "signature": "gripper(robomaster_msgs/action/GripperControl.Goal)",
+    "returns": "robomaster_msgs/action/GripperControl.Result, robomaster_msgs/action/GripperControl.Feedback",
+    "source": "robomaster_ros/robomaster_ros/modules/gripper.py",
+    "line": 126,
+    "summary": "gripper をアクション受付。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "led",
+    "api": "parameter:led.enabled",
+    "signature": "led.enabled = false",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 293,
+    "summary": "モジュール有効化の宣言。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "led",
+    "api": "parameter:led.color",
+    "signature": "led.color = [0, 0, 0]",
+    "returns": "int[]",
+    "source": "robomaster_ros/robomaster_ros/modules/led.py",
+    "line": 20,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "led",
+    "api": "subscriber:leds/effect",
+    "signature": "leds/effect(robomaster_msgs/msg/LEDEffect)",
+    "returns": "void",
+    "source": "robomaster_ros/robomaster_ros/modules/led.py",
+    "line": 27,
+    "summary": "leds/effect を購読。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "led",
+    "api": "subscriber:leds/color",
+    "signature": "leds/color(std_msgs/msg/ColorRGBA)",
+    "returns": "void",
+    "source": "robomaster_ros/robomaster_ros/modules/led.py",
+    "line": 29,
+    "summary": "leds/color を購読。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "play_audio",
+    "api": "subscriber:camera/audio_raw",
+    "signature": "camera/audio_raw(robomaster_msgs/msg/AudioData)",
+    "returns": "void",
+    "source": "robomaster_ros/robomaster_ros/play_audio.py",
+    "line": 14,
+    "summary": "camera/audio_raw を購読。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "play_audio_opus",
+    "api": "subscriber:camera/audio_opus",
+    "signature": "camera/audio_opus(robomaster_msgs/msg/AudioOpus)",
+    "returns": "void",
+    "source": "robomaster_ros/robomaster_ros/play_audio_opus.py",
+    "line": 17,
+    "summary": "camera/audio_opus を購読。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "play_audio_opus",
+    "api": "parameter:decoder",
+    "signature": "decoder = \"libmedia\"",
+    "returns": "str",
+    "source": "robomaster_ros/robomaster_ros/play_audio_opus.py",
+    "line": 20,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "play_audio_opus",
+    "api": "parameter:save",
+    "signature": "save = false",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/play_audio_opus.py",
+    "line": 21,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "pwm",
+    "api": "parameter:pwm.enabled",
+    "signature": "pwm.enabled = false",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 293,
+    "summary": "モジュール有効化の宣言。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "pwm",
+    "api": "parameter:pwm.frequencies",
+    "signature": "pwm.frequencies = [-1, -1, -1, -1, -1, -1]",
+    "returns": "int[]",
+    "source": "robomaster_ros/robomaster_ros/modules/pwm.py",
+    "line": 16,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "pwm",
+    "api": "subscriber:cmd_pwm",
+    "signature": "cmd_pwm(robomaster_msgs/msg/PWM)",
+    "returns": "void",
+    "source": "robomaster_ros/robomaster_ros/modules/pwm.py",
+    "line": 24,
+    "summary": "cmd_pwm を購読。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/action/GripperControl",
+    "signature": "goal(uint8 target_state, float32 power 0.5)",
+    "returns": "result(builtin_interfaces/Duration duration), feedback(uint8 current_state)",
+    "source": "robomaster_msgs/action/GripperControl.action",
+    "line": 5,
+    "summary": "GripperControl のアクション定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/action/Move",
+    "signature": "goal(float32 x, float32 y, float32 theta, float32 linear_speed 0.5, float32 angular_speed 0.5236)",
+    "returns": "result(), feedback(float32 progress)",
+    "source": "robomaster_msgs/action/Move.action",
+    "line": 6,
+    "summary": "Move のアクション定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/action/MoveArm",
+    "signature": "goal(float32 x, float32 z, bool relative)",
+    "returns": "result(), feedback(float32 progress)",
+    "source": "robomaster_msgs/action/MoveArm.action",
+    "line": 8,
+    "summary": "MoveArm のアクション定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/action/MoveServo",
+    "signature": "goal(uint8 index, float32 angle)",
+    "returns": "result(), feedback(float32 progress)",
+    "source": "robomaster_msgs/action/MoveServo.action",
+    "line": 5,
+    "summary": "MoveServo のアクション定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/action/PlaySound",
+    "signature": "goal(int32 sound_id 1, uint8 times 1, string file \"\")",
+    "returns": "result(), feedback(uint8 time, float32 progress)",
+    "source": "robomaster_msgs/action/PlaySound.action",
+    "line": 5,
+    "summary": "PlaySound のアクション定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/AudioData",
+    "signature": "fields(std_msgs/Header header, int16[] data)",
+    "returns": "robomaster_msgs/msg/AudioData",
+    "source": "robomaster_msgs/msg/AudioData.msg",
+    "line": 6,
+    "summary": "AudioData のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/AudioLevel",
+    "signature": "fields(std_msgs/Header header, float32 level)",
+    "returns": "robomaster_msgs/msg/AudioLevel",
+    "source": "robomaster_msgs/msg/AudioLevel.msg",
+    "line": 6,
+    "summary": "AudioLevel のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/AudioOpus",
+    "signature": "fields(std_msgs/Header header, uint64 seq, uint8[] buffer)",
+    "returns": "robomaster_msgs/msg/AudioOpus",
+    "source": "robomaster_msgs/msg/AudioOpus.msg",
+    "line": 3,
+    "summary": "AudioOpus のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/CameraConfig",
+    "signature": "fields(float32 zoom)",
+    "returns": "robomaster_msgs/msg/CameraConfig",
+    "source": "robomaster_msgs/msg/CameraConfig.msg",
+    "line": 3,
+    "summary": "CameraConfig のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/ChassisStatus",
+    "signature": "fields(std_msgs/Header header, bool is_static, bool up_hill, bool down_hill, bool on_slope, bool is_pick_up, bool slip, bool impact_x, bool impact_y, bool impact_z, bool roll_over, bool hill)",
+    "returns": "robomaster_msgs/msg/ChassisStatus",
+    "source": "robomaster_msgs/msg/ChassisStatus.msg",
+    "line": 5,
+    "summary": "ChassisStatus のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/DetectedGesture",
+    "signature": "fields(robomaster_msgs/RegionOfInterest roi, string kind)",
+    "returns": "robomaster_msgs/msg/DetectedGesture",
+    "source": "robomaster_msgs/msg/DetectedGesture.msg",
+    "line": 3,
+    "summary": "DetectedGesture のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/DetectedLine",
+    "signature": "fields(float32 x, float32 y, float32 angle, float32 curvature)",
+    "returns": "robomaster_msgs/msg/DetectedLine",
+    "source": "robomaster_msgs/msg/DetectedLine.msg",
+    "line": 3,
+    "summary": "DetectedLine のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/DetectedMarker",
+    "signature": "fields(robomaster_msgs/RegionOfInterest roi, string kind)",
+    "returns": "robomaster_msgs/msg/DetectedMarker",
+    "source": "robomaster_msgs/msg/DetectedMarker.msg",
+    "line": 3,
+    "summary": "DetectedMarker のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/DetectedPerson",
+    "signature": "fields(robomaster_msgs/RegionOfInterest roi)",
+    "returns": "robomaster_msgs/msg/DetectedPerson",
+    "source": "robomaster_msgs/msg/DetectedPerson.msg",
+    "line": 3,
+    "summary": "DetectedPerson のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/DetectedRobot",
+    "signature": "fields(robomaster_msgs/RegionOfInterest roi)",
+    "returns": "robomaster_msgs/msg/DetectedRobot",
+    "source": "robomaster_msgs/msg/DetectedRobot.msg",
+    "line": 3,
+    "summary": "DetectedRobot のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/Detection",
+    "signature": "fields(std_msgs/Header header, robomaster_msgs/DetectedPerson[] people, robomaster_msgs/DetectedRobot[] robots, robomaster_msgs/DetectedGesture[] gestures, robomaster_msgs/DetectedLine[] lines, robomaster_msgs/DetectedMarker[] markers)",
+    "returns": "robomaster_msgs/msg/Detection",
+    "source": "robomaster_msgs/msg/Detection.msg",
+    "line": 3,
+    "summary": "Detection のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/GripperState",
+    "signature": "fields(std_msgs/Header header, uint8 state)",
+    "returns": "robomaster_msgs/msg/GripperState",
+    "source": "robomaster_msgs/msg/GripperState.msg",
+    "line": 3,
+    "summary": "GripperState のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/H264Packet",
+    "signature": "fields(std_msgs/Header header, uint64 seq, uint8[] data)",
+    "returns": "robomaster_msgs/msg/H264Packet",
+    "source": "robomaster_msgs/msg/H264Packet.msg",
+    "line": 3,
+    "summary": "H264Packet のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/LEDEffect",
+    "signature": "fields(uint8 mask 63, uint8 submask 255, uint8 effect 1, std_msgs/ColorRGBA color, float32 t1 1.0, float32 t2 1.0)",
+    "returns": "robomaster_msgs/msg/LEDEffect",
+    "source": "robomaster_msgs/msg/LEDEffect.msg",
+    "line": 3,
+    "summary": "LEDEffect のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/PWM",
+    "signature": "fields(float32[6] fraction_of_duty_cycle [-1, -1, -1, -1, -1, -1])",
+    "returns": "robomaster_msgs/msg/PWM",
+    "source": "robomaster_msgs/msg/PWM.msg",
+    "line": 4,
+    "summary": "PWM のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/RegionOfInterest",
+    "signature": "fields(float32 x_offset, float32 y_offset, float32 height, float32 width)",
+    "returns": "robomaster_msgs/msg/RegionOfInterest",
+    "source": "robomaster_msgs/msg/RegionOfInterest.msg",
+    "line": 4,
+    "summary": "RegionOfInterest のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/SBus",
+    "signature": "fields(std_msgs/Header header, int16[16] channels)",
+    "returns": "robomaster_msgs/msg/SBus",
+    "source": "robomaster_msgs/msg/SBus.msg",
+    "line": 3,
+    "summary": "SBus のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/SensorAdapter",
+    "signature": "fields(std_msgs/Header header, uint8[12] io, int16[12] adc, uint8[12] port [1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2], uint8[12] id [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6])",
+    "returns": "robomaster_msgs/msg/SensorAdapter",
+    "source": "robomaster_msgs/msg/SensorAdapter.msg",
+    "line": 3,
+    "summary": "SensorAdapter のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/Serial",
+    "signature": "fields(std_msgs/Header header, uint8[] data)",
+    "returns": "robomaster_msgs/msg/Serial",
+    "source": "robomaster_msgs/msg/Serial.msg",
+    "line": 3,
+    "summary": "Serial のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/ServoCommand",
+    "signature": "fields(uint8 index, bool enable true, float32 angular_speed 0.0)",
+    "returns": "robomaster_msgs/msg/ServoCommand",
+    "source": "robomaster_msgs/msg/ServoCommand.msg",
+    "line": 3,
+    "summary": "ServoCommand のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/ServoRawState",
+    "signature": "fields(std_msgs/Header header, bool[4] valid, int32[4] value, int32[4] speed)",
+    "returns": "robomaster_msgs/msg/ServoRawState",
+    "source": "robomaster_msgs/msg/ServoRawState.msg",
+    "line": 2,
+    "summary": "ServoRawState のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/SpeakerCommand",
+    "signature": "fields(int32 sound_id 1, uint8 times 1, uint8 control, string file \"\")",
+    "returns": "robomaster_msgs/msg/SpeakerCommand",
+    "source": "robomaster_msgs/msg/SpeakerCommand.msg",
+    "line": 4,
+    "summary": "SpeakerCommand のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/msg/WheelSpeeds",
+    "signature": "fields(float32 front_left, float32 front_right, float32 rear_left, float32 rear_right)",
+    "returns": "robomaster_msgs/msg/WheelSpeeds",
+    "source": "robomaster_msgs/msg/WheelSpeeds.msg",
+    "line": 3,
+    "summary": "WheelSpeeds のメッセージ定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/srv/GetADC",
+    "signature": "request(uint8 id, uint8 port)",
+    "returns": "response(bool valid, uint16 value)",
+    "source": "robomaster_msgs/srv/GetADC.srv",
+    "line": 3,
+    "summary": "GetADC のサービス定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/srv/GetIO",
+    "signature": "request(uint8 id, uint8 port)",
+    "returns": "response(bool valid, uint8 value)",
+    "source": "robomaster_msgs/srv/GetIO.srv",
+    "line": 3,
+    "summary": "GetIO のサービス定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/srv/GetPulse",
+    "signature": "request(uint8 id, uint8 port)",
+    "returns": "response(bool valid, uint32 time_ms)",
+    "source": "robomaster_msgs/srv/GetPulse.srv",
+    "line": 3,
+    "summary": "GetPulse のサービス定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "robomaster_msgs",
+    "api": "interface:robomaster_msgs/srv/GetServoAngle",
+    "signature": "request(uint8 index)",
+    "returns": "response(float32 angle)",
+    "source": "robomaster_msgs/srv/GetServoAngle.srv",
+    "line": 3,
+    "summary": "GetServoAngle のサービス定義。定数は除外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "sbus",
+    "api": "parameter:sbus.enabled",
+    "signature": "sbus.enabled = false",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 293,
+    "summary": "モジュール有効化の宣言。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "sbus",
+    "api": "publisher:sbus",
+    "signature": "sbus()",
+    "returns": "robomaster_msgs/msg/SBus",
+    "source": "robomaster_ros/robomaster_ros/modules/sbus.py",
+    "line": 23,
+    "summary": "sbus を配信。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "sbus",
+    "api": "parameter:sbus.rate",
+    "signature": "sbus.rate = 0",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/sbus.py",
+    "line": 24,
+    "summary": "utils.py の rate() で周波数を宣言。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "sensor_adapter",
+    "api": "parameter:sensor_adapter.enabled",
+    "signature": "sensor_adapter.enabled = false",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 293,
+    "summary": "モジュール有効化の宣言。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "sensor_adapter",
+    "api": "publisher:sensor_adapter",
+    "signature": "sensor_adapter()",
+    "returns": "robomaster_msgs/msg/SensorAdapter",
+    "source": "robomaster_ros/robomaster_ros/modules/sensor_adapter.py",
+    "line": 27,
+    "summary": "sensor_adapter を配信。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "sensor_adapter",
+    "api": "parameter:sensor_adapter.rate",
+    "signature": "sensor_adapter.rate = 0",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/sensor_adapter.py",
+    "line": 30,
+    "summary": "utils.py の rate() で周波数を宣言。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "sensor_adapter",
+    "api": "service:get_adc",
+    "signature": "get_adc(robomaster_msgs/srv/GetADC.Request)",
+    "returns": "robomaster_msgs/srv/GetADC.Response",
+    "source": "robomaster_ros/robomaster_ros/modules/sensor_adapter.py",
+    "line": 33,
+    "summary": "get_adc をサービス受付。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "sensor_adapter",
+    "api": "service:get_io",
+    "signature": "get_io(robomaster_msgs/srv/GetIO.Request)",
+    "returns": "robomaster_msgs/srv/GetIO.Response",
+    "source": "robomaster_ros/robomaster_ros/modules/sensor_adapter.py",
+    "line": 34,
+    "summary": "get_io をサービス受付。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "sensor_adapter",
+    "api": "service:get_pulse",
+    "signature": "get_pulse(robomaster_msgs/srv/GetPulse.Request)",
+    "returns": "robomaster_msgs/srv/GetPulse.Response",
+    "source": "robomaster_ros/robomaster_ros/modules/sensor_adapter.py",
+    "line": 35,
+    "summary": "get_pulse をサービス受付。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "servo",
+    "api": "parameter:servo.enabled",
+    "signature": "servo.enabled = false",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 293,
+    "summary": "モジュール有効化の宣言。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "servo",
+    "api": "parameter:servo.config",
+    "signature": "servo.config = \"\"",
+    "returns": "str",
+    "source": "robomaster_ros/robomaster_ros/modules/servo.py",
+    "line": 86,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "servo",
+    "api": "parameter:servo.rate",
+    "signature": "servo.rate = 10",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/servo.py",
+    "line": 102,
+    "summary": "utils.py の rate() で周波数を宣言。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "servo",
+    "api": "publisher:servo_raw_state",
+    "signature": "servo_raw_state()",
+    "returns": "robomaster_msgs/msg/ServoRawState",
+    "source": "robomaster_ros/robomaster_ros/modules/servo.py",
+    "line": 105,
+    "summary": "servo_raw_state を配信。アームとサーボの両モジュールに宣言あり。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "servo",
+    "api": "subscriber:cmd_servo",
+    "signature": "cmd_servo(robomaster_msgs/msg/ServoCommand)",
+    "returns": "void",
+    "source": "robomaster_ros/robomaster_ros/modules/servo.py",
+    "line": 107,
+    "summary": "cmd_servo を購読。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "servo",
+    "api": "action:move_servo",
+    "signature": "move_servo(robomaster_msgs/action/MoveServo.Goal)",
+    "returns": "robomaster_msgs/action/MoveServo.Result, robomaster_msgs/action/MoveServo.Feedback",
+    "source": "robomaster_ros/robomaster_ros/modules/servo.py",
+    "line": 111,
+    "summary": "move_servo をアクション受付。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "servo",
+    "api": "service:get_servo_angle",
+    "signature": "get_servo_angle(robomaster_msgs/srv/GetServoAngle.Request)",
+    "returns": "robomaster_msgs/srv/GetServoAngle.Response",
+    "source": "robomaster_ros/robomaster_ros/modules/servo.py",
+    "line": 116,
+    "summary": "get_servo_angle をサービス受付。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "speaker",
+    "api": "parameter:speaker.enabled",
+    "signature": "speaker.enabled = false",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 293,
+    "summary": "モジュール有効化の宣言。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "speaker",
+    "api": "subscriber:cmd_sound",
+    "signature": "cmd_sound(robomaster_msgs/msg/SpeakerCommand)",
+    "returns": "void",
+    "source": "robomaster_ros/robomaster_ros/modules/speaker.py",
+    "line": 48,
+    "summary": "cmd_sound を購読。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "speaker",
+    "api": "action:play",
+    "signature": "play(robomaster_msgs/action/PlaySound.Goal)",
+    "returns": "robomaster_msgs/action/PlaySound.Result, robomaster_msgs/action/PlaySound.Feedback",
+    "source": "robomaster_ros/robomaster_ros/modules/speaker.py",
+    "line": 52,
+    "summary": "play をアクション受付。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "tof",
+    "api": "parameter:tof.enabled",
+    "signature": "tof.enabled = false",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 293,
+    "summary": "モジュール有効化の宣言。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "tof",
+    "api": "parameter:tof.rate",
+    "signature": "tof.rate = 10",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/tof.py",
+    "line": 38,
+    "summary": "utils.py の rate() で周波数を宣言。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "tof",
+    "api": "publisher:range_{index}",
+    "signature": "range_{index}()",
+    "returns": "sensor_msgs/msg/Range",
+    "source": "robomaster_ros/robomaster_ros/modules/tof.py",
+    "line": 51,
+    "summary": "range_{index} を配信。センサー番号ごとに実行時に生成。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "uart",
+    "api": "parameter:uart.enabled",
+    "signature": "uart.enabled = false",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 293,
+    "summary": "モジュール有効化の宣言。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "uart",
+    "api": "parameter:uart.baud_rate",
+    "signature": "uart.baud_rate = 115200",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/uart.py",
+    "line": 17,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "uart",
+    "api": "parameter:uart.data_bit",
+    "signature": "uart.data_bit = 0",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/uart.py",
+    "line": 21,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "uart",
+    "api": "parameter:uart.odd_even",
+    "signature": "uart.odd_even = 0",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/uart.py",
+    "line": 22,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "uart",
+    "api": "parameter:uart.stop_bit",
+    "signature": "uart.stop_bit = 0",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/uart.py",
+    "line": 23,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "uart",
+    "api": "parameter:uart.rx.enable",
+    "signature": "uart.rx.enable = true",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/modules/uart.py",
+    "line": 24,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "uart",
+    "api": "parameter:uart.tx.enable",
+    "signature": "uart.tx.enable = true",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/modules/uart.py",
+    "line": 25,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "uart",
+    "api": "parameter:uart.rx.size",
+    "signature": "uart.rx.size = 50",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/uart.py",
+    "line": 26,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "uart",
+    "api": "parameter:uart.tx.size",
+    "signature": "uart.tx.size = 50",
+    "returns": "int",
+    "source": "robomaster_ros/robomaster_ros/modules/uart.py",
+    "line": 27,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "uart",
+    "api": "publisher:uart/rx",
+    "signature": "uart/rx()",
+    "returns": "robomaster_msgs/msg/Serial",
+    "source": "robomaster_ros/robomaster_ros/modules/uart.py",
+    "line": 28,
+    "summary": "uart/rx を配信。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "uart",
+    "api": "subscriber:uart/tx",
+    "signature": "uart/tx(robomaster_msgs/msg/Serial)",
+    "returns": "void",
+    "source": "robomaster_ros/robomaster_ros/modules/uart.py",
+    "line": 31,
+    "summary": "uart/tx を購読。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "vision",
+    "api": "parameter:vision.enabled",
+    "signature": "vision.enabled = false",
+    "returns": "bool",
+    "source": "robomaster_ros/robomaster_ros/client.py",
+    "line": 293,
+    "summary": "モジュール有効化の宣言。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "vision",
+    "api": "parameter:vision.targets",
+    "signature": "vision.targets = [\"marker:red\", \"robot\"]",
+    "returns": "str[]",
+    "source": "robomaster_ros/robomaster_ros/modules/vision.py",
+    "line": 44,
+    "summary": "ノードの宣言時既定値。起動設定で変更可能。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "ROS2",
+    "module": "vision",
+    "api": "publisher:vision",
+    "signature": "vision()",
+    "returns": "robomaster_msgs/msg/Detection",
+    "source": "robomaster_ros/robomaster_ros/modules/vision.py",
+    "line": 48,
+    "summary": "vision を配信。制限付き S1 では対象外。"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster",
+    "api": "enable_logging_to_file",
+    "signature": "()",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/__init__.py",
+    "line": 29,
+    "summary": "関数"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.battery",
+    "api": "BatterySubject",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/battery.py",
+    "line": 6,
+    "summary": "クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.battery",
+    "api": "BatterySubject.__init__",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/battery.py",
+    "line": 7,
+    "summary": "初期化"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.chassis",
+    "api": "ChassisMoveAction",
+    "signature": "(ImmediateAction)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/chassis.py",
+    "line": 7,
+    "summary": "派生クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.client",
+    "api": "MsgHandler",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/client.py",
+    "line": 4,
+    "summary": "クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.client",
+    "api": "MsgHandler.__init__",
+    "signature": "(self, proto_data=None, req_cb=None, ack_cb=None)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/client.py",
+    "line": 5,
+    "summary": "初期化"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.client",
+    "api": "MsgHandler.proto_data",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/client.py",
+    "line": 11,
+    "summary": "読み取りプロパティ"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.client",
+    "api": "MsgHandler.make_dict_key",
+    "signature": "(cmd_set, cmd_id)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/client.py",
+    "line": 15,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.client",
+    "api": "MsgHandler.dict_key",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/client.py",
+    "line": 18,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.config",
+    "api": "Config",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/config.py",
+    "line": 10,
+    "summary": "クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.config",
+    "api": "Config.__init__",
+    "signature": "(self, name: str)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/config.py",
+    "line": 11,
+    "summary": "初期化"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.conn",
+    "api": "scan_robot_ip",
+    "signature": "(user_sn=None, timeout=3.0)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/conn.py",
+    "line": 15,
+    "summary": "関数"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.conn",
+    "api": "scan_robot_ip_list",
+    "signature": "(timeout=3.0)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/conn.py",
+    "line": 20,
+    "summary": "関数"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.conn",
+    "api": "ConnectionHelper",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/conn.py",
+    "line": 24,
+    "summary": "クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.conn",
+    "api": "ConnectionHelper.__init__",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/conn.py",
+    "line": 25,
+    "summary": "初期化"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.conn",
+    "api": "ConnectionHelper.wait_for_connection",
+    "signature": "(self, timeout=30.0)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/conn.py",
+    "line": 35,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.media",
+    "api": "LiveView",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/media.py",
+    "line": 39,
+    "summary": "クラス / Event-backed LiveView subset used by robomaster_ros."
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.media",
+    "api": "LiveView.__init__",
+    "signature": "(self, robot)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/media.py",
+    "line": 42,
+    "summary": "初期化"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.media",
+    "api": "LiveView.start_video_stream",
+    "signature": "(self, display=True, addr=None, ip_proto='udp')",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/media.py",
+    "line": 65,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.media",
+    "api": "LiveView.stop_video_stream",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/media.py",
+    "line": 77,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.media",
+    "api": "LiveView.start_audio_stream",
+    "signature": "(self, addr=None, ip_proto='udp')",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/media.py",
+    "line": 86,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.media",
+    "api": "LiveView.stop_audio_stream",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/media.py",
+    "line": 98,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.media",
+    "api": "LiveView.stop",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/media.py",
+    "line": 155,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.media",
+    "api": "Media",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/media.py",
+    "line": 162,
+    "summary": "クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.media",
+    "api": "Media.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/media.py",
+    "line": 163,
+    "summary": "初期化"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.protocol",
+    "api": "ProtoData",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/protocol.py",
+    "line": 4,
+    "summary": "クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.protocol",
+    "api": "ProtoData.__init__",
+    "signature": "(self, **kwargs)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/protocol.py",
+    "line": 8,
+    "summary": "初期化"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.protocol",
+    "api": "ProtoSdkHeartBeat",
+    "signature": "(ProtoData)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/protocol.py",
+    "line": 13,
+    "summary": "派生クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.protocol",
+    "api": "ProtoSetSystemLed",
+    "signature": "(ProtoData)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/protocol.py",
+    "line": 18,
+    "summary": "派生クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.protocol",
+    "api": "ProtoChassisSetWorkMode",
+    "signature": "(ProtoData)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/protocol.py",
+    "line": 23,
+    "summary": "派生クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.protocol",
+    "api": "ProtoPlaySound",
+    "signature": "(ProtoData)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/protocol.py",
+    "line": 28,
+    "summary": "派生クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.protocol",
+    "api": "ProtoSoundPush",
+    "signature": "(ProtoData)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/protocol.py",
+    "line": 33,
+    "summary": "派生クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.protocol",
+    "api": "host2byte",
+    "signature": "(host, index)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/protocol.py",
+    "line": 38,
+    "summary": "関数"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.robot",
+    "api": "RobotPlaySoundAction",
+    "signature": "(ImmediateAction)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/robot.py",
+    "line": 11,
+    "summary": "派生クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.robot",
+    "api": "Robot",
+    "signature": "(_S1Robot)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/robot.py",
+    "line": 15,
+    "summary": "派生クラス / Official RoboMaster SDK style Robot facade for RoboMaster S1 Wi-Fi."
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.robot",
+    "api": "Robot.initialize",
+    "signature": "(self, conn_type: str='ap', proto_type: str='udp', sn: str | None=None)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/robot.py",
+    "line": 28,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.robot",
+    "api": "Drone",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/robot.py",
+    "line": 41,
+    "summary": "クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.robot",
+    "api": "Drone.__init__",
+    "signature": "(self, *args, **kwargs)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/robot.py",
+    "line": 42,
+    "summary": "初期化（未実装）"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.util",
+    "api": "UnitChecker",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/util.py",
+    "line": 4,
+    "summary": "クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.util",
+    "api": "UnitChecker.__init__",
+    "signature": "(self, start=None, end=None, scale=1)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/util.py",
+    "line": 5,
+    "summary": "初期化"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.util",
+    "api": "UnitChecker.check",
+    "signature": "(self, value)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/util.py",
+    "line": 10,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.util",
+    "api": "UnitChecker.val2proto",
+    "signature": "(self, value)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/util.py",
+    "line": 17,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster.util",
+    "api": "UnitChecker.proto2val",
+    "signature": "(self, value)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster/util.py",
+    "line": 20,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "Action",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 20,
+    "summary": "クラス / Official-SDK-shaped state object for mapped S1 commands."
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "Action.__init__",
+    "signature": "(self, completed: bool=True, accepted: bool=True)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 23,
+    "summary": "初期化"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "Action.target",
+    "signature": "(self)",
+    "returns": "int",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 43,
+    "summary": "読み取りプロパティ"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "Action.state",
+    "signature": "(self)",
+    "returns": "str",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 47,
+    "summary": "読み取りプロパティ"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "Action.is_running",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 51,
+    "summary": "読み取りプロパティ"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "Action.is_completed",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 55,
+    "summary": "読み取りプロパティ"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "Action.has_succeeded",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 65,
+    "summary": "読み取りプロパティ"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "Action.has_failed",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 69,
+    "summary": "読み取りプロパティ"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "Action.failure_reason",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 73,
+    "summary": "読み取りプロパティ"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "Action.wait_for_completed",
+    "signature": "(self, timeout: float | None=None)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 76,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "Action.make_action_key",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 81,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "Action.found_proto",
+    "signature": "(self, proto)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 84,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "Action.found_action",
+    "signature": "(self, proto)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 87,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "Action.update_from_push",
+    "signature": "(self, proto)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 90,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "ImmediateAction",
+    "signature": "(Action)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 107,
+    "summary": "派生クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "ImmediateAction.__init__",
+    "signature": "(self, accepted: bool=True)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 108,
+    "summary": "初期化"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "TextAction",
+    "signature": "(ImmediateAction)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 112,
+    "summary": "派生クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "ActionDispatcher",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 116,
+    "summary": "クラス / Compatibility dispatcher for commands completed by their public API."
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "ActionDispatcher.__init__",
+    "signature": "(self, client=None)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 119,
+    "summary": "初期化"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "ActionDispatcher.has_in_progress_actions",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 125,
+    "summary": "読み取りプロパティ"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "ActionDispatcher.initialize",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 129,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.action",
+    "api": "ActionDispatcher.send_action",
+    "signature": "(self, action, action_type=ACTION_NOW)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/action.py",
+    "line": 132,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.audio",
+    "api": "build_audio_start_payload",
+    "signature": "(packet_count: int, total_bytes: int)",
+    "returns": "bytes",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/audio.py",
+    "line": 39,
+    "summary": "関数"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.audio",
+    "api": "build_audio_stop_payload",
+    "signature": "(pcm: bytes)",
+    "returns": "bytes",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/audio.py",
+    "line": 53,
+    "summary": "関数"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.audio",
+    "api": "encode_pcm_opus_stream",
+    "signature": "(pcm: bytes)",
+    "returns": "bytes",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/audio.py",
+    "line": 57,
+    "summary": "関数 / Encode 12 kHz mono s16 PCM to the S1 length-prefixed Opus stream."
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.audio",
+    "api": "OpusDecoder",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/audio.py",
+    "line": 97,
+    "summary": "クラス / Decode S1 Opus packets to 48 kHz mono signed-16 PCM."
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.audio",
+    "api": "OpusDecoder.__init__",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/audio.py",
+    "line": 100,
+    "summary": "初期化"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.audio",
+    "api": "OpusDecoder.available",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/audio.py",
+    "line": 122,
+    "summary": "読み取りプロパティ"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.audio",
+    "api": "OpusDecoder.decode",
+    "signature": "(self, payload: bytes)",
+    "returns": "bytes | None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/audio.py",
+    "line": 137,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.audio",
+    "api": "AudioFileAction",
+    "signature": "(Action)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/audio.py",
+    "line": 161,
+    "summary": "派生クラス / Host-tracked Action for real-time file streaming to the S1 speaker."
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.audio",
+    "api": "AudioFileAction.__init__",
+    "signature": "(self, audio: 'Audio', filename: str)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/audio.py",
+    "line": 164,
+    "summary": "初期化"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.audio",
+    "api": "Audio",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/audio.py",
+    "line": 196,
+    "summary": "クラス / S1 bidirectional audio transport captured from the Unified app."
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.audio",
+    "api": "Audio.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/audio.py",
+    "line": 199,
+    "summary": "初期化"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.audio",
+    "api": "Audio.request_rx",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/audio.py",
+    "line": 212,
+    "summary": "メソッド / Ask the robot to start sending Opus microphone frames."
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.audio",
+    "api": "Audio.start_tx",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/audio.py",
+    "line": 224,
+    "summary": "メソッド / Begin buffering a PC-to-robot PCM clip."
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.audio",
+    "api": "Audio.stop_tx",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/audio.py",
+    "line": 230,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.audio",
+    "api": "Audio.send_pcm_block",
+    "signature": "(self, pcm: bytes)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/audio.py",
+    "line": 234,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.audio",
+    "api": "Audio.start_microphone",
+    "signature": "(self, device=None, callback=None)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/audio.py",
+    "line": 347,
+    "summary": "メソッド / Stream the Host microphone to S1 without blocking the audio callback."
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.audio",
+    "api": "Audio.stop_microphone",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/audio.py",
+    "line": 419,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.audio",
+    "api": "Audio.play_file",
+    "signature": "(self, filename: str, stop_event: threading.Event | None=None)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/audio.py",
+    "line": 483,
+    "summary": "メソッド / Decode and stream an audio file to S1 at real-time PCM cadence."
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.audio",
+    "api": "Audio.play_file_action",
+    "signature": "(self, filename: str)",
+    "returns": "AudioFileAction",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/audio.py",
+    "line": 504,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.audio",
+    "api": "Audio.close",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/audio.py",
+    "line": 512,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.battery",
+    "api": "Battery",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/battery.py",
+    "line": 4,
+    "summary": "クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.battery",
+    "api": "Battery.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/battery.py",
+    "line": 5,
+    "summary": "初期化"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.battery",
+    "api": "Battery.get_battery",
+    "signature": "(self)",
+    "returns": "int | None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/battery.py",
+    "line": 9,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.battery",
+    "api": "Battery.sub_battery_info",
+    "signature": "(self, freq: int=5, callback=None, *args, **kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/battery.py",
+    "line": 13,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.battery",
+    "api": "Battery.unsub_battery_info",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/battery.py",
+    "line": 29,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.camera",
+    "api": "Camera",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/camera.py",
+    "line": 18,
+    "summary": "クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.camera",
+    "api": "Camera.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/camera.py",
+    "line": 22,
+    "summary": "初期化"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.camera",
+    "api": "Camera.video_stream_addr",
+    "signature": "(self)",
+    "returns": "tuple[str, int]",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/camera.py",
+    "line": 38,
+    "summary": "読み取りプロパティ"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.camera",
+    "api": "Camera.audio_stream_addr",
+    "signature": "(self)",
+    "returns": "tuple[str, int]",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/camera.py",
+    "line": 42,
+    "summary": "読み取りプロパティ"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.camera",
+    "api": "Camera.set_resolution",
+    "signature": "(self, resolution: str)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/camera.py",
+    "line": 71,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.camera",
+    "api": "Camera.start_video_stream",
+    "signature": "(self, display: bool=True, resolution: str='720p')",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/camera.py",
+    "line": 80,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.camera",
+    "api": "Camera.stop_video_stream",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/camera.py",
+    "line": 96,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.camera",
+    "api": "Camera.read_video_frame",
+    "signature": "(self, timeout: float=3, strategy: str='pipeline')",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/camera.py",
+    "line": 104,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.camera",
+    "api": "Camera.read_cv2_image",
+    "signature": "(self, timeout: float=3, strategy: str='pipeline')",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/camera.py",
+    "line": 107,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.camera",
+    "api": "Camera.read_h264_chunk",
+    "signature": "(self, timeout: float=3, strategy: str='pipeline')",
+    "returns": "bytes | None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/camera.py",
+    "line": 113,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.camera",
+    "api": "Camera.start_audio_stream",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/camera.py",
+    "line": 116,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.camera",
+    "api": "Camera.stop_audio_stream",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/camera.py",
+    "line": 129,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.camera",
+    "api": "Camera.read_audio_opus",
+    "signature": "(self, timeout: float=1)",
+    "returns": "bytes | None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/camera.py",
+    "line": 135,
+    "summary": "メソッド / Return one compressed Opus packet from the S1 microphone."
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.camera",
+    "api": "Camera.decode_audio_opus",
+    "signature": "(self, packet: bytes)",
+    "returns": "bytes | None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/camera.py",
+    "line": 139,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.camera",
+    "api": "Camera.read_audio_frame",
+    "signature": "(self, timeout: float=1)",
+    "returns": "bytes | None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/camera.py",
+    "line": 142,
+    "summary": "メソッド / Return decoded 48 kHz mono signed-16 PCM."
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.camera",
+    "api": "Camera.record_audio",
+    "signature": "(self, save_file: str='output.wav', seconds: int=5, sample_rate: int=48000)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/camera.py",
+    "line": 156,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.camera",
+    "api": "Camera.take_photo",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/camera.py",
+    "line": 184,
+    "summary": "メソッド（未実装）"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.camera",
+    "api": "Camera.set_antiflicker",
+    "signature": "(self, hz: int)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/camera.py",
+    "line": 210,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.camera",
+    "api": "Camera.set_3d_quality",
+    "signature": "(self, quality: str)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/camera.py",
+    "line": 218,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.chassis",
+    "api": "Chassis",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/chassis.py",
+    "line": 10,
+    "summary": "クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.chassis",
+    "api": "Chassis.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/chassis.py",
+    "line": 11,
+    "summary": "初期化"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.chassis",
+    "api": "Chassis.drive_speed",
+    "signature": "(self, x: float=0.0, y: float=0.0, z: float=0.0, timeout: float | None=None)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/chassis.py",
+    "line": 16,
+    "summary": "メソッド / Official-style chassis speed control."
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.chassis",
+    "api": "Chassis.drive_wheels",
+    "signature": "(self, w1: int=0, w2: int=0, w3: int=0, w4: int=0, timeout: float | None=None)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/chassis.py",
+    "line": 33,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.chassis",
+    "api": "Chassis.move",
+    "signature": "(self, x: float=0.0, y: float=0.0, z: float=0.0, xy_speed: float=0.5, z_speed: float=30)",
+    "returns": "ImmediateAction",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/chassis.py",
+    "line": 48,
+    "summary": "メソッド（未実装）"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.chassis",
+    "api": "Chassis.stop",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/chassis.py",
+    "line": 60,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.chassis",
+    "api": "Chassis.forward",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/chassis.py",
+    "line": 63,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.chassis",
+    "api": "Chassis.backward",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/chassis.py",
+    "line": 66,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.chassis",
+    "api": "Chassis.left",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/chassis.py",
+    "line": 69,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.chassis",
+    "api": "Chassis.right",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/chassis.py",
+    "line": 72,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.chassis",
+    "api": "Chassis.sub_position",
+    "signature": "(self, cs: int=0, freq: int=5, callback=None, *args, **kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/chassis.py",
+    "line": 75,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.chassis",
+    "api": "Chassis.sub_velocity",
+    "signature": "(self, freq: int=5, callback=None, *args, **kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/chassis.py",
+    "line": 90,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.chassis",
+    "api": "Chassis.sub_attitude",
+    "signature": "(self, freq: int=5, callback=None, *args, **kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/chassis.py",
+    "line": 106,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.chassis",
+    "api": "Chassis.sub_status",
+    "signature": "(self, freq: int=5, callback=None, *args, **kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/chassis.py",
+    "line": 115,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.chassis",
+    "api": "Chassis.unsub_position",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/chassis.py",
+    "line": 125,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.chassis",
+    "api": "Chassis.unsub_velocity",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/chassis.py",
+    "line": 128,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.chassis",
+    "api": "Chassis.unsub_attitude",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/chassis.py",
+    "line": 131,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.chassis",
+    "api": "Chassis.unsub_status",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/chassis.py",
+    "line": 134,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.chassis",
+    "api": "Chassis.start_calibration",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/chassis.py",
+    "line": 137,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.chassis",
+    "api": "Chassis.enter_calibration_measurement",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/chassis.py",
+    "line": 141,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.chassis",
+    "api": "Chassis.stop_wheels",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/chassis.py",
+    "line": 145,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.discovery",
+    "api": "DiscoveredRobot",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/discovery.py",
+    "line": 11,
+    "summary": "クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.discovery",
+    "api": "discover_robots",
+    "signature": "(timeout: float=4.0, bind_ip: str='0.0.0.0')",
+    "returns": "list[DiscoveredRobot]",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/discovery.py",
+    "line": 19,
+    "summary": "関数 / Listen for RoboMaster S1 pairing/status broadcasts and return discovered robots."
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.led",
+    "api": "LED",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/led.py",
+    "line": 4,
+    "summary": "クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.led",
+    "api": "LED.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/led.py",
+    "line": 5,
+    "summary": "初期化"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.led",
+    "api": "LED.set_color",
+    "signature": "(self, r: int, g: int, b: int)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/led.py",
+    "line": 8,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.led",
+    "api": "LED.set_led",
+    "signature": "(self, comp: str='all', r: int=255, g: int=255, b: int=255, effect: str='on', freq: int=1)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/led.py",
+    "line": 17,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.protocol",
+    "api": "clamp_int",
+    "signature": "(value: int, low: int, high: int)",
+    "returns": "int",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/protocol.py",
+    "line": 31,
+    "summary": "関数"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.protocol",
+    "api": "looks_like_video_fragment",
+    "signature": "(payload: bytes)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/protocol.py",
+    "line": 77,
+    "summary": "関数"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.protocol",
+    "api": "OdometryTelemetry",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/protocol.py",
+    "line": 96,
+    "summary": "クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.protocol",
+    "api": "RobotStats",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/protocol.py",
+    "line": 107,
+    "summary": "クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.protocol",
+    "api": "int16_le",
+    "signature": "(data: bytes, offset: int)",
+    "returns": "int",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/protocol.py",
+    "line": 134,
+    "summary": "関数"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.protocol",
+    "api": "float32_le",
+    "signature": "(data: bytes, offset: int)",
+    "returns": "float",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/protocol.py",
+    "line": 138,
+    "summary": "関数"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.protocol",
+    "api": "decode_4808",
+    "signature": "(payload: bytes)",
+    "returns": "GimbalTelemetry | OdometryTelemetry | None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/protocol.py",
+    "line": 142,
+    "summary": "関数"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.protocol",
+    "api": "decode_3f03",
+    "signature": "(payload: bytes)",
+    "returns": "RobotStats | None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/protocol.py",
+    "line": 166,
+    "summary": "関数"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "RobotInfo",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 39,
+    "summary": "クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "Robot",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 47,
+    "summary": "クラス / RoboMaster S1 Windows-App-compatible SDK facade."
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "Robot.__init__",
+    "signature": "(self, robot_ip: str='', local_ip: str='0.0.0.0', appid_bind_ip: str='0.0.0.0', appid: str=..., local_port: int=protocol.DEFAULT_LOCAL_CONTROL_PORT, control_hz: float=protocol.DEFAULT_CONTROL_HZ, debug: bool=False)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 50,
+    "summary": "初期化"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "Robot.connected",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 116,
+    "summary": "読み取りプロパティ"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "Robot.solo_enabled",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 120,
+    "summary": "読み取りプロパティ"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "Robot.log",
+    "signature": "(self, message: str)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 123,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "Robot.on",
+    "signature": "(self, event: str, callback: Callable[[object], None])",
+    "returns": "Callable[[object], None]",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 127,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "Robot.off",
+    "signature": "(self, event: str, callback: Callable[[object], None] | None=None)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 133,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "Robot.initialize",
+    "signature": "(self, conn_type: str='sta', proto_type: str='udp', sn: str | None=None, enter_solo: bool=False, timeout: float=20.0, **_kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 153,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "Robot.close",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 186,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "Robot.set_robot_mode",
+    "signature": "(self, mode: str='free')",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 202,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "Robot.get_robot_mode",
+    "signature": "(self)",
+    "returns": "str",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 212,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "Robot.reset",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 215,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "Robot.reset_robot_mode",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 220,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "Robot.get_battery",
+    "signature": "(self)",
+    "returns": "int | None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 223,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "Robot.get_version",
+    "signature": "(self)",
+    "returns": "str",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 226,
+    "summary": "メソッド（未実装）"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "Robot.get_sn",
+    "signature": "(self)",
+    "returns": "str",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 229,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "Robot.play_sound",
+    "signature": "(self, sound_id: int, times: int=1)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 232,
+    "summary": "メソッド（未実装）"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "Robot.play_audio",
+    "signature": "(self, filename: str)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 235,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "Robot.enter_solo",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 482,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "Robot.exit_solo",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 525,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.robot",
+    "api": "Robot.send_audio_block",
+    "signature": "(self, audio: bytes, block_index: int)",
+    "returns": "int",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/robot.py",
+    "line": 610,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.settings",
+    "api": "Settings",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/settings.py",
+    "line": 48,
+    "summary": "クラス"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.settings",
+    "api": "Settings.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/settings.py",
+    "line": 49,
+    "summary": "初期化"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.settings",
+    "api": "Settings.set_voice_language",
+    "signature": "(self, language: str)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/settings.py",
+    "line": 52,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.settings",
+    "api": "Settings.set_voice_language_id",
+    "signature": "(self, language_id: int)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/settings.py",
+    "line": 58,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.settings",
+    "api": "Settings.set_volume",
+    "signature": "(self, volume: int)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/settings.py",
+    "line": 62,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.settings",
+    "api": "Settings.set_speed_preset",
+    "signature": "(self, preset: str)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/settings.py",
+    "line": 66,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.settings",
+    "api": "Settings.set_custom_speed",
+    "signature": "(self, **values: float)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/settings.py",
+    "line": 72,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.settings",
+    "api": "Settings.set_max_speed",
+    "signature": "(self, forward: float=1.5, backward: float=1.5, lateral: float=1.5, **extra_values: float)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/settings.py",
+    "line": 91,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.settings",
+    "api": "Settings.set_acceleration",
+    "signature": "(self, starting: float=50.0, braking: float=50.0, lateral_starting: float=50.0, lateral_braking: float=50.0, **extra_values: float)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/settings.py",
+    "line": 106,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.settings",
+    "api": "Settings.set_auto_sleep",
+    "signature": "(self, enabled: bool=True, seconds: int=60)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/settings.py",
+    "line": 123,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "SOLO",
+    "module": "robomaster_s1_sdk.settings",
+    "api": "Settings.query_auto_sleep",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/SDK/robomaster_s1_sdk/settings.py",
+    "line": 128,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster",
+    "api": "enable_logging_to_file",
+    "signature": "()",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/__init__.py",
+    "line": 43,
+    "summary": "関数"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.battery",
+    "api": "BatterySubject",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/battery.py",
+    "line": 7,
+    "summary": "クラス"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.battery",
+    "api": "BatterySubject.__init__",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/battery.py",
+    "line": 10,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.camera",
+    "api": "Camera",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/camera.py",
+    "line": 11,
+    "summary": "クラス（継承元 _LabCamera）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.camera",
+    "api": "Camera.start_video_stream",
+    "signature": "(self, display=True)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/camera.py",
+    "line": 12,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.camera",
+    "api": "EPCamera",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/camera.py",
+    "line": 16,
+    "summary": "クラス（継承元 _LabCamera）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.camera",
+    "api": "EPCamera.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/camera.py",
+    "line": 17,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.camera",
+    "api": "EPCamera.start_video_stream",
+    "signature": "(self, display=True, resolution='720p')",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/camera.py",
+    "line": 21,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.camera",
+    "api": "EPCamera.stop_video_stream",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/camera.py",
+    "line": 29,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.camera",
+    "api": "EPCamera.start_audio_stream",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/camera.py",
+    "line": 35,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.camera",
+    "api": "EPCamera.stop_audio_stream",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/camera.py",
+    "line": 41,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.config",
+    "api": "Config",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/config.py",
+    "line": 21,
+    "summary": "クラス"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.config",
+    "api": "Config.__init__",
+    "signature": "(self, name)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/config.py",
+    "line": 22,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.config",
+    "api": "Config.default_cmd_addr_port",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/config.py",
+    "line": 36,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.dds",
+    "api": "Subject",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/dds.py",
+    "line": 25,
+    "summary": "クラス"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.dds",
+    "api": "Subject.__init__",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/dds.py",
+    "line": 26,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.dds",
+    "api": "Subject.set_callback",
+    "signature": "(self, callback, args, kw)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/dds.py",
+    "line": 31,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.dds",
+    "api": "Subject.data_info",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/dds.py",
+    "line": 36,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.dds",
+    "api": "Subject.exec",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/dds.py",
+    "line": 39,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.dds",
+    "api": "Subscriber",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/dds.py",
+    "line": 44,
+    "summary": "クラス"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.dds",
+    "api": "Subscriber.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/dds.py",
+    "line": 45,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.dds",
+    "api": "Subscriber.get_next_subject_id",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/dds.py",
+    "line": 49,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.dds",
+    "api": "Subscriber.start",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/dds.py",
+    "line": 53,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.dds",
+    "api": "Subscriber.stop",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/dds.py",
+    "line": 56,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.dds",
+    "api": "Subscriber.add_cmd_filter",
+    "signature": "(self, cmd_set, cmd_id)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/dds.py",
+    "line": 59,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.dds",
+    "api": "Subscriber.del_cmd_filter",
+    "signature": "(self, cmd_set, cmd_id)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/dds.py",
+    "line": 62,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.dds",
+    "api": "Subscriber.add_subject_event_info",
+    "signature": "(self, subject, callback=None, *args)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/dds.py",
+    "line": 65,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.dds",
+    "api": "Subscriber.del_subject_event_info",
+    "signature": "(self, subject)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/dds.py",
+    "line": 68,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.dds",
+    "api": "Subscriber.add_subject_info",
+    "signature": "(self, subject, callback=None, *args)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/dds.py",
+    "line": 71,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.dds",
+    "api": "Subscriber.del_subject_info",
+    "signature": "(self, subject_name)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/dds.py",
+    "line": 74,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.event",
+    "api": "Handler",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/event.py",
+    "line": 6,
+    "summary": "クラス（継承元 namedtuple('Handler', ('obj', 'name', 'f'))）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.event",
+    "api": "Dispatcher",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/event.py",
+    "line": 10,
+    "summary": "クラス"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.event",
+    "api": "Dispatcher.__init__",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/event.py",
+    "line": 11,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.event",
+    "api": "Dispatcher.add_handler",
+    "signature": "(self, obj, name, f)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/event.py",
+    "line": 14,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.event",
+    "api": "Dispatcher.remove_handler",
+    "signature": "(self, name)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/event.py",
+    "line": 19,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.event",
+    "api": "Dispatcher.dispatch",
+    "signature": "(self, msg, **kw)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/event.py",
+    "line": 22,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.exceptions",
+    "api": "OutOfRangeError",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/exceptions.py",
+    "line": 9,
+    "summary": "クラス（継承元 SDKException）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.gripper",
+    "api": "GripperSubject",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/gripper.py",
+    "line": 6,
+    "summary": "クラス"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.gripper",
+    "api": "GripperSubject.__init__",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/gripper.py",
+    "line": 7,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.media",
+    "api": "LiveView",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/media.py",
+    "line": 40,
+    "summary": "クラス"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.media",
+    "api": "LiveView.__init__",
+    "signature": "(self, robot)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/media.py",
+    "line": 43,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.media",
+    "api": "LiveView.start_video_stream",
+    "signature": "(self, display=True, addr=None, ip_proto='udp')",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/media.py",
+    "line": 66,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.media",
+    "api": "LiveView.stop_video_stream",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/media.py",
+    "line": 77,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.media",
+    "api": "LiveView.start_audio_stream",
+    "signature": "(self, addr=None, ip_proto='udp')",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/media.py",
+    "line": 86,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.media",
+    "api": "LiveView.stop_audio_stream",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/media.py",
+    "line": 97,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.media",
+    "api": "LiveView.read_video_frame",
+    "signature": "(self, timeout=3, strategy='pipeline')",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/media.py",
+    "line": 106,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.media",
+    "api": "LiveView.stop",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/media.py",
+    "line": 163,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.module",
+    "api": "Module",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/module.py",
+    "line": 6,
+    "summary": "クラス"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.module",
+    "api": "Module.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/module.py",
+    "line": 7,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.module",
+    "api": "Module.client",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/module.py",
+    "line": 11,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.module",
+    "api": "Module.reset",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/module.py",
+    "line": 14,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.module",
+    "api": "Module.start",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/module.py",
+    "line": 17,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.module",
+    "api": "Module.stop",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/module.py",
+    "line": 20,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.module",
+    "api": "Module.get_version",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/module.py",
+    "line": 23,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.robot",
+    "api": "RobotPlaySoundAction",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/robot.py",
+    "line": 58,
+    "summary": "クラス（継承元 ImmediateAction）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.robot",
+    "api": "RobotPlaySoundAction.__init__",
+    "signature": "(self, sound_id, times, **kw)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/robot.py",
+    "line": 59,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.robot",
+    "api": "Robot",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/robot.py",
+    "line": 65,
+    "summary": "クラス（継承元 _LabRobot）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.robot",
+    "api": "Robot.__init__",
+    "signature": "(self, cli=None, **kwargs)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/robot.py",
+    "line": 66,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.robot",
+    "api": "Robot.initialize",
+    "signature": "(self, conn_type='ap', proto_type='udp', sn=None)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/robot.py",
+    "line": 76,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.robot",
+    "api": "Robot.play_sound",
+    "signature": "(self, sound_id, times=1)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/robot.py",
+    "line": 79,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.robotic_arm",
+    "api": "RoboticArmMoveAction",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/robotic_arm.py",
+    "line": 7,
+    "summary": "クラス（継承元 ImmediateAction）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.robotic_arm",
+    "api": "RoboticArmMoveAction.__init__",
+    "signature": "(self, x=0, y=0, z=0, mode=0, **kw)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/robotic_arm.py",
+    "line": 8,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.sensor",
+    "api": "TofSubject",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/sensor.py",
+    "line": 13,
+    "summary": "クラス"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.sensor",
+    "api": "TofSubject.__init__",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/sensor.py",
+    "line": 14,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.servo",
+    "api": "ServoSetAngleAction",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/servo.py",
+    "line": 7,
+    "summary": "クラス（継承元 ImmediateAction）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.servo",
+    "api": "ServoSetAngleAction.__init__",
+    "signature": "(self, index=0, angle=0, **kw)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/servo.py",
+    "line": 8,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.util",
+    "api": "UnitChecker",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/util.py",
+    "line": 7,
+    "summary": "クラス"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.util",
+    "api": "UnitChecker.__init__",
+    "signature": "(self, name, default=0, start=0, end=0, step=1, decimal=2, scale=1, unit=UNIT_METRIC)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/util.py",
+    "line": 8,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.util",
+    "api": "UnitChecker.check",
+    "signature": "(self, value)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/util.py",
+    "line": 37,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.util",
+    "api": "UnitChecker.proto2val",
+    "signature": "(self, val)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/util.py",
+    "line": 42,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.util",
+    "api": "UnitChecker.val2proto",
+    "signature": "(self, val)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/util.py",
+    "line": 45,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.vision",
+    "api": "VisionPushEvent",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/vision.py",
+    "line": 12,
+    "summary": "クラス"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster.vision",
+    "api": "VisionPushEvent.__init__",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster/vision.py",
+    "line": 13,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "Action",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 20,
+    "summary": "クラス。別名 robomaster.action.Action"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "Action.__init__",
+    "signature": "(self, accepted: bool=True, **kw)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 23,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "Action.is_running",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 35,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "Action.is_completed",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 39,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "Action.has_succeeded",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 49,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "Action.has_failed",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 53,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "Action.failure_reason",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 57,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "Action.state",
+    "signature": "(self)",
+    "returns": "str",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 61,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "Action.encode",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 68,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "Action.make_action_key",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 71,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "Action.wait_for_completed",
+    "signature": "(self, timeout: float | None=None)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 74,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "Action.found_proto",
+    "signature": "(self, proto)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 79,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "Action.found_action",
+    "signature": "(self, proto)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 82,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "Action.update_from_push",
+    "signature": "(self, proto)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 85,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "ImmediateAction",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 100,
+    "summary": "クラス（継承元 Action）。別名 robomaster.action.ImmediateAction, robomaster.robot.ImmediateAction, robomaster.robotic_arm.ImmediateAction, robomaster.servo.ImmediateAction"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "TextAction",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 104,
+    "summary": "クラス（継承元 Action）。別名 robomaster.action.TextAction"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "TextAction.__init__",
+    "signature": "(self, **kw)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 105,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "TextAction.make_action_key",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 109,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "TextAction.text_proto",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 113,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "ActionDispatcher",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 121,
+    "summary": "クラス。別名 robomaster.action.ActionDispatcher, robomaster.robot.ActionDispatcher"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "ActionDispatcher.__init__",
+    "signature": "(self, client=None)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 122,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "ActionDispatcher.initialize",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 127,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "ActionDispatcher.has_in_progress_actions",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 131,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "ActionDispatcher.get_msg_by_action",
+    "signature": "(self, action)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 135,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.action",
+    "api": "ActionDispatcher.send_action",
+    "signature": "(self, action, action_type=ACTION_NOW)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/action.py",
+    "line": 138,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.ai_module",
+    "api": "AiModule",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/ai_module.py",
+    "line": 6,
+    "summary": "クラス。別名 robomaster.ai_module.AiModule"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.ai_module",
+    "api": "AiModule.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/ai_module.py",
+    "line": 7,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.ai_module",
+    "api": "AiModule.init_ai_module",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/ai_module.py",
+    "line": 10,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.ai_module",
+    "api": "AiModule.sub_ai_event",
+    "signature": "(self, callback=None, *args, **kwargs)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/ai_module.py",
+    "line": 13,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.ai_module",
+    "api": "AiModule.unsub_ai_event",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/ai_module.py",
+    "line": 16,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.battery",
+    "api": "Battery",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/battery.py",
+    "line": 6,
+    "summary": "クラス。別名 robomaster.battery.Battery, robomaster_lab_sdk.Battery"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.battery",
+    "api": "Battery.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/battery.py",
+    "line": 7,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.battery",
+    "api": "Battery.sub_battery_info",
+    "signature": "(self, freq: int=5, callback=None, *args, **kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/battery.py",
+    "line": 14,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.battery",
+    "api": "Battery.unsub_battery_info",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/battery.py",
+    "line": 37,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.camera",
+    "api": "Camera",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/camera.py",
+    "line": 9,
+    "summary": "クラス。別名 robomaster_lab_sdk.Camera"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.camera",
+    "api": "Camera.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/camera.py",
+    "line": 10,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.camera",
+    "api": "Camera.start_video_stream",
+    "signature": "(self, display: bool=True, resolution: str='720p')",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/camera.py",
+    "line": 30,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.camera",
+    "api": "Camera.stop_video_stream",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/camera.py",
+    "line": 50,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.camera",
+    "api": "Camera.read_cv2_image",
+    "signature": "(self, timeout: float=3.0, strategy: str='pipeline')",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/camera.py",
+    "line": 58,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.camera",
+    "api": "Camera.start_audio_stream",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/camera.py",
+    "line": 64,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.camera",
+    "api": "Camera.stop_audio_stream",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/camera.py",
+    "line": 67,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.camera",
+    "api": "Camera.read_audio_frame",
+    "signature": "(self, timeout: float=1.0)",
+    "returns": "bytes | None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/camera.py",
+    "line": 70,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.camera",
+    "api": "Camera.record_audio",
+    "signature": "(self, save_file: str='output.wav', seconds: int=5, sample_rate: int=48000)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/camera.py",
+    "line": 73,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.camera",
+    "api": "Camera.take_photo",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/camera.py",
+    "line": 76,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.camera",
+    "api": "Camera.read_video_frame",
+    "signature": "(self, timeout: float=3.0, strategy: str='pipeline')",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/camera.py",
+    "line": 79,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "ChassisMoveAction",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 10,
+    "summary": "クラス（継承元 ImmediateAction）。別名 robomaster.chassis.ChassisMoveAction"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "ChassisMoveAction.__init__",
+    "signature": "(self, x=0, y=0, z=0, spd_xy=0, spd_z=0, **kw)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 11,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 20,
+    "summary": "クラス。別名 robomaster.chassis.Chassis, robomaster_lab_sdk.Chassis"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 21,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.drive_speed",
+    "signature": "(self, x: float=0.0, y: float=0.0, z: float=0.0, timeout: float | None=None)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 53,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.move",
+    "signature": "(self, x: float=0, y: float=0, z: float=0, xy_speed: float=0.5, z_speed: float=30)",
+    "returns": "ImmediateAction",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 63,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.stop",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 83,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.drive_wheels",
+    "signature": "(self, w1: int=0, w2: int=0, w3: int=0, w4: int=0, timeout: float | None=None)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 89,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.stick_overlay",
+    "signature": "(self, fusion_mode: int=0)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 99,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.set_pwm_value",
+    "signature": "(self, pwm1=None, pwm2=None, pwm3=None, pwm4=None, pwm5=None, pwm6=None)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 109,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.set_pwm_freq",
+    "signature": "(self, pwm1=None, pwm2=None, pwm3=None, pwm4=None, pwm5=None, pwm6=None)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 126,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.sub_position",
+    "signature": "(self, cs: int=0, freq: int=5, callback=None, *args, **kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 143,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.sub_velocity",
+    "signature": "(self, freq: int=5, callback=None, *args, **kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 168,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.sub_attitude",
+    "signature": "(self, freq: int=5, callback=None, *args, **kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 181,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.sub_status",
+    "signature": "(self, freq: int=5, callback=None, *args, **kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 194,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.unsub_position",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 223,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.unsub_velocity",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 226,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.unsub_attitude",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 229,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.unsub_status",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 232,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.sub_imu",
+    "signature": "(self, freq: int=5, callback=None, *args, **kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 235,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.unsub_imu",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 238,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.sub_mode",
+    "signature": "(self, freq: int=5, callback=None, *args, **kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 241,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.unsub_mode",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 244,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.sub_esc",
+    "signature": "(self, freq: int=5, callback=None, *args, **kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 247,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.chassis",
+    "api": "Chassis.unsub_esc",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/chassis.py",
+    "line": 250,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.config",
+    "api": "LabSdkConfig",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/config.py",
+    "line": 7,
+    "summary": "クラス。別名 robomaster_lab_sdk.LabSdkConfig"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.exceptions",
+    "api": "RoboMasterError",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/exceptions.py",
+    "line": 4,
+    "summary": "クラス（継承元 Exception）。別名 robomaster.exceptions.RoboMasterError"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.exceptions",
+    "api": "ConnectionError",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/exceptions.py",
+    "line": 8,
+    "summary": "クラス（継承元 RoboMasterError）。別名 robomaster.exceptions.ConnectionError"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.exceptions",
+    "api": "TimeoutError",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/exceptions.py",
+    "line": 12,
+    "summary": "クラス（継承元 RoboMasterError）。別名 robomaster.exceptions.TimeoutError"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.exceptions",
+    "api": "UnsupportedError",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/exceptions.py",
+    "line": 16,
+    "summary": "クラス（継承元 RoboMasterError）。別名 robomaster.exceptions.UnsupportedError"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.gripper",
+    "api": "Gripper",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/gripper.py",
+    "line": 6,
+    "summary": "クラス。別名 robomaster.gripper.Gripper, robomaster_lab_sdk.Gripper"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.gripper",
+    "api": "Gripper.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/gripper.py",
+    "line": 7,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.gripper",
+    "api": "Gripper.reset",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/gripper.py",
+    "line": 10,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.gripper",
+    "api": "Gripper.open",
+    "signature": "(self, power: int=50)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/gripper.py",
+    "line": 13,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.gripper",
+    "api": "Gripper.close",
+    "signature": "(self, power: int=50)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/gripper.py",
+    "line": 16,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.gripper",
+    "api": "Gripper.pause",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/gripper.py",
+    "line": 19,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.gripper",
+    "api": "Gripper.sub_status",
+    "signature": "(self, freq: int=5, callback=None, *args, **kwargs)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/gripper.py",
+    "line": 22,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.gripper",
+    "api": "Gripper.unsub_status",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/gripper.py",
+    "line": 25,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.led",
+    "api": "LED",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/led.py",
+    "line": 4,
+    "summary": "クラス。別名 robomaster.led.Led, robomaster_lab_sdk.LED"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.led",
+    "api": "LED.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/led.py",
+    "line": 5,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.led",
+    "api": "LED.set_led",
+    "signature": "(self, comp: str='all', r: int=0, g: int=0, b: int=0, effect: str='on', freq: int=1)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/led.py",
+    "line": 8,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.media",
+    "api": "Media",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/media.py",
+    "line": 4,
+    "summary": "クラス。別名 robomaster.media.Media, robomaster_lab_sdk.Media"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.media",
+    "api": "Media.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/media.py",
+    "line": 5,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.media",
+    "api": "Media.play_sound",
+    "signature": "(self, sound_id=0)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/media.py",
+    "line": 8,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.media",
+    "api": "Media.capture",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/media.py",
+    "line": 11,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.media",
+    "api": "Media.zoom_value_update",
+    "signature": "(self, value: float=1.0)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/media.py",
+    "line": 14,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.media",
+    "api": "Media.exposure_value_update",
+    "signature": "(self, value: str='medium')",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/media.py",
+    "line": 17,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.media",
+    "api": "Media.record",
+    "signature": "(self, enable: bool=True)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/media.py",
+    "line": 20,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.media",
+    "api": "Media.enable_sound_recognition",
+    "signature": "(self, name: str='applause')",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/media.py",
+    "line": 23,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.media",
+    "api": "Media.disable_sound_recognition",
+    "signature": "(self, name: str='applause')",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/media.py",
+    "line": 26,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robot",
+    "api": "Robot",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robot.py",
+    "line": 17,
+    "summary": "クラス。別名 robomaster_lab_sdk.Robot"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robot",
+    "api": "Robot.__init__",
+    "signature": "(self, robot_ip: str=..., local_ip: str=..., appid: str=..., control_port: int=DEFAULT_CONTROL_PORT, telemetry_port: int=DEFAULT_TELEMETRY_PORT, config: LabSdkConfig | None=None, debug: bool=False)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robot.py",
+    "line": 18,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robot",
+    "api": "Robot.connected",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robot.py",
+    "line": 124,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robot",
+    "api": "Robot.is_initialized",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robot.py",
+    "line": 128,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robot",
+    "api": "Robot.ip",
+    "signature": "(self)",
+    "returns": "str",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robot.py",
+    "line": 132,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robot",
+    "api": "Robot.info",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robot.py",
+    "line": 136,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robot",
+    "api": "Robot.initialize",
+    "signature": "(self, conn_type: str='sta', proto_type: str='udp', sn: str | None=None, **kwargs)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robot.py",
+    "line": 142,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robot",
+    "api": "Robot.get_robot_mode",
+    "signature": "(self)",
+    "returns": "str",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robot.py",
+    "line": 192,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robot",
+    "api": "Robot.get_version",
+    "signature": "(self)",
+    "returns": "str",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robot.py",
+    "line": 195,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robot",
+    "api": "Robot.play_sound",
+    "signature": "(self, sound_id: int, times: int=1)",
+    "returns": "ImmediateAction",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robot.py",
+    "line": 201,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robot",
+    "api": "Robot.play_audio",
+    "signature": "(self, filename: str)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robot.py",
+    "line": 207,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robot",
+    "api": "Robot.close",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robot.py",
+    "line": 210,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robot",
+    "api": "Robot.on",
+    "signature": "(self, event: str, callback: Callable[[object], None])",
+    "returns": "Callable[[object], None]",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robot.py",
+    "line": 219,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robot",
+    "api": "Robot.off",
+    "signature": "(self, event: str, callback: Callable[[object], None] | None=None)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robot.py",
+    "line": 229,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robotic_arm",
+    "api": "RoboticArm",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robotic_arm.py",
+    "line": 7,
+    "summary": "クラス。別名 robomaster.robotic_arm.RoboticArm, robomaster_lab_sdk.RoboticArm"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robotic_arm",
+    "api": "RoboticArm.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robotic_arm.py",
+    "line": 8,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robotic_arm",
+    "api": "RoboticArm.reset",
+    "signature": "(self)",
+    "returns": "ImmediateAction",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robotic_arm.py",
+    "line": 11,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robotic_arm",
+    "api": "RoboticArm.recenter",
+    "signature": "(self)",
+    "returns": "ImmediateAction",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robotic_arm.py",
+    "line": 14,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robotic_arm",
+    "api": "RoboticArm.move",
+    "signature": "(self, x: float=0.0, y: float=0.0)",
+    "returns": "ImmediateAction",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robotic_arm.py",
+    "line": 17,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robotic_arm",
+    "api": "RoboticArm.moveto",
+    "signature": "(self, x: float=0.0, y: float=0.0)",
+    "returns": "ImmediateAction",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robotic_arm.py",
+    "line": 20,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robotic_arm",
+    "api": "RoboticArm.sub_position",
+    "signature": "(self, freq: int=5, callback=None, *args, **kwargs)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robotic_arm.py",
+    "line": 23,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.robotic_arm",
+    "api": "RoboticArm.unsub_position",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/robotic_arm.py",
+    "line": 26,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.sensor",
+    "api": "DistanceSensor",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/sensor.py",
+    "line": 6,
+    "summary": "クラス。別名 robomaster.sensor.DistanceSensor, robomaster_lab_sdk.DistanceSensor"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.sensor",
+    "api": "DistanceSensor.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/sensor.py",
+    "line": 7,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.sensor",
+    "api": "DistanceSensor.sub_distance",
+    "signature": "(self, freq: int=5, callback=None, *args, **kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/sensor.py",
+    "line": 10,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.sensor",
+    "api": "DistanceSensor.unsub_distance",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/sensor.py",
+    "line": 13,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.sensor",
+    "api": "Sensor",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/sensor.py",
+    "line": 17,
+    "summary": "クラス（継承元 DistanceSensor）。別名 robomaster.sensor.Sensor, robomaster_lab_sdk.Sensor"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.sensor_adaptor",
+    "api": "SensorAdaptor",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/sensor_adaptor.py",
+    "line": 6,
+    "summary": "クラス。別名 robomaster.sensor.SensorAdaptor, robomaster.sensor_adaptor.SensorAdaptor, robomaster_lab_sdk.SensorAdaptor"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.sensor_adaptor",
+    "api": "SensorAdaptor.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/sensor_adaptor.py",
+    "line": 7,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.sensor_adaptor",
+    "api": "SensorAdaptor.get_adc",
+    "signature": "(self, id: int=1, port: int=1)",
+    "returns": "int | None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/sensor_adaptor.py",
+    "line": 10,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.sensor_adaptor",
+    "api": "SensorAdaptor.get_io",
+    "signature": "(self, id: int=1, port: int=1)",
+    "returns": "int | None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/sensor_adaptor.py",
+    "line": 13,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.sensor_adaptor",
+    "api": "SensorAdaptor.get_pulse_period",
+    "signature": "(self, id: int=1, port: int=1)",
+    "returns": "int | None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/sensor_adaptor.py",
+    "line": 16,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.sensor_adaptor",
+    "api": "SensorAdaptor.sub_adapter",
+    "signature": "(self, freq: int=5, callback=None, *args, **kwargs)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/sensor_adaptor.py",
+    "line": 19,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.sensor_adaptor",
+    "api": "SensorAdaptor.unsub_adapter",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/sensor_adaptor.py",
+    "line": 22,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.servo",
+    "api": "Servo",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/servo.py",
+    "line": 7,
+    "summary": "クラス。別名 robomaster.servo.Servo, robomaster_lab_sdk.Servo"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.servo",
+    "api": "Servo.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/servo.py",
+    "line": 8,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.servo",
+    "api": "Servo.moveto",
+    "signature": "(self, index: int=0, angle: float=0)",
+    "returns": "ImmediateAction",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/servo.py",
+    "line": 11,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.servo",
+    "api": "Servo.drive_speed",
+    "signature": "(self, index: int=0, speed: float=0)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/servo.py",
+    "line": 14,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.servo",
+    "api": "Servo.pause",
+    "signature": "(self, index: int=0)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/servo.py",
+    "line": 17,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.servo",
+    "api": "Servo.get_angle",
+    "signature": "(self, index: int=1)",
+    "returns": "float | None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/servo.py",
+    "line": 20,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.servo",
+    "api": "Servo.sub_servo_info",
+    "signature": "(self, freq: int=5, callback=None, *args, **kwargs)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/servo.py",
+    "line": 23,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.servo",
+    "api": "Servo.unsub_servo_info",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/servo.py",
+    "line": 26,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.subscription",
+    "api": "rate_limited_callback",
+    "signature": "(freq: int, callback)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/subscription.py",
+    "line": 10,
+    "summary": "関数"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.uart",
+    "api": "Uart",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/uart.py",
+    "line": 6,
+    "summary": "クラス。別名 robomaster.uart.Uart, robomaster_lab_sdk.Uart"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.uart",
+    "api": "Uart.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/uart.py",
+    "line": 7,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.uart",
+    "api": "Uart.start",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/uart.py",
+    "line": 10,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.uart",
+    "api": "Uart.stop",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/uart.py",
+    "line": 13,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.uart",
+    "api": "Uart.serial_read_data",
+    "signature": "(self, msg_len: int)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/uart.py",
+    "line": 16,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.uart",
+    "api": "Uart.serial_param_set",
+    "signature": "(self, baud_rate: int=0, data_bit: int=1, odd_even: int=0, stop_bit: int=0, rx_en: int=1, tx_en: int=1, rx_size: int=50, tx_size: int=50)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/uart.py",
+    "line": 19,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.uart",
+    "api": "Uart.serial_process_decode",
+    "signature": "(self, msg)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/uart.py",
+    "line": 35,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.uart",
+    "api": "Uart.serial_process_exec",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/uart.py",
+    "line": 38,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.uart",
+    "api": "Uart.sub_serial_msg",
+    "signature": "(self, callback=None, *args)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/uart.py",
+    "line": 41,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.uart",
+    "api": "Uart.unsub_serial_msg",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/uart.py",
+    "line": 44,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.vision",
+    "api": "Vision",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/vision.py",
+    "line": 6,
+    "summary": "クラス。別名 robomaster.vision.Vision, robomaster_lab_sdk.Vision"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.vision",
+    "api": "Vision.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/vision.py",
+    "line": 7,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.vision",
+    "api": "Vision.reset",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/vision.py",
+    "line": 10,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.vision",
+    "api": "Vision.sub_detect_info",
+    "signature": "(self, name, color=None, callback=None, *args, **kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/vision.py",
+    "line": 13,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.vision",
+    "api": "Vision.unsub_detect_info",
+    "signature": "(self, name)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/vision.py",
+    "line": 16,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.action",
+    "api": "Action",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/action.py",
+    "line": 20,
+    "summary": "クラス。別名 robomaster_lab_sdk.base.Action"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.action",
+    "api": "Action.__init__",
+    "signature": "(self, completed: bool=True, accepted: bool=True)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/action.py",
+    "line": 23,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.action",
+    "api": "Action.state",
+    "signature": "(self)",
+    "returns": "str",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/action.py",
+    "line": 47,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.action",
+    "api": "Action.is_running",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/action.py",
+    "line": 51,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.action",
+    "api": "Action.is_completed",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/action.py",
+    "line": 55,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.action",
+    "api": "Action.has_succeeded",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/action.py",
+    "line": 65,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.action",
+    "api": "Action.has_failed",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/action.py",
+    "line": 69,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.action",
+    "api": "Action.failure_reason",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/action.py",
+    "line": 73,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.action",
+    "api": "Action.wait_for_completed",
+    "signature": "(self, timeout: float | None=None)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/action.py",
+    "line": 76,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.action",
+    "api": "Action.make_action_key",
+    "signature": "(self)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/action.py",
+    "line": 81,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.action",
+    "api": "Action.found_proto",
+    "signature": "(self, proto)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/action.py",
+    "line": 84,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.action",
+    "api": "Action.found_action",
+    "signature": "(self, proto)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/action.py",
+    "line": 87,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.action",
+    "api": "Action.update_from_push",
+    "signature": "(self, proto)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/action.py",
+    "line": 90,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.action",
+    "api": "ImmediateAction",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/action.py",
+    "line": 107,
+    "summary": "クラス（継承元 Action）。別名 robomaster_lab_sdk.base.ImmediateAction"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.action",
+    "api": "ImmediateAction.__init__",
+    "signature": "(self, accepted: bool=True)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/action.py",
+    "line": 108,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.action",
+    "api": "TextAction",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/action.py",
+    "line": 112,
+    "summary": "クラス（継承元 ImmediateAction）。別名 robomaster_lab_sdk.base.TextAction"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.action",
+    "api": "ActionDispatcher",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/action.py",
+    "line": 116,
+    "summary": "クラス"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.action",
+    "api": "ActionDispatcher.__init__",
+    "signature": "(self, client=None)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/action.py",
+    "line": 119,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.action",
+    "api": "ActionDispatcher.has_in_progress_actions",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/action.py",
+    "line": 125,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.action",
+    "api": "ActionDispatcher.initialize",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/action.py",
+    "line": 129,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.action",
+    "api": "ActionDispatcher.send_action",
+    "signature": "(self, action, action_type=ACTION_NOW)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/action.py",
+    "line": 132,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.audio",
+    "api": "OpusDecoder",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/audio.py",
+    "line": 31,
+    "summary": "クラス。別名 robomaster.media.OpusDecoder"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.audio",
+    "api": "OpusDecoder.__init__",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/audio.py",
+    "line": 34,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.audio",
+    "api": "OpusDecoder.available",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/audio.py",
+    "line": 56,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.audio",
+    "api": "OpusDecoder.decode",
+    "signature": "(self, payload: bytes)",
+    "returns": "bytes | None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/audio.py",
+    "line": 71,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.audio",
+    "api": "AudioFileAction",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/audio.py",
+    "line": 95,
+    "summary": "クラス（継承元 Action）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.audio",
+    "api": "AudioFileAction.__init__",
+    "signature": "(self, audio: 'Audio', filename: str)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/audio.py",
+    "line": 98,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.audio",
+    "api": "Audio",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/audio.py",
+    "line": 130,
+    "summary": "クラス"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.audio",
+    "api": "Audio.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/audio.py",
+    "line": 133,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.audio",
+    "api": "Audio.request_rx",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/audio.py",
+    "line": 145,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.audio",
+    "api": "Audio.start_tx",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/audio.py",
+    "line": 157,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.audio",
+    "api": "Audio.stop_tx",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/audio.py",
+    "line": 170,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.audio",
+    "api": "Audio.send_pcm_block",
+    "signature": "(self, pcm: bytes)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/audio.py",
+    "line": 181,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.audio",
+    "api": "Audio.start_microphone",
+    "signature": "(self, device=None, callback=None)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/audio.py",
+    "line": 233,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.audio",
+    "api": "Audio.stop_microphone",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/audio.py",
+    "line": 306,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.audio",
+    "api": "Audio.play_file",
+    "signature": "(self, filename: str, stop_event: threading.Event | None=None)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/audio.py",
+    "line": 373,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.audio",
+    "api": "Audio.play_file_action",
+    "signature": "(self, filename: str)",
+    "returns": "AudioFileAction",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/audio.py",
+    "line": 402,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.audio",
+    "api": "Audio.close",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/audio.py",
+    "line": 410,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.battery",
+    "api": "Battery",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/battery.py",
+    "line": 4,
+    "summary": "クラス。別名 robomaster_lab_sdk.base.Battery"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.battery",
+    "api": "Battery.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/battery.py",
+    "line": 5,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.battery",
+    "api": "Battery.get_battery",
+    "signature": "(self)",
+    "returns": "int | None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/battery.py",
+    "line": 9,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.battery",
+    "api": "Battery.sub_battery_info",
+    "signature": "(self, freq: int=5, callback=None, *args, **kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/battery.py",
+    "line": 13,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.battery",
+    "api": "Battery.unsub_battery_info",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/battery.py",
+    "line": 29,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.camera",
+    "api": "Camera",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/camera.py",
+    "line": 15,
+    "summary": "クラス"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.camera",
+    "api": "Camera.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/camera.py",
+    "line": 19,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.camera",
+    "api": "Camera.video_stream_addr",
+    "signature": "(self)",
+    "returns": "tuple[str, int]",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/camera.py",
+    "line": 31,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.camera",
+    "api": "Camera.audio_stream_addr",
+    "signature": "(self)",
+    "returns": "tuple[str, int]",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/camera.py",
+    "line": 35,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.camera",
+    "api": "Camera.set_resolution",
+    "signature": "(self, resolution: str)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/camera.py",
+    "line": 55,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.camera",
+    "api": "Camera.start_video_stream",
+    "signature": "(self, display: bool=True, resolution: str='720p')",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/camera.py",
+    "line": 64,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.camera",
+    "api": "Camera.stop_video_stream",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/camera.py",
+    "line": 74,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.camera",
+    "api": "Camera.read_video_frame",
+    "signature": "(self, timeout: float=3, strategy: str='pipeline')",
+    "returns": "bytes | None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/camera.py",
+    "line": 107,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.camera",
+    "api": "Camera.read_cv2_image",
+    "signature": "(self, timeout: float=3, strategy: str='pipeline')",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/camera.py",
+    "line": 110,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.camera",
+    "api": "Camera.start_audio_stream",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/camera.py",
+    "line": 113,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.camera",
+    "api": "Camera.stop_audio_stream",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/camera.py",
+    "line": 126,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.camera",
+    "api": "Camera.read_audio_opus",
+    "signature": "(self, timeout: float=1)",
+    "returns": "bytes | None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/camera.py",
+    "line": 132,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.camera",
+    "api": "Camera.decode_audio_opus",
+    "signature": "(self, packet: bytes)",
+    "returns": "bytes | None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/camera.py",
+    "line": 136,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.camera",
+    "api": "Camera.read_audio_frame",
+    "signature": "(self, timeout: float=1)",
+    "returns": "bytes | None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/camera.py",
+    "line": 139,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.camera",
+    "api": "Camera.record_audio",
+    "signature": "(self, save_file: str='output.wav', seconds: int=5, sample_rate: int=48000)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/camera.py",
+    "line": 153,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.camera",
+    "api": "Camera.take_photo",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/camera.py",
+    "line": 181,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.camera",
+    "api": "Camera.set_antiflicker",
+    "signature": "(self, hz: int)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/camera.py",
+    "line": 207,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.camera",
+    "api": "Camera.set_3d_quality",
+    "signature": "(self, quality: str)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/camera.py",
+    "line": 215,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.chassis",
+    "api": "Chassis",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/chassis.py",
+    "line": 10,
+    "summary": "クラス"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.chassis",
+    "api": "Chassis.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/chassis.py",
+    "line": 11,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.chassis",
+    "api": "Chassis.drive_speed",
+    "signature": "(self, x: float=0.0, y: float=0.0, z: float=0.0, timeout: float | None=None)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/chassis.py",
+    "line": 16,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.chassis",
+    "api": "Chassis.drive_wheels",
+    "signature": "(self, w1: int=0, w2: int=0, w3: int=0, w4: int=0, timeout: float | None=None)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/chassis.py",
+    "line": 24,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.chassis",
+    "api": "Chassis.move",
+    "signature": "(self, x: float=0.0, y: float=0.0, z: float=0.0, xy_speed: float=0.5, z_speed: float=30)",
+    "returns": "ImmediateAction",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/chassis.py",
+    "line": 39,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.chassis",
+    "api": "Chassis.stop",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/chassis.py",
+    "line": 51,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.chassis",
+    "api": "Chassis.forward",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/chassis.py",
+    "line": 54,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.chassis",
+    "api": "Chassis.backward",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/chassis.py",
+    "line": 57,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.chassis",
+    "api": "Chassis.left",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/chassis.py",
+    "line": 60,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.chassis",
+    "api": "Chassis.right",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/chassis.py",
+    "line": 63,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.chassis",
+    "api": "Chassis.sub_position",
+    "signature": "(self, cs: int=0, freq: int=5, callback=None, *args, **kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/chassis.py",
+    "line": 66,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.chassis",
+    "api": "Chassis.sub_velocity",
+    "signature": "(self, freq: int=5, callback=None, *args, **kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/chassis.py",
+    "line": 81,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.chassis",
+    "api": "Chassis.sub_attitude",
+    "signature": "(self, freq: int=5, callback=None, *args, **kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/chassis.py",
+    "line": 97,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.chassis",
+    "api": "Chassis.sub_status",
+    "signature": "(self, freq: int=5, callback=None, *args, **kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/chassis.py",
+    "line": 106,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.chassis",
+    "api": "Chassis.unsub_position",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/chassis.py",
+    "line": 116,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.chassis",
+    "api": "Chassis.unsub_velocity",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/chassis.py",
+    "line": 119,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.chassis",
+    "api": "Chassis.unsub_attitude",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/chassis.py",
+    "line": 122,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.chassis",
+    "api": "Chassis.unsub_status",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/chassis.py",
+    "line": 125,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.chassis",
+    "api": "Chassis.stop_wheels",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/chassis.py",
+    "line": 136,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.led",
+    "api": "LED",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/led.py",
+    "line": 4,
+    "summary": "クラス"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.led",
+    "api": "LED.__init__",
+    "signature": "(self, robot)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/led.py",
+    "line": 5,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.led",
+    "api": "LED.set_color",
+    "signature": "(self, r: int, g: int, b: int)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/led.py",
+    "line": 8,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.led",
+    "api": "LED.set_led",
+    "signature": "(self, comp: str='all', r: int=255, g: int=255, b: int=255, effect: str='on', freq: int=1)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/led.py",
+    "line": 17,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.robot",
+    "api": "RobotInfo",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/robot.py",
+    "line": 39,
+    "summary": "クラス。別名 robomaster_lab_sdk.base.RobotInfo"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.robot",
+    "api": "Robot",
+    "signature": "",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/robot.py",
+    "line": 47,
+    "summary": "クラス。別名 robomaster_lab_sdk.base.Robot"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.robot",
+    "api": "Robot.__init__",
+    "signature": "(self, robot_ip: str=..., local_ip: str=..., appid_bind_ip: str='0.0.0.0', appid: str=..., local_port: int=protocol.DEFAULT_LOCAL_CONTROL_PORT, control_hz: float=protocol.DEFAULT_CONTROL_HZ, debug: bool=False)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/robot.py",
+    "line": 50,
+    "summary": "コンストラクタ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.robot",
+    "api": "Robot.connected",
+    "signature": "(self)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/robot.py",
+    "line": 114,
+    "summary": "プロパティ"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.robot",
+    "api": "Robot.log",
+    "signature": "(self, message: str)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/robot.py",
+    "line": 121,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.robot",
+    "api": "Robot.on",
+    "signature": "(self, event: str, callback: Callable[[object], None])",
+    "returns": "Callable[[object], None]",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/robot.py",
+    "line": 125,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.robot",
+    "api": "Robot.off",
+    "signature": "(self, event: str, callback: Callable[[object], None] | None=None)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/robot.py",
+    "line": 131,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.robot",
+    "api": "Robot.initialize",
+    "signature": "(self, conn_type: str='sta', proto_type: str='udp', sn: str | None=None, enter_solo: bool=False, timeout: float=20.0, **_kw)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/robot.py",
+    "line": 151,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.robot",
+    "api": "Robot.close",
+    "signature": "(self)",
+    "returns": "None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/robot.py",
+    "line": 184,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.robot",
+    "api": "Robot.get_robot_mode",
+    "signature": "(self)",
+    "returns": "str",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/robot.py",
+    "line": 209,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.robot",
+    "api": "Robot.get_battery",
+    "signature": "(self)",
+    "returns": "int | None",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/robot.py",
+    "line": 212,
+    "summary": "メソッド"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.robot",
+    "api": "Robot.get_version",
+    "signature": "(self)",
+    "returns": "str",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/robot.py",
+    "line": 215,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.robot",
+    "api": "Robot.play_sound",
+    "signature": "(self, sound_id: int, times: int=1)",
+    "returns": "bool",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/robot.py",
+    "line": 221,
+    "summary": "メソッド（実装上は非対応）"
+  },
+  {
+    "layer": "LAB",
+    "module": "robomaster_lab_sdk.base.robot",
+    "api": "Robot.play_audio",
+    "signature": "(self, filename: str)",
+    "returns": "",
+    "source": "robomaster_s1_wifi_sdk/LAB-SDK/robomaster_lab_sdk/base/robot.py",
+    "line": 224,
+    "summary": "メソッド"
+  }
+]

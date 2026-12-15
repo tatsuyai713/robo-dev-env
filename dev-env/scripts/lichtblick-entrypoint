@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s %s\n%s\n' "$0" '' 'Lichtblick コンテナ内の起動処理です。ホストでは run-dev gui を使います。'
+  exit 0 ;;
+esac
+set -euo pipefail
+export NODE_OPTIONS="--no-experimental-require-module --max-old-space-size=6144"
+if [[ "${ROBOT_VIEW:-}" == live ]]; then
+  exec ./node_modules/.bin/webpack serve --mode development --host 0.0.0.0 --port 8080 --config web/robot.webpack.ts
+fi
+node --import tsx packages/mcap-file-server/src/index.ts &
+api=$!
+./node_modules/.bin/webpack serve \
+  --mode development --host 0.0.0.0 --port 8080 --config web/robot.webpack.ts &
+web=$!
+trap 'kill "$api" "$web" 2>/dev/null || true' EXIT
+trap 'exit 0' INT TERM
+wait -n "$api" "$web"

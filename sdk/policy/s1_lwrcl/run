@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Invoked by sil.py in the session's isolated ROS 2 domain.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+exe="$here/s1_goal_policy"
+[[ -x $exe ]] || { echo "Missing SIL executable $exe" >&2; exit 1; }
+export ZENOH_ROUTER="${ZENOH_CONNECT:?Start a policy SIL session}"
+: "${ROS_DOMAIN_ID:?Missing SIL domain}"
+unset ZENOH_SESSION_CONFIG_URI
+export ZENOH_CONFIG_OVERRIDE='mode="client";connect/timeout_ms=4000;connect/exit_on_failure=true'
+# The native LWRCL runtime is installed in the build image. A matching host
+# install can run directly; do not inherit Jazzy's different libzenohc ABI.
+unset LD_LIBRARY_PATH
+if [[ -f /opt/zenoh/lib/libzenohc.so && -f /opt/zenoh-libs/lib/libnav_msgs.so ]] &&
+   ! ldd "$exe" 2>&1 | grep 'not found' >/dev/null; then
+  exec "$exe"
+fi
+exec docker run --rm --init --network host --pull never --user "$(id -u):$(id -g)" \
+  --mount "type=bind,src=$exe,dst=/s1_goal_policy,readonly" \
+  -e HOME=/tmp -e ZENOH_ROUTER -e ROS_DOMAIN_ID -e ZENOH_CONFIG_OVERRIDE \
+  --entrypoint /s1_goal_policy robot-dev-lwrcl-native:local

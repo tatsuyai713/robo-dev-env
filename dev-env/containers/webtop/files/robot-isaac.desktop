@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Microduck Isaac Sim
+Comment=Open the Microduck PhysX simulation in Isaac Sim
+Exec=konsole --hold -e /usr/local/bin/robot-desktop-launch isaac
+Icon=/usr/local/share/robot-icons/isaac.png
+Terminal=false
+Categories=Development;
