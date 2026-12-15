@@ -17,14 +17,15 @@ backend=${backend,,}
 case "$target/$backend" in
   s1-zenoh/zenoh) image=robot-dev-s1:ndk-r23c; abi=armeabi-v7a; out=s1/zenoh-api19 ;;
   s1-legacy/zenoh) image=robot-dev-s1:ndk-r23c; backend=armeabi-v7a; out=s1/legacy ;;
-  s1-lwrcl/zenoh) image=robot-dev-android:ndk-r28c; backend=armeabi-v7a; out=s1/lwrcl32 ;;
+  s1-lwrcl/zenoh) image=robot-dev-s1:ndk-r23c; backend=armeabi-v7a; out=s1/lwrcl32 ;;
   s1/zenoh)
     case $abi in arm64-v8a|armeabi-v7a) ;; *) echo "Unsupported S1 ABI" >&2; exit 2 ;; esac
     image=robot-dev-android:ndk-r28c; backend=$abi; out=s1/$abi ;;
   s1-host/zenoh) image=robot-dev:jazzy; out=s1/host; backend=host ;;
   android/native|android/zenoh)
     case $abi in arm64-v8a|armeabi-v7a) ;; *) exit 2 ;; esac
-    image=robot-dev-android:ndk-r28c; out=s1/$backend-$abi ;;
+    image=robot-dev-android:ndk-r28c; out=s1/$backend-$abi
+    if [[ $abi == armeabi-v7a ]]; then image=robot-dev-s1:ndk-r23c; fi ;;
   sil/native|sil/zenoh) image=robot-dev-lwrcl-native:local; out=yocto/x86_64 ;;
   stock/zenoh) image=robot-dev-microduck-app:local; out=yocto/arm64; backend=none ;;
   yocto/native|yocto/zenoh|yocto/fastdds|yocto/cyclonedds) image=robot-dev-lwrcl-cross:local; out=lwrcl/$backend ;;
@@ -49,9 +50,19 @@ fi
 mounts=()
 case "$target/$backend" in
   yocto/native) ;;
-  sil/*|yocto/*|android/*|s1-lwrcl/*)
+  sil/*|yocto/*)
     mounts+=(--mount "type=bind,src=$workspace/vendor/lwrcl,dst=/lwrcl,readonly") ;;
 esac
+case "$target" in
+  s1-zenoh|s1-lwrcl|android)
+    "$local_workspace/scripts/android-sdk" ensure >&2
+    runtime_ref=$("$local_workspace/scripts/android-sdk" runtime-name)
+    runtime_id=$(docker image inspect --format '{{.Id}}' "$runtime_ref")
+    mounts+=(--mount "type=bind,src=$workspace/artifacts/android-runtime/${runtime_id#sha256:},dst=/runtime,readonly") ;;
+esac
+if [[ $image == robot-dev-android:ndk-r28c ]]; then
+  mounts+=(-e ANDROID_NDK_HOME=/opt/android-ndk -e ANDROID_API=31 -e ANDROID_ABI=arm64-v8a)
+fi
 image_id=$(docker image inspect --format '{{.Id}}' "$image")
 key=$(printf '%s' "$project:$image_id:$abi" | sha256sum | cut -c1-16)
 artifacts="$workspace/artifacts"

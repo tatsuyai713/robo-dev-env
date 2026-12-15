@@ -39,7 +39,7 @@ test は 4 方式でビルドし、ARM64 で /microduck/status の publish 呼�
 
 Yocto の Native は、GHCR の SDK と実行イメージに入っている `/opt/native-libs` をそのまま使います。CMake でも単一の C++ ファイルでも、`liblwrcl_native.so`、Native 用の型ライブラリ、yaml-cpp、スタンドアロン CDR をリンクします。SDK と実行環境のイメージは、セットで更新してください。実機にも、対応する Native ランタイムが必要です。
 
-Linux SIL と Android では、`dev-env/vendor/lwrcl` のサブモジュールのコアを静的リンクし、Zenoh 用 SDK のメッセージ型と独立した CDR を再利用します。どの環境でも、Native に Zenoh ルーターは要りません。
+Android では [GHCR のビルド済み SDK](../Environment/04-cross.md) を使います。Linux SIL では、`dev-env/vendor/lwrcl` のサブモジュールのコアを静的リンクし、Zenoh 用 SDK のメッセージ型と独立した CDR を再利用します。どの環境でも、Native に Zenoh ルーターは要りません。
 
 コマンドはリポジトリ直下で実行します。初回は、Yocto と Android のセットアップを先に済ませてください。
 
@@ -61,7 +61,7 @@ Linux SIL と Android では、`dev-env/vendor/lwrcl` のサブモジュール�
 
 SIL の出力先は、ほかの方式と同じ `yocto/x86_64/` です。同じ名前でビルドすると、最後にビルドした方式のものが有効になります。診断ノードをビルドするときは、対応するコンテナの中で `./scripts/build-native native` または `./scripts/build-native android-native` を実行します。
 
-### Android API 24 以上
+### Android ARMv7 は API 19、ARM64 は API 31
 
 ```bash
 ./sdk/build samples/lwrcl --target android --backend native --abi arm64-v8a

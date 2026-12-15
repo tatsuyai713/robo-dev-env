@@ -12,7 +12,7 @@ USB ADB で機体にプログラムを転送して起動し、UDP または Zeno
 |---|---|---|
 | Android 4.1〜4.4 系、API 16〜20、ARMv7 | legacy（r23c、API 16、NEON 指定なし） | s1_node → UDP → PC の ROS 2 / Zenoh |
 | API 21 以上、ARMv7 または ARM64 | armeabi-v7a、arm64-v8a（r28c） | 同上 |
-| API 24 以上、32bit ARMv7 アプリ対応 | lwrcl32（r28c） | s1_lwrcl → Zenoh TCP → PC |
+| API 19 以上、32bit ARMv7 アプリ対応 | lwrcl32（r23c） | s1_lwrcl → Zenoh TCP → PC |
 
 L1860 は API 19 なので legacy 版を使います。この機体には libandroid.so がないため、--sensors を指定しても角速度と加速度は省略されます。詳しくは[実機の依存関係と QEMU 試験](stock-analysis.md)を見てください。
 
@@ -109,9 +109,9 @@ s1 run "$serial" 192.168.1.10 600 --sensors
 
 ## 4. ARMv7 版 LWRCL を実機で使う場合
 
-このビルドの Zenoh が参照する getifaddrs と freeifaddrs は、API 21 の NDK システムライブラリでは解決できません。API 24 未満の機体では、上記の UDP 方式を使います。64bit 専用の端末にも lwrcl32 は転送できないので、端末が 32bit アプリを実行できるかどうかを先に確かめてください。
+現在の LWRCL は ARMv7 の API 19 に対応しています。通常版 Zenoh を TCP 用にビルドし、古い Android 向けに互換処理を組み込みます。
 
-ARMv7 の SDK は初回セットアップに含まれています。既存の Android NDK r28c イメージから ARMv7 の SDK だけを用意したいときは、`./dev-env/scripts/setup-s1-lwrcl` を使います。生成先は `dev-env/artifacts/s1-sdk/armeabi-v7a` です。
+ホストのリポジトリ直下で `./dev-env/scripts/setup-s1-lwrcl --api 19` を実行すると、[GHCR の Android SDK](../../Technical/Environment/04-cross.md) を取得します。
 
 ```bash
 # 端末 A。PC の Wi-Fi IP に限定して TCP 7447 を開く

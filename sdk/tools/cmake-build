@@ -8,10 +8,12 @@ case $target in
       -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-19 -DANDROID_ARM_NEON=OFF -DANDROID_STL=c++_shared) ;;
   s1-legacy) options+=("-DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
       "-DANDROID_ABI=$backend" -DANDROID_PLATFORM=android-16 -DANDROID_ARM_NEON=OFF -DANDROID_STL=c++_static) ;;
-  android) options+=("-DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
-      "-DANDROID_ABI=$ROBOT_ABI" -DANDROID_PLATFORM=android-24 -DANDROID_STL=c++_shared) ;;
+  android) api=19
+    if [[ $ROBOT_ABI == arm64-v8a ]]; then api=31; fi
+    options+=("-DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
+      "-DANDROID_ABI=$ROBOT_ABI" "-DANDROID_PLATFORM=android-$api" -DANDROID_STL=c++_shared) ;;
   s1-lwrcl) options+=("-DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
-      "-DANDROID_ABI=$backend" -DANDROID_PLATFORM=android-24 -DANDROID_STL=c++_shared) ;;
+      "-DANDROID_ABI=$backend" -DANDROID_PLATFORM=android-19 -DANDROID_STL=c++_shared) ;;
   s1) options+=("-DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
       "-DANDROID_ABI=$backend" -DANDROID_PLATFORM=android-21 -DANDROID_STL=c++_static) ;;
   stock) options+=(-DCMAKE_TOOLCHAIN_FILE=/sdk/cmake/stock.cmake) ;;
@@ -28,19 +30,19 @@ cmake --install "$build"
 if [[ $target == s1-zenoh || $target == s1-lwrcl || $target == android ]]; then
   ndk=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64
   runtime=$ndk/sysroot/usr/lib/arm-linux-androideabi
-  libs=/artifacts/s1-sdk/armeabi-v7a/lib
-  api=24
-  if [[ $target == s1-zenoh ]]; then
-    api=19
-    libs=/artifacts/s1-sdk/api19/armeabi-v7a/lib
-  fi
+  abi=armeabi-v7a
+  api=19
   machine=ARM
   if [[ $target == android && $ROBOT_ABI == arm64-v8a ]]; then
+    api=31
     machine=AArch64
     runtime=$ndk/sysroot/usr/lib/aarch64-linux-android
-    libs=/opt/android/zenoh/arm64-v8a/lib
+    abi=arm64-v8a
   fi
-  mkdir -p "$dest/lib"
+  libs=/runtime/$abi/lib
+  (cd /runtime && sha256sum --quiet --strict -c SHA256SUMS)
+  staging=$(mktemp -d "$dest/.libs-XXXXXXXX")
+  trap 'rm -rf "$staging"' EXIT
   declare -A seen=()
   bundle(){
     local dep source info
@@ -52,12 +54,22 @@ if [[ $target == s1-zenoh || $target == s1-lwrcl || $target == android ]]; then
       seen[$dep]=1
       [[ -e "$runtime/$api/$dep" ]] && continue
       source=$libs/$dep
-      [[ $dep != libc++_shared.so ]] || source=$runtime/$dep
-      cp -L "$source" "$dest/lib/$dep"
-      bundle "$dest/lib/$dep"
+      linked=/opt/android/zenoh/$abi/lib/$dep
+      [[ $dep != libc++_shared.so ]] || linked=$runtime/$dep
+      cmp -s "$source" "$linked" || { echo "Android SDK/runtime mismatch: $dep" >&2; exit 1; }
+      cp "$source" "$staging/$dep"
+      bundle "$staging/$dep"
     done < <(sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' <<<"$info")
   }
   while read -r binary || [[ -n $binary ]]; do
     if [[ -f $binary && -x $binary ]]; then bundle "$binary"; fi
   done < "$build/install_manifest.txt"
+  mkdir -p "$dest/lib"
+  if [[ $target == s1-zenoh && -f $build/bundled-libraries ]]; then
+    while read -r old; do
+      [[ $old =~ ^lib[A-Za-z0-9_.+-]+\.so$ && ! -e "$staging/$old" ]] && rm -f "$dest/lib/$old"
+    done < "$build/bundled-libraries"
+  fi
+  find "$staging" -name '*.so' -printf '%f\n' > "$build/bundled-libraries"
+  cp -a "$staging/." "$dest/lib/"
 fi

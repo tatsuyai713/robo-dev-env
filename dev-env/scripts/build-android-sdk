@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ $# == 0 ]] || { echo "Usage: dev-env/scripts/build-android-sdk" >&2; exit 2; }
+scripts/fetch-sources core
+revision=$(<config/lwrcl-android.rev)
+[[ $(git -C vendor/lwrcl rev-parse HEAD) == "$revision" && -z $(git -C vendor/lwrcl status --porcelain) ]] ||
+  { echo 'LWRCL submodule must match config/lwrcl-android.rev and be clean.' >&2; exit 1; }
+image=$(scripts/android-sdk name)
+tmp=$(mktemp -d)
+id=
+cleanup() {
+  if [[ -n $id ]]; then docker rm -f "$id" >/dev/null; fi
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+docker build --target android -t robot-dev-android-build:ndk-r28c -f containers/Dockerfile .
+docker build --pull=false --build-arg BASE=robot-dev-android-build:ndk-r28c \
+  -t robot-dev-s1-build:ndk-r23c -f containers/S1Legacy.Dockerfile containers
+tar -C vendor/lwrcl --exclude=.git --exclude=zenoh_build_android --exclude=build --exclude=install --exclude=__pycache__ -cf "$tmp/lwrcl.tar" .
+id=$(docker create -e ANDROID_API=19 --entrypoint bash robot-dev-s1-build:ndk-r23c -ec \
+  'bash /tmp/build-s1-lwrcl; cd /tmp/lwrcl; bash /tmp/build-android-native')
+docker cp "$tmp/lwrcl.tar" "$id:/tmp/lwrcl.tar"
+for script in build-s1-lwrcl build-android-native; do docker cp "scripts/$script" "$id:/tmp/$script"; done
+docker start -a "$id"
+test "$(docker inspect -f '{{.State.ExitCode}}' "$id")" = 0
+docker cp "$id:/opt/android/zenoh" "$tmp/zenoh"
+docker build --platform linux/amd64 --build-arg REVISION="$revision" -f containers/AndroidLwrcl.Dockerfile -t "$image" "$tmp"
+scripts/build-android-runtime
+echo "Built: $image"
+echo "Preview: ./dev-env/scripts/push-android-sdk --dry-run"
+echo "Manual push: ./dev-env/scripts/push-android-sdk"

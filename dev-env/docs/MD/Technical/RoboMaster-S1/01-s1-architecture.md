@@ -26,7 +26,7 @@ flowchart LR
 
 `s1 project new NAME` と `--from` の新規アプリは LWRCL 標準の Zenoh を使います。後から起動したプロジェクトが稼働中の各プロジェクトに直接接続します。起動後に USB を外しても通信できます。Wi-Fi ではマルチキャストで探索し、TCP で通信します。純正センサー・指令系との接続はありません。例えば `/sdk/raw` を購読する場合、同じ型で配信するプロジェクトが必要です。SIM では `/sim/sdk/raw` をシミュレータが配信します。
 
-初回はホストで `dev-env/scripts/setup-s1-lwrcl --api 19` を実行します。次は作成済みの myapp と USB 登録済みの S1 を使う例です。配布・起動・停止の際には選択した 1 台を USB 接続します。
+初回はホストで `dev-env/scripts/setup-s1-lwrcl --api 19` を実行し、[GHCR の Android 版 LWRCL](../Environment/04-cross.md) を取得します。以降は取得済みの固定版を再利用します。次は作成済みの myapp と USB 登録済みの S1 を使う例です。配布・起動・停止の際には選択した 1 台を USB 接続します。
 
 ```bash
 s1 project build myapp

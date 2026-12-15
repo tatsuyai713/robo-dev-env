@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+revision=$(<config/lwrcl-android.rev)
+[[ $revision =~ ^[0-9a-f]{40}$ ]] || exit 1
+image="ghcr.io/tatsuyai713/lwrcl-android-sdk:armv7-api19-r23c-arm64-api31-r28c-${revision:0:7}"
+runtime="${image/lwrcl-android-sdk:/lwrcl-android:}"
+validate() {
+  [[ $(docker image inspect --format '{{ index .Config.Labels "io.lwrcl.revision" }}' "$image") == "$revision" ]] ||
+    { echo "Unexpected LWRCL revision: $image" >&2; exit 1; }
+  [[ $(docker image inspect --format '{{ index .Config.Labels "io.lwrcl.android.armv7.api" }}/{{ index .Config.Labels "io.lwrcl.android.arm64.api" }}' "$image") == 19/31 ]] ||
+    { echo "Unexpected Android API labels: $image" >&2; exit 1; }
+  docker run --rm --pull never --network none --entrypoint bash "$image" -ec '
+    for abi in armeabi-v7a arm64-v8a; do
+      test -s /opt/android/zenoh/$abi/lib/liblwrcl.so
+      test -s /opt/android/zenoh/$abi/lib/liblwrcl_native.a
+      test -s /opt/android/zenoh/$abi/include/rclcpp/rclcpp.hpp
+      api=19
+      if [[ $abi == arm64-v8a ]]; then api=31; fi
+      prefix=/opt/android/zenoh/$abi/lib
+      for lib in liblwrcl.so libzenohc.so libstd_msgs.so libyaml-cpp.so libbuiltin_interfaces.so librosgraph_msgs.so; do
+        hex=$(readelf -n "$prefix/$lib" | sed -n "s/.*description data: \([a-fA-F0-9]*\) .*/\1/p")
+        [[ $hex =~ ^[a-fA-F0-9]{2}$ ]] || exit 1
+        actual=$((16#$hex))
+        if (( actual > api )) || [[ $lib == liblwrcl.so && $actual != "$api" ]]; then
+          echo "$abi $lib: API $actual, expected API $api" >&2
+          exit 1
+        fi
+      done
+      ndk=r28c
+      if [[ $abi == armeabi-v7a ]]; then
+        ndk=r23c
+        grep -q "^armeabi-v7a:19:" "$prefix/../.zenoh-android-target"
+      fi
+      echo "$abi  Android API $api  (NDK $ndk)"
+    done'
+}
+extract_runtime() (
+  set -e
+  [[ $(docker image inspect --format '{{ index .Config.Labels "io.lwrcl.revision" }}' "$runtime") == "$revision" ]] ||
+    { echo "Unexpected runtime revision: $runtime" >&2; exit 1; }
+  root=artifacts/android-runtime
+  mkdir -p "$root"
+  exec 8>"$root/.lock"
+  flock 8
+  digest=$(docker image inspect --format '{{.Id}}' "$runtime")
+  dest="$root/${digest#sha256:}"
+  if [[ ! -d $dest ]]; then
+    tmp=$(mktemp -d "$root/.extract-XXXXXXXX")
+    id=
+    trap 'if [[ -n $id ]]; then docker rm "$id" >/dev/null; fi; rm -rf "$tmp"' EXIT
+    id=$(docker create --pull never "$runtime" /unused)
+    docker cp "$id:/runtime/." "$tmp/"
+    (cd "$tmp"; sha256sum -c --quiet SHA256SUMS)
+    for abi in armeabi-v7a arm64-v8a; do
+      for lib in liblwrcl.so libzenohc.so libc++_shared.so; do test -s "$tmp/$abi/lib/$lib"; done
+    done
+    mv "$tmp" "$dest"
+  fi
+  echo "Android runtime ready: $runtime"
+)
+case ${1:-ensure} in
+  name) echo "$image"; exit ;;
+  runtime-name) echo "$runtime"; exit ;;
+  check-sdk) validate; exit ;;
+  check) validate; extract_runtime; exit ;;
+  ensure|pull)
+    for ref in "$image" "$runtime"; do
+      if [[ ${1:-ensure} == pull ]] || ! docker image inspect "$ref" >/dev/null 2>&1; then
+        docker pull --platform linux/amd64 "$ref" || {
+          echo "Cannot pull $ref. Check GHCR login and published tags." >&2
+          exit 1
+        }
+      fi
+    done ;;
+  *) echo 'Usage: android-sdk [ensure|pull|check|name|runtime-name]' >&2; exit 2 ;;
+esac
+validate
+extract_runtime
+docker tag "$image" robot-dev-s1:ndk-r23c
+docker tag "$image" robot-dev-android:ndk-r28c
+echo "Android SDK ready: $image"

@@ -10,14 +10,13 @@ case ${1:-} in
     [[ $# == 2 && $2 =~ ^ghcr\.io/[a-z0-9_.-]+/[a-z0-9_.-]+:[A-Za-z0-9_.-]+$ ]] || { usage >&2; exit 2; }
     [[ $upstream == "$default_upstream" ]] || { echo "Release builds require the standard Webtop base." >&2; exit 2; }
     docker pull --platform linux/amd64 "$upstream"
-    # Refresh both source stages before a release.
-    scripts/workspace build lwrcl android ;;
+    # Refresh the Linux source stage before a release.
+    scripts/workspace build lwrcl ;;
   '') [[ $# == 0 ]] || exit 2 ;;
   *) usage >&2; exit 2 ;;
 esac
-for stage in lwrcl:jazzy android:ndk-r28c; do
-  docker image inspect "robot-dev-$stage" >/dev/null 2>&1 || scripts/workspace build "${stage%:*}"
-done
+scripts/android-sdk ensure
+docker image inspect robot-dev-lwrcl:jazzy >/dev/null 2>&1 || scripts/workspace build lwrcl
 docker image inspect "$upstream" >/dev/null 2>&1 || docker pull --platform linux/amd64 "$upstream"
 args=(--tag robot-dev-desktop-base:local)
 if (( $# )); then args+=(--tag "$2"); fi

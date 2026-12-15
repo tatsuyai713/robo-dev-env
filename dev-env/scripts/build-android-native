@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Release container only. Compile Native against the same message ABI as Zenoh.
+set -euo pipefail
+bin=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
+for abi in armeabi-v7a arm64-v8a; do
+  api=19
+  triple=armv7a-linux-androideabi
+  if [[ $abi == arm64-v8a ]]; then bin=/opt/android-ndk/toolchains/llvm/prebuilt/linux-x86_64/bin; api=31; triple=aarch64-linux-android; fi
+  prefix=/opt/android/zenoh/$abi
+  inc=$prefix/native/include
+  mkdir -p "$inc"
+  cp -r lwrcl/common/include/. lwrcl/native/include/. "$inc/"
+  if [[ $api == 19 ]]; then
+    # r23c libc++ predates shared_ptr<T[]> and KitKat lacks the *1 wrappers.
+    sed -i 's/shared_ptr<uint8_t\[\]>/shared_ptr<uint8_t>/; s/scratch_\[0\]/scratch_.get()[0]/; s/reset(new uint8_t\[packet_limit\])/reset(new uint8_t[packet_limit], std::default_delete<uint8_t[]>())/; s/inotify_init1(IN_NONBLOCK | IN_CLOEXEC)/inotify_init()/; /Fd fd(inotify_init());/a\      if (fd.get() >= 0) { checked(fcntl(fd.get(), F_SETFL, O_NONBLOCK), "nonblock"); checked(fcntl(fd.get(), F_SETFD, FD_CLOEXEC), "cloexec"); }
+' "$inc/transport/uds.hpp"
+    sed -i 's/epoll_create1(EPOLL_CLOEXEC)/epoll_create(1)/; s/WaitSet() { add/WaitSet() { checked(fcntl(poll_.get(), F_SETFD, FD_CLOEXEC), "cloexec"); add/' "$inc/transport/native_wait_set.hpp"
+  fi
+  for src in lwrcl/native/src/lwrcl.cpp lwrcl/common/src/common_runtime.cpp; do
+    "$bin/${triple}${api}-clang++" -std=c++17 -fPIC -O3 -DNDEBUG -DLWRCL_NATIVE_IPC=1 \
+      -I"$inc" -I"$prefix/include" -c "$src" -o "/tmp/$(basename "$src").o"
+  done
+  "$bin/llvm-ar" rcs "$prefix/lib/liblwrcl_native.a" /tmp/lwrcl.cpp.o /tmp/common_runtime.cpp.o
+done

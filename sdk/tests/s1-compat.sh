@@ -31,10 +31,12 @@ for api in 16 19 20 21 31; do
     grep -q "/apps/$abi/s1_node" "$LOG"
     : > "$LOG"
 done
-for api in 15 16 20 21 23; do
+for api in 15 16 18; do
     if API=$api LIST='' "$tmp/sdk/s1" deploy test s1_lwrcl; then exit 1; fi
     [[ ! -s $LOG ]]
 done
+API=19 LIST=armeabi-v7a "$tmp/sdk/s1" deploy test s1_lwrcl || :
+grep -q "/apps/lwrcl32/s1_lwrcl" "$LOG"
 for abi in arm64-v8a armeabi-v7a; do
     : > "$LOG"
     API=31 LIST=arm64-v8a,armeabi-v7a S1_LWRCL_BACKEND=native S1_LWRCL_ABI=$abi "$tmp/sdk/s1" deploy test status || :

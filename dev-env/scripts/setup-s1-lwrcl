@@ -1,45 +1,8 @@
 #!/usr/bin/env bash
-case ${1:-} in -h|--help)
-  printf '使い方  %s %s\n%s\n' "$0" '[--api LEVEL] (既定 24)' 'Android NDK イメージから S1 用の ARMv7 SDK を構築します。'
-  exit 0 ;;
-esac
 set -euo pipefail
 cd "$(dirname "$0")/.."
-api=24
-if (( $# )); then
-    if [[ $# != 2 || $1 != --api || ! $2 =~ ^(19|2[0-9]|3[0-5])$ ]]; then
-        echo "使い方  $0 [--api 19..35]" >&2
-        exit 2
-    fi
-    api=$2
-fi
-image=robot-dev-android:ndk-r28c
-if (( api < 24 )); then image=robot-dev-s1:ndk-r23c; fi
-base=artifacts/s1-sdk
-if (( api != 24 )); then base+=/api$api; fi
-mkdir -p "$base"
-./scripts/fetch-sources core
-# Hash exactly the files passed to Docker, including uncommitted source edits.
-src=$(mktemp)
-trap 'rm -- "$src"' EXIT
-tar -C vendor/lwrcl --sort=name --mtime=@0 --owner=0 --group=0 \
-    --exclude=.git --exclude=zenoh_build_android --exclude=dds_build_android \
-    --exclude=build --exclude=install --exclude=__pycache__ -cf "$src" .
-key=$( { docker image inspect --format '{{.Id}}' "$image"; echo "$api"; sha256sum scripts/build-s1-lwrcl; sha256sum < "$src"; } | sha256sum | cut -d' ' -f1)
-if [[ ! -s $base/armeabi-v7a/lib/liblwrcl.so || $(cat "$base/key" 2>/dev/null || :) != "$key" ]]; then
-    tmp=$(mktemp -d "$base/.build-XXXXXXXX")
-    id=$(docker create -e ANDROID_API="$api" \
-        --entrypoint bash "$image" /tmp/build-s1-lwrcl)
-    trap 'docker rm -f "$id" >/dev/null; rm -rf "$tmp"; rm -- "$src"' EXIT
-    docker cp "$src" "$id:/tmp/lwrcl.tar"
-    docker cp scripts/build-s1-lwrcl "$id:/tmp/build-s1-lwrcl"
-    docker start -a "$id"
-    test "$(docker inspect -f '{{.State.ExitCode}}' "$id")" = 0
-    docker cp "$id:/opt/android/zenoh/armeabi-v7a/." "$tmp/"
-    for lib in lwrcl zenohc; do test -s "$tmp/lib/lib$lib.so"; done
-    grep -q "^armeabi-v7a:$api:" "$tmp/.zenoh-android-target"
-    rm -rf "$base/armeabi-v7a"
-    mv "$tmp" "$base/armeabi-v7a"
-    echo "$key" > "$base/key"
-fi
-if (( api == 24 )); then ../sdk/s1 build ../samples/robomaster-s1 lwrcl32; fi
+case "$*" in
+  ''|'--api 19') exec ./scripts/android-sdk ensure ;;
+  -h|--help) echo 'Usage: dev-env/scripts/setup-s1-lwrcl [--api 19] (GHCR / ARMv7 / Zenoh)' ;;
+  *) echo 'RoboMaster S1 requires --api 19' >&2; exit 2 ;;
+esac

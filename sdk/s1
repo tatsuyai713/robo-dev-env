@@ -247,13 +247,14 @@ if (( api < 21 )); then
 fi
 if [[ $action == probe ]]; then echo "Application variant: $variant"; device shell id; exit; fi
 if [[ -n ${S1_LWRCL_BACKEND:-} ]]; then
-  [[ $S1_LWRCL_BACKEND =~ ^(native|zenoh)$ && $api -ge 24 &&
-     $action =~ ^(deploy|check|exec)$ ]] || { echo "Use deploy/check/exec on Android API 24+" >&2; exit 2; }
+  [[ $S1_LWRCL_BACKEND =~ ^(native|zenoh)$ && $api -ge 19 &&
+     $action =~ ^(deploy|check|exec)$ ]] || { echo "Use deploy/check/exec on Android API 19+" >&2; exit 2; }
   abi=${S1_LWRCL_ABI:-$abi}
   [[ $abi =~ ^(arm64-v8a|armeabi-v7a)$ && ,$abis, == *,$abi,* ]] || exit 2
+  if [[ $abi == arm64-v8a && $api -lt 31 ]]; then echo "ARM64 LWRCL requires API 31+" >&2; exit 2; fi
   variant=$S1_LWRCL_BACKEND-$abi
 elif [[ $name == s1_lwrcl || $action == zenoh || ${S1_LWRCL32:-0} == 1 ]]; then
-  [[ $api -ge 24 && ,$abis, == *,armeabi-v7a,* ]] || { echo "Direct LWRCL requires API 24+ and ARMv7. Use s1_node with observe." >&2; exit 1; }
+  [[ $api -ge 19 && ,$abis, == *,armeabi-v7a,* ]] || { echo "Direct LWRCL requires API 19+ and ARMv7. Use s1_node with observe." >&2; exit 1; }
   variant=lwrcl32
   abi=armeabi-v7a
 fi

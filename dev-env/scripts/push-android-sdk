@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+usage() { echo 'Usage: dev-env/scripts/push-android-sdk [--resume] [--dry-run]'; }
+resume=false
+dry_run=false
+for option in "$@"; do
+  case "$option" in
+    -h|--help) usage; exit ;;
+    --resume) resume=true ;;
+    --dry-run) dry_run=true ;;
+    *) usage >&2; exit 2 ;;
+  esac
+done
+scripts/android-sdk check
+image=$(scripts/android-sdk name)
+runtime=$(scripts/android-sdk runtime-name)
+publish() {
+  printf '%q ' "$@"; echo
+  if [[ $dry_run == false ]]; then "$@"; fi
+}
+push_tag() {
+  local ref=$1
+  local -a opts=()
+  # The runtime is a single data image containing both ARM ABIs.
+  if [[ ${ref%:*} == "${runtime%:*}" ]]; then opts=(--platform linux/amd64); fi
+  if ! publish docker push "${opts[@]}" "$ref"; then
+    echo "Failed: $ref. Retry with ./dev-env/scripts/push-android-sdk --resume" >&2
+    exit 1
+  fi
+}
+# Only skip the SDK when the published index matches the local build.
+if [[ $resume == true ]] &&
+   [[ $(docker buildx imagetools inspect "$image" --format '{{.Manifest.Digest}}' 2>/dev/null) == "$(docker image inspect --format '{{.Id}}' "$image")" ]]; then
+  echo "Already published: $image"
+else
+  push_tag "$image"
+fi
+push_tag "$runtime"
+for ref in "$image" "$runtime"; do
+  latest="${ref%:*}:latest"
+  publish docker tag "$ref" "$latest"
+  push_tag "$latest"
+done

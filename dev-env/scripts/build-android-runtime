@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+scripts/android-sdk check-sdk
+docker build --provenance=false --pull=false --platform linux/amd64 \
+  --build-arg SDK_IMAGE="$(scripts/android-sdk name)" \
+  --build-arg REVISION="$(<config/lwrcl-android.rev)" \
+  -t "$(scripts/android-sdk runtime-name)" - <containers/AndroidRuntime.Dockerfile
+scripts/android-sdk check
