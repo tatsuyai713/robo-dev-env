@@ -1,6 +1,5 @@
-"""Named S1 projects. The device has a single application slot."""
+"""Named S1 projects. Named peer applications and legacy single-file packages."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -8,10 +7,24 @@ import re
 import shutil
 import subprocess
 import sys
+import robot_config as cfg
 
 SDK = Path(__file__).resolve().parents[1]
 ART = (Path('/workspace') if SDK == Path('/sdk') else SDK.parent/'dev-env')/'artifacts'
 ROOT = ART/'s1-projects'
+TRAINING = ART/'s1-training-packages'
+BUILTINS = SDK/'sim/learning/s1/packages'
+
+
+def project_dir(key):
+    local = ROOT/key
+    if not local.exists() and (TRAINING/key).is_dir():
+        return TRAINING/key
+    if not local.exists() and (BUILTINS/key/'project.json').is_file():
+        return BUILTINS/key
+    return local
+
+
 S1 = SDK/'s1'
 DEFAULTS = dict(engine='mujoco', seed=43, physics_generations=3)
 
@@ -26,103 +39,182 @@ def write(path, obj):
     path.write_text(json.dumps(obj, indent=2)+'\n')
 
 
-def create(key, kind, source=None, profile='goal'):
+def create(key, kind, source=None, profile='goal', io=None):
     if re.search(r'^  (?:[a-z0-9_-]+\|)*'+re.escape(key)+r'(?:\||\))',S1.read_text(),re.M):
         sys.exit(f'{key}: reserved S1 command')
-    folder = ROOT/key
+    if (BUILTINS/key/'project.json').is_file():
+        sys.exit(f'{key}: built-in package. Choose another name.')
+    folder = (TRAINING if kind == 'training' else ROOT)/key
+    if (ROOT/key).exists() or (TRAINING/key).exists():
+        sys.exit(f'Already exists: {key}. Choose another name.')
     if kind == 'training' and (ART/'s1-training'/key).exists():
         sys.exit('Training output already exists. Choose a new project name.')
-    ROOT.mkdir(parents=True, exist_ok=True)
-    folder.mkdir()
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        folder.mkdir()
+    except FileExistsError:
+        sys.exit(f'Already exists: {folder}. Choose another name or use s1 project info {key}.')
     try:
         spec = {'type':kind}
-        if kind == 'training':
+        if kind == 'training' and profile == 'roundtrip':
+            spec['profile'] = profile
+        elif kind == 'training':
             spec['profile']=profile
+            sys.path.insert(0, str(SDK/'policy'))
+            import signal_io
+            (folder/'io.yaml').write_text(signal_io.template('s1'))
             write(folder/'training.json', DEFAULTS)
             spec['entry']='train.py'
             for filename in ('train.py','model_io.py'):
                 shutil.copyfile(SDK/'sim/learning/s1'/filename, folder/filename)
         elif source:
+            default = project_dir(source)/'io.yaml'
+            if io is None and default.exists():
+                io = default
             subprocess.run([sys.executable,'-B',SDK/'tools/s1-export-app',
-                            ART/'s1-training'/source, folder],check=True)
-            spec.update(template='inference',target='s1_policy', training=source, profile='goal')
+                            ART/'s1-training'/source, folder, *(['--io', io] if io else [])],check=True)
+            spec.update(template='inference',middleware='lwrcl',target='s1_policy', training=source, profile='goal')
         else:
             shutil.copytree(SDK/'robot/s1/template',folder,dirs_exist_ok=True)
-            spec['target']='my_app'
+            spec.update(target='my_app', middleware='lwrcl')
+        if kind == 'app':
+            spec['runtime']='zenoh-peer'
         write(folder/'project.json',spec)
     except BaseException:
         shutil.rmtree(folder)
         raise
     print(folder)
-    print('s1',key,'build' if kind=='app' else 'train')
+    print(f'SIM: s1 sim {key}' if kind == 'app' else f's1 train {key}')
 
 
 def load(key):
-    spec = json.loads((ROOT/key/'project.json').read_text())
+    path = project_dir(key)/'project.json'
+    if not path.is_file():
+        sys.exit(f'Unknown package: {key}. See s1 project list')
+    spec = json.loads(path.read_text())
     if not isinstance(spec,dict) or spec.get('type') not in ('app','training'):
         sys.exit(f'{key}: invalid project.json')
-    if spec.setdefault('profile','goal') != 'goal':
+    if spec.setdefault('profile','goal') != 'goal' and (spec['type'],spec['profile']) != ('training','roundtrip'):
         sys.exit(f'{key}: unsupported profile')
     return spec
 
 
 def manage(argv):
-    parser=argparse.ArgumentParser(prog='s1 project')
-    sub=parser.add_subparsers(dest='action',required=True)
-    new=sub.add_parser('new')
-    new.add_argument('type',choices=['app','training','inference'])
-    new.add_argument('name',type=name)
-    new.add_argument('--from',dest='source',type=name,help='trained project for the inference template')
-    sub.add_parser('list')
-    sub.add_parser('info').add_argument('name',type=name)
-    args=parser.parse_args(argv)
+    if len(argv) >= 3 and argv[0] == 'new':
+        # Positional template selectors in older scripts.
+        if argv[1] in ('training', 'app', 'inference') and not argv[2].startswith('-'):
+            kind = argv[1]
+            if kind == 'training':
+                return manage(['new', *argv[2:], '--training'])
+            if (kind == 'inference') != any(v == '--from' or v.startswith('--from=') for v in argv):
+                sys.exit('Use s1 project new NAME --from TRAINING')
+            argv = ['new', *argv[2:]]
+    parser = argparse.ArgumentParser(prog='s1 project')
+    sub = parser.add_subparsers(dest='action', required=True)
+    new = sub.add_parser('new', help='Create a C++ app or a training project')
+    new.add_argument('name', type=name, metavar='NAME')
+    new.add_argument('--training', action='store_true', help='Create a training project')
+    new.add_argument('--from', dest='source', type=name,
+                     help='Trained model for inference, or smooth-01 with --training')
+    new.add_argument('--io', type=Path, help='Robot input/output YAML for inference')
+    filters = sub.add_parser('list', help='List all projects or filter by type').add_mutually_exclusive_group()
+    filters.add_argument('--training', action='store_true')
+    filters.add_argument('--app', action='store_true')
+    sub.add_parser('info').add_argument('name', type=name)
+    app_commands(sub)
+    export = sub.add_parser('export')
+    export.add_argument('name', type=name)
+    export.add_argument('app', type=name)
+    export.add_argument('--io', type=Path)
+    args = parser.parse_args(argv)
+    if args.action in ('build', 'deploy', 'run', 'stop'):
+        spec = load(args.name)
+        if spec['type'] != 'app':
+            parser.error(f'Use s1 train {args.name} for a training package')
+        return execute_app(args.name, spec, args, parser)
+    if args.action == 'export':
+        return export_app(args.name, args, parser)
     if args.action=='new':
-        if args.type=='inference':
-            if not args.source or load(args.source)['type']!='training':
-                parser.error('Use s1 project new inference NAME --from TRAINING')
-            if not (ART/'s1-training'/args.source/'policy.npy').is_file():
-                parser.error(f'Run s1 {args.source} train first')
-            return create(args.name,'app',args.source)
+        if args.name in ('training', 'inference', 'app') and len(argv) == 2:
+            parser.error('Specify a package name after the type')
+        if args.training:
+            if args.io:
+                parser.error('--io is for inference. Edit io.yaml after creating a training project.')
+            if args.source and load(args.source)['profile'] != 'roundtrip':
+                parser.error('Use --from smooth-01 for a round-trip training package')
+            return create(args.name, 'training', profile='roundtrip' if args.source else 'goal')
+        if args.io and not args.source:
+            parser.error('--io requires --from TRAINING')
         if args.source:
-            parser.error('--from requires inference')
-        create(args.name,args.type)
+            if load(args.source)['type']!='training' or load(args.source)['profile']!='goal':
+                parser.error('Use s1 project new NAME --from TRAINING')
+            if not (ART/'s1-training'/args.source/'policy.npy').is_file():
+                parser.error(f'Run s1 train {args.source} first')
+            return create(args.name,'app',args.source,io=args.io)
+        create(args.name, 'app')
     elif args.action=='info':
-        print(ROOT/args.name)
-        spec=load(args.name)
-        print(json.dumps(spec,indent=2))
-        path=ROOT/args.name
+        spec = load(args.name)
+        print(project_dir(args.name))
+        print(json.dumps(spec,indent=2,ensure_ascii=False))
+        if spec['profile'] == 'roundtrip':
+            print(ART/'s1-shuttle'/args.name)
+            return
+        path=project_dir(args.name)
+        if (path/'io.yaml').exists():
+            print((path/'io.yaml').read_text())
         if spec['type']=='training':
             print((path/'training.json').read_text())
             path=ART/'s1-training'/args.name
         if (path/'model.json').exists():
             print((path/'model.json').read_text())
     else:
-        for folder in sorted(ROOT.glob('*')):
+        for key in sorted({p.name for base in (ROOT, TRAINING, BUILTINS) for p in base.glob('*') if p.is_dir()}):
+            folder = project_dir(key)
             if (folder/'project.json').is_file():
                 spec=load(folder.name)
-                print(folder.name,spec.get('template',spec['type']))
-            elif (folder/'.registered').is_file():
+                if (args.training and spec['type'] != 'training') or (args.app and spec['type'] != 'app'):
+                    continue
+                print(folder.name,'roundtrip' if spec['profile']=='roundtrip' else spec.get('template',spec['type']))
+            elif not args.app and (folder/'.registered').is_file():
                 print(folder.name,'legacy-shuttle')
+
+
+def train_options(parser):
+    parser.add_argument('--engine', choices=['mujoco', 'isaac'])
+    parser.add_argument('--physics-generations', type=int)
+    parser.add_argument('--seed', type=int)
 
 
 def training(key, argv):
     parser=argparse.ArgumentParser(prog='s1 '+key)
     sub=parser.add_subparsers(dest='action',required=True)
     train=sub.add_parser('train')
-    profile=load(key)['profile']
-    train.add_argument('--engine',choices=['mujoco','isaac'])
-    train.add_argument('--physics-generations',type=int)
-    train.add_argument('--seed',type=int)
-    sub.add_parser('export').add_argument('app',type=name)
+    train_options(train)
+    export=sub.add_parser('export')
+    export.add_argument('app',type=name)
+    export.add_argument('--io', type=Path)
     args=parser.parse_args(argv)
     if args.action=='export':
-        if not (ART/'s1-training'/key/'policy.npy').is_file():
-            parser.error(f'Run s1 {key} train first')
-        return create(args.app,'app',key,profile)
-    config=json.loads((ROOT/key/'training.json').read_text())
+        return export_app(key, args, parser)
+    return train_goal(key, args, parser)
+
+
+def export_app(key, args, parser):
+    spec = load(key)
+    if spec['type'] != 'training' or spec['profile'] != 'goal':
+        parser.error('Only goal training packages can be exported')
+    if not (ART/'s1-training'/key/'policy.npy').is_file():
+        parser.error(f'Run s1 train {key} first')
+    return create(args.app, 'app', key, io=args.io)
+
+
+def train_goal(key, args, parser):
+    config=json.loads((project_dir(key)/'training.json').read_text())
     if not isinstance(config,dict) or config.keys()!=DEFAULTS.keys():
         parser.error('training.json requires engine, seed and physics_generations')
+    saved = cfg.read('s1')
     for field in config:
+        config[field] = saved.get('train.' + field, config[field])
         if getattr(args,field) is not None:
             config[field]=getattr(args,field)
     if (config['engine'] not in ('mujoco','isaac') or type(config['seed']) is not int
@@ -132,31 +224,34 @@ def training(key, argv):
     opts=[v for k in DEFAULTS for v in ('--'+k.replace('_','-'),str(config[k]))]
     if load(key).get('entry')=='train.py':
         for file in ('train.py','model_io.py'):
-            if not (ROOT/key/file).is_file():
+            if not (project_dir(key)/file).is_file():
                 parser.error(f'Missing {file}')
         os.environ['S1_TRAIN_PROJECT']=key
     os.execv(S1,[S1,'policy','train',key,*opts])
 
 
-def app(key,spec,argv):
-    parser=argparse.ArgumentParser(prog='s1 '+key)
-    sub=parser.add_subparsers(dest='action',required=True)
-    for action in ('build','deploy'):
-        sub.add_parser(action).add_argument('--sim',action='store_true')
-    run=sub.add_parser('run')
-    run.add_argument('--sim',action='store_true')
-    run.add_argument('--live',action='store_true')
+def app_commands(sub):
+    for action in ('build', 'deploy', 'run'):
+        command = sub.add_parser(action)
+        command.add_argument('name', type=name)
+        command.add_argument('--sim', action='store_true', help='Target the local simulator')
+    sub.add_parser('stop').add_argument('name', type=name)
+    run = sub.choices['run']
+    run.add_argument('--live',action=argparse.BooleanOptionalAction)
+    run.add_argument('--engine', choices=cfg.ENGINES)
     run.add_argument('--x',type=float)
     run.add_argument('--y',type=float)
-    run.add_argument('--seconds',type=int)
-    run.add_argument('--camera',metavar='live|FRAMES')
-    args=parser.parse_args(argv)
-    if args.sim:
+
+
+def execute_app(key, spec, args, parser):
+    if spec.get('runtime') != 'zenoh-peer':
+        parser.error('Use s1 project new NAME and copy your application logic into the new project')
+    if getattr(args, 'sim', False):
         opts=[]
         if args.action=='run':
-            if args.seconds is not None or args.camera is not None:
-                parser.error('SIM uses --live and a fixed test duration')
-            if args.live:
+            defaults = cfg.read('s1')
+            live = args.live if args.live is not None else defaults.get('sim.live', False)
+            if live:
                 opts.append('--live')
             for keyname in ('x','y'):
                 value=getattr(args,keyname)
@@ -164,52 +259,86 @@ def app(key,spec,argv):
                     if not spec.get("training"):
                         parser.error("Only inference uses a goal")
                     opts.extend(['--'+keyname,str(value)])
-        os.execv(SDK/'tools/s1-policy',['s1-policy','sim-'+args.action,key,*opts])
+        cmd = [SDK/'tools/s1-policy', 'sim-'+args.action, key, *opts]
+        if args.action == 'run':
+            return cfg.simulate('s1', args.engine or defaults.get('sim.engine', 'mujoco'), cmd)
+        os.execv(cmd[0], cmd)
     if args.action=='run':
-        if args.live or args.x is not None or args.y is not None:
-            parser.error('--live, --x and --y require --sim')
-        if args.seconds is None:
-            args.seconds=60
+        if any(v is not None for v in (args.live, args.engine, args.x, args.y)):
+            parser.error('--live, --engine, --x and --y require --sim')
     folder=ROOT/key
+    if spec.get('training') and spec.get('middleware') == 'lwrcl' and args.action in ('build', 'deploy'):
+        sys.path.insert(0, str(SDK/'sim/learning/s1'))
+        import project_io
+        project_io.verify(folder)
     target=spec.get('target')
     if not isinstance(target,str) or not re.fullmatch('[a-zA-Z0-9_][a-zA-Z0-9_.-]*',target):
         parser.error('Invalid CMake target in project.json')
-    if args.action=='build':
-        os.execv(S1,[S1,'app-build',folder,target])
-    unit=subprocess.check_output([S1,'id'],text=True).strip()
-    receipt=folder/('deployed-'+unit+'.sha256')
-    if args.action=='deploy':
-        binary=Path(subprocess.check_output([S1,'app-build',folder,target],text=True).strip())
-        digest=hashlib.sha256(binary.read_bytes()).hexdigest()
-        subprocess.run([S1,'wifi-deploy',unit,binary],check=True)
-        receipt.write_text(digest+'\n')
-        return
-    if not receipt.is_file():
-        parser.error(f'Run s1 {key} deploy first')
-    digest=receipt.read_text().strip()
-    if not re.fullmatch('[0-9a-f]{64}',digest):
-        parser.error('Invalid deployment receipt')
-    os.environ['S1_EXPECTED_IMAGE']=digest
-    opts=['--seconds',str(args.seconds)]
-    if args.camera is not None:
-        opts+=['--camera',args.camera]
-    os.execv(S1,[S1,'app-run',unit,*opts])
+    bundle = None
+    if args.action in ('build', 'deploy'):
+        cmd = [SDK/'build', folder, '--target', 's1-zenoh']
+        if args.action == 'build':
+            os.execv(cmd[0], cmd)
+        bundle = Path(subprocess.check_output(cmd, text=True).splitlines()[-1])
+    import s1_onboard
+    uid = subprocess.check_output([sys.executable, '-B', SDK/'robot/s1/wifi/units.py', 'resolve'], text=True).strip()
+    return s1_onboard.dispatch(args.action, key, bundle, uid)
 
 
 def main(key,*argv):
-    if key=='project':
+    if key == '--package':
+        action, *rest = argv
+        parser = argparse.ArgumentParser(prog='s1 ' + action)
+        parser.add_argument('package', type=name)
+        if action == 'train':
+            train_options(parser)
+        elif action == 'sim':
+            defaults = cfg.read('s1')
+            parser.add_argument('--engine', choices=cfg.ENGINES, default=defaults.get('sim.engine','mujoco'))
+            parser.add_argument('--live', action=argparse.BooleanOptionalAction, default=defaults.get('sim.live',False))
+        else:
+            parser.add_argument('--live', action='store_true')
+        if action == 'bench':
+            parser.add_argument('--raised', action='store_true', required=True)
+            parser.add_argument('--no-camera', action='store_true')
+        args = parser.parse_args(rest)
+        key = args.package
+        spec = load(key)
+        if spec['profile'] == 'roundtrip':
+            if action == 'train' and any(v is not None for v in (args.engine, args.seed, args.physics_generations)):
+                parser.error('This motion package uses fixed MuJoCo training settings.')
+            if action != 'train' and not (ART/'s1-shuttle'/key/'shuttle.json').is_file():
+                parser.error(f'Run s1 train {key} first')
+            if action == 'sim':
+                return cfg.simulate('s1', args.engine, [SDK/'tools/s1-shuttle', action, key, *(['--live'] if args.live else [])])
+            os.execv(SDK/'tools/s1-shuttle', ['s1-shuttle', action, *rest])
+        if action == 'train' and spec['type'] == 'training':
+            return train_goal(key, args, parser)
+        if action == 'sim' and spec['type'] == 'app':
+            return cfg.simulate('s1', args.engine, [SDK/'tools/s1-policy', 'sim-test', key, *(['--live'] if args.live else [])])
+        if action == 'sim':
+            parser.error(f'Create an inference app first: s1 project new APP --from {key}')
+        parser.error(f'{key} does not support {action}. See s1 project info {key}')
+    if key == 'project':
         return manage(argv)
     if not re.fullmatch('[a-z][a-z0-9_-]{0,48}',key):
         sys.exit('Unknown command. See s1 help')
-    folder=ROOT/key
+    folder=project_dir(key)
     if not (folder/'project.json').is_file():
         if (folder/'.registered').is_file():
             os.environ['S1_USER_PROJECT']=key
             os.execv(SDK/'tools/s1-shuttle',['s1-shuttle',*argv])
         sys.exit(f'Unknown project: {key}. See s1 project list or s1 help')
     spec=load(key)
+    if spec['profile'] == 'roundtrip':
+        sys.exit(f'Use s1 train {key} or s1 sim {key}')
     if spec['type']=='app':
-        return app(key,spec,argv)
+        # Compatibility with old scripts using s1 NAME ACTION.
+        if not argv or argv[0] in ('-h', '--help'):
+            return manage(['--help'])
+        if argv[0] not in ('build', 'deploy', 'run'):
+            sys.exit('Use s1 project --help')
+        return manage([argv[0], key, *argv[1:]])
     return training(key,argv)
 
 

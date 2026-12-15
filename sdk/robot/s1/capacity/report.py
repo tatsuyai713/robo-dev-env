@@ -1,4 +1,4 @@
-"""Summarize system snapshots and s1_capacity app-run output."""
+"""Summarize system snapshots and s1_capacity application output."""
 import json
 import math
 from pathlib import Path

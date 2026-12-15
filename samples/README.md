@@ -9,7 +9,6 @@
 
 [MCAP Navigator](https://127.0.0.1:8081/) の `samples/` からは、公開データと、Microduck と S1 の走行例を開けます。新しく記録したものは `recordings/` に表示されます。
 
-`verify-policy/` と `verify-policy-final/` には、検証用のポリシーとマニフェストが入っています。
 
 ## RoboMaster S1 の MuJoCo 記録
 

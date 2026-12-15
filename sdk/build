@@ -2,9 +2,9 @@
 set -euo pipefail
 if [[ -d ${1:-} ]]; then exec "$(dirname "$0")/tools/build-project" "$@"; fi
 usage() {
-  echo "Usage: $0 PROJECT_DIR [--target sil|stock|yocto|android|s1|s1-host|s1-legacy|s1-lwrcl] [--abi ABI] [--backend zenoh|cyclonedds|fastdds|native]"
+  echo "Usage: $0 PROJECT_DIR [--target sil|stock|yocto|android|s1|s1-host|s1-legacy|s1-lwrcl|s1-zenoh] [--abi ABI] [--backend zenoh|cyclonedds|fastdds|native]"
   echo "       $0 SOURCE.cpp [--name NAME]"
-  echo "       $0 {app|pendulum|microduck} SOURCE.cpp [WEIGHTS.onnx] [--name NAME]"
+  echo "       $0 {app|microduck} SOURCE.cpp [WEIGHTS.onnx] [--name NAME]"
   echo "       $0 yocto SOURCE.cpp [--arch x86_64|arm64] [--name NAME]"
   echo "       $0 lwrcl SOURCE.cpp [--backend cyclonedds|fastdds|zenoh|native] [--name NAME] [-- FLAGS...]"
   echo "       $0 defaults"
@@ -12,13 +12,13 @@ usage() {
 case ${1:-} in
   -h|--help) usage; exit 0 ;;
   *.cpp) target=app ;;
-  app|pendulum|microduck|yocto|lwrcl|defaults) target=$1; shift ;;
+  app|microduck|yocto|lwrcl|defaults) target=$1; shift ;;
   *) usage >&2; exit 2 ;;
 esac
 if [[ $target == lwrcl && ${LWRCL_SDK_CONTAINER:-} == 1 ]]; then
   exec /sdk/tools/build-lwrcl "$@"
 fi
-if [[ $target == lwrcl || ! -f /.dockerenv || ! -e /sdk/sim/native/worker.cpp ||
+if [[ $target == lwrcl || ! -f /.dockerenv || ! -e /sdk/build ||
       ( $target == yocto && ${MICRODUCK_TOOLCHAIN:-} != 1 ) ]]; then
   if [[ -e /workspace/scripts/workspace ]]; then
     root=/workspace
@@ -57,7 +57,6 @@ if [[ $target == lwrcl || ! -f /.dockerenv || ! -e /sdk/sim/native/worker.cpp ||
   exec "$root/scripts/workspace" run --rm -T --no-deps --pull never "${volumes[@]}" "$service" /sdk/build "$target" "${args[@]}"
 fi
 if [[ $target == defaults ]]; then
-  /sdk/build pendulum /sdk/sim/native/pendulum/control.cpp --name balance
   exec /sdk/build microduck /samples/controllers/walk.cpp --name walk
 fi
 [[ $# -gt 0 && -f $1 ]] || { usage >&2; exit 2; }
@@ -104,7 +103,6 @@ case $target in
     fi
     ;;
   app) ;;
-  pendulum) objects=(-I/sdk/sim/native/pendulum /sdk/sim/native/worker.cpp) ;;
   microduck)
     cp "$policy" policy.onnx
     /opt/sim/bin/python - <<'PY'

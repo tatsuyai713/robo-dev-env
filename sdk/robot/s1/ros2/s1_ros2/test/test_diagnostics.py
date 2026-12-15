@@ -116,3 +116,41 @@ class TestTypedTelemetry(TestCase):
         msg = self.telemetry.keys.publish.call_args.args[0]
         self.assertEqual(list(msg.buttons[263:]), [-1,1,0])
         self.assertEqual(msg.header.frame_id, 's1/base_link')
+
+
+class TestPackageGraph(TestCase):
+    def test_unique_links(self):
+        from s1_sensors.package_graph import links
+        node = Mock()
+        node.get_subscriber_names_and_types_by_node.return_value = [
+            ('/sim/a', ['T']), ('/sim/b', ['T']), ('/sim/clock', ['Time'])]
+        node.get_publisher_names_and_types_by_node.return_value = [
+            ('/sim/c', ['T']), ('/sim/diagnostics', ['DiagnosticArray'])]
+        peer = Mock(node_namespace='/sim', node_name='peer', topic_type='T')
+        node.get_publishers_info_by_topic.return_value = [
+            peer, Mock(node_namespace='/sim', node_name='self', topic_type='T'),
+            Mock(node_namespace='/sim', node_name='wrong_type', topic_type='Other')]
+        node.get_subscriptions_info_by_topic.return_value = [
+            peer, Mock(node_namespace='/', node_name='recorder', topic_type='T')]
+        sources, sinks = links(node, 'self', '/sim')
+        self.assertEqual(sources, {'/sim/peer'})
+        self.assertEqual(sources | sinks, {'/sim/peer', '/recorder'})
+        self.assertEqual(node.get_publishers_info_by_topic.call_count, 2)
+        node.get_subscriptions_info_by_topic.assert_called_once_with('/sim/c')
+
+    def test_watchdog_during_sim_pause(self):
+        from s1_sensors.package_graph import PackageGraph
+        node = fake_node()
+        node.context.ok.return_value = False
+        node.get_node_names_and_namespaces.return_value = []
+        health = PackageGraph(node, (), monitor_frames=True, monitor_output=True)
+        self.addCleanup(health.close)
+        with patch('s1_sensors.package_graph.time.monotonic', return_value=42):
+            health.received()
+            health.sent()
+            self.assertEqual(health.sample().status[0].level, DiagnosticStatus.OK)
+        with patch('s1_sensors.package_graph.time.monotonic', return_value=43):
+            health.received()
+            self.assertEqual(health.sample().status[0].level, DiagnosticStatus.STALE)
+            health.sent()
+            self.assertEqual(health.sample().status[0].level, DiagnosticStatus.OK)

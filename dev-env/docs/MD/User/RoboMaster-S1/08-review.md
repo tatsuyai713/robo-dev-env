@@ -6,7 +6,7 @@
 
 ## 02 の仮想機体の結果を開く
 
-[02](02-project.md) で `s1 mycontroller run --sim --live` が終了したら、desktop に接続した VS Code のエクスプローラーで **artifacts → s1-sim → mycontroller → sil-日時 → report.json** を開きます。フォルダは実行するたびに別に作られるので、比較するときは日時を見て区別してください。この作業に、機体の接続は要りません。
+[02](02-project.md) で `s1 project run mycontroller --sim --live` が終了したら、desktop に接続した VS Code のエクスプローラーで **artifacts → s1-sim → mycontroller → sil-日時 → report.json** を開きます。フォルダは実行するたびに別に作られるので、比較するときは日時を見て区別してください。この作業に、機体の接続は要りません。
 
 ## ホストの端末で記録を再生する
 
@@ -29,9 +29,8 @@ MCAP Navigator が開いたら、左側の SELECTED に出ているファイル�
 | 記録 | dev-env/artifacts 以下の場所 |
 |---|---|
 | 02 の推論アプリの SIM | `s1-sim/mycontroller/sil-日時/recording` |
-| 06 のホストでの SIL | `s1-training/実験名/sil-日時/recording` |
+| 06 の推論アプリの SIM | `s1-sim/controller01/sil-日時/recording` |
 | 09 の往復試験 | `s1-shuttle/実験名/sim-日時/recording` または `bench-日時/recording` |
-| 実機 | `s1-training/実験名/real-日時/recording` |
 
 ## 2 回分の差を数値で調べる
 

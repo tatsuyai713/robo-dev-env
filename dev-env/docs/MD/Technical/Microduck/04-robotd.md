@@ -88,7 +88,7 @@ ssh -N -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes \
 | `/microduck/base_pose` | 純正オドメトリ位置と IMU 姿勢。IMU 欠測時はオドメトリの yaw のみ使用 |
 | `/tf` と `/microduck/model` | MJCF の順運動学とメッシュ。Lichtblick では同じリンク名の URDF を表示 |
 | `/microduck/clock` | ROS の受信時刻。シミュレーターの経過時間とは異なる |
-| `/microduck/sim/ground_truth` | SIL 限定。MuJoCo 本体を別途読み出した機体位置と姿勢。状態通知との間に取得時差がある |
+| `/sim/microduck/ground_truth` | SIL 限定。MuJoCo 本体を別途読み出した機体位置と姿勢。状態通知との間に取得時差がある |
 
 同梱の [歩行 MCAP](../../../../../samples/microduck/robotd-walk-forward.mcap) では、MuJoCo の x 変位が 0.887 m、純正オドメトリが 1.016 m です。どちらの位置も、着座時を基準とした変位です。テスト環境で確認済みの範囲では、0.10、0.15 m/s の指令ではほぼ前進せず、0.20 m/s で歩行します。指令速度と移動速度は一致しません。[上流のシミュレーション仕様](https://github.com/pollen-robotics/microduck/blob/0a42f5e62858fe7d13b7fad3398ff2d6ede2fafa/docs/design/simulation.md#L361-L378) でも、MJCF の位置制御と学習時の BAM の差が報告されています。
 

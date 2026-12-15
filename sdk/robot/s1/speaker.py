@@ -162,7 +162,7 @@ def _cancel_player(directory):
 
 def main():
     from .wifi.client import pairing, wifi_agent
-    parser = argparse.ArgumentParser(prog="sdk/s1 speaker")
+    parser = argparse.ArgumentParser(prog="s1 speaker")
     parser.add_argument("serial")
     commands = parser.add_subparsers(dest="action", required=True)
     audio = commands.add_parser("play", help="upload and play a local audio file")
@@ -178,7 +178,7 @@ def main():
     try:
         directory = pairing(args.serial)
         if not (directory / "key").is_file():
-            parser.error("Pair S1 with ./sdk/s1 setup SERIAL first")
+            parser.error("Pair S1 with s1 setup SERIAL first")
         with (directory / "lock").open("a") as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -187,7 +187,7 @@ def main():
                     print("OK")
                     return
                 parser.error("Another S1 session is active.")
-            with wifi_agent(args.serial, None) as agent:
+            with wifi_agent(args.serial) as agent:
                 _request(agent, "SENSORS")
                 if args.action == "volume":
                     set_volume(agent, args.volume)

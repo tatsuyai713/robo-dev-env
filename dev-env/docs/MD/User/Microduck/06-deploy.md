@@ -1,6 +1,49 @@
 # 06　実機への配布と観測（Microduck）
 
-コマンドはホスト PC の端末で、リポジトリ直下から実行します。
+## Yocto で複数の C++ アプリを動かす
+
+開発コンテナで作成した `myduck` を例にします。[SSH の接続確認](01-drive.md) を済ませ、機体にビルド環境と同じ ABI の ARM64 Yocto ランタイム（`/opt/zenoh` と `/opt/zenoh-libs`）、robotd、`nohup` があることを確認してください。純正 OS 向けの `stock` ビルドには LWRCL が含まれません。
+
+```bash
+duck select user@robot-host
+duck project build myduck --yocto
+duck project deploy myduck
+duck project check myduck
+duck project run myduck
+```
+
+`deploy` はバイナリを転送します。`check` でハッシュ、ランタイムと robotd ソケットを確認します。`run` はログを機体の `~/.microduck/zenoh/bin/app_myduck.log` に保存し、起動後に SSH を切断します。PC の電源を切っても実行を続けます。機体の再起動後は再度起動してください。各コマンドで名前の後ろに `user@robot-host` を付けると、保存先を変更せず接続先を一時的に指定できます（ビルドを除く）。
+
+別の名前で作ったアプリも同じ手順で並行起動できます。LWRCL の標準 Zenoh バックエンドが機体内と Wi-Fi 上でピアを自動検出します。ルーターや PC ゲートウェイは不要です。
+
+**PC でトピックを確認する**　信頼できる Wi-Fi に接続してからプロジェクトを起動してください。起動時に wl で始まる無線インターフェース の IPv4 アドレスがあれば、機体内に加えて Wi-Fi でも Zenoh の探索と TCP 通信を有効にします。アドレスが変わったらプロジェクトを停止して再起動します。
+
+```bash
+duck node list
+duck topic list -t
+duck topic echo /diagnostics
+```
+
+標準の ROS 2 CLI も使えます。新しい Bash で次を実行します。最初の行は現在の端末に ROS 2 を読み込み、通信を rmw_zenoh_cpp、ドメインを 0 に設定します。ルーターを待たず、マルチキャストで相手を探索し、TCP で直接通信します。[ドメインと Zenoh の探索設定](../diagnostics.md) も参照してください。
+
+```bash
+source /sdk/tools/peer-ros2.bash duck
+ros2 node list --no-daemon --spin-time 2
+ros2 topic list -t --no-daemon --spin-time 2
+ros2 topic echo /diagnostics --once
+```
+
+PC では ROS 2 Jazzy と rmw_zenoh_cpp が必要です。上のコマンドは実機用ドメイン 0 のピアとして参加します。同じドメインの他機体も対象です。select は探索範囲やトピックを分離しません。同じネットワークの端末が購読・配信できるため、複数台で共通のトピックを使う場合は送受信先を確認してください。
+
+テンプレートは robotd の状態を `/microduck/sdk/state` に配信し、`/microduck/sdk/cmd_vel` を購読します。速度の機体への転送は無効です。両方のアプリで同じ状態を配信すると重複するので、`src/transport.cpp` で送信側と受信側の役割、トピック名と型を決めてください。アプリを終了するとき、または更新したバイナリを起動し直す前に、次を実行します。
+
+```bash
+duck project stop myduck
+```
+
+## 純正 OS で学習済みポリシーを動かす
+
+以下のコマンドはホスト PC の端末で、リポジトリ直下から実行します。
 
 配布と観測は Wi-Fi だけで行えるので、USB は使いません。接続先は、[01 の手順 4](01-drive.md) で確かめたものです。最初は、純正 OS と robotd の組み合わせで試します。SSH 公開鍵でログインできること、接続先のホスト鍵を確認して登録を済ませてあることが前提です。PC 側は、既定では `~/.ssh/id_ed25519` の鍵を使います。別の鍵を使う場合は `MICRODUCK_KEY` で指定してください。
 
@@ -11,7 +54,7 @@
 ```bash
 target=user@robot-host
 run=microduck-mujoco-01
-./sdk/learn deploy microduck "$run" --host "$target"
+duck learn deploy "$run" --host "$target"
 ```
 
 コマンドは、転送のあとに SHA-256 と robotd ソケットを検査します。`Ready` と表示されたら次に進みます。接続できない場合は、まず SSH で接続できるか、機体の `/run/robotd.sock` にアクセスする権限があるかを調べてください。
@@ -31,7 +74,7 @@ run=microduck-mujoco-01
 **注意｜次のコマンドを実行すると機体が動きます。** 端末 B でも target と run を設定します。機体が歩行できる姿勢になっていることと、robotd が有効になっていることを確かめてから実行してください。
 
 ```bash
-./sdk/learn real microduck "$run" --host "$target" --drive
+duck learn real "$run" --host "$target" --drive
 ```
 
 アプリは最初の 7 秒間は速度ゼロを送り、その後、最大で約 5 秒間、前方 20 cm を目標にします。足が滑った場合は、位置の推定に誤差が出ます。機体が実際に止まったのを見届けてから、端末 A で Ctrl+C を押します。記録は `dev-env/artifacts/robotd-hardware-日時/` に残ります。

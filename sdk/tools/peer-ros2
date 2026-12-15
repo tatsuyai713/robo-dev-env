@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Join the robot LAN without changing the simulator or gateway environment.
+set -eo pipefail
+source "$(dirname "$0")/peer-ros2.bash" "${1:-}"
+shift
+case "${1:-} ${2:-}" in
+  'topic list'|'node list'|'topic info'|'node info')
+    exec ros2 "$@" --no-daemon --spin-time 2 ;;
+  'topic echo'|'topic --help'|'node --help') exec ros2 "$@" ;;
+  *) echo "Use topic list|info|echo or node list|info" >&2; exit 2 ;;
+esac

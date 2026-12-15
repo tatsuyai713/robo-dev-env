@@ -18,10 +18,6 @@ ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 ELECTRON_SKIP_BINARY_DOWNLOAD=1 PLAYWRIGHT
 USER node
 RUN yarn install
 RUN MCAP_RCLONE=/usr/bin/rclone node --no-experimental-require-module --import tsx --test packages/mcap-file-server/test/server.test.ts
-COPY containers/mcap-selection.patch /tmp/mcap-selection.patch
-RUN patch -p1 --batch < /tmp/mcap-selection.patch
-COPY containers/s1-led.patch /tmp/s1-led.patch
-RUN patch -p1 --batch < /tmp/s1-led.patch
 COPY --from=observation . web/src/observation/
 COPY containers/robot.webpack.ts web/robot.webpack.ts
 ENV MCAP_ROOT=/bags

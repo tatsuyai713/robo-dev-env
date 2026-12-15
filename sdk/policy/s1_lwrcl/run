@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Invoked by sil.py in the session's isolated ROS 2 domain.
+# Launch an LWRCL app in the SIL session’s isolated ROS 2 domain.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-exe="$here/s1_goal_policy"
+exe="$here/${1:-s1_policy}"
+if [[ $# == 0 && ! -x $exe ]]; then exe="$here/s1_goal_policy"; fi
 [[ -x $exe ]] || { echo "Missing SIL executable $exe" >&2; exit 1; }
 export ZENOH_ROUTER="${ZENOH_CONNECT:?Start a policy SIL session}"
 : "${ROS_DOMAIN_ID:?Missing SIL domain}"
@@ -15,7 +16,10 @@ if [[ -f /opt/zenoh/lib/libzenohc.so && -f /opt/zenoh-libs/lib/libnav_msgs.so ]]
    ! ldd "$exe" 2>&1 | grep 'not found' >/dev/null; then
   exec "$exe"
 fi
+if [[ $exe == /workspace/* && -n ${ROBOT_HOST_WORKSPACE:-} ]]; then
+  exe="$ROBOT_HOST_WORKSPACE${exe#/workspace}"
+fi
 exec docker run --rm --init --network host --pull never --user "$(id -u):$(id -g)" \
-  --mount "type=bind,src=$exe,dst=/s1_goal_policy,readonly" \
+  --mount "type=bind,src=$exe,dst=/s1_app,readonly" \
   -e HOME=/tmp -e ZENOH_ROUTER -e ROS_DOMAIN_ID -e ZENOH_CONFIG_OVERRIDE \
-  --entrypoint /s1_goal_policy robot-dev-lwrcl-native:local
+  --entrypoint /s1_app robot-dev-lwrcl-native:local

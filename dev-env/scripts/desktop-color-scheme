@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""Publish only KDE's window brightness for the separate viewer containers."""
+import argparse
+import configparser
+import fcntl
+from pathlib import Path
+import time
+
+palette = Path.home()/'.config/kdeglobals'
+output = Path('/workspace/artifacts/s1-lichtblick/model/desktop-theme.txt')
+
+
+def scheme():
+    config = configparser.ConfigParser(strict=False, interpolation=None)
+    config.read(palette)
+    rgb = config.get('Colors:Window', 'BackgroundNormal', fallback='')
+    if rgb:
+        r, g, b = map(int, rgb.split(',')[:3])
+        return 'dark' if 299*r + 587*g + 114*b < 128000 else 'light'
+    name = config.get('General', 'ColorScheme', fallback='')
+    if name:
+        return 'dark' if 'dark' in name.lower() else 'light'
+    return 'system'
+
+
+if __name__ == '__main__':
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with Path('/tmp/robot-desktop-theme.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit
+        while True:
+            try:
+                value = scheme()
+                if not output.exists() or output.read_text() != value:
+                    tmp = output.with_suffix('.tmp')
+                    tmp.write_text(value)
+                    tmp.replace(output)
+            except (configparser.Error, ValueError, OSError):
+                # KDE may be replacing the palette during a theme change.
+                pass
+            time.sleep(2)

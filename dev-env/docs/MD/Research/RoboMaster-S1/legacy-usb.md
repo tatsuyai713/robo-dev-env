@@ -16,7 +16,7 @@ USB ADB で機体にプログラムを転送して起動し、UDP または Zeno
 
 L1860 は API 19 なので legacy 版を使います。この機体には libandroid.so がないため、--sensors を指定しても角速度と加速度は省略されます。詳しくは[実機の依存関係と QEMU 試験](stock-analysis.md)を見てください。
 
-どの行に当たるかは、機体ごとに `./sdk/s1 probe SERIAL` が表示する API と ABI で判断します。通常アプリのビルドは、転送時に自動で選ばれます。古い Android で ABI 一覧が空の場合は、代わりに ro.product.cpu.abi を使います。API 15 以下、ARMv6、API 情報のない独自 OS には対応していません。legacy 版に使う NDK r23c は、[Android NDK 公式アーカイブ](https://github.com/android/ndk/wiki/Unsupported-Downloads) の SHA-1 と照合してから専用コンテナに入れます。
+どの行に当たるかは、機体ごとに `s1 probe SERIAL` が表示する API と ABI で判断します。通常アプリのビルドは、転送時に自動で選ばれます。古い Android で ABI 一覧が空の場合は、代わりに ro.product.cpu.abi を使います。API 15 以下、ARMv6、API 情報のない独自 OS には対応していません。legacy 版に使う NDK r23c は、[Android NDK 公式アーカイブ](https://github.com/android/ndk/wiki/Unsupported-Downloads) の SHA-1 と照合してから専用コンテナに入れます。
 
 ## 通信経路
 
@@ -47,16 +47,16 @@ flowchart LR
 
 ```bash
 ./dev-env/scripts/run-dev s1 setup
-./sdk/s1 test
-./sdk/s1 new my_s1
-./sdk/s1 build my_s1 host
-./sdk/s1 build my_s1
+s1 test
+s1 new my_s1
+s1 build my_s1 host
+s1 build my_s1
 ```
 
 - `test` は同梱サンプルの CTest と UDP ループバックを実行し、MCAP から状態、値、連番を各 30 件読み戻します。保存先は `dev-env/artifacts/s1-test-*` です。
 - [テンプレート](../../../../../samples/robomaster-s1)のコピー先で `src/application.cpp` の `update` を編集し、それに合わせて `tests/application.cpp` も変更します。自作ロジックは `host` で検査できますが、Android 固有の処理は実機で確かめます。
 - ビルドの種類を省略すると、legacy、armeabi-v7a、arm64-v8a の 3 種類をビルドします。個別にビルドするときは、末尾に `legacy`、`arm64-v8a` または `armeabi-v7a` を指定します。出力先は `dev-env/artifacts/bin/s1/<ABI>/s1_node` で、同名の実行ファイルはビルドのたびに更新されます。
-- 既存プロジェクトでは、CMake で `find_package(RobotSDK CONFIG REQUIRED)` を呼び、対象に `RobotSDK::s1` をリンクして `install(TARGETS my_node RUNTIME DESTINATION .)` を定義します。別名を付けた引数なしのプログラムは、`./sdk/s1 deploy "$serial" my_node` と `./sdk/s1 exec "$serial" my_node` で使えます。
+- 既存プロジェクトでは、CMake で `find_package(RobotSDK CONFIG REQUIRED)` を呼び、対象に `RobotSDK::s1` をリンクして `install(TARGETS my_node RUNTIME DESTINATION .)` を定義します。別名を付けた引数なしのプログラムは、`s1 deploy "$serial" my_node` と `s1 exec "$serial" my_node` で使えます。
 
 ## 2. ADB 接続と転送
 
@@ -64,38 +64,38 @@ USB で接続するときは、ホストの `lsusb` で Bus と Device の番号
 
 ```bash
 # DJI 2ca3:001f が 1 台だけの場合。再接続で番号が変わったときも再実行
-./sdk/s1 usb auto
+s1 usb auto
 # 番号を指定する場合の例
-# ./sdk/s1 usb /dev/bus/usb/001/005
-./sdk/s1 devices
+# s1 usb /dev/bus/usb/001/005
+s1 devices
 ```
 
 ```bash
 serial=YOUR_ADB_SERIAL
-./sdk/s1 probe "$serial"
-./sdk/s1 deploy "$serial"
-./sdk/s1 check "$serial"
+s1 probe "$serial"
+s1 deploy "$serial"
+s1 check "$serial"
 ```
 
 `probe` は API、ABI、実行ユーザーを表示します。転送では ARM64 を優先し、Android 用の ELF であることを確かめてから一時ファイルに送ります。取り戻した内容が一致したら、権限を 700 にして `/data/local/tmp/robot-sdk/s1_node` に移します。実行前にも照合するので、ビルドし直した後は転送もやり直してください。
 
 ## 3. Wi-Fi でライブ観測する
 
-以下の例では、PC を 192.168.1.10、機体を 192.168.1.42 としています。始める前に、機体から PC の指定 IP へ UDP 17651 が届くことを確かめておきます。GUI を使う場合は、通常のセットアップを済ませてから `./dev-env/scripts/run-dev gui` を起動します。接続、転送、観測、起動は、KDE の **Robot Control Center → RoboMaster S1** からもできます。KDE のターミナルでは、`./sdk/s1` を `/sdk/s1` に読み替えてください。
+以下の例では、PC を 192.168.1.10、機体を 192.168.1.42 としています。始める前に、機体から PC の指定 IP へ UDP 17651 が届くことを確かめておきます。GUI を使う場合は、通常のセットアップを済ませてから `./dev-env/scripts/run-dev gui` を起動します。接続、転送、観測、起動は、KDE の **Robot Control Center → RoboMaster S1** からもできます。
 
-端末 A で受信を始めます。KDE が起動していれば、S1 用の Lichtblick が自動で開きます。もう一度表示したいときは `./sdk/s1 view` を使います。
+端末 A で受信を始めます。KDE が起動していれば、S1 用の Lichtblick が自動で開きます。もう一度表示したいときは `s1 view` を使います。
 
 ```bash
-./sdk/s1 observe 192.168.1.10 192.168.1.42
+s1 observe 192.168.1.10 192.168.1.42
 ```
 
 端末 A に **Ready** と表示されたら、先ほどの serial を設定した端末 B から約 30 秒間送信します。
 
 ```bash
-./sdk/s1 run "$serial" 192.168.1.10 600 --sensors
+s1 run "$serial" 192.168.1.10 600 --sensors
 ```
 
-受信を Ctrl+C で終了したら、`dev-env/artifacts/s1-日時/` の MCAP を MCAP Navigator で開きます。送信フレーム数に 0 を指定すると連続運転になります。`./sdk/s1 stop` が止めるのは PC 側の ADB コンテナと観測で、機体側のプロセスが終了することまでは保証しません。そのため、初回は有限の回数で試してください。
+受信を Ctrl+C で終了したら、`dev-env/artifacts/s1-日時/` の MCAP を MCAP Navigator で開きます。送信フレーム数に 0 を指定すると連続運転になります。`s1 stop` が止めるのは PC 側の ADB コンテナと観測で、機体側のプロセスが終了することまでは保証しません。そのため、初回は有限の回数で試してください。
 
 | ROS 2 トピック | 型 | 内容 |
 |---|---|---|
@@ -115,17 +115,17 @@ ARMv7 の SDK は初回セットアップに含まれています。既存の An
 
 ```bash
 # 端末 A。PC の Wi-Fi IP に限定して TCP 7447 を開く
-./sdk/s1 router 192.168.1.10
+s1 router 192.168.1.10
 ```
 
 このポートは、認証も暗号化もなしで開発用の Zenoh ルーターにつながります。隔離した実験ネットワークの中だけで使い、試験が終わったら Ctrl+C で閉じてください。
 
 ```bash
 # 端末 B。テンプレートから作成したプロジェクトで実行
-./sdk/s1 build my_s1 lwrcl32
-./sdk/s1 deploy "$serial" s1_lwrcl
-./sdk/s1 check "$serial" s1_lwrcl
-./sdk/s1 zenoh "$serial" 192.168.1.10
+s1 build my_s1 lwrcl32
+s1 deploy "$serial" s1_lwrcl
+s1 check "$serial" s1_lwrcl
+s1 zenoh "$serial" 192.168.1.10
 ```
 
 [診断ノード](../../../../../samples/robomaster-s1/src/lwrcl.cpp) は /s1/lwrcl_status に std_msgs/msg/String を 0.5 秒間隔で 30 回送信します。受信できているかを見るには、起動する前に、別の端末で次のコマンドを実行しておきます。
@@ -134,4 +134,4 @@ ARMv7 の SDK は初回セットアップに含まれています。既存の An
 ./dev-env/scripts/workspace run --rm --no-deps dev ros2 topic echo /s1/lwrcl_status std_msgs/msg/String
 ```
 
-ROS_DOMAIN_ID の既定値は 42 です。この値を変えた環境では、zenoh コマンドにも同じ値を渡してください。独自のターゲットは、CMake で RobotSDK::lwrcl にリンクして install します。別名を使う場合は、`S1_LWRCL32=1 ./sdk/s1 deploy "$serial" my_node` で転送し、`./sdk/s1 zenoh "$serial" 192.168.1.10 my_node` で起動します。実行ファイルと、それが依存する共有ライブラリは `dev-env/artifacts/bin/s1/lwrcl32/` に集められ、転送後に照合されます。
+ROS_DOMAIN_ID の既定値は 42 です。この値を変えた環境では、zenoh コマンドにも同じ値を渡してください。独自のターゲットは、CMake で RobotSDK::lwrcl にリンクして install します。別名を使う場合は、`S1_LWRCL32=1 s1 deploy "$serial" my_node` で転送し、`s1 zenoh "$serial" 192.168.1.10 my_node` で起動します。実行ファイルと、それが依存する共有ライブラリは `dev-env/artifacts/bin/s1/lwrcl32/` に集められ、転送後に照合されます。

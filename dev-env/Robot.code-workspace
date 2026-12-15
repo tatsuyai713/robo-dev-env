@@ -1,0 +1,165 @@
+{
+  "folders": [
+    {
+      "name": "Workspace",
+      "path": "."
+    },
+    {
+      "name": "SDK",
+      "path": "/sdk"
+    },
+    {
+      "name": "Samples (read-only)",
+      "path": "/samples"
+    }
+  ],
+  "settings": {
+    "terminal.integrated.cwd": "/workspace",
+    "python.defaultInterpreterPath": "/opt/sim/bin/python",
+    "cmake.configureOnOpen": false,
+    "files.watcherExclude": {
+      "**/artifacts/cmake/**": true,
+      "**/artifacts/container-build/**": true,
+      "**/artifacts/**/node_modules/**": true
+    }
+  },
+  "tasks": {
+    "version": "2.0.0",
+    "options": {
+      "cwd": "/workspace"
+    },
+    "tasks": [
+      {
+        "label": "App · New C++ project",
+        "type": "process",
+        "command": "/sdk/${input:robot}",
+        "args": [
+          "project",
+          "new",
+          "${input:appName}"
+        ],
+        "problemMatcher": []
+      },
+      {
+        "label": "App · List projects",
+        "type": "process",
+        "command": "/sdk/${input:robot}",
+        "args": [
+          "project",
+          "list"
+        ],
+        "problemMatcher": []
+      },
+      {
+        "label": "App · Build and run SIM",
+        "type": "process",
+        "command": "/sdk/${input:robot}",
+        "args": [
+          "sim",
+          "${input:appName}"
+        ],
+        "problemMatcher": [
+          "$gcc"
+        ]
+      },
+      {
+        "label": "App · Build and run SIM with Lichtblick",
+        "type": "process",
+        "command": "/sdk/${input:robot}",
+        "args": [
+          "sim",
+          "${input:appName}",
+          "--live"
+        ],
+        "problemMatcher": [
+          "$gcc"
+        ]
+      },
+      {
+        "label": "SDK · Unit tests",
+        "type": "process",
+        "command": "/sdk/test",
+        "group": "test",
+        "problemMatcher": []
+      },
+      {
+        "label": "Microduck · Build sample for SIM",
+        "type": "process",
+        "command": "/sdk/build",
+        "args": [
+          "/samples/microduck-app",
+          "--target",
+          "sil",
+          "--",
+          "-DDUCK_NAME=microduck_sample"
+        ],
+        "group": "build",
+        "problemMatcher": [
+          "$gcc"
+        ]
+      },
+      {
+        "label": "App · Build for SIM",
+        "type": "process",
+        "command": "/sdk/${input:robot}",
+        "args": [
+          "project",
+          "build",
+          "${input:appName}",
+          "--sim"
+        ],
+        "group": "build",
+        "problemMatcher": [
+          "$gcc"
+        ]
+      },
+      {
+        "label": "Training · New package",
+        "type": "process",
+        "command": "/sdk/${input:robot}",
+        "args": [
+          "project",
+          "new",
+          "${input:appName}",
+          "--training"
+        ],
+        "problemMatcher": []
+      },
+      {
+        "label": "Training · Train package",
+        "type": "process",
+        "command": "/sdk/${input:robot}",
+        "args": [
+          "train",
+          "${input:appName}"
+        ],
+        "problemMatcher": []
+      },
+      {
+        "label": "SDK · Show settings",
+        "type": "process",
+        "command": "/sdk/${input:robot}",
+        "args": [
+          "config"
+        ],
+        "problemMatcher": []
+      }
+    ],
+    "inputs": [
+      {
+        "id": "robot",
+        "type": "pickString",
+        "description": "Robot SDK",
+        "options": [
+          "duck",
+          "s1"
+        ]
+      },
+      {
+        "id": "appName",
+        "type": "promptString",
+        "description": "Package name (e.g. myapp or smooth-01)"
+      }
+    ]
+  }
+}

@@ -1,6 +1,14 @@
 # ユーザーガイド
 
+[パッケージの診断、Watchdog、接続ノード数](diagnostics.md)（[PDF](../../PDF/User/diagnostics.pdf)）
+
+[duck config と s1 config で SIM・学習を設定する](config.md)（[PDF](../../PDF/User/config.pdf)）
+
+初めてコードを書く場合は [C++ アプリを作って SIM で試す](quickstart.md)（[PDF](../../PDF/User/quickstart.pdf)）から始めます。学習を省いて、両機種のプロジェクト作成、編集、記録まで試せます。
+
 両機種とも 01 で開発環境をセットアップし、シミュレーターでデモを実行します。S1 のアプリ作成は 02 から始めます。学習する場合は、使うシミュレーターに対応する章を選んでください。
+
+[機種別の YAML から信号を選び、LWRCL の購読・配信コードを生成する手順](signals.md)（[PDF](../../PDF/User/signals.pdf)）
 
 ## Microduck
 

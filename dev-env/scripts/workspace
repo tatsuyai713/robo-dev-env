@@ -18,11 +18,11 @@ export ROBOT_NAVIGATOR_CONFIG="${ROBOT_NAVIGATOR_CONFIG:-$HOME/.config/robot-dev
 # The S1 bridge follows the caller's exported domain, never the Microduck value in .env.
 export ROBOT_S1_ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-77}"
 mkdir -p artifacts/s1-lichtblick/model
-if [[ ! -f /sdk/sim/sil.py && ! -d "$ROBOT_NAVIGATOR_CONFIG" ]]; then
+if [[ ! -f /sdk/build && ! -d "$ROBOT_NAVIGATOR_CONFIG" ]]; then
   mkdir -p -m 700 "$ROBOT_NAVIGATOR_CONFIG"
 fi
 # The desktop bind uses create_host_path: false. Inside the containers these are host paths.
-if [[ ! -f /sdk/sim/sil.py ]]; then
+if [[ ! -f /sdk/build ]]; then
   mkdir -p -- "$ROBOT_HOST_SHARE"
 fi
 if [[ "${1:-}" == gui ]]; then

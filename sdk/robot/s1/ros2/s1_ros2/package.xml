@@ -13,6 +13,7 @@
   <depend>rclcpp</depend>
   <exec_depend>ffmpeg_image_transport</exec_depend>
   <exec_depend>ffmpeg_image_transport_msgs</exec_depend>
+  <exec_depend>rosgraph_msgs</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>diagnostic_msgs</exec_depend>

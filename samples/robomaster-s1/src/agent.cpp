@@ -3,8 +3,7 @@
 int main(int argc, char** argv) {
     std::signal(SIGPIPE, SIG_IGN);
     const bool allow=argc==3 && std::string(argv[2])=="--bench";
-    const bool launch=argc==3 && std::string(argv[2])=="--launcher";
-    if (argc!=2 && !allow && !launch) return 2;
+    if (argc!=2 && !allow) return 2;
     const std::string token(argv[1]);
     if (token.size() != 32 || token.find_first_not_of("0123456789abcdef") != std::string::npos)
         return 2;
@@ -34,7 +33,7 @@ int main(int argc, char** argv) {
         std::string hello;
         if (line(fd, hello, std::min(accept_until, Clock::now() + 1s)) && hello == "HELLO " + token) {
             close(listener);
-            serve(fd, start + 1h,allow,launch);
+            serve(fd, start + 1h,allow);
             close(fd);
             return 0;
         }

@@ -13,7 +13,10 @@ export S1_DESKTOP_SDK="$sdk"
 action=${1:-sim}
 case "$action" in
   mcap) exec /usr/local/bin/robot-desktop-launch mcap-navigator ;;
-  tour) exec /usr/local/bin/robot-desktop-launch chrome "--app=https://gateway:8081/?ds=remote-file&ds.url=https://gateway:8081/api/file/samples/s1/tour.mcap" ;;
+  tour)
+    "$ws" up -d --no-recreate --no-build --pull never --wait --wait-timeout 240 gateway mcap-navigator ||
+      { kdialog --error 'MCAP Navigator を起動できません。Robot Control Center でログを確認してください。'; exit 1; }
+    exec /usr/local/bin/robot-desktop-launch chrome "--app=https://gateway:8081/?ds=remote-file&ds.url=https://gateway:8081/api/file/samples/s1/tour.mcap" ;;
   view)
     if ! docker ps --filter label=com.docker.compose.service=s1-foxglove --filter label=com.docker.compose.project=robot-dev-env -q | grep -q .; then
       kdialog --title "S1 Live" --yes-label "SIM を起動" --no-label "閉じる" --yesno $'観測できる S1 の配信がありません。\nMuJoCo SIM を起動して観測しますか？\n\n保存済みデータは S1 MCAP Navigator で開けます。' || exit 0
@@ -55,7 +58,7 @@ launch() {
 launch bridge --use-aliases s1-foxglove
 launch sim s1-sim sim
 if [[ $action == record || $action == demo ]]; then
-  mapfile -t topics < <(python3 -B -c "import os, runpy; print(*runpy.run_path(os.environ['S1_DESKTOP_SDK']+'/tools/s1-lichtblick')['TOPICS'], sep='\\n')")
+  mapfile -t topics < <(python3 -B -c "import os, runpy; lb=runpy.run_path(os.environ['S1_DESKTOP_SDK']+'/tools/s1-lichtblick'); print(*map(lb['sim_topic'],lb['TOPICS']), sep='\\n')")
   (( ${#topics[@]} )) || exit 1
   bag="s1-sim-$(date +%Y%m%d-%H%M%S)-$$"
   launch record s1-sim record "$bag" "${topics[@]}"

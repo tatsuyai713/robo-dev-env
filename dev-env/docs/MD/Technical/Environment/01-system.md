@@ -48,7 +48,7 @@ flowchart LR
     Viz["lichtblick<br/>ライブ 3D"]
     Nav["mcap-navigator<br/>記録の再生"]
     Isaac["isaac<br/>USD 変換・PhysX・直立 PPO"]
-    RL["microduck-train / mujoco-rl<br/>mjlab GPU / SB3 CPU"]
+    RL["microduck-train<br/>mjlab GPU"]
     Cross["android<br/>クロスコンパイル"]
   end
   SDK[("sdk/<br/>実機・シミュレーションソース")]
@@ -104,14 +104,14 @@ flowchart LR
 | コンテナ・構成 | 機能とソース |
 |---|---|
 | `setup-tools` | Git 依存を `config/sources.lock` のコミットで取得。Microduck の公式モデル、BAM を使う推論コード、公式 ONNX チェックポイントを `vendor/` に配置。公開 MCAP を取得元の SHA-256 付きで取得 |
-| `dev` / `desktop` | 倒立振子の C++ lockstep SIL、Microduck の MuJoCo ビューアと 50 Hz の公式ポリシー実行、ROS 2 の試験指令、MCAP 記録・再生 |
+| `dev` / `desktop` | Microduck の MuJoCo ビューアと 50 Hz の公式ポリシー実行、ROS 2 の試験指令、MCAP 記録・再生 |
 | `desktop` | KDE / Selkies ベースからユーザーイメージを構築。ベースは GHCR または同梱ソースから取得。開発用ターミナルや RViz を備え、GUI コンテナからシミュレーターを起動可能 |
 | `router` / `lwrcl` | ROS 2 Jazzy の `rmw_zenoh_cpp`、lwrcl の C++ 診断と Microduck 関節状態の検査。Microduck の MuJoCo 系と Isaac 系を別トピックで扱う |
 | `foxglove` / `lichtblick` / `mcap-navigator` | WebSocket によるライブ観測、tatsuyai713 の MCAP Navigator、Lichtblick の 3D・プロット表示、公開 MCAP の閲覧 |
 | `lwrcl-sdk` / `lwrcl-arm64` | [Yocto クロスビルドと ARM64 実行](../Microduck/11-lwrcl-yocto.md) |
 | `microduck-app` | [自作アプリ](../Microduck/06-microduck-app.md)の x86_64・ARM64 ビルド、SSH 転送、実機起動と照合 |
 | `robotd` | [純正 SIL と実機観測](../Microduck/04-robotd.md)。MuJoCo、純正 Rust デーモン、ROS 2 ブリッジ、MCAP 収録 |
-| `mujoco-rl` / `microduck-train` | Gymnasium + Stable-Baselines3 の CPU PPO、公式 Microduck mjlab の GPU 歩行 PPO |
+| `microduck-train` | 公式 Microduck mjlab の GPU 歩行 PPO |
 | `isaac` | Isaac Sim 5.1 / Isaac Lab 2.3.1、公式 MJCF の USD 変換、Microduck の PhysX シーン、直立 PPO、TensorBoard の学習出力 |
 | `dev` の Isaac リレー | Isaac の時系列を ROS 2 に中継し、lwrcl と Lichtblick から観測できるようにする。同じ時系列を MCAP として保存 |
 | `s1-adb` | USB または TCP 経由の ADB 接続、ABI 判定、転送・照合・実行 |

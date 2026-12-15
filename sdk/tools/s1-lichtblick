@@ -26,7 +26,7 @@ TOPICS = """
 /tf /tf_static /odom /joint_states /imu /battery /connected /state /diagnostics
 /sdk/watchdog /sdk/wheels /sdk/wheel_speeds /sdk/buttons /sdk/chassis /sdk/chassis_flags
 /user/hello /sdk/raw /sdk/ack /sdk/encoders /sdk/contact /sdk/impulse /sdk/display
-/camera/image_color/ffmpeg /camera/image_color /camera/audio_raw /sim/markers
+/camera/image_color/ffmpeg /camera/image_color /camera/audio_raw /markers
 /vision/bright_region /vision/confidence /vision/inference_us /vision/frame_index
 /cmd_vel /cmd_gimbal /leds/color /leds/effect /camera/image_h264 /rl/cmd_vel /rl/goal /rl/distance /user/hello
 """.split()
@@ -164,15 +164,22 @@ def session_lock():
         yield
 
 
-def recorder(bag):
+def sim_topic(topic):
+    return '/sim' + topic
+
+
+def recorder(bag, extra_topics=(), simulation=False):
+    topics = list(dict.fromkeys([*TOPICS, *extra_topics]))
+    if simulation:
+        topics = [sim_topic(t) for t in [*topics, "/clock"]]
     print('MCAP', bag, flush=True)
     return child(ROS+['ros2','bag','record','-s','mcap',
         '--storage-config-file',DEV/'config/mcap.yaml','--output',bag,
-        '--disable-keyboard-controls','--topics',*TOPICS])
+        '--disable-keyboard-controls','--topics',*topics])
 
 
 @contextmanager
-def live_session(port, bag=None, show=True, *, test=False):
+def live_session(port, bag=None, show=True, *, test=False, extra_topics=(), simulation=False):
     """Own a read-only bridge and optional MCAP recorder for an external driver.
 
     Set ROS_DOMAIN_ID before entering. Start the driver inside the context.
@@ -196,7 +203,7 @@ def live_session(port, bag=None, show=True, *, test=False):
         web, ws_port = stack.enter_context(bridge(port, test))
         workers = [web]
         if bag is not None:
-            workers.append(stack.enter_context(recorder(bag)))
+            workers.append(stack.enter_context(recorder(bag, extra_topics, simulation)))
         if show and not test:
             view(session=True)
         if test:
@@ -218,10 +225,10 @@ def run(args):
     print('ROS_DOMAIN_ID='+os.environ['ROS_DOMAIN_ID'], 'S1_ROS_PORT='+str(port), flush=True)
     with ExitStack() as stack:
         if args.mode == 'record':
-            workers = [stack.enter_context(recorder(bag))]
+            workers = [stack.enter_context(recorder(bag, map(sim_topic, [*TOPICS, '/clock'])))]
         else:
             workers = stack.enter_context(live_session(port, None if args.no_record else bag,
-                                                       show=not args.no_view, test=test))
+                                                       show=not args.no_view, test=test, simulation=not real))
         if real:
             cmd = [SDK/'s1', 'wifi-gateway', args.serial, '--ros2', '--seconds', str(duration)]
             cmd.extend(video_options.video_args(args))

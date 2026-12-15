@@ -1,6 +1,8 @@
 # Robot 開発用 Webtop
 
-[tatsuyai713/kde-selkies-webtop-devcontainer](https://github.com/tatsuyai713/kde-selkies-webtop-devcontainer) のコミット `9f4b9cfbb3f69eed1f201d4bc2aa0d517be3e301` から、ビルドに必要な `files/` と [GPL-3.0 ライセンス](LICENSE) を取り込んでいます。このリポジトリで加えた変更は、このディレクトリで管理します。
+[tatsuyai713/kde-selkies-webtop-devcontainer](https://github.com/tatsuyai713/kde-selkies-webtop-devcontainer) の公開イメージを土台にします。通常のセットアップでは、上流リポジトリのクローンや Webtop 自体のビルドは不要です。
+
+このディレクトリには Robot 用の Dockerfile、デスクトップ項目、コンテナ操作、USB、Chrome 起動、ログイン認証の調整と [GPL-3.0 ライセンス](LICENSE) を残しています。Selkies・Mesa・Xvfb のパッチ、PixelFlux の wheel、WSL カーネルのビルド用ファイルは[上流のソース](https://github.com/tatsuyai713/kde-selkies-webtop-devcontainer/tree/9f4b9cfbb3f69eed1f201d4bc2aa0d517be3e301/files)で管理します。
 
 ## GUI イメージ
 
@@ -28,8 +30,13 @@ docker login ghcr.io
 ./dev-env/scripts/build-desktop-base --push ghcr.io/OWNER/robot-kde-base:1.0.0
 ```
 
-上流相当のベースを `files/build-base-image.sh` で構築する場合、既定の名前は `ghcr.io/tatsuyai713/webtop-kde-base-<arch>-u24.04:1.2.0` です。`files/build-*.log` は Git の追跡対象外です。
+Webtop 自体を変更する場合は、[上流のビルド手順](https://github.com/tatsuyai713/kde-selkies-webtop-devcontainer/blob/9f4b9cfbb3f69eed1f201d4bc2aa0d517be3e301/README_ja.md) に従ってベースイメージを作成します。作成したタグを指定し、Robot KDE 共通層とユーザー層を順に作り直します。
 
-共通層のビルドには、作業ツリーから依存リストと ROS 起動スクリプトだけを渡します。一方、ユーザー用の `robot-dev-desktop:kde` にはWeb ログイン用の PBKDF2-HMAC-SHA256 ハッシュとセッション鍵が含まれるので、公開しないでください。旧方式のイメージは `run-dev setup` で再ビルドします。
+```bash
+WEBTOP_BASE_IMAGE=my-webtop:local ./dev-env/scripts/build-desktop-base
+./dev-env/scripts/run-dev setup
+```
+
+共通層のビルドには、作業ツリーから依存リストと ROS 起動スクリプトだけを渡します。一方、ユーザー用の `robot-dev-desktop:kde` には Web ログイン用の PBKDF2-HMAC-SHA256 ハッシュとセッション鍵が含まれるので、公開しないでください。旧方式のイメージは `run-dev setup` で再ビルドします。
 
 Chrome は独立した browser サービスで動かし、KDE の X11 に表示します。Lichtblick のアイコンには MCAP Navigator の同梱アセットを、Isaac Sim のアイコンには NVIDIA の同梱アセットを使っています。MuJoCo と Docker のアイコンは、それぞれ [MuJoCo](https://github.com/google-deepmind/mujoco/tree/main/doc/_static/favicons) と [Docker Docs](https://github.com/docker/docs/tree/main/static/assets/images) が公開しているものです。

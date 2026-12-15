@@ -3,11 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 bin=$(mktemp -d)
-trap 'rm -f "$bin/user" "$bin/test"; rmdir "$bin"' EXIT
+trap 'rm -f "$bin/test"; rmdir "$bin"' EXIT
 flags=(-std=c++17 -static -pthread -I sdk/robot)
 g++ "${flags[@]}" samples/robomaster-s1/tests/privilege.cpp -o "$bin/test"
-cp "$bin/test" "$bin/user"
-chmod 755 "$bin" "$bin/test" "$bin/user"
+chmod 755 "$bin" "$bin/test"
 docker run --rm --pull never --read-only --network none --user 0:0 \
   --cap-drop ALL --cap-add SETGID --cap-add SETUID --security-opt no-new-privileges \
   -v "$bin:/check:ro" -w /check --entrypoint /check/test robot-dev-s1:ndk-r23c

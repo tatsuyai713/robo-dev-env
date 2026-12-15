@@ -15,6 +15,10 @@ case ${1:-} in
   sim|record|demo|topic) ;;
   *) echo "Expected prepare, smoke, sim, record, demo or topic" >&2; exit 2 ;;
 esac
+if [[ $1 == sim || $1 == demo ]] &&
+   ! compgen -G "$S1_ROS_WS/install/s1_ros2/lib/python*/site-packages/s1_sensors/package_graph.py" >/dev/null; then
+  /sdk/s1 ros2 build
+fi
 source "$S1_ROS_WS/install/local_setup.bash"
 export RMW_IMPLEMENTATION=rmw_zenoh_cpp
 export ZENOH_CONFIG_OVERRIDE='mode="client";connect/timeout_ms=10000;connect/exit_on_failure=true;connect/endpoints=["tcp/s1-foxglove:7447"]'

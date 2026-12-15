@@ -2,7 +2,7 @@
 await new Promise((resolve) => setTimeout(resolve, 1500));
 const ws = new WebSocket(`ws://127.0.0.1:${process.argv[2]}/`, ["foxglove.websocket.v1", "foxglove.sdk.v1"]);
 const wanted = new Set(["/tf", "/tf_static", "/imu", "/camera/image_color",
-  "/camera/image_color/ffmpeg", "/diagnostics", "/sdk/wheel_speeds"]);
+  "/camera/image_color/ffmpeg", "/diagnostics", "/sdk/wheel_speeds"].map(topic => "/sim" + topic));
 const ids = new Map();
 const timer = setTimeout(() => {
   console.error("Missing S1 topics:", [...wanted]);

@@ -1,7 +1,7 @@
 # group name repository revision
-core lwrcl https://github.com/tatsuyai713/lwrcl.git 10c7496f6b988479033bf5d4367971b2712ff72d
+core lwrcl https://github.com/tatsuyai713/lwrcl.git 1289e7ef9cf4e6af54db2df1bce58e956785e659
 tools lwrclpy https://github.com/tatsuyai713/lwrclpy.git b0325179711c36e118b1fcab3832d1e422f3bd6d
-mcap mcap-navigator https://github.com/tatsuyai713/mcap-navigator.git 7cbe4b87a360f9583eabf38c25c36399e73e439b
+mcap mcap-navigator https://github.com/tatsuyai713/mcap-navigator.git 6ec688249f09f5fc240f106b69009316bf6d8a34
 tools mcap_builder https://github.com/tatsuyai713/mcap_builder.git d6f3662b7204341797eaeca5ff97b8f659d02bda
 tools lwrclpy-web-node-editor https://github.com/tatsuyai713/lwrclpy-web-node-editor.git 5850eb8645c7d740a04570c6bcf6541cc596df2e
 tools ros2-bag-record-play-webapp https://github.com/tatsuyai713/ros2-bag-record-play-webapp.git 0c2c39d0a77b28cdafc267b92e76d27f63ed3204
@@ -9,4 +9,4 @@ isaac IsaacLab https://github.com/isaac-sim/IsaacLab.git 5c2ec81cb17532d32f7922d
 imitation lerobot https://github.com/huggingface/lerobot.git 0b067df57d21d3a02d6c511f1609172fa39ac29b
 microduck microduck_rl https://github.com/pollen-robotics/microduck_rl.git 5cb94acc14fdaeca0e0e2b20e076b18761db0aaf
 microduck microduck https://github.com/pollen-robotics/microduck.git 0a42f5e62858fe7d13b7fad3398ff2d6ede2fafa
-lichtblick lichtblick https://github.com/tatsuyai713/lichtblick-mcap-navigator.git a866dc8be240c9453dabe1b7afb599ad4e105651
+lichtblick lichtblick https://github.com/tatsuyai713/lichtblick-mcap-navigator.git 204fe1a137b752ffb60cc7df32fb3c7fe212ba5c

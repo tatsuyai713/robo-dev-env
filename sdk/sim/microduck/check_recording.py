@@ -22,6 +22,8 @@ def main():
     commands = set()
     while reader.has_next():
         topic, data, _ = reader.read_next()
+        if topic.startswith("/sim/"):
+            topic = topic[4:]
         if not topic.startswith("/microduck/"):
             continue
         channel = topic.removeprefix("/microduck/")

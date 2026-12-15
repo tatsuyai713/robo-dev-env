@@ -26,8 +26,8 @@ done
 mkdir -p "$(dirname "$bag")"
 ros2 bag record -s mcap --storage-config-file config/mcap.yaml \
   --output "$bag" --disable-keyboard-controls --topics \
-  /tf /microduck/imu /microduck/clock /microduck/joint_states /microduck/base_pose /microduck/model \
-  /microduck/policy_step /microduck/lwrcl_status &
+  /sim/tf /sim/microduck/imu /sim/microduck/clock /sim/microduck/joint_states /sim/microduck/base_pose /sim/microduck/model \
+  /sim/microduck/sdk/cmd_vel /sim/microduck/policy_step /sim/microduck/lwrcl_status &
 recorder=$!
 finish() {
   if [[ -n "$recorder" ]]; then

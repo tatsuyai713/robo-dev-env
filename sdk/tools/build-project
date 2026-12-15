@@ -3,19 +3,19 @@ set -euo pipefail
 project=$(realpath -- "${1:?Specify CMake project directory}")
 shift
 [[ -f "$project/CMakeLists.txt" ]] || { echo "Missing CMakeLists.txt" >&2; exit 2; }
-target=sil backend=zenoh abi=arm64-v8a executable=
+target=sil backend=zenoh abi=arm64-v8a
 while (( $# )); do
   case $1 in
-    --s1-executable) executable=${2:?}; shift 2 ;;
     --target) target=${2:?}; shift 2 ;;
     --abi) abi=${2:?}; shift 2 ;;
     --backend) backend=${2:?}; shift 2 ;;
     --) shift; break ;;
-    *) echo "Use --target sil|stock|yocto|android|s1|s1-host|s1-legacy|s1-lwrcl [--abi arm64-v8a|armeabi-v7a] [--backend zenoh|cyclonedds|fastdds|native] [-- -D...]" >&2; exit 2 ;;
+    *) echo "Use --target sil|stock|yocto|android|s1|s1-host|s1-legacy|s1-lwrcl|s1-zenoh [--abi arm64-v8a|armeabi-v7a] [--backend zenoh|cyclonedds|fastdds|native] [-- -D...]" >&2; exit 2 ;;
   esac
 done
 backend=${backend,,}
 case "$target/$backend" in
+  s1-zenoh/zenoh) image=robot-dev-s1:ndk-r23c; abi=armeabi-v7a; out=s1/zenoh-api19 ;;
   s1-legacy/zenoh) image=robot-dev-s1:ndk-r23c; backend=armeabi-v7a; out=s1/legacy ;;
   s1-lwrcl/zenoh) image=robot-dev-android:ndk-r28c; backend=armeabi-v7a; out=s1/lwrcl32 ;;
   s1/zenoh)
@@ -47,9 +47,6 @@ else
 fi
 mounts=()
 case "$target/$backend" in
-  s1-legacy/*)
-    "$(dirname "$0")/../robot/s1/zenoh-pico/build"
-    mounts+=(--mount "type=bind,src=$workspace/artifacts/s1-zenoh-pico,dst=/opt/robot/s1-zenoh-pico,readonly") ;;
   yocto/native) ;;
   sil/*|yocto/*|android/*|s1-lwrcl/*)
     mounts+=(--mount "type=bind,src=$workspace/vendor/lwrcl,dst=/lwrcl,readonly") ;;
@@ -57,28 +54,19 @@ esac
 image_id=$(docker image inspect --format '{{.Id}}' "$image")
 key=$(printf '%s' "$project:$image_id:$abi" | sha256sum | cut -c1-16)
 artifacts="$workspace/artifacts"
-if [[ -n $executable ]]; then
-  [[ $target == s1-legacy && $executable =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.+-]*$ ]] || {
-    echo "Invalid S1 executable target" >&2; exit 2;
-  }
-  # Mount only this project's build/output area, never the SDK agent binaries.
-  rel="bin/s1/users/$key"
-  local_dir="$local_workspace/artifacts/$rel"
-  mkdir -p "$local_dir"
-  exec 9<"$local_dir"
-  flock 9
-  artifacts="$artifacts/$rel"
-  mounts+=(--network none -e S1_EXECUTABLE="$executable")
-  if [[ -d $local_workspace/artifacts/openh264-2.5.0 ]]; then
-    mounts+=(--mount "type=bind,src=$workspace/artifacts/openh264-2.5.0,dst=/artifacts/openh264-2.5.0,readonly")
-  fi
+if [[ $target == s1-zenoh ]]; then
+  out=$out/$key
+  mounts+=(--network none)
 fi
+local_dir="$local_workspace/artifacts/bin/$out"
+mkdir -p "$local_dir"
+# Hold the lock across configure, compilation, tests and installation.
+exec 9<"$local_dir"
+flock 9
 docker run --rm --pull never --user "$(id -u):$(id -g)" -e HOME=/tmp \
   --mount "type=bind,src=$project,dst=/project,readonly" \
   -e ROBOT_ABI="$abi" "${mounts[@]}" \
   --mount "type=bind,src=$workspace/../sdk,dst=/sdk,readonly" \
   --mount "type=bind,src=$artifacts,dst=/artifacts" \
   "$image" bash /sdk/tools/cmake-build "$target" "$backend" "$out" "$key" "$@"
-if [[ -n $executable ]]; then
-  printf '%s\n' "$local_dir/$executable"
-fi
+if [[ $target == s1-zenoh ]]; then printf "%s\n" "$local_dir"; fi

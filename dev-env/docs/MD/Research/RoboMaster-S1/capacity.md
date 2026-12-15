@@ -108,5 +108,3 @@ SDK の読み取り補助プロセス s1_hw だけを CPU 4 に配置するビ�
 ```bash
 python3 sdk/robot/s1/cpu_probe/report.py dev-env/artifacts/s1-cpu/parallel*.log
 ```
-
-再確認では、CPU 指定なしの app-build で CPU 2・3 を確認し、50 Hz の 400 回で超過は 0 回、予定開始から完了までは最大 4.856 ms でした。並行して受信した車体データ 300 件は全件有効でした。これは旧 Launcher 上のアプリで得た結果です。

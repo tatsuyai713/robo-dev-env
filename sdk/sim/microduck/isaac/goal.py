@@ -84,6 +84,29 @@ def episode(env, theta, goal, steps):
                 seconds=(k+1)*DT, goal=goal.tolist())
 
 
+def check_motion(env, weights):
+    pos, yaw, fallen = env.reset()
+    # Reproduce the application timeline. Latch arrival so the policy cannot
+    # restart in response to the final few centimetres of settling motion.
+    for _ in range(round(7 / DT)):
+        pos, yaw, fallen = env.step(np.zeros(2))
+        if fallen:
+            return dict(passed=False, reason="fell during stand")
+    target = pos + .20 * np.array([math.cos(yaw), math.sin(yaw)])
+    active = reached = False
+    for _ in range(round(5 / DT)):
+        velocity = np.zeros(2) if reached else command(weights, target - pos, yaw)
+        velocity[1] = np.clip(velocity[1], -LATERAL, LATERAL)
+        active |= bool(velocity[0] > 0)
+        pos, yaw, fallen = env.step(velocity)
+        distance = float(np.linalg.norm(target - pos))
+        reached |= distance <= TOLERANCE
+        if fallen:
+            break
+    return dict(passed=active and reached and not fallen and distance <= TOLERANCE, reached=reached,
+                active=active, fallen=bool(fallen), final_distance_m=distance)
+
+
 def export(theta, path):
     if theta.shape != (32,) or not np.isfinite(theta).all():
         raise ValueError("expected 32 finite parameters")
@@ -102,6 +125,7 @@ def train(env, args, model):
     mean = np.zeros(32)
     spread = np.full(32, 0.75)
     highest = -math.inf
+    finalists = []
     validation = [np.array([.20, 0.])]
     if args.backend == "isaac":
         # A candidate can reach the nominal goal yet stall on longer walks.
@@ -139,6 +163,8 @@ def train(env, args, model):
                 if args.backend == "isaac" and command(candidate, np.array([.2, 0.]), 0.)[0] < .165:
                     continue
                 score = sum(episode(env, candidate, g, args.steps)["score"] for g in validation) / len(validation)
+                if args.backend == "isaac":
+                    finalists.append((score, candidate.copy()))
                 if score > highest:
                     highest, best = score, candidate.copy()
             metrics = dict(generation=generation+1, best_validation=highest,
@@ -146,6 +172,17 @@ def train(env, args, model):
                            falls=sum(t["fallen"] for t in returns))
             print(json.dumps(metrics), file=f, flush=True)
             print(json.dumps(metrics), flush=True)
+    if args.backend == "isaac":
+        # The deployed policy stands for 7 s, then latches zero velocity
+        # on arrival. Rank finalists on settling over the full SIM timeline.
+        settled = []
+        for score, weights in sorted(finalists, key=lambda item: -item[0]):
+            trial = check_motion(env, weights)
+            if trial["passed"]:
+                settled.append((trial["final_distance_m"], weights))
+        if settled:
+            best = min(settled, key=lambda item: item[0])[1]
+        print(f"Settled finalists: {len(settled)}/{len(finalists)}", flush=True)
     evaluation = [episode(env, best, np.array(g), args.steps) for g in
                   ((.17, -.02), (.21, .02), (.24, 0.), (.27, -.03))]
     np.save(out/"policy.npy", best)

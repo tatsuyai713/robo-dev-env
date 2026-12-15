@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 case ${1:-} in -h|--help)
-  printf '使い方  %s %s\n%s\n' "$0" 'build|verify|train|import-microduck|run-microduck [--stream|--desktop]|train-microduck|train-s1 RUN [--seed N] [--physics-generations N]|export-metrics RUN_PATH|shell [ARGS...]' 'Isaac Lab を管理します。実行には NVIDIA の使用条件を確認し、同意する場合に ACCEPT_EULA=Y を指定してください。'
+  printf '使い方  %s %s\n%s\n' "$0" 'build|import-microduck|run-microduck [--stream|--desktop]|train-microduck|train-s1 RUN [--seed N] [--physics-generations N]|export-metrics RUN_PATH|shell [ARGS...]' 'Isaac Lab を管理します。実行には NVIDIA の使用条件を確認し、同意する場合に ACCEPT_EULA=Y を指定してください。'
   exit 0 ;;
 esac
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-action="${1:-verify}"
+[[ $# -gt 0 ]] || exec "$0" --help
+action=$1
 if [[ $# -gt 0 ]]; then shift; fi
-case "$action" in verify|train|shell|build|export-metrics|import-microduck|run-microduck|train-microduck|train-s1) ;; *) echo "Unknown Isaac action: $action" >&2; exit 2 ;; esac
+case "$action" in shell|build|export-metrics|import-microduck|run-microduck|train-microduck|train-s1) ;; *) echo "Unknown Isaac action: $action" >&2; exit 2 ;; esac
 if [[ "$action" != build && "${ACCEPT_EULA:-N}" != Y ]]; then
   echo "Review the NVIDIA license and set ACCEPT_EULA=Y to use the Isaac image." >&2
   exit 2
 fi
 mkdir -p artifacts/isaac
 compose=(./scripts/workspace)
-train=(./isaaclab.sh -p scripts/reinforcement_learning/rsl_rl/train.py --task Isaac-Cartpole-Direct --headless --logger tensorboard)
 require_microduck_usd() {
   if [[ ! -s artifacts/isaac/microduck/microduck.usd ]]; then
     echo "Generate the Microduck USD first with: ACCEPT_EULA=Y ./scripts/isaac import-microduck" >&2
@@ -26,8 +26,6 @@ case "$action" in
     ./scripts/prepare-assets isaac
     exec "${compose[@]}" -f compose.yaml -f compose.isaac-build.yaml --profile isaac-build build isaac "$@"
     ;;
-  verify) exec "${compose[@]}" run --rm isaac "${train[@]}" --num_envs 32 --max_iterations 2 --seed 42 "$@" ;;
-  train) exec "${compose[@]}" run --rm isaac "${train[@]}" "$@" ;;
   import-microduck)
     if [[ ! -d vendor/microduck_rl ]]; then
       echo "Fetch the Microduck model with ./scripts/prepare-assets microduck first." >&2
@@ -44,6 +42,8 @@ case "$action" in
     ;;
   run-microduck)
     require_microduck_usd
+    exec 9>>artifacts/.microduck.lock
+    flock -n 9 || { echo "Another Microduck session is active" >&2; exit 1; }
     stream=()
     launch=(--headless)
     if [[ "${1:-}" == --stream ]]; then
@@ -55,7 +55,7 @@ case "$action" in
       stream=(-e DISPLAY=:1 -e QT_X11_NO_MITSHM=1)
       launch=()
     fi
-    "${compose[@]}" up -d --no-build --pull never router dev foxglove lichtblick microduck-isaac-observer
+    "${compose[@]}" up -d --no-build --pull never router dev foxglove lichtblick microduck-observer
     directory="$("${compose[@]}" exec -T dev mktemp -d artifacts/isaac/microduck/run.XXXXXXXX)"
     "${compose[@]}" exec -T dev chmod 755 "$directory"
     "${compose[@]}" exec -T dev /usr/local/bin/robot-entrypoint /usr/bin/python3 \
@@ -87,7 +87,9 @@ case "$action" in
     done
     project_mount=()
     if [[ ${S1_TRAIN_PROJECT:-} == "$run" ]]; then
-      project_mount=(-v "${ROBOT_HOST_WORKSPACE:-$PWD}/artifacts/s1-projects/$run:/s1-project:ro" -e S1_PROJECT_DIR=/s1-project)
+      base=s1-training-packages
+      [[ -d artifacts/$base/$run ]] || base=s1-projects
+      project_mount=(-v "${ROBOT_HOST_WORKSPACE:-$PWD}/artifacts/$base/$run:/s1-project:ro" -e S1_PROJECT_DIR=/s1-project)
     fi
     mkdir -p artifacts/s1-training
     mkdir "artifacts/s1-training/$run"

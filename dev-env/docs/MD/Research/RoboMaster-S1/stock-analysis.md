@@ -93,8 +93,8 @@ flowchart TB
 実機の検索パスには libandroid.so がありません。SDK は、センサーを要求されたときにだけこのライブラリを開き、必要な関数がそろったときに初期化します。legacy 版が必ず必要とする依存先は libc、libm、libdl の 3 本です。通常の Android でセンサーを使う場合も、取得できた項目だけを配信します。
 
 ```bash
-./sdk/s1 build samples/robomaster-s1 legacy
-./sdk/s1 firmware device "$serial" --runtime
+s1 build samples/robomaster-s1 legacy
+s1 firmware device "$serial" --runtime
 # device_dir は上の出力先、public_dir は公開版を解析したディレクトリ
 ./sdk/tools/s1-compare "$device_dir" "$public_dir" > "$device_dir/comparison.txt"
 ./sdk/tools/s1-legacy-test "$device_dir"
@@ -107,10 +107,10 @@ flowchart TB
 [ADB 接続方法](../../Technical/RoboMaster-S1/04-robomaster-s1.md)に従って USB で接続します。機体を静止させ、純正アプリで録画を終了したうえで、復旧用の USB 接続は維持しておいてください。
 
 ```bash
-./sdk/s1 devices
+s1 devices
 serial=YOUR_ADB_SERIAL
-./sdk/s1 inventory "$serial"
-./sdk/s1 probe "$serial"
+s1 inventory "$serial"
+s1 probe "$serial"
 ```
 
 inventory は読み取り専用なので、API を判定する前でも実行できます。結果は dev-env/artifacts/s1-inventory-*.txt に保存されます。GUI では RoboMaster S1 → Inspect stock services から実行します。
@@ -153,10 +153,10 @@ Android NDK イメージを用意した環境で、次のどちらかを実行�
 
 ```bash
 # 展開済みの system/bin または bin を含むディレクトリを指定
-./sdk/s1 firmware directory /path/to/extracted-root
+s1 firmware directory /path/to/extracted-root
 
 # または認可済みの ADB 接続から実機と同じ範囲を取得する
-./sdk/s1 firmware device YOUR_ADB_SERIAL --runtime
+s1 firmware device YOUR_ADB_SERIAL --runtime
 # 出力先を device_dir に設定して取得ファイルを検証する
 (cd "$device_dir" && sha256sum -c SHA256SUMS)
 ```
@@ -184,7 +184,7 @@ flowchart TD
 
 ### Scratch の起動フック
 
-`./sdk/s1 setup` は、USB で接続した機体の /data/dji_scratch/bin/dji_scratch.py に Launcher の呼び出しを足します。足す位置は、常駐ループ `while not G_SCRIPT_FINISH:` の直前です。ループより後ろは Scratch の終了時にしか通らないので、ここに入れてあります。純正サービス dji_scratch がこのスクリプトを実行するたびに、フックも実行されます。
+`s1 setup` は、USB で接続した機体の /data/dji_scratch/bin/dji_scratch.py に Launcher の呼び出しを足します。足す位置は、常駐ループ `while not G_SCRIPT_FINISH:` の直前です。ループより後ろは Scratch の終了時にしか通らないので、ここに入れてあります。純正サービス dji_scratch がこのスクリプトを実行するたびに、フックも実行されます。
 
 フックは、/data/s1-launcher/s1_wifi があるときだけ働きます。まず復旧マーカーを調べ、マーカーがあれば Launcher を起動せずに「S1 SDK skipped for recovery」をログに残します。マーカーがなければ、/data/s1-launcher を作業ディレクトリにして s1_wifi を起動し、終了を待たずに Scratch の常駐ループへ進みます。フックの中で例外が起きた場合は、ログに記録するだけで、Scratch の起動は続きます。
 
@@ -246,20 +246,20 @@ Launcher が dji_camera を止めている間、SDK のライブ撮影は、カ�
 | dji_scratch、dji_monitor、dji_sys、dji_blackbox | running | running |
 | dji_hdvt_cls | stopped | stopped |
 
-通常の計測では、Wi-Fi で `./sdk/s1 gateway --sensors` を使います。USB から状態を調べるときは、ゲートウェイを終了してから次を実行します。どちらのコマンドも、サービスの状態と起動ファイルを変更しません。
+通常の計測では、Wi-Fi で `s1 gateway --sensors` を使います。USB から状態を調べるときは、ゲートウェイを終了してから次を実行します。どちらのコマンドも、サービスの状態と起動ファイルを変更しません。
 
 ```bash
-./sdk/s1 usb auto
-./sdk/s1 devices
+s1 usb auto
+s1 devices
 serial=YOUR_ADB_SERIAL
-./sdk/s1 services "$serial" status
+s1 services "$serial" status
 # gateway を終了してから実行
-./sdk/s1 services "$serial" verify-boot
+s1 services "$serial" verify-boot
 ```
 
 status は dji サービスの状態を JSON で表示します。verify-boot は、上の表の右の列どおりになっていること（dji_hdvt_cls を除く 9 件）と、s1_wifi と s1_restore の両方が動いていることを調べます。続けてセンサーを 12 回読み、各輪の ESC 時刻が 8 種以上、加速度が 3 種以上に変化していること、全件で車体データが有効で電池電圧が入っていることを確かめます。検査の間に起動 ID かサービスの状態が変わった場合は失敗になります。排他用のロックは PC の dev-env/artifacts/s1-services に、USB シリアルと起動 ID ごとに作られます。
 
-L1860 で再起動した直後は、USB 機器として認識されていても ADB インターフェースがありませんでした。再起動の前に ADB が使えていても、次の起動で維持されるとは限りません。USB での保守にも ADB を使うので、再起動を伴う操作の前に、`./sdk/s1 usb auto` で再接続できることを確かめておいてください。
+L1860 で再起動した直後は、USB 機器として認識されていても ADB インターフェースがありませんでした。再起動の前に ADB が使えていても、次の起動で維持されるとは限りません。USB での保守にも ADB を使うので、再起動を伴う操作の前に、`s1 usb auto` で再接続できることを確かめておいてください。
 
 ### sdk.sh による起動前の確認
 
@@ -285,10 +285,10 @@ setup は sdk.sh を機体に置きません。機体にこのフックと sdk.s
 FAT32 の microSD の最上位に空のファイル S1SAFE.TXT があると、起動フックは Launcher を起動しません。次のコマンドは PC にマウントしたカードだけを操作し、機体には接続しません。パスは実際のマウント先に置き換えてください。
 
 ```bash
-./sdk/s1 pause /media/user/S1
-./sdk/s1 restore-check /media/user/S1
+s1 pause /media/user/S1
+s1 restore-check /media/user/S1
 # SDK を再開する場合のみ
-./sdk/s1 resume /media/user/S1
+s1 resume /media/user/S1
 ```
 
 pause は S1SAFE.TXT を作り、resume は削除し、restore-check はあるかどうかを表示するだけです。カードに対する restore は pause と同じ動作です。同じ名前で中身のあるファイルが既にある場合は、どのコマンドも変更しません。カードは機体の電源を切った状態で挿します。起動フックがマーカーを調べるのは Scratch の起動時だけなので、起動した後に挿しても、動いている Launcher は止まりません。
@@ -298,9 +298,9 @@ pause は S1SAFE.TXT を作り、resume は削除し、restore-check はある�
 **注意｜次のコマンドは機体を再起動します。**
 
 ```bash
-./sdk/s1 pause --usb
+s1 pause --usb
 # SDK を再開する場合のみ
-./sdk/s1 resume --usb
+s1 resume --usb
 ```
 
 pause --usb は機体に /data/sdk.disabled を作り、読み戻して照合してから再起動します。このファイルがあると、起動フックは Launcher を起動せず、sdk.sh の呼び出しも行われません。resume --usb はファイルを削除して再起動します。どちらも Launcher が導入済みの機体だけを対象にし、実行前に機体のファイルを PC へ退避します。
@@ -312,10 +312,10 @@ pause --usb は機体に /data/sdk.disabled を作り、読み戻して照合し
 Launcher が動いていないのに dji_vision や dji_camera が stopped のままになっているときは、USB から再開します。Launcher の稼働中に実行すると、再開したカメラが SDK の撮影と競合します。先に microSD か USB の一時停止で Launcher を起動しない状態にしてから使ってください。
 
 ```bash
-./sdk/s1 services "$serial" status
+s1 services "$serial" status
 # 停止中の対象がある場合のみ
-./sdk/s1 services "$serial" recover
-./sdk/s1 services "$serial" status
+s1 services "$serial" recover
+s1 services "$serial" status
 ```
 
 recover は、dji_vision、dji_camera、dji_sw_uav のうち running でないものだけに `ctl.start` を送り、2 秒後に running になったかを調べます。順序は dji_sw_uav、dji_camera、dji_vision です。起動ファイルは変更せず、機体も再起動しません。dji_hdvt_cls は純正の起動状態でも stopped なので、これが stopped というだけで失敗とは判定しません。
@@ -323,7 +323,7 @@ recover は、dji_vision、dji_camera、dji_sw_uav のうち running でない�
 サービスが running に戻っても、計測できるとは限りません。再開した後は、次のコマンドで各輪の時刻と IMU が更新されているかを確かめます。
 
 ```bash
-./sdk/tools/s1-sensor-test "$(./sdk/s1 id)"
+./sdk/tools/s1-sensor-test "$(s1 id)"
 ```
 
 ### SDK を撤去する
@@ -331,9 +331,9 @@ recover は、dji_vision、dji_camera、dji_sw_uav のうち running でない�
 **注意｜次のコマンドは機体を再起動します。配布済みのアプリと機体のペアリング鍵も削除されます。**
 
 ```bash
-./sdk/s1 restore-check --usb
+s1 restore-check --usb
 # 照合に成功し、撤去する場合のみ
-./sdk/s1 restore --usb
+s1 restore --usb
 ```
 
 restore-check --usb は機体に何も書かず、機体のファイルを PC の `dev-env/artifacts/s1-pair/<ID>/restore-check-*/` に退避して、復元元と現在の dji_scratch.py の SHA-256 を表示します。ペアリング鍵のない機体では、退避先の `<ID>` に `unpaired-<USB シリアル>` を使います。新しい機体 ID を作るのは setup のときです。restore --usb は次の順に進みます。
@@ -386,7 +386,7 @@ L1860 で dji_camera と dji_hdvt_uav を同時に一時停止して測った結
 ### HDVT の車体通信経路
 
 ```bash
-./sdk/s1 hdvt-audit "$serial"
+s1 hdvt-audit "$serial"
 ```
 
 実機の /system/etc/dji.json にある vtair_service の vt_sdr_fc と vt_sdr_mdl は、どちらも flight 6、ESC 0～3、battery 0 の経路を ttyS3、921600 baud、v1 に設定しています。測定したときは、HDVT の PID 234 が ttyS3 と /duss/mb/0x900 を所有していました。どちらの設定表が使われているかは未確定です。
@@ -431,9 +431,9 @@ UART 直接受信の最終試験では、22 秒で 1,099 件の車体通知を�
 
 ```bash
 ./sdk/tools/s1-can-uart-check "$recording"
-./sdk/s1 uart --replay "$recording"
+s1 uart --replay "$recording"
 # 別端末で再生用トピックを購読
-./sdk/s1 client --prefix robot/s1/replay motion --count 50
+s1 client --prefix robot/s1/replay motion --count 50
 ```
 
 再生には UART のバイナリ記録を指定します。実験用の uart --serial は、HDVT 停止中の初期化済み機体専用です。サービスは変更せず、ポートにも書き込みません。純正運用では gateway --sensors を使ってください。
@@ -444,7 +444,7 @@ UART 直接受信の最終試験では、22 秒で 1,099 件の車体通知を�
 
 ```bash
 sdk/tools/s1-gpu-audit dev-env/artifacts/s1-firmware-RUmJbpzT dev-env/artifacts/s1-gpu-libs
-sdk/tools/s1-gal-test "$(./sdk/s1 id)"
+sdk/tools/s1-gal-test "$(s1 id)"
 ```
 
 `s1-gpu-audit` は保存済みの ELF から依存関係とシンボルを抽出します。`s1-gal-test` は Wi-Fi 経由で機体に合成カラーバー 30 枚の圧縮を要求し、GC320 を通過したフレーム数と復号後の色を確認します。

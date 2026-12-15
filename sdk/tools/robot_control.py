@@ -14,21 +14,47 @@ from PyQt5.QtGui import QColor, QIcon
 COMPOSE = ["./scripts/workspace", "--profile", "*"]
 LAUNCHER = "/usr/local/bin/robot-desktop-launch"
 PROTECTED = {"desktop", "gateway", "s1-sim", "s1-foxglove"}
-JOBS = {"s1-observer", "lwrcl-sdk", "lwrcl-arm64", "microduck-app", "android", "mujoco-rl", "microduck-train"}
-APPS = [
-    ("S1 Tour", "s1-tour", "media-playback-start"),
-    ("S1 MuJoCo SIM", "s1-sim", "mujoco"),
-    ("S1 SIM + Record MCAP", "s1-record", "media-record"),
-    ("S1 Live", "s1-view", "lichtblick"),
-    ("S1 USB / ADB Tools", "s1", "network-wireless"),
-    ("Microduck App SIL", "microduck-app", "application-x-executable"),
-    ("Microduck robotd SIL", "robotd", "/samples/microduck-render.png"),
-    ("Microduck SIL", "microduck", "/samples/microduck-render.png"),
-    ("MuJoCo SIL", "sil", "mujoco"),
-    ("Isaac Sim", "isaac", "isaac"),
-    ("Lichtblick", "lichtblick", "lichtblick"),
-    ("MCAP Navigator", "mcap-navigator", "utilities-file-archiver"),
-    ("Run Program", "program", "system-run"),
+JOBS = {"s1-observer", "lwrcl-sdk", "lwrcl-arm64", "microduck-app", "android", "microduck-train"}
+QUICK_OPEN = {
+    "vscode": ["kate", "/workspace/VSCode-WSL.md"],
+    "start": ["kate", "/workspace/docs/MD/User/quickstart.md"],
+    "guide": ["kate", "/workspace/docs/MD/User/README.md"],
+    "signals": ["kate", "/workspace/docs/MD/User/signals.md"],
+    "terminal": ["konsole", "--workdir", "/workspace"],
+    "sdk": ["dolphin", "/sdk"],
+    "samples": ["dolphin", "/samples"],
+    "results": ["dolphin", "/workspace/artifacts"],
+    "test": ["konsole", "--hold", "--workdir", "/workspace", "-e", "/sdk/test"],
+    "build-sample": ["konsole", "--hold", "--workdir", "/workspace", "-e",
+                     "/sdk/build", "/samples/microduck-app", "--target", "sil", "--",
+                     "-DDUCK_NAME=microduck_sample"],
+}
+# Each group has a short workflow hint, visible without hovering over the buttons.
+GROUPS = [
+    ("Development", "New C++ App opens an editable copy in Kate. Save changes, then choose Run in SIM to rebuild and record.",
+     [("New C++ App", "project-new", "document-new"), ("Edit App", "project-edit", "document-edit"),
+      ("New Training Package", "project-training", "document-new"),
+      ("Train Package", "project-train", "system-run"),
+      ("Run in SIM", "project-run", "media-playback-start"),
+      ("Quick Start", "start", "help-browser"), ("Terminal", "terminal", "utilities-terminal"),
+      ("Projects and Results", "results", "folder-documents")]),
+    ("SDK and Guides", "Use the host VS Code Dev Container for multi-folder editing. Samples are read-only.",
+     [("User Guide", "guide", "help-browser"), ("Signal YAML Guide", "signals", "text-x-generic"),
+      ("SDK Sources", "sdk", "folder-development"), ("Samples (read-only)", "samples", "folder"),
+      ("VS Code Guide", "vscode", "text-x-generic")]),
+    ("Microduck", "Build the sample, then choose microduck_sample in App SIL. Use Live to inspect a running SIM.",
+     [("Build Sample", "build-sample", "system-run"), ("App SIL", "microduck-app", "application-x-executable"),
+      ("Live", "duck-live", "lichtblick"), ("robotd SIL", "robotd", "/samples/microduck-render.png"),
+      ("Controller SIL", "microduck", "mujoco"), ("Isaac Sim", "isaac", "isaac")]),
+    ("RoboMaster S1", "Tour plays a recording. SIM + Record starts a simulation. Press Ctrl+C in its terminal to finish recording.",
+     [("S1 Tour", "s1-tour", "media-playback-start"), ("S1 MuJoCo SIM", "s1-sim", "mujoco"),
+      ("S1 SIM + Record MCAP", "s1-record", "media-record"), ("S1 Live", "s1-view", "lichtblick"),
+      ("MCAP Navigator", "mcap-navigator", "utilities-file-archiver"),
+      ("S1 USB / ADB Tools", "s1", "network-wireless")]),
+    ("Test and Replay", "Use Lichtblick for live data and MCAP Navigator for recordings. Select a service below to inspect its logs.",
+     [("SDK Unit Tests", "test", "tools-check-spelling"), ("Lichtblick", "lichtblick", "lichtblick"),
+      ("MCAP Navigator", "mcap-navigator", "utilities-file-archiver"),
+      ("Run Compiled App", "program", "system-run")]),
 ]
 
 
@@ -75,15 +101,25 @@ class Control(W.QMainWindow):
         self.summary = W.QLabel("Connecting to Docker…")
         self.summary.setStyleSheet("font-size:17px;font-weight:600")
         layout.addWidget(self.summary)
-        apps = W.QGridLayout()
-        layout.addLayout(apps)
-        for index, (label, app, icon) in enumerate(APPS):
-            if icon in {"mujoco", "isaac", "lichtblick"}:
-                icon = f"/usr/local/share/robot-icons/{icon}.png"
-            button = W.QPushButton(QIcon(icon) if icon.startswith("/") else QIcon.fromTheme(icon), label)
-            button.setMinimumHeight(42)
-            button.clicked.connect(lambda _, name=app: self.launch(name))
-            apps.addWidget(button, index // 5, index % 5)
+        tabs = W.QTabWidget()
+        layout.addWidget(tabs)
+        for title, hint, entries in GROUPS:
+            page = W.QWidget()
+            tabs.addTab(page, title)
+            grid = W.QGridLayout(page)
+            note = W.QLabel(hint)
+            note.setWordWrap(True)
+            grid.addWidget(note, 0, 0, 1, 3)
+            for index, (label, action, icon) in enumerate(entries):
+                if icon in {"mujoco", "isaac", "lichtblick"}:
+                    icon = f"/usr/local/share/robot-icons/{icon}.png"
+                image = QIcon(icon) if icon.startswith("/") else QIcon.fromTheme(icon)
+                button = W.QPushButton(image, label)
+                button.setMinimumHeight(36)
+                button.clicked.connect(lambda _, name=action: self.launch(name))
+                if action in QUICK_OPEN:
+                    button.setToolTip(" ".join(QUICK_OPEN[action]))
+                grid.addWidget(button, 1 + index // 3, index % 3)
         self.table = W.QTreeWidget()
         self.table.setRootIsDecorated(False)
         self.table.setAlternatingRowColors(True)
@@ -254,9 +290,67 @@ class Control(W.QMainWindow):
         prefix = ["env", "S1_LWRCL_BACKEND=native"] if selected.endswith("Native LWRCL") else []
         QProcess.startDetached("konsole", ["--hold", "--workdir", "/workspace", "-e", *prefix, "/sdk/s1", *args])
 
+    def project(self, action):
+        robots = {"Microduck": ("duck", "microduck-projects", "src/behavior.cpp"),
+                  "RoboMaster S1": ("s1", "s1-projects", "main.cpp")}
+        robot, ok = W.QInputDialog.getItem(self, "Package", "Robot", list(robots), 0, False)
+        if not ok:
+            return
+        tool, directory, entry = robots[robot]
+        cli = "/sdk/" + tool
+        try:
+            if action in ("project-new", "project-training"):
+                key, ok = W.QInputDialog.getText(self, robot, "New package name (lowercase, e.g. myapp)")
+                if not ok:
+                    return
+                key = key.strip()
+                kind = "training" if action == "project-training" else "app"
+                command([cli, "project", "new", key] + (["--training"] if kind == "training" else []))
+                if kind == "training":
+                    self.notice.setText(f"Created {key}. Choose Train Package or run {tool} train {key}")
+                    return
+            else:
+                items = command([cli, "project", "list"]).splitlines()
+                kinds = {"app", "inference"}
+                if action == "project-train":
+                    kinds = {"training", "roundtrip"}
+                elif action == "project-run":
+                    kinds.add("training" if tool == "duck" else "roundtrip")
+                apps = [row.split()[0] for row in items if len(row.split()) == 2
+                        and row.split()[1] in kinds]
+                if not apps:
+                    W.QMessageBox.information(self, robot, "Create a package first.")
+                    return
+                key, ok = W.QInputDialog.getItem(self, robot, "Package", apps, 0, False)
+                if not ok:
+                    return
+            if action in ("project-run", "project-train"):
+                args = ["sim", key, "--live"] if action == "project-run" else ["train", key]
+                cmd = ["konsole", "--hold", "--workdir", "/workspace", "-e", cli, *args]
+            else:
+                source = Path("/workspace/artifacts") / directory / key / entry
+                if tool == "s1" and (source.parent / "control.hpp").is_file():
+                    source = source.parent / "control.hpp"
+                if not source.is_file():
+                    raise RuntimeError(f"Missing source: {source}")
+                cmd = ["kate", str(source)]
+            if not QProcess.startDetached(cmd[0], cmd[1:]):
+                raise RuntimeError("Could not start " + cmd[0])
+            self.notice.setText(" ".join(cmd))
+        except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+            W.QMessageBox.warning(self, robot, str(exc))
+
     def launch(self, name):
         self.notice.setText("Opening " + name)
-        if name == "s1":
+        if name.startswith("project-"):
+            self.project(name)
+        elif name in QUICK_OPEN:
+            cmd = QUICK_OPEN[name]
+            if not QProcess.startDetached(cmd[0], cmd[1:]):
+                self.notice.setText("Could not start " + cmd[0])
+        elif name == "duck-live":
+            QProcess.startDetached(LAUNCHER, ["lichtblick", "--microduck"])
+        elif name == "s1":
             self.s1_dialog()
         elif name in {"s1-tour", "s1-sim", "s1-record", "s1-view"}:
             action = name.removeprefix("s1-")
@@ -285,7 +379,7 @@ class Control(W.QMainWindow):
         elif name in {"lichtblick", "mcap-navigator"}:
             self.submit("launch-" + name, lambda: command([LAUNCHER, name], 260),
                         lambda _: self.notice.setText("Opened " + name))
-        elif name in {"microduck", "sil", "program", "robotd"}:
+        elif name in {"microduck", "program", "robotd"}:
             QProcess.startDetached(LAUNCHER, [name])
         elif not QProcess.startDetached("kioclient5", ["exec", f"/usr/share/applications/robot-{name}.desktop"]):
             self.notice.setText("Could not start " + name)

@@ -1,0 +1,23 @@
+# Source inside desktop. Reuse the exact S1 wheels without changing the
+# Microduck environment or relying on the host's Python installation.
+s1_sim_python() {
+  local version image cache tmp
+  version=$(/usr/bin/python3 -c 'import sys;print("python%d.%d"%sys.version_info[:2])')
+  image=$(docker image inspect -f '{{.Id}}' robot-dev-s1-sim:jazzy) || return 1
+  cache="/workspace/artifacts/s1-python/${image#sha256:}-$version"
+  if [[ ! -d $cache ]]; then
+    mkdir -p "$(dirname "$cache")"
+    tmp=$(mktemp -d "$cache.XXXXXXXX")
+    if ! (set -o pipefail
+      docker run --rm --network none --pull never --entrypoint tar "$image" \
+        -C "/opt/sim/lib/$version/site-packages" -cf - av av.libs mujoco |
+        tar -xf - -C "$tmp"); then
+      rm -rf "$tmp"
+      return 1
+    fi
+    mv -Tn "$tmp" "$cache"
+    [[ ! -d $tmp ]] || rm -rf "$tmp"
+  fi
+  export PYTHONPATH="$cache:${PYTHONPATH:-}:/opt/sim/lib/$version/site-packages"
+}
+s1_sim_python

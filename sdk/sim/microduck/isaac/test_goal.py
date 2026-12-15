@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 import numpy as np
-from goal import command, export, pose, episode
+from goal import command, export, pose, episode, check_motion
 
 
 class GoalTest(unittest.TestCase):
@@ -33,6 +33,22 @@ class GoalTest(unittest.TestCase):
                                              input="".join(f"{x} {y} {a}\n" for x, y, a in samples))
             expected = [command(weights, np.array([x, y]), a) for x, y, a in samples]
             np.testing.assert_allclose(np.fromstring(actual, sep=" ").reshape(-1, 2), expected, atol=1.e-6)
+
+    def test_settling_after_arrival(self):
+        class Robot:
+            def reset(self):
+                self.tick = 0
+                return np.zeros(2), 0., False
+
+            def step(self, velocity):
+                self.tick += 1
+                x = 0. if self.tick <= 350 else .2 if self.tick < 600 else .30
+                return np.array([x, 0.]), 0., False
+
+        trial = check_motion(Robot(), np.ones(32))
+        self.assertTrue(trial['active'] and trial['reached'])
+        self.assertFalse(trial['passed'])
+        self.assertAlmostEqual(trial['final_distance_m'], .10)
 
     def test_fall(self):
         class Robot:

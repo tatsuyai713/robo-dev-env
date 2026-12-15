@@ -190,20 +190,14 @@ class MediaTest(unittest.TestCase):
             self.assertEqual(args[1:4], ['gateway', 'fake', '--wifi'])
             self.assertEqual(args[-len(flags):], flags)
 
-    def test_launch_forwards_scaled_camera(self):
+    def test_gateway_forwards_scaled_camera(self):
         flags = ['--camera','20','--camera-size','640x360','--vision','bright']
         with TemporaryDirectory() as root:
             directory = Path(root)
             (directory/'key').touch()
-            image = directory/'image'
-            image.write_bytes(b'fake')
-            transport = Mock()
-            transport.request.return_value = 'STORED ' + client.hashlib.sha256(b'fake').hexdigest()
             with (directory/'lock').open('a') as lock, patch.object(Path, 'open', return_value=lock), \
-                    patch.object(Path, 'read_bytes', return_value=b'fake'), patch.object(Path, 'write_text'), \
                     patch.object(client, 'pairing', return_value=directory), \
-                    patch.object(client, 'connection', return_value=nullcontext(transport)), \
-                    patch('sys.argv', ['client','launch','fake',str(image),*flags]), \
+                    patch('sys.argv', ['client','gateway','fake','--ros2',*flags]), \
                     patch.object(client.os, 'execv') as execute, redirect_stdout(StringIO()):
                 client.main()
             args = execute.call_args.args[1]
@@ -233,7 +227,7 @@ class MediaTest(unittest.TestCase):
                     patch.object(client, 'wifi_agent', return_value=nullcontext()) as paired, \
                     patch.dict(main.__globals__, {'run': Mock()}):
                 main()
-                paired.assert_called_once_with('fake', None, bench='--bench' in flags)
+                paired.assert_called_once_with('fake', bench='--bench' in flags)
                 args = main.__globals__['run'].call_args.args[0]
                 self.assertEqual(args.camera_size,'640x360' if '--camera-size' in flags else '1280x720')
         invalid = [['--camera', '301'], ['--mic-seconds', '601'], ['--onboard-pattern', '0'],
@@ -250,26 +244,15 @@ class MediaTest(unittest.TestCase):
                 main()
             opened.assert_not_called()
 
-    def test_topic_framing(self):
-        stream=Mock()
-        agent=client.Transport(stream)
-        stream.recv.side_effect=[b'WA',b'IT\n',b'4\n\x00',b'\nhi',b'CLOSED\n',b'16385\n']
-        self.assertEqual(agent.zenoh_exchange(b''),('WAIT',b''))
-        self.assertEqual(agent.zenoh_exchange(b'\n'),('DATA',b'\x00\nhi'))
-        self.assertEqual(agent.zenoh_exchange(b''),('CLOSED',b''))
-        with self.assertRaises(ValueError):
-            agent.zenoh_exchange(b'')
-
-    @patch.dict(client.os.environ,{'ROS_DOMAIN_ID':'78'})
     def test_handshake_modes(self):
-        for bench, image, command in ((False, None, 'SDK'), (True, None, 'BENCH'), (False, 'abc', 'RUN abc 78')):
+        for bench, command in ((False, 'SDK'), (True, 'BENCH')):
             self.replies('READY', 'BYE')
             with patch.object(client, 'connection', return_value=nullcontext(self.agent)):
-                with client.wifi_agent('fake', image, bench=bench):
+                with client.wifi_agent('fake', bench=bench):
                     pass
             self.assertEqual(self.commands(), [command, 'QUIT'])
         with patch.object(client, 'connection') as connect, self.assertRaises(ValueError):
-            with client.wifi_agent('fake', 'abc', bench=True):
+            with client.wifi_agent('fake', bench='true'):
                 pass
         connect.assert_not_called()
 

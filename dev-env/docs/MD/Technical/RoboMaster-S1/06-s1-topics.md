@@ -75,7 +75,7 @@ flowchart LR
 Launcher を導入済みの機体と ros-jazzy-ffmpeg-image-transport を用意します。実機では、必要なときだけカメラを要求してください。実映像は、保存先と共有範囲を確かめてから扱ってください。
 
 ```bash
-./sdk/s1 lichtblick real --camera 120 --seconds 40
+s1 lichtblick real --camera 120 --seconds 40
 ```
 
 圧縮側の encoding は h264;yuv420p;bgr8;bgr8 です。pts は連番なので、時間を比べるときは header.stamp を使います。映像が黒いときは、圧縮パケットが届いているか、キーフレーム、デコード後の幅と高さ、画面の購読先の順に調べます。
@@ -108,9 +108,9 @@ Launcher を導入済みの機体と ros-jazzy-ffmpeg-image-transport を用意�
 
 ```bash
 # 同じルーター、ドメインで起動した SIM の別端末で確認
-./sdk/s1 ros2 topic echo /sdk/watchdog --once
-./sdk/s1 ros2 topic hz /sdk/wheels
-./sdk/s1 ros2 topic info /sdk/wheels --verbose
+s1 ros2 topic echo /sdk/watchdog --once
+s1 ros2 topic hz /sdk/wheels
+s1 ros2 topic info /sdk/wheels --verbose
 ```
 
 | 観測結果 | 次に確認すること |

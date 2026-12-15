@@ -1,5 +1,7 @@
 # 09　LWRCL を使った機体制御
 
+名前付きプロジェクトで LWRCL の標準 Zenoh を使う場合は [Yocto 機体内で複数の C++ アプリを動かす](../../User/Microduck/06-deploy.md) を参照してください。
+
 この手順では、機体内のセンサー読出しから関節目標の書込みまでを自分のコードで管理し、指令と計測を LWRCL Native でつなぎます。SDK の duck_nodes は、IMU と 15 軸の入出力、保持、ONNX 推論、記録をつなぐノード群です。B2 からは実機なしで試せます。実機への出力は支持台での試験用で、実機での検証は済んでいません。
 
 ## 制御と通信のアーキテクチャ
@@ -34,17 +36,17 @@
 | 指定箇所 | 値 | 決まること |
 |---|---|---|
 | `sdk/build … --backend` | `native` / `zenoh` | LWRCL の通信方式。SIL と Yocto で共通に使える 2 方式 |
-| `sdk/microduck sil … --backend` | `robotd` / `mujoco` | robotd の JSON-RPC を使うか、Python の MuJoCo と JSON Lines で話すか |
-| `sdk/microduck deploy/check/run … --transport` | `native` / `zenoh` | Yocto のローカル成果物と機体上の配置先 |
-| `sdk/microduck check/run … --backend` | `robotd` / `jsonl` / `direct` | 実機側の機体接続方式。`direct` は独自実装が前提 |
+| `duck sil … --backend` | `robotd` / `mujoco` | robotd の JSON-RPC を使うか、Python の MuJoCo と JSON Lines で話すか |
+| `duck deploy/check/run … --transport` | `native` / `zenoh` | Yocto のローカル成果物と機体上の配置先 |
+| `duck check/run … --backend` | `robotd` / `jsonl` / `direct` | 実機側の機体接続方式。`direct` は独自実装が前提 |
 
 #### 今あるコードで試せるところ
 
 ```bash
-./sdk/microduck new my_duck
+duck new my_duck
 ./sdk/build my_duck --target sil --backend native -- \
   -DDUCK_NAME=duck_native -DDUCK_MESSAGING=ON -DDUCK_COMMANDS=OFF -DDUCK_FRAMES=0
-./sdk/microduck sil duck_native --backend mujoco --steps 200
+duck sil duck_native --backend mujoco --steps 200
 ./sdk/build my_duck --target yocto --backend native -- \
   -DDUCK_NAME=duck_native -DDUCK_MESSAGING=ON -DDUCK_COMMANDS=OFF -DDUCK_FRAMES=0
 ./dev-env/scripts/run-dev lwrcl-yocto native duck_native --self-test
@@ -61,10 +63,10 @@
 コマンドはリポジトリ直下で実行します。B1 の速度アプリは要りません。最初のコマンドは、Native ビルド、CTest、MuJoCo での推論と記録までを続けて実行します。
 
 ```bash
-./sdk/microduck nodes sil --steps 200
+duck nodes sil --steps 200
 # dev-env/artifacts/walk.onnx に自作モデルを置いた場合
-./sdk/microduck nodes sil --steps 200 --model /workspace/artifacts/walk.onnx
-./sdk/microduck nodes build --target yocto
+duck nodes sil --steps 200 --model /workspace/artifacts/walk.onnx
+duck nodes build --target yocto
 ./dev-env/scripts/run-lwrcl-yocto native duck_nodes bus --steps 50
 ```
 
@@ -170,8 +172,8 @@ B2 でビルドした ARM64 実行ファイルを機体に配置します。chec
 
 ```bash
 target=user@robot-host
-./sdk/microduck deploy duck_nodes "$target" --target yocto --transport native
-./sdk/microduck check duck_nodes "$target" --target yocto --transport native --backend direct
+duck deploy duck_nodes "$target" --target yocto --transport native
+duck check duck_nodes "$target" --target yocto --transport native --backend direct
 ```
 
 機体上では、実際に使われているサービス管理方式を確かめます。systemd の `robotd.service` を使う構成なら、停止する前に `systemctl status robotd` と `systemctl cat robotd` で起動条件と実行ユーザーを調べます。続いて、機体を支持して通常の手順で駆動を停止し、他のクライアント、再起動監視、バスを所有するプロセスを確かめてから、`sudo systemctl stop robotd` を実行します。robotd を停止できない場合や、バスを別のプロセスが所有している場合は、独自 I/O を起動しないでください。

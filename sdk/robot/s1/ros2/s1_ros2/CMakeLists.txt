@@ -6,7 +6,7 @@ find_package(robomaster_msgs REQUIRED)
 ament_python_install_package(s1_ros2)
 # Share the actual gateway encoder estimator with the simulator.
 ament_get_python_install_dir(python_dir)
-install(FILES ../../encoder.py ../../odometry.py DESTINATION ${python_dir}/s1_sensors)
+install(FILES ../../../package_graph.py ../../encoder.py ../../odometry.py DESTINATION ${python_dir}/s1_sensors)
 install(PROGRAMS scripts/robomaster_driver DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY launch rviz models DESTINATION share/${PROJECT_NAME})
 find_package(image_transport REQUIRED)

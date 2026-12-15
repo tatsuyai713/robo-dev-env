@@ -36,7 +36,6 @@ case "$action" in
     fi
     "$workspace" exec -T -d browser /usr/bin/google-chrome "$@" || fail "Could not launch Chrome in the browser container."
     ;;
-  shared) exec dolphin /host/shared ;;
   terminal) exec konsole --workdir /workspace ;;
   robotd)
     if [[ -n "$("$workspace" ps -a --status running -q robotd)" ]]; then
@@ -52,14 +51,13 @@ case "$action" in
     fi
     exec konsole --hold --workdir /workspace -e /workspace/scripts/run-dev robotd --vx "$speed"
     ;;
-  microduck|sil|program)
+  microduck|program)
     if [[ "$action" == microduck ]] && ! flock -n /workspace/artifacts/.microduck.lock true; then
       kdialog --title "Microduck SIL" --sorry "A Microduck session is running. Stop it in Robot Control Center or its terminal before switching controllers."
       exit 0
     fi
     case "$1" in
       microduck) target=microduck; command=(/workspace/scripts/run-microduck --gui) ;;
-      sil) target=pendulum; command=(/workspace/scripts/run-sil --gui --realtime --steps 1500) ;;
       program) target=app ;;
     esac
     options=()

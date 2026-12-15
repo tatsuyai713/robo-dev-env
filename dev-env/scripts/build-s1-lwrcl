@@ -5,19 +5,23 @@ case ${1:-} in -h|--help)
 esac
 set -euo pipefail
 cd /opt/src/lwrcl
-export ANDROID_ABI=armeabi-v7a ANDROID_API=21 JOBS=8 CARGO_BUILD_JOBS=10
-# The pinned upstream script maps armv7 triples but omits the ABI in the parser.
-sed -i 's/arm64-v8a|x86_64)/arm64-v8a|armeabi-v7a|x86_64)/g' scripts/{android_common,install_zenoh_android}.sh
+# A reused NDK image can predate the workspace's pinned LWRCL revision.
+: "${LWRCL_REVISION:?Missing LWRCL commit from sources.lock}"
+if [[ $(git rev-parse HEAD) != "$LWRCL_REVISION" ]]; then
+    git fetch --depth 1 "${LWRCL_URL:?Missing LWRCL URL}" "$LWRCL_REVISION"
+    git checkout --detach "$LWRCL_REVISION"
+    git submodule update --init --recursive --depth 1
+fi
+[[ $(git rev-parse HEAD) == "$LWRCL_REVISION" ]]
+export ANDROID_ABI=armeabi-v7a JOBS=6 CARGO_BUILD_JOBS=7
+: "${ANDROID_API:?specify ANDROID_API with setup-s1-lwrcl}"
+if [[ -d $PWD/zenoh_build_android/cdr-arm64-v8a/cyclonedds-cxx ]]; then
+    export CYCLONEDDS_CXX_SRC="$PWD/zenoh_build_android/cdr-arm64-v8a/cyclonedds-cxx"
+fi
+if (( ANDROID_API < 24 )); then
+    export CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=off
+fi
 ./scripts/install_zenoh_android.sh --abi "$ANDROID_ABI" --api "$ANDROID_API" --jobs "$JOBS"
-# Generate package metadata with a 32-bit pointer size, including header-only Zenoh-C++.
-cpp=zenoh_build_android/zenoh-cpp
-cmake -S "$cpp" -B "$cpp/metadata-$ANDROID_ABI" \
-  -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
-  -DANDROID_ABI="$ANDROID_ABI" -DANDROID_PLATFORM="android-$ANDROID_API" \
-  -DCMAKE_INSTALL_PREFIX="/opt/android/zenoh/$ANDROID_ABI" -DZENOHCXX_ZENOHC=OFF
-cmake --install "$cpp/metadata-$ANDROID_ABI"
-# Zenoh imports getifaddrs/freeifaddrs. Require API 24 when linking consumers.
 for stage in libraries data_types lwrcl; do
-    if [[ $stage == lwrcl ]]; then export ANDROID_API=24; fi
     "./build_${stage}_android.sh" zenoh install
 done

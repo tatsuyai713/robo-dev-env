@@ -9,7 +9,7 @@ const plot = (series: [string,string][]) => ({
 const model = "ec9d23e2-7096-4bfd-9bc0-498a29eea966";
 const grid = "32d676a6-49d4-4943-b38b-98dd1a1c0b13";
 const scene = {
-  topics: { "/sim/markers": { visible: true } },
+  topics: { "/markers": { visible: true }, "/sim/markers": { visible: true } },
   followTf: "base_link", followMode: "follow-position",
   scene: { meshUpAxis: "z_up", transforms: { showLabel: false, axisScale: 0.01 } },
   cameraState: {
@@ -69,11 +69,13 @@ export const s1Layout = {
         { title: "Velocity", layout: "Plot!s1command" },
         { title: "Vision", layout: "Plot!s1vision" },
         { title: "Latency", layout: "Plot!s1latency" },
+        { title: "Diagnostics", layout: "RawMessages!s1diagnostics" },
         { title: "App", layout: "Plot!s1value" },
       ],
     },
     "Plot!s1value": plot([["/s1/value.data", "Application value"]]),
     "Image!s1": { imageMode: { imageTopic: "/camera/image_color" } },
+    "RawMessages!s1diagnostics": { topicPath: "/diagnostics", expansion: "all" },
     "DiagnosticSummary!s1": { topicToRender: "/diagnostics", sortByLevel: true, minLevel: 0, pinnedIds: [], hardwareIdFilter: "" },
     "Plot!s1wheels": wheels, "Plot!s1gyro": imu("angular_velocity", "rad/s"),
     "Plot!s1accel": imu("linear_acceleration", "m/s²"),

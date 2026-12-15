@@ -167,7 +167,7 @@ echo "$bag" | tee "$run/bag-path.txt"
 [MCAP Navigator](https://127.0.0.1:8081/) で、`bag-path.txt` に記録したフォルダを開きます。時系列は次の順に見ていきます。
 
 1. `/microduck/robot_state` の JSON から、`policy == "walk"` かつ `move.applied[0] > 0` が続く区間を切り出し、`move.requested` と比べます。記録の最初の 7 秒を機械的に削る方法では、起動時間の差が残ってしまいます。
-2. 同じ区間で、`/microduck/sim/ground_truth` と `/microduck/base_pose` の x、y、z を比べます。前進の平均速度は、区間の変位を区間の秒数で割って求めます。真値は別に取得しているので、ROS 時刻が近い標本どうしを対応させます。
+2. 同じ区間で、`/sim/microduck/ground_truth` と `/sim/microduck/base_pose` の x、y、z を比べます。前進の平均速度は、区間の変位を区間の秒数で割って求めます。真値は別に取得しているので、ROS 時刻が近い標本どうしを対応させます。
 3. `joints[3]`、`targets[3]`、`currents_ma[3]` と `imu.gyro` を重ねて表示します。指令の開始、目標の変化、実測の遅れ、電流の増加がどの順で起きるかを見ます。欠測はゼロと区別してください。
 4. 同じ初期姿勢、指令、件数で、基準版と候補版を複数回ずつ試し、中央値、最悪値、失敗した試行も残します。成功した試行だけを比べないでください。
 

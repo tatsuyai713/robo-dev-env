@@ -1,3 +1,4 @@
+import { useMessagePipeline } from "@lichtblick/suite-base/components/MessagePipeline";
 import { s1Layout } from "./S1Layout";
 import { useEffect, useRef, type PropsWithChildren } from "react";
 import { useCurrentLayoutActions, useCurrentLayoutSelector } from "@lichtblick/suite-base/context/CurrentLayoutContext";
@@ -26,7 +27,7 @@ const data = {
     },
     second: {
       direction: "column" as const, first: "Plot!gyro", splitPercentage: 34,
-      second: { direction: "column" as const, first: "Plot!accel", second: "RawMessages!pose", splitPercentage: 52 },
+      second: { direction: "column" as const, first: "Plot!accel", second: "Tab!duckStatus", splitPercentage: 52 },
     },
   },
   configById: {
@@ -65,15 +66,37 @@ const data = {
       })),
       ...plot,
     },
+    "Tab!duckStatus": {
+      activeTabIdx: 0,
+      tabs: [
+        { title: "Diagnostics", layout: "DiagnosticSummary!duck" },
+        { title: "Pose", layout: "RawMessages!pose" },
+        { title: "Details", layout: "RawMessages!duckDiagnostics" },
+      ],
+    },
+    "DiagnosticSummary!duck": { topicToRender: "/diagnostics", sortByLevel: true, minLevel: 0, pinnedIds: [], hardwareIdFilter: "" },
+    "RawMessages!duckDiagnostics": { topicPath: "/diagnostics", expansion: "all" },
     "RawMessages!pose": { topicPath: "/microduck/base_pose", expansion: "all" },
   },
   globalVariables: {}, playbackConfig: { speed: 1 }, userNodes: {},
 };
 
+// Prefix only ROS topic paths and plot expressions. Model URLs and frame IDs
+// must remain unchanged. /sim/markers is also present in older recordings.
+function simLayout<T>(layout: T): T {
+  return JSON.parse(JSON.stringify(layout, (_key, value: unknown) =>
+    typeof value === "string" && value.startsWith("/") && !value.startsWith("/sim/")
+      ? "/sim" + value : value)!) as T;
+}
+
 // Wait for Lichtblick to restore the user's layout before selecting the robot layout.
 export function RobotLayout({ children, robotd = false, s1 = false, playback = false }: PropsWithChildren<{robotd?: boolean; s1?: boolean; playback?: boolean}>) {
-  const name = s1 ? (playback ? "RoboMaster S1 • MCAP" : "RoboMaster S1 • Live")
-    : robotd ? "Microduck • robotd" : "Microduck • Kinematics and IMU";
+  const simulation = useMessagePipeline(({ playerState }) =>
+    playerState.activeData?.topics.some(({ name }) => s1
+      ? ["/sim/odom", "/sim/sdk/raw", "/sim/imu", "/sim/rl/goal"].includes(name)
+      : name.startsWith("/sim/microduck/")) ?? false);
+  const name = (simulation ? "SIM • " : "") + "Diagnostics • " + (s1 ? (playback ? "RoboMaster S1 • MCAP" : "RoboMaster S1 • Live")
+    : robotd ? "Microduck • robotd" : "Microduck • Kinematics and IMU");
   const manager = useLayoutManager();
   const { setSelectedLayoutId } = useCurrentLayoutActions();
   const ready = useCurrentLayoutSelector((s) => s.selectedLayout?.data != undefined);
@@ -88,9 +111,9 @@ export function RobotLayout({ children, robotd = false, s1 = false, playback = f
       } } : data;
       const layouts = await manager.getLayouts();
       const layout = layouts.find((item) => item.name === name) ??
-        await manager.saveNewLayout({ name, data: layoutData, permission: "CREATOR_WRITE" });
+        await manager.saveNewLayout({ name, data: simulation ? simLayout(layoutData) : layoutData, permission: "CREATOR_WRITE" });
       if (started.current === name) setSelectedLayoutId(layout.id);
     })();
-  }, [ready, manager, setSelectedLayoutId, name, robotd, s1]);
+  }, [ready, manager, setSelectedLayoutId, name, robotd, s1, simulation]);
   return <>{children}</>;
 }

@@ -4,13 +4,11 @@ from pathlib import Path
 import argparse
 import errno
 import fcntl
-import hashlib
 import ipaddress
 import json
 import os
 import re
 import signal
-import select
 import socket
 import subprocess
 import tempfile
@@ -115,59 +113,6 @@ class Transport:
                 if result.endswith(b'\n'):
                     return result[:-1].decode()
             raise ValueError('invalid S1 response')
-
-    def zenoh_exchange(self, outgoing):
-        # One binary record stream, independent of the App log and sensor channels.
-        if len(outgoing)>16384:
-            raise ValueError("Zenoh chunk too large")
-        with self.lock:
-            self.stream.sendall(f'ZENOH {len(outgoing)}\n'.encode())
-            for i in range(0,len(outgoing),8192):
-                self.stream.sendall(outgoing[i:i+8192])
-            result=bytearray()
-            while True:
-                try:
-                    chunk=self.stream.recv(16384)
-                except tls.WantReadError:
-                    continue
-                if not chunk:
-                    raise ConnectionError('S1 disconnected')
-                result.extend(chunk)
-                head,sep,data=result.partition(b'\n')
-                if len(head)>8:
-                    raise ValueError('Invalid Zenoh response')
-                if not sep:
-                    continue
-                if head in (b'WAIT', b'CLOSED'):
-                    return head.decode(),b''
-                if not head.isdigit() or int(head)>16384 or len(data)>int(head):
-                    raise ValueError('Invalid Zenoh frame')
-                if len(data)==int(head):
-                    return 'DATA',bytes(data)
-
-    def relay_topics(self, done):
-        # The App sees a standard loopback Zenoh TCP endpoint. The PC router
-        # remains local and the S1 cannot select a different destination.
-        port=int(os.environ.get('S1_ROS_PORT','7458'))
-        with socket.create_connection(('127.0.0.1',port),timeout=3) as router:
-            router.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1)
-            outgoing=b''
-            while not done.is_set():
-                if not outgoing and select.select([router],[],[],0)[0]:
-                    outgoing=router.recv(16384)
-                    if not outgoing:
-                        raise ConnectionError('ROS 2 Zenoh router closed')
-                status,incoming=self.zenoh_exchange(outgoing)
-                if status=='CLOSED':
-                    return
-                if status=='WAIT':
-                    done.wait(.01)
-                    continue
-                if incoming:
-                    router.sendall(incoming)
-                elif not outgoing:
-                    done.wait(.003)
-                outgoing=b''
 
     def stream_camera(self, publish, done, size):
         command = 'CAMERA_SMALL_LIVE' if size == video_options.SMALL else 'CAMERA_LIVE'
@@ -292,18 +237,13 @@ def connection(serial):
 
 
 @contextmanager
-def wifi_agent(serial, image_hash, *, bench=False):
-    if type(bench) is not bool or (bench and image_hash is not None):
-        raise ValueError('bench requires an explicit boolean and no user app')
+def wifi_agent(serial, *, bench=False):
+    if type(bench) is not bool:
+        raise ValueError('bench requires an explicit boolean')
     command='BENCH' if bench else 'SDK'
-    if image_hash:
-        domain=int(os.environ.get('ROS_DOMAIN_ID','78'))
-        if not 0<=domain<=232:
-            raise ValueError('Invalid ROS_DOMAIN_ID')
-        command=f'RUN {image_hash} {domain}'
     with connection(serial) as agent:
         if agent.request(command) != 'READY':
-            raise RuntimeError('app slot mismatch, deploy again' if image_hash else 'S1 session rejected')
+            raise RuntimeError('S1 session rejected')
         try:
             yield agent
         except BaseException:
@@ -347,7 +287,7 @@ def cpu_status(serial, *, required=False):
         response = agent.request('CPU_STATUS')
     if response == 'REJECTED':
         if required:
-            raise SystemExit('CPU profile not active. Restart the updated S1 and run ./sdk/s1 wifi-status.')
+            raise SystemExit('CPU profile not active. Restart the updated S1 and run s1 wifi-status.')
         return 'Legacy Launcher: CPU placement provided by newly built apps only.'
     profile = json.loads(response)
     hw = profile['hw']
@@ -417,9 +357,8 @@ def watch_status(serial, seconds):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument('action',choices=['status','deploy','launch','run','gateway'])
+    parser.add_argument('action',choices=['status','gateway'])
     parser.add_argument('serial')
-    parser.add_argument('binary',type=Path,nargs='?')
     parser.add_argument('--seconds',type=int,default=300)
     parser.add_argument('--ros2',action='store_true')
     parser.add_argument('--metrics-jsonl',type=Path)
@@ -432,24 +371,22 @@ def main():
     args=parser.parse_args()
     if args.metrics_jsonl and args.action!='gateway':
         parser.error('--metrics-jsonl requires wifi-gateway')
-    if args.watch and (args.action!='status' or args.verify_cpu or args.binary):
+    if args.watch and (args.action!='status' or args.verify_cpu):
         parser.error('--watch is only available for wifi-status')
-    if not 1 <= args.mic_seconds <= 600 or (args.mic_camera_off and args.action not in ('gateway','launch','run')):
-        parser.error('microphone requires gateway, launch or run and 1..600 seconds')
+    if not 1 <= args.mic_seconds <= 600 or (args.mic_camera_off and args.action != 'gateway'):
+        parser.error('microphone requires gateway and 1..600 seconds')
     video_options.check_video_options(parser, args)
-    if (args.camera or args.onboard_pattern) and args.action not in ('gateway','launch','run'):
-        parser.error('video requires gateway, launch or run')
-    slot=pairing(args.serial)/'deployed.sha256'
-    if not (slot.parent/'key').is_file():
-        parser.error('Pair S1 with ./sdk/s1 setup SERIAL first')
-    lock = (slot.parent/'lock').open('a')
+    if (args.camera or args.onboard_pattern) and args.action != 'gateway':
+        parser.error('video requires gateway')
+    pair=pairing(args.serial)
+    if not (pair/'key').is_file():
+        parser.error('Pair S1 with s1 setup first')
+    lock = (pair/'lock').open('a')
     try:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     except BlockingIOError:
         parser.error('Another S1 session or USB backup is in progress')
     os.set_inheritable(lock.fileno(),True)
-    if args.action=='run' and not slot.is_file():
-        parser.error('No application recorded. Use app-deploy first.')
     if not 1 <= args.seconds <= 3500:
         parser.error('expected 1..3500 seconds')
     if args.action=='status':
@@ -462,29 +399,9 @@ def main():
         print('TLS paired',result)
         print(placement)
         return
-    if args.action in ('deploy','launch'):
-        if not args.binary or not 0 < args.binary.stat().st_size <= 32*1024**2:
-            parser.error('supply a single ARMv7 executable up to 32 MiB')
-        data=args.binary.read_bytes()
-        digest=hashlib.sha256(data).hexdigest()
-        with connection(args.serial) as client:
-            if client.request(f'DEPLOY {len(data)} {digest}',data)!='STORED '+digest:
-                raise RuntimeError('device rejected application')
-        slot.write_text(digest+'\n')
-        print('DEPLOYED',args.binary.name,digest,flush=True)
-        if args.action=='deploy':
-            return
-    elif args.binary:
-        parser.error('unexpected binary')
     cmd=[str(SDK_ROOT/'s1'),'gateway',args.serial,'--wifi','--sensors','--hz','20',
          '--seconds',str(args.seconds)]
-    if args.action!='gateway':
-        digest=slot.read_text().strip() if args.action=='run' else digest
-        expected=os.environ.get('S1_EXPECTED_IMAGE')
-        if expected and digest != expected:
-            parser.error('Another application occupies the S1 slot. Deploy this project again.')
-        cmd.extend(['--user-image',digest])
-    if args.ros2 or args.action!='gateway':
+    if args.ros2:
         cmd.append('--ros2')
     if args.metrics_jsonl:
         cmd.extend(['--metrics-jsonl',str(args.metrics_jsonl)])

@@ -24,9 +24,9 @@ class World:
         self.last = None
         self.received = 0
         self.max_axis = 0.
-        self.target = node.create_publisher(Point, '/rl/goal', 10)
-        self.distance = node.create_publisher(Float32, '/rl/distance', 10)
-        self.sub = node.create_subscription(Twist, '/rl/cmd_vel', self.command, 10)
+        self.target = node.create_publisher(Point, 'rl/goal', 10)
+        self.distance = node.create_publisher(Float32, 'rl/distance', 10)
+        self.sub = node.create_subscription(Twist, 'rl/cmd_vel', self.command, 10)
     def command(self, msg):
         linear, angular = msg.linear, msg.angular
         if (not math.isfinite(linear.x) or not math.isfinite(linear.y) or
@@ -52,9 +52,10 @@ class World:
 
 def run(node, args, report):
     world = World(node, Point(x=args.x, y=args.y))
-    app = subprocess.Popen([str(args.binary.resolve())])
+    app = subprocess.Popen([str(args.binary.resolve())], env=dict(os.environ, S1_SIMULATION="1"))
     try:
-        start = last_pose = time.monotonic()
+        start = time.monotonic()
+        last_pose = 0.
         stopped = 0
         pause = None
         for _ in range(360):
@@ -64,7 +65,7 @@ def run(node, args, report):
             # simulator and applying every command, including stale responses.
             distance = world.step(pause is None or report['stale_odom_zero'])
             if pause is None or report['stale_odom_zero']:
-                last_pose = time.monotonic()
+                last_pose = world.sim.elapsed
             count = world.received
             deadline = time.monotonic() + (.5 if count == 0 else .18)
             while count == world.received and time.monotonic() < deadline:
@@ -72,13 +73,13 @@ def run(node, args, report):
             if count == world.received:
                 if count == 0 and time.monotonic()-start < 2:
                     continue
-                raise RuntimeError('Timed out waiting for /rl/cmd_vel')
+                raise RuntimeError('Timed out waiting for /sim/rl/cmd_vel')
             zero = world.last == (0., 0.)
             if pause is None:
                 if not zero:
                     pause = last_pose
             elif not report['stale_odom_zero']:
-                gap = time.monotonic()-pause
+                gap = round(world.sim.elapsed-pause, 6)
                 if gap >= .30 and not zero:
                     raise RuntimeError('Nonzero command after stale odometry')
                 if zero and gap >= .20:
@@ -107,9 +108,38 @@ def run(node, args, report):
                 app.wait()
 
 
+def attach_adapter(node, direction, topic, kind, wire):
+    """Forward custom ROS types that the LWRCL image does not ship as JSON."""
+    from rosidl_runtime_py.convert import message_to_ordereddict
+    from rosidl_runtime_py.set_message import set_message_fields
+    from rosidl_runtime_py.utilities import get_message
+    from std_msgs.msg import String
+
+    topic = topic.lstrip('/')
+    message = get_message(kind)
+    if direction == 'inputs':
+        publisher = node.create_publisher(String, wire, 1)
+
+        def encode(msg):
+            publisher.publish(String(data=json.dumps(message_to_ordereddict(msg))))
+
+        node.create_subscription(message, topic, encode, 1)
+    else:
+        publisher = node.create_publisher(message, topic, 1)
+
+        def decode(msg):
+            output = message()
+            set_message_fields(output, json.loads(msg.data))
+            publisher.publish(output)
+
+        node.create_subscription(String, wire, decode, 1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path)
+    parser.add_argument('--adapters', type=json.loads, default={})
+    parser.add_argument('--remap', action='append', default=[])
     parser.add_argument('--report', type=Path, required=True)
     parser.add_argument('--x', type=float, default=.2)
     parser.add_argument('--y', type=float, default=.1)
@@ -122,11 +152,16 @@ def main():
                   speed_limit_m_s=SPEED, tolerance_m=TOLERANCE, binary=str(args.binary))
     args.report.parent.mkdir(parents=True, exist_ok=True)
     try:
-        rclpy.init(args=[])
+        ros_args = ['--ros-args', '-r', '__ns:=/sim', '-r', '/tf:=tf', '-r', '/tf_static:=tf_static']
+        for rule in args.remap:
+            ros_args.extend(['-r', rule])
+        rclpy.init(args=ros_args)
         root = Path(get_package_share_directory('robomaster_description'))
         node = Driver(sil_model=description(root/'urdf/robomaster_s1.urdf.xacro'))
         node.timer.cancel()  # lockstep with the 20 Hz compiled policy
         try:
+            for adapter in args.adapters.values():
+                attach_adapter(node, *adapter)
             run(node, args, report)
         finally:
             node.close()

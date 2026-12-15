@@ -1,0 +1,149 @@
+"""Check both project launchers in a private tree, without Docker or a device."""
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+
+class AppCommands(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        source = Path(__file__).resolve().parents[1]
+        for name in ['s1', 'duck', 'microduck', 'tools/s1-project', 'tools/robot_config.py', 'policy/signal_io.py', 'policy/signals.yaml', 'policy/s1_lwrcl/io.yaml', 'sim/learning/s1/train.py', 'sim/learning/s1/model_io.py', 'tools/robot-completion.bash']:
+            dest = self.root/'sdk'/name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source/name, dest)
+        for name in ['sdk/robot/s1/template', 'samples/microduck-app', 'sdk/sim/learning/s1/packages']:
+            shutil.copytree(source.parent/name, self.root/name)
+        for name in ['build', 'tools/s1-shuttle', 'tools/s1-policy', '../dev-env/scripts/run-dev', 'learn']:
+            path = self.root/'sdk'/name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('#!/bin/sh\necho "$@"\n')
+            path.chmod(0o755)
+
+    def cli(self, tool, *args, ok=True):
+        result = subprocess.run([self.root/'sdk'/tool, *args], cwd=self.root,
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
+        return result.stdout
+
+    def test_duck_ssh_target(self):
+        import os
+        import runpy
+        import sys
+        from unittest.mock import patch
+        self.cli('duck', 'shell', ok=False)
+        self.cli('duck', 'select', 'invalid', ok=False)
+        self.cli('duck', 'select', 'user@robot.local')
+        entry = self.root/'sdk/duck'
+        with patch.object(sys, 'path', sys.path.copy()), patch.object(sys, 'dont_write_bytecode', True):
+            cli = runpy.run_path(str(entry))['main']
+        with patch.dict(os.environ, MICRODUCK_KEY=str(entry), MICRODUCK_KNOWN_HOSTS=str(entry),
+                        MICRODUCK_PORT='2202'), patch('os.execvp') as execute, \
+                patch.object(sys.stdin, 'isatty', return_value=True), \
+                patch.object(sys.stdout, 'isatty', return_value=True):
+            for extra, target in [([], 'user@robot.local'), (['user@other'], 'user@other'), ([], 'user@robot.local')]:
+                cli(['shell', *extra])
+                cmd = execute.call_args.args[1]
+                self.assertEqual(cmd[-1], target)
+                self.assertIn('StrictHostKeyChecking=yes', cmd)
+                self.assertEqual(cmd[cmd.index('-p') + 1], '2202')
+
+    def test_project_cycle(self):
+        for tool, folder, entry in [('duck', 'microduck-projects', 'src/behavior.cpp'),
+                                     ('s1', 's1-projects', 'main.cpp')]:
+            with self.subTest(tool=tool):
+                self.cli(tool, 'project', 'new', 'myapp')
+                path = self.root/'dev-env/artifacts'/folder/'myapp'/entry
+                self.assertTrue(path.is_file())
+                path.write_text('my edits')
+                self.cli(tool, 'project', 'new', 'app', 'myapp', ok=False)
+                self.assertEqual(path.read_text(), 'my edits')
+                self.assertIn('myapp app', self.cli(tool, 'project', 'list'))
+                output = self.cli(tool, 'sim', 'myapp', '--live')
+                if tool == 'duck':
+                    self.assertIn('--target sil -- -DDUCK_NAME=simapp_myapp', output)
+                    self.assertIn('robotd --program simapp_myapp --backend robotd', output)
+                else:
+                    self.assertIn('sim-test myapp --live', output)
+                self.assertNotIn('--hardware', output)
+
+    def test_training_and_app_names(self):
+        for tool in ('s1', 'duck'):
+            self.cli(tool, 'project', 'new', 'mytrain', '--training')
+            self.cli(tool, 'project', 'new', 'myapp')
+            self.assertEqual(self.cli(tool, 'project', 'list', '--app').strip(), 'myapp app')
+            names = self.cli(tool, 'project', 'list', '--training')
+            self.assertIn('mytrain training', names)
+            self.assertNotIn('myapp', names)
+            self.assertIn('io.yaml' if tool == 'duck' else 'training', self.cli(tool, 'project', 'info', 'mytrain'))
+            self.assertIn('mytrain training', self.cli(tool, 'project', 'list'))
+            self.cli(tool, 'training', 'info', 'myapp', ok=False)
+            self.cli(tool, 'training', 'build', 'mytrain', ok=False)
+            self.cli(tool, 'project', 'build', 'mytrain', ok=False)
+            self.cli(tool, 'train', 'myapp', ok=False)
+            for args, expected in [('project build my', 'myapp'), ('train my', 'mytrain'),
+                                   ('config set sim.engine i', 'isaac'), ('project new mytrain --tr', '--training'), ('tra', 'train')]:
+                script = ('source sdk/tools/robot-completion.bash; COMP_WORDS=(sdk/' + tool + ' ' + args +
+                          '); COMP_CWORD=$((' + str(len(args.split())) + ')); _robot_sdk_complete; echo "${COMPREPLY[*]}"')
+                self.assertEqual(subprocess.check_output(['bash', '-c', script], cwd=self.root, text=True).strip(), expected)
+
+    def test_project_action_first(self):
+        for tool in ('s1', 'duck'):
+            self.cli(tool, 'project', 'new', 'myapp')
+            result = self.cli(tool, 'project', 'build', 'myapp', '--sim')
+            self.assertIn('sim-build myapp' if tool == 's1' else '-DDUCK_NAME=simapp_myapp', result)
+            self.assertNotIn('sim-test', result)
+            self.cli(tool, 'project', 'build', '../bad', ok=False)
+            self.cli(tool, 'project', 'new', 'training', ok=False)
+        self.assertIn('sim-deploy myapp', self.cli('s1', 'project', 'deploy', 'myapp', '--sim'))
+        self.assertIn('sim-run myapp --live', self.cli('s1', 'project', 'run', 'myapp', '--sim', '--live'))
+        self.assertIn('sim-build myapp', self.cli('s1', 'myapp', 'build', '--sim'))
+        self.cli('s1', 'project', 'build', 'smooth-01', ok=False)
+        self.cli('s1', 'project', 'run', 'myapp', '--engine', 'isaac', ok=False)
+
+    def test_refuse_invalid_input(self):
+        for tool in ('duck', 's1'):
+            self.cli(tool, 'project', 'new', 'app', '../bad', ok=False)
+            self.cli(tool, 'sim', 'missing', ok=False)
+            self.cli(tool, 'sim', 'missing', '--hardware', ok=False)
+
+    def test_signal_catalogs(self):
+        self.assertEqual(self.cli('duck', 'io').strip(), 'io microduck')
+        self.assertEqual(self.cli('s1', 'io').strip(), 'io s1')
+        self.assertEqual(self.cli('duck', 'learn', 'build', 'test1').strip(), 'build microduck test1')
+
+    def test_config_precedence(self):
+        self.cli('duck', 'project', 'new', 'training', 'gait')
+        io = self.root/'dev-env/artifacts/microduck-training-packages/gait/io.yaml'
+        self.assertTrue(io.is_file())
+        self.assertIn('--io ' + str(io), self.cli('duck', 'train', 'gait'))
+        self.cli('duck', 'config', 'set', 'train.seed', '88')
+        self.cli('duck', 'config', 'set', 'train.engine', 'Isaac')
+        self.assertIn('train microduck gait --engine isaac --seed 88', self.cli('duck', 'train', 'gait'))
+        self.assertIn('--engine mujoco --seed 0', self.cli('duck', 'train', 'gait', '--seed', '0', '--engine', 'mujoco'))
+        self.assertEqual(self.cli('s1', 'config', 'get', 'train.seed').strip(), '43')
+        self.cli('duck', 'config', 'reset', 'train.seed')
+        self.assertIn('--engine isaac --seed 43', self.cli('duck', 'train', 'gait'))
+        self.cli('duck', 'config', 'reset')
+        self.assertIn('--engine mujoco --seed 43', self.cli('duck', 'train', 'gait'))
+
+    def test_sim_defaults(self):
+        self.cli('s1', 'project', 'new', 'app', 'demoapp')
+        self.cli('s1', 'config', 'set', 'sim.live', 'true')
+        self.assertIn('--live', self.cli('s1', 'sim', 'demoapp'))
+        self.assertNotIn('--live', self.cli('s1', 'sim', 'demoapp', '--no-live'))
+        for key, val in [('sim.live', 'maybe'), ('sim.engine', 'real'), ('train.seed', '-1'),
+                         ('train.physics_generations', '0'), ('unknown', '1')]:
+            self.cli('s1', 'config', 'set', key, val, ok=False)
+        self.assertEqual(self.cli('s1', 'config', 'get', 'sim.live').strip(), 'true')
+
+    def test_named_motion_package(self):
+        self.assertIn('train smooth-01', self.cli('s1', 'train', 'smooth-01'))
+        self.cli('s1', 'project', 'new', 'another', '--training', '--from', 'smooth-01')
+        self.assertIn('train another', self.cli('s1', 'train', 'another'))
+        self.cli('s1', 'train', 'another', '--engine', 'isaac', ok=False)
+        self.cli('s1', 'sim', 'another', ok=False)

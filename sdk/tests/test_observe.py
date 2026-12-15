@@ -11,6 +11,22 @@ from sdk.observation import observe
 
 
 class Observe(unittest.TestCase):
+    def test_recording_requires_data_and_summary(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            metadata = root / 'metadata.yaml'
+            bag = root / 'test_0.mcap'
+            metadata.write_text('rosbag2_bagfile_information:\n  message_count: 4\n')
+            self.assertFalse(observe.has_recording(root))
+            bag.touch()
+            self.assertFalse(observe.has_recording(root))
+            bag.write_bytes(b'example')
+            self.assertTrue(observe.has_recording(root))
+            for summary in ['', '  message_count: 0  ', '  message_count: unknown']:
+                metadata.write_text(f'rosbag2_bagfile_information:\n{summary}\n'
+                                    '  files:\n    - path: test_0.mcap\n      message_count: 4\n')
+                self.assertFalse(observe.has_recording(root))
+
     def test_live(self):
         host = '127.0.0.1:18080'
         for robot, suffix in [('microduck','live'), ('s1','s1-live')]:
@@ -82,6 +98,11 @@ class Observe(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(a,dict(robot='s1',metrics={'imu_hz':50}))
 
+    def test_kde_ssh_requires_host(self):
+        with patch.object(observe, 'KDE', True), self.assertRaisesRegex(ValueError, 'ホスト'):
+            observe.ssh_command(N(target='user@robot', port=22))
+
+    @patch.object(observe, 'KDE', False)
     def test_robotd(self):
         args = N(target='user@robot', port=2222, zenoh=False)
         with patch.dict(observe.os.environ, {'MICRODUCK_KEY':'/tmp/testing-key'}):
@@ -92,6 +113,7 @@ class Observe(unittest.TestCase):
         self.assertIn('2222',cmd)
         self.assertEqual(cmd[-1],'user@robot')
 
+    @patch.object(observe, 'KDE', False)
     def test_tunnel(self):
         with patch.object(observe,'service',return_value='router'), patch.object(observe,'output',
                 return_value='{"robot-dev-env_default":{"IPAddress":"172.18.0.2"}}'), patch('os.execvp') as execute:

@@ -37,11 +37,11 @@ def main():
     with tempfile.TemporaryDirectory() as ipc, (folder/"trace.jsonl").open("w") as log:
         os.environ["LWRCL_IPC_DIR"] = ipc + "/nodes"
         os.environ["DUCK_READY_DIR"] = ipc
-        runner = subprocess.Popen([args.bin/"duck_policy", args.model, "--steps", str(args.steps)],
+        runner = subprocess.Popen([args.bin/"duck_policy", args.model, "--sim", "--steps", str(args.steps)],
                                   start_new_session=True)
         children = [runner]
         try:
-            recorder = subprocess.Popen([binary, "record", "--steps", str(args.steps)], stdout=log)
+            recorder = subprocess.Popen([binary, "record", "--sim", "--steps", str(args.steps)], stdout=log)
             children.append(recorder)
             bus = subprocess.Popen([binary, "bus", "--sim", "--steps", str(args.steps)],
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)

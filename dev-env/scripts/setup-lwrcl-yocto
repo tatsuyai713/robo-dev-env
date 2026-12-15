@@ -6,7 +6,7 @@ esac
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ./scripts/fetch-sources core
-# Built from the lwrcl revision pinned in config/sources.lock.
+# Published Yocto binaries have their own version, independent of the Android source revision.
 tag=${LWRCL_YOCTO_TAG:-wrynose-10c7496}
 sdk=ghcr.io/tatsuyai713/lwrcl-yocto-sdk:$tag
 runtime=ghcr.io/tatsuyai713/lwrcl-yocto:$tag

@@ -1,7 +1,6 @@
 #pragma once
 #include <s1/subscription.hpp>
 #include <s1/speaker.hpp>
-#include <s1/launcher.hpp>
 #include <s1/wifi/internal_ipc.hpp>
 #include <s1/input_state.hpp>
 #include <s1/raw.hpp>
@@ -68,9 +67,8 @@ bool reply(int fd, const std::string& text, Deadline until) {
     return true;
 }
 
-void serve(int fd, Deadline stop, bool allow, bool launch,
-           std::string (*hardware)(s1::Query)=nullptr,
-           std::string endpoint={}, unsigned domain=0) {
+void serve(int fd, Deadline stop, bool allow,
+           std::string (*hardware)(s1::Query)=nullptr) {
     std::uint64_t seq = 0;
     s1::WheelPreview wheels;
     s1::SensorSubscription sensors;
@@ -86,7 +84,6 @@ void serve(int fd, Deadline stop, bool allow, bool launch,
         default: return {};
         }
     };
-    s1::Launcher user;
     std::string request;
     auto idle = [stop] { return std::min(stop, Clock::now() + 15s); };
     if (!reply(fd, "READY\n", idle())) return;
@@ -95,11 +92,7 @@ void serve(int fd, Deadline stop, bool allow, bool launch,
             reply(fd, "BYE\n", idle());
             return;
         }
-        if (launch && request=="USER START") {
-            if (!reply(fd,user.start(endpoint,domain) ? "OK\n" : "ERROR\n",idle())) return;
-        } else if (launch && request=="USER TICK") {
-            if (!reply(fd,user.tick()+"\n",idle())) return;
-        } else if (request.rfind("ROS2 ",0)==0) {
+        if (request.rfind("ROS2 ",0)==0) {
             if (!reply(fd, s1::ros2_command(request,wheels,bench,sensors)+"\n",idle())) return;
         } else if (request.rfind("OUTPUT ",0)==0) {
             if (!reply(fd,bench.apply(request.substr(7))+"\n",idle())) return;

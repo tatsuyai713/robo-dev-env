@@ -31,12 +31,12 @@ flowchart TD
 python3 -m venv dev-env/artifacts/s1-venv
 dev-env/artifacts/s1-venv/bin/pip install -r sdk/robot/s1/wifi/requirements.txt
 ./sdk/tools/s1-openh264
-./sdk/s1 build samples/robomaster-s1 legacy
-./sdk/s1 session "$serial" hello
+s1 build samples/robomaster-s1 legacy
+s1 session "$serial" hello
 ./sdk/tools/s1-encode-test "$serial" | tee /tmp/s1-encode.log
 dir=$(head -1 /tmp/s1-encode.log)
 # ファイルの再配信試験はペアリング済みの Wi-Fi 接続を使用
-./sdk/tools/s1-zenoh-test "$(./sdk/s1 id)" "$dir/pattern.h264"
+./sdk/tools/s1-zenoh-test "$(s1 id)" "$dir/pattern.h264"
 ```
 
 Wi-Fi Launcher は第 21 節の Hantro H1 を使います。ここに載せるのは、実機の ARMv7 CPU で OpenH264 2.5.0 を動かし、合成入力 30 枚を変換した測定です。その出力を PC に回収した後、ローカルの Zenoh 経由で受信した 9,221 バイトが元と一致し、640×360 の全 30 枚を復号できました。実映像については第 21 節を見てください。
@@ -110,13 +110,13 @@ USB 接続の試験で、正方向の単輪指令 FL、FR、RL、RR に対し、
 純正 HDVT を維持したまま、前面パネルの通知、車体の接触フラグ、加速度変化を、それぞれ独立したトピックで受信します。車輪を動かす試験と静止中のタップ試験は、別のセッションに分けています。
 
 ```bash
-./sdk/s1 gateway --sensors --hz 20 --seconds 100 --ros2 \
+s1 gateway --sensors --hz 20 --seconds 100 --ros2 \
   --camera 60 --mic-camera-off --mic-seconds 10
 # READY を確認後、必要なコマンドを別端末で並行実行
-./sdk/s1 client impact --count 0 --timeout 90
-./sdk/s1 client contact --count 0 --timeout 90
-./sdk/s1 client impulse --count 0 --timeout 90
-./sdk/s1 client display --count 0 --timeout 90
+s1 client impact --count 0 --timeout 90
+s1 client contact --count 0 --timeout 90
+s1 client impulse --count 0 --timeout 90
+s1 client display --count 0 --timeout 90
 ```
 
 | 通知 | 実測 | 解釈 |

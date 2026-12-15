@@ -44,17 +44,17 @@ def passive_viewer(robot):
 def run(args, node, control=None, digest=None):
     robot = Microduck(args.source, args.policy, tuple(args.twist))
     node.create_subscription(
-        Twist, "/microduck/sim/cmd_vel",
+        Twist, "microduck/sdk/cmd_vel",
         lambda msg: robot.set_twist((msg.linear.x, msg.linear.y, msg.angular.z)), 1,
     )
     publishers = {
-        "imu": node.create_publisher(Imu, "/microduck/imu", 10),
-        "tf": node.create_publisher(TFMessage, "/tf", 10),
-        "clock": node.create_publisher(Clock, "/microduck/clock", 10),
-        "state": node.create_publisher(JointState, "/microduck/joint_states", 10),
-        "base": node.create_publisher(PoseStamped, "/microduck/base_pose", 10),
-        "mesh": node.create_publisher(MarkerArray, "/microduck/model", 10),
-        "policy": node.create_publisher(String, "/microduck/policy_step", 10),
+        "imu": node.create_publisher(Imu, "microduck/imu", 10),
+        "tf": node.create_publisher(TFMessage, "tf", 10),
+        "clock": node.create_publisher(Clock, "microduck/clock", 10),
+        "state": node.create_publisher(JointState, "microduck/joint_states", 10),
+        "base": node.create_publisher(PoseStamped, "microduck/base_pose", 10),
+        "mesh": node.create_publisher(MarkerArray, "microduck/model", 10),
+        "policy": node.create_publisher(String, "microduck/policy_step", 10),
     }
     if args.wait_for_recorder:
         deadline = time.monotonic() + 20
@@ -67,13 +67,13 @@ def run(args, node, control=None, digest=None):
     if args.wait_for_viewer:
         deadline = time.monotonic() + 20
         while not any("foxglove" in ep.node_name for ep in
-                      node.get_subscriptions_info_by_topic("/microduck/imu")):
+                      node.get_subscriptions_info_by_topic("microduck/imu")):
             if time.monotonic() >= deadline:
-                node.get_logger().warning("Lichtblick did not subscribe to /microduck/imu within 20s")
+                node.get_logger().warning("Lichtblick did not subscribe to /sim/microduck/imu within 20s")
                 break
             rclpy.spin_once(node, timeout_sec=0.1)
         else:
-            print("Lichtblick subscribed to /microduck/imu", flush=True)
+            print("Lichtblick subscribed to /sim/microduck/imu", flush=True)
     with args.policy.open("rb") as file:
         policy_hash = file_digest(file, "sha256").hexdigest()
 
@@ -179,7 +179,7 @@ def main():
     if not (args.source / "scripts/infer_policy.py").is_file() or (args.policy and not args.policy.is_file()):
         parser.error("Run ./scripts/setup-microduck to download the official model and policy")
     rclpy.init()
-    node = rclpy.create_node("microduck_sil")
+    node = rclpy.create_node("microduck_sil", namespace="/sim")
     try:
         if args.worker:
             with controller(args.worker) as (args.policy, digest, control):

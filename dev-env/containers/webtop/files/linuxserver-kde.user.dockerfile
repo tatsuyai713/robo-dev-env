@@ -418,8 +418,13 @@ RUN set -eux; \
 ENV PATH=/opt/sim/bin:$PATH
 RUN printf '\nsource /opt/ros/jazzy/setup.bash\nexport PATH=/opt/sim/bin:$PATH\n' >> "$HOME/.bashrc"
 RUN test "$(id -u "$USER_NAME")" = "$USER_UID" && test "$(id -g "$USER_NAME")" = "$USER_GID"
+# Offline SDK tests must work before any physical S1 has been paired.
+COPY --from=robot_sdk robot/s1/wifi/requirements.txt /tmp/s1-sdk-requirements.txt
+RUN /opt/sim/bin/pip install --no-cache-dir --only-binary=:all: -r /tmp/s1-sdk-requirements.txt
 COPY --from=robot_sdk . /opt/robot-sdk/
 COPY --chmod=755 robot-s1 /usr/local/bin/s1
+RUN ln -s /sdk/tools/robot-completion.bash /etc/bash_completion.d/robot-sdk
+RUN if ! command -v duck >/dev/null && [ ! -L /usr/local/bin/duck ]; then ln -s /sdk/duck /usr/local/bin/duck; fi
 WORKDIR /workspace
 COPY --chmod=755 ubuntu-root/usr/local/bin/google-chrome-wrapped /usr/local/bin/google-chrome-wrapped
 # Apply UI locale after installing input methods. Plasma reads its own preferences.

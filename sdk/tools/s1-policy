@@ -1,16 +1,22 @@
 #!/usr/bin/env bash
 set -eo pipefail
 sdk=$(cd "$(dirname "$0")/.." && pwd)
+case " $* " in
+  " deploy "*|" real "*|" bench "*|" run "*" --wifi "*)
+    echo "s1 project new NAME --from TRAINING → s1 project deploy NAME → s1 project run NAME" >&2
+    exit 2 ;;
+esac
 if [[ $sdk == /sdk ]]; then
   cd /workspace
   export S1_ROS_WS=${S1_ROS_WS:-/workspace/artifacts/s1-ros2-container-jazzy}
 else
   cd "$sdk/.."
 fi
-if [[ ${1:-} != sim-build && ${1:-} != sim-deploy && ${1:-} != build && ${1:-} != train && ${1:-} != deploy && ${1:-} != --help ]]; then
+if [[ ${1:-} != sim-build && ${1:-} != sim-deploy && ${1:-} != build && ${1:-} != train && ${1:-} != --help ]]; then
   source /opt/ros/jazzy/setup.bash
+  if [[ $sdk == /sdk && ${1:-} =~ ^(sim-run|sim-test|sil|run)$ ]]; then source "$sdk/tools/s1-sim-python"; fi
   ws=${S1_ROS_WS:-$PWD/dev-env/artifacts/s1-ros2-jazzy}
-  [[ -f "$ws/install/local_setup.bash" ]] || "$sdk/s1" ros2 build
+  compgen -G "$ws/install/s1_ros2/lib/python*/site-packages/s1_sensors/package_graph.py" >/dev/null || "$sdk/s1" ros2 build
   source "$ws/install/local_setup.bash"
   export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-93}
   export S1_ROS_PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')

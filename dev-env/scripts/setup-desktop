@@ -48,7 +48,7 @@ scripts/setup-gateway
 scripts/trust-host-ca
 echo "2/5  Microduck と ROS 2 のコンテナを構築します。"
 scripts/prepare-assets microduck
-scripts/workspace build router dev lwrcl mujoco-rl lichtblick
+scripts/workspace build router dev lwrcl lichtblick
 echo "3/5  RoboMaster S1 の SIM と Android SDK を準備します。"
 scripts/setup-s1-sim
 scripts/setup-android

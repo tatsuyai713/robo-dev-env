@@ -40,11 +40,10 @@ auto v = robot::step(model, obs, control);
 | Microduck SIL、Yocto | robotd の odom.position と yaw | robot.move、/microduck/sdk/state、/microduck/sdk/policy |
 | Microduck 純正 OS | robotd ソケット | robot.move。PC で robot.state を購読 |
 | S1 LWRCL SIL | /odom と /rl/goal | /rl/cmd_vel |
-| S1 機体互換 SIL、Android | Zenoh-Pico で同じ ROS 2 型を購読 | /rl/cmd_vel。実機の real は推論のみ |
 
 [Microduck ノード](../../../../../sdk/policy/duck.cpp) は、robotd の状態を 50 Hz で要求します。位置データの読み取りが 200 ms を超えると終了し、終了時には速度ゼロを要求します。速度の上限は、前後 0.20 m/s、左右 0.05 m/s です。低層の制御は、機体側の robotd と既存の歩行モデルが受け持ちます。
 
-[S1 ノード](../../../../../sdk/policy/s1_lwrcl/main.cpp) は `nav_msgs/msg/Odometry` と `geometry_msgs/msg/Point` を購読し、50 ms ごとに `geometry_msgs/msg/Twist` を配信します。速度の上限は各軸 0.08 m/s で、位置が 200 ms 更新されなければゼロを送ります。Android 4.4 に単体で配布するときは [機体用アダプター](../../../../../sdk/sim/learning/s1/onboard/main.cpp) を使います。
+[S1 ノード](../../../../../sdk/policy/s1_lwrcl/main.cpp) は `nav_msgs/msg/Odometry` と `geometry_msgs/msg/Point` を購読し、50 ms ごとに `geometry_msgs/msg/Twist` を配信します。速度の上限は各軸 0.08 m/s で、位置が 200 ms 更新されなければゼロを送ります。SIM と Android で同じ LWRCL ノードを使います。
 
 ```cpp
 auto node = std::make_shared<rclcpp::Node>("goal_reader");
@@ -70,3 +69,23 @@ rclcpp::spin(node);
 | deployed.json または deployment.json | 配布先と実行ファイルの照合用 |
 
 `build` を実行し直すと、それまでの検証結果は無効になります。配布の前に、もう一度 `sil` を実行してください。実機用のビルドだけを試したいときは、`cross` が使えます。実験の成果物は、PC の所有者が保護してください。ハッシュの比較は、誤った版を配布しないための照合です。
+
+## SIM の LWRCL ノードと時計
+
+SDK が使用する LWRCL の use_sim_time は絶対名 /clock を購読します。SDK の [時刻接続用ヘッダー](../../../../../sdk/robot/sim_clock.hpp) は、同じ ROS_TIME の時刻上書き機能を使い、/sim 名前空間内の相対名 clock だけを購読します。use_sim_time の二重指定は避けてください。独自の SIL ノードでは次のように購読を保持します。
+
+```cpp
+#include <sim_clock.hpp>
+
+auto node = std::make_shared<rclcpp::Node>("controller", "/sim");
+auto source = robot::follow_sim_clock(node);
+auto timer = node->create_timer(std::chrono::milliseconds(50), [node] {
+    const auto elapsed_ns = node->now().nanoseconds();
+    // SIM 内の時間で計算する
+});
+rclcpp::spin(node);
+```
+
+最初の受信まで時刻は 0 です。create_timer は時計が進んだときに実行されます。create_wall_timer は実時間で動きます。時計を配信する物理計算そのものや通信の監視には実時間を使い、時計の受信待ちで物理計算が停止するのを防ぎます。S1 は物理ステップの完了後に、Microduck はボディのシミュレーション時刻から rosgraph_msgs/msg/Clock を配信します。
+
+S1 の標準入出力で `s1 sim drive01` を実行した後、desktop で `/sdk/tests/sim-clock.sh drive01` を実行すると、一時停止と再開を検証できます。独立した ROS ドメインで、時刻を 50、50、99、100 ms と送ったときの累計指令数が 1、1、1、2 になることを確かめます。

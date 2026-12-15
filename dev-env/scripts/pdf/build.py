@@ -9,7 +9,8 @@ from playwright.sync_api import sync_playwright
 from markdown_it import MarkdownIt
 docs=Path("dev-env/docs/MD")
 output=docs.parent/"PDF"
-extras={Path(k):output/v for k,v in {'sdk/robot/s1/ros2/README.md': 'Technical/RoboMaster-S1/08-s1-ros2.pdf', 'sdk/sim/learning/s1/README.md': 'Technical/RoboMaster-S1/09-s1-learning.pdf', 'sdk/robot/s1/ros2/robomaster_description/NOTICE.md': 'Technical/RoboMaster-S1/10-s1-description-notice.pdf', 'sdk/robot/s1/ros2/robomaster_msgs/NOTICE.md': 'Technical/RoboMaster-S1/11-s1-msgs-notice.pdf', 'README.md': 'Technical/Environment/08-workspace.pdf', 'dev-env/README.md': 'Technical/Environment/09-dev-env.pdf', 'sdk/README.md': 'Technical/Environment/10-sdk.pdf', 'sdk/robot/README.md': 'Technical/Environment/11-sdk-robot.pdf', 'sdk/sim/README.md': 'Technical/Environment/12-sdk-sim.pdf', 'samples/README.md': 'Technical/Environment/13-samples.pdf', 'dev-env/containers/webtop/README.md': 'Technical/Environment/14-dev-env-containers-webtop.pdf', 'dev-env/containers/webtop/files/pixelflux/README.md': 'Technical/Environment/15-pixelflux.pdf', 'dev-env/containers/webtop/files/patches/mesa-d3d12-bgrx-validation.md': 'Technical/Environment/16-patches-mesa-d3d12-bgrx-validation.pdf'}.items()}
+extras={Path(k):output/v for k,v in {'sdk/robot/s1/ros2/README.md': 'Technical/RoboMaster-S1/08-s1-ros2.pdf', 'sdk/sim/learning/s1/README.md': 'Technical/RoboMaster-S1/09-s1-learning.pdf', 'sdk/robot/s1/ros2/robomaster_description/NOTICE.md': 'Technical/RoboMaster-S1/10-s1-description-notice.pdf', 'sdk/robot/s1/ros2/robomaster_msgs/NOTICE.md': 'Technical/RoboMaster-S1/11-s1-msgs-notice.pdf', 'README.md': 'Technical/Environment/08-workspace.pdf', 'dev-env/README.md': 'Technical/Environment/09-dev-env.pdf', 'sdk/README.md': 'Technical/Environment/10-sdk.pdf', 'sdk/robot/README.md': 'Technical/Environment/11-sdk-robot.pdf', 'sdk/sim/README.md': 'Technical/Environment/12-sdk-sim.pdf', 'samples/README.md': 'Technical/Environment/13-samples.pdf', 'dev-env/containers/webtop/README.md': 'Technical/Environment/14-dev-env-containers-webtop.pdf'}.items()}
+extras[Path('dev-env/VSCode-WSL.md')] = output/'Technical/Environment/19-vscode-wsl.pdf'
 pdfs={p.resolve():(extras[p] if p in extras else output/p.relative_to(docs).with_suffix('.pdf')) for p in files}
 css="""
 @page{size:A4;margin:18mm 16mm 17mm}
@@ -47,10 +48,10 @@ def make(p,browser):
  def link(m):
   h=m[1].split('#')[0]
   if ':' in h or not h:return m[0]
-  q=(p.parent/h).resolve()
+  q=Path(os.path.normpath(p.parent/h)).resolve()
   t=pdfs.get(q,q if q.suffix=='.pdf' else None)
   if not t:return 'class="source"'
-  return 'href="https://pdf.local/'+os.path.relpath(t,output)+'"'
+  return 'href="https://pdf.local/'+os.path.relpath(t.resolve(),output.resolve())+'"'
  s=re.sub('href="([^"]+)"',link,s)
  book=p.stem.endswith('-workflow')
  fixed=book or re.sub(r"^\d+-","",p.stem) in ('robotd-internals','microduck-architecture','development-guide','microduck-development','capacity','s1-architecture','s1-topics') or p in (docs/"User/README.md",docs/"Technical/README.md")

@@ -12,7 +12,8 @@
 
 ```bash
 run=microduck-mujoco-01
-./sdk/learn train microduck "$run" --engine mujoco --seed 42
+duck project new "$run" --training
+duck train "$run" --engine mujoco --seed 42
 dir=dev-env/artifacts/microduck-goal/$run
 cat "$dir/manifest.json"
 tail -n 3 "$dir/metrics.jsonl"

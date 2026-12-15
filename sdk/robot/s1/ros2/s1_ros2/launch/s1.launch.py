@@ -21,6 +21,12 @@ def nodes(context):
     xml = expand_model(model, args.pop('mesh_materials').lower() in ('true', '1'))
     external = args.pop('external_sim_driver').lower() in ('true', '1')
     namespace = args.pop('namespace')
+    simulation = args['sim'].lower() in ('true', '1')
+    if not simulation and namespace.strip('/').split('/')[0] == 'sim':
+        raise ValueError('/sim is reserved for simulation')
+    if simulation and not namespace.strip('/'):
+        namespace = '/sim'
+    tf = [('/tf', 'tf'), ('/tf_static', 'tf_static')] if simulation else []
     rviz = args.pop('rviz')
     router = args.pop('router')
     prefix = args['tf_prefix'].strip('/')
@@ -30,11 +36,11 @@ def nodes(context):
     params['model_xml'] = ParameterValue(xml, value_type=str)
     result = [
         Node(package='robot_state_publisher', executable='robot_state_publisher',
-             namespace=namespace, parameters=[dict(robot_description=ParameterValue(xml, value_type=str),
+             namespace=namespace, remappings=tf, parameters=[dict(robot_description=ParameterValue(xml, value_type=str),
                                                   frame_prefix=prefix)]),
         Node(package='s1_ros2', executable='s1_video_decoder', namespace=namespace, output='screen',
              parameters=[{'camera.image_color.ffmpeg.decoders.h264': 'h264'}]),
-        Node(package='s1_ros2', executable='robomaster_driver', namespace=namespace,
+        Node(package='s1_ros2', executable='robomaster_driver', namespace=namespace, remappings=tf,
              parameters=[params], output='screen')]
     if external:
         if args['sim'].lower() not in ('true', '1'):
@@ -45,7 +51,7 @@ def nodes(context):
         result.insert(0, Node(package='rmw_zenoh_cpp', executable='rmw_zenohd',
             additional_env={'ZENOH_CONFIG_OVERRIDE': f'listen/endpoints=["tcp/127.0.0.1:{port}"]'}))
     if rviz.lower() in ('true', '1'):
-        result.append(Node(package='rviz2', executable='rviz2', namespace=namespace,
+        result.append(Node(package='rviz2', executable='rviz2', namespace=namespace, remappings=tf,
                            arguments=['-d', str(share/'rviz/s1.rviz'), '-f', prefix+'odom']))
     return result
 

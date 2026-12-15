@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 case ${1:-} in -h|--help)
-  printf '使い方  %s %s\n%s\n' "$0" '' 'KDE 内で Microduck と RoboMaster S1 のショートカットを同期します。'
+  printf '使い方  %s %s\n%s\n' "$0" '' 'KDE 内で Workspace、Microduck、RoboMaster S1 のショートカットを同期します。'
   exit 0 ;;
 esac
 # Update only launchers supplied by this workspace, including older KDE images.
@@ -29,7 +29,38 @@ for entry in src.glob("robot-*.desktop"):
 sys.exit("Unknown robot shortcut")
 PYTHON
 fi
+# Older desktop images predate the SDK launcher. Never replace a user command.
+if [[ -x /sdk/duck && -z ${ROBOT_DESKTOP_SOURCE:-} && ! -e "$HOME/.local/bin/duck" && ! -L "$HOME/.local/bin/duck" ]] && ! command -v duck >/dev/null; then
+  mkdir -p "$HOME/.local/bin"
+  ln -s /sdk/duck "$HOME/.local/bin/duck"
+fi
 mkdir -p "$data/mime/packages" "$data/applications"
+# Migrate the stock shortcut on existing desktops, preserving user edits.
+for name in robot-shared.desktop robot-sil.desktop; do
+  old="$desktop/$name"
+  if [[ -f $old && ! -L $old ]] && cmp -s "$old" "/opt/desktop/$name"; then
+    unlink "$old"
+  fi
+done
+# Update only stock entries. The image copy identifies pre-upgrade shortcuts.
+mkdir -p "$desktop/Container Tools"
+for name in robot-workspace-folder.desktop robot-artifacts.desktop; do
+  dest="$desktop/$name"
+  if [[ ! -L $dest ]] && { [[ ! -e $dest ]] || cmp -s "$dest" "/opt/desktop/$name"; }; then
+    if ! cmp -s "$src/$name" "$dest"; then install -m755 "$src/$name" "$dest"; fi
+  fi
+done
+for key in commit flatten stop usb; do
+  name="container-$key.desktop"
+  old="$desktop/$name"
+  dest="$desktop/Container Tools/$name"
+  original="/opt/desktop/$name"
+  [[ -f $original ]] || original="$src/container-actions/$name"
+  if [[ ! -e $dest && ! -L $dest ]]; then install -m755 "$original" "$dest"; fi
+  if [[ ! -L $old ]] && cmp -s "$old" "$original" && cmp -s "$dest" "$original"; then
+    unlink "$old"
+  fi
+done
 xml="$data/mime/packages/robot-workspace.xml"
 tmp=$(mktemp)
 trap 'unlink "$tmp"' EXIT

@@ -1,0 +1,5 @@
+{
+  "type": "training",
+  "profile": "roundtrip",
+  "description": "MuJoCo で前進 1.5 m、停止、後退 1.5 m、停止の速度モデルを学習します。"
+}

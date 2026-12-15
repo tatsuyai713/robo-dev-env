@@ -5,15 +5,10 @@ sdk=$(cd "$here/../../.." && pwd)
 if [[ $sdk == /sdk ]]; then dev=/workspace; else dev="$sdk/../dev-env"; fi
 venv="$dev/artifacts/s1-venv"
 python=${S1_PYTHON:-$venv/bin/python}
+if [[ $sdk == /sdk && -z ${S1_PYTHON:-} && ! -x $python && -x /opt/sim/bin/python3 ]]; then
+  python=/opt/sim/bin/python3
+fi
 action=$1; shift
-case "$action" in
-  app-new)
-    [[ $# == 1 ]] || exit 2
-    mkdir -- "$1"
-    cp -R "$here/../template/." "$1/"
-    exit ;;
-  app-build) exec "$here/../userbuild" "$@" ;;
-esac
 serial=${1:-auto}
 if (( $# )); then shift; fi
 [[ $serial =~ ^[a-zA-Z0-9_-]+$ ]] || exit 2
@@ -44,17 +39,7 @@ if [[ $action == pause || $action == resume || $action == setup || $action == re
   exec "$python" -B "$here/client.py" status "$serial" --verify-cpu
 fi
 case "$action" in
-  launch|app-deploy)
-    [[ $# -ge 2 ]] || { echo "Specify CMake PROJECT and TARGET" >&2; exit 2; }
-    project=$1; target=$2; shift 2
-    runtime=()
-    while [[ $# -gt 0 && $1 != -- ]]; do runtime+=("$1"); shift; done
-    binary=$("$here/../userbuild" "$project" "$target" "$@")
-    [[ $action == launch ]] || action=deploy
-    exec "$python" -B "$here/client.py" "$action" "$serial" "$binary" "${runtime[@]}" ;;
-  wifi-deploy) action=deploy ;;
   wifi-status) action=status ;;
-  app-run) action=run ;;
   wifi-gateway) action=gateway ;;
   *) exit 2 ;;
 esac

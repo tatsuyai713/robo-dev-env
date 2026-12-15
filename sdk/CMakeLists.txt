@@ -3,12 +3,6 @@ project(robot_dev_native LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 option(BUILD_LWRCL_DIAGNOSTIC "Build the lwrcl ROS-compatible diagnostic publisher" OFF)
-option(BUILD_SIL_WORKER "Build Linux SIL worker" ON)
-
-if(BUILD_SIL_WORKER AND NOT ANDROID)
-  add_executable(control_worker sim/native/worker.cpp sim/native/pendulum/control.cpp)
-  target_include_directories(control_worker PRIVATE sim/native/pendulum)
-endif()
 
 if(BUILD_LWRCL_DIAGNOSTIC)
   set(ROBOT_BACKEND zenoh CACHE STRING "Diagnostic transport")

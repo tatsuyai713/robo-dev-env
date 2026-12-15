@@ -42,8 +42,8 @@ Ubuntu 24.04 の PC で、リポジトリ直下から実行します。[ROS 2 �
 ./dev-env/scripts/workspace build gateway router lichtblick
 
 # 新規と更新のどちらでも実行
-./sdk/s1 ros2 build
-./sdk/s1 lichtblick prepare
+s1 ros2 build
+s1 lichtblick prepare
 ./dev-env/scripts/run-dev gui
 ```
 
@@ -66,9 +66,9 @@ Compose の `s1-foxglove` は、起動元で export した `ROS_DOMAIN_ID` を�
 リポジトリ直下で実行します。生成には専用のローカル Zenoh ルーターと名前空間を使い、できたファイルで同名のサンプルを置き換えます。検査だけでよければ、最後のコマンドだけを実行します。
 
 ```bash
-./sdk/s1 ros2 samples tour
-./sdk/s1 ros2 samples
-./sdk/s1 ros2 check-samples
+s1 ros2 samples tour
+s1 ros2 samples
+s1 ros2 check-samples
 ```
 
 検査では各記録を読み直し、H.264 の復号結果を保存済みの画像と比べます。記録には指令も含まれているので、見るときは Navigator を使い、実機につながった ROS グラフで全トピックを再送しないでください。
@@ -78,35 +78,35 @@ Compose の `s1-foxglove` は、起動元で export した `ROS_DOMAIN_ID` を�
 ```bash
 # 端末 A
 export ROS_DOMAIN_ID=77 S1_ROS_PORT=7448
-./sdk/s1 lichtblick sim
+s1 lichtblick sim
 ```
 
-KDE のブラウザが起動していれば、S1 専用の画面が開きます。ホスト PC のブラウザで見る場合は、端末に表示される URL を開いてください。[既定のライブ画面](https://127.0.0.1:8080/?robot=s1&openIn=web&ds=foxglove-websocket&ds.url=wss%3A%2F%2F127.0.0.1%3A8080%2Fs1-live) は、SIM が起動している間に使えます。`--no-view` を付けると自動表示を省け、後から `./sdk/s1 lichtblick view` で開けます。
+KDE のブラウザが起動していれば、S1 専用の画面が開きます。ホスト PC のブラウザで見る場合は、端末に表示される URL を開いてください。[既定のライブ画面](https://127.0.0.1:8080/?robot=s1&openIn=web&ds=foxglove-websocket&ds.url=wss%3A%2F%2F127.0.0.1%3A8080%2Fs1-live) は、SIM が起動している間に使えます。`--no-view` を付けると自動表示を省け、後から `s1 lichtblick view` で開けます。
 
 ```bash
 # 端末 B。端末 A と同じ SIM の接続先を使用
 export ROS_DOMAIN_ID=77 S1_ROS_PORT=7448
-./sdk/s1 ros2 topic echo /diagnostics --once
-./sdk/s1 ros2 topic pub -r 20 -t 20 /cmd_vel geometry_msgs/msg/Twist \
+s1 ros2 topic echo /sim/diagnostics --once
+s1 ros2 topic pub -r 20 -t 20 /sim/cmd_vel geometry_msgs/msg/Twist \
   '{linear: {x: 0.10}}'
-./sdk/s1 ros2 topic echo /odom --once
+s1 ros2 topic echo /sim/odom --once
 ```
 
 前進している間は四輪速度が正になり、3D モデルに対して床のグリッドが動いて見えます。端末 A で Ctrl+C を押すと、記録が確定し、SIM と専用ブリッジが終了します。`--seconds 60` のように時間を指定して終わらせることもできます。表示だけでよい場合は `--no-record` を付けます。
 
 ## 3. Wi-Fi の実機を表示する
 
-[初回セットアップ](04-robomaster-s1.md) を済ませたうえで、ほかの S1 ゲートウェイ、ユーザーアプリ、SIM を終了しておきます。機体を複数登録している場合は、./sdk/s1 list で ID を調べて S1_ID に設定します。
+[初回セットアップ](04-robomaster-s1.md) を済ませたうえで、ほかの S1 ゲートウェイ、ユーザーアプリ、SIM を終了しておきます。機体を複数登録している場合は、s1 list で ID を調べて `s1 select 機体ID` で選びます。
 
 ```bash
 export ROS_DOMAIN_ID=78 S1_ROS_PORT=7458
-./sdk/s1 lichtblick real --seconds 60
+s1 lichtblick real --seconds 60
 ```
 
 この起動方法では、車輪への実出力は無効になっています。実映像は既定で配信されます。音声も必要な場合は、周囲の撮影と録音の許可があること、純正 dji_camera が止まっていること、dji_hdvt_uav が動いていることを確かめたうえで、先のコマンドの代わりに次を使います。
 
 ```bash
-./sdk/s1 lichtblick real --seconds 60 \
+s1 lichtblick real --seconds 60 \
   --camera 90 --mic-seconds 10
 ```
 
@@ -114,17 +114,17 @@ export ROS_DOMAIN_ID=78 S1_ROS_PORT=7458
 
 ### 最後の画像で止まった場合
 
-実行中であれば、Topics で /camera/image_color の受信数を見ます。live を指定すると、Launcher はセッションの間ずっと同じカメラを開いたまま配信します。ゲートウェイが起動時に Legacy camera と表示した場合は、300 枚ごとに取得し直すので、切り替わるときに短い途切れが出ます。これを避けるには、`./sdk/s1 setup` で Launcher を更新してください。実機の観測時間は既定で 300 秒、最大 3500 秒です。録画が要らなければ `--no-record` を指定します。
+実行中であれば、Topics で /camera/image_color の受信数を見ます。live を指定すると、Launcher はセッションの間ずっと同じカメラを開いたまま配信します。ゲートウェイが起動時に Legacy camera と表示した場合は、300 枚ごとに取得し直すので、切り替わるときに短い途切れが出ます。これを避けるには、`s1 setup` で Launcher を更新してください。実機の観測時間は既定で 300 秒、最大 3500 秒です。録画が要らなければ `--no-record` を指定します。
 
-KDE で開く S1 ライブ画面は 1 枚だけです。実行中であれば `./sdk/s1 lichtblick view` で表示し直せます。配信が終わった後は、MCAP Navigator に切り替えて見ます。
+KDE で開く S1 ライブ画面は 1 枚だけです。実行中であれば `s1 lichtblick view` で表示し直せます。配信が終わった後は、MCAP Navigator に切り替えて見ます。
 
 ### 解像度の選択
 
 標準では、1280×720 のまま Hantro H1 で H.264 に圧縮します。縮小を指定すると、GC320 の 2D 処理で 640×360 にしてから同じ H1 に渡します。推論には CPU の NEON を使えます。下の 2 行は、それぞれ別の起動例です。
 
 ```bash
-./sdk/s1 lichtblick real --camera 120 --seconds 40
-./sdk/s1 lichtblick real --camera 120 --camera-size 640x360 --seconds 40
+s1 lichtblick real --camera 120 --seconds 40
+s1 lichtblick real --camera 120 --camera-size 640x360 --seconds 40
 ```
 
 ## 4. PC と機体の役割
@@ -162,19 +162,19 @@ flowchart TD
 
 記録は dev-env/artifacts/s1-sim-日時-PID または s1-real-日時-PID に作られます。[MCAP Navigator](https://127.0.0.1:8081/) の recordings から対象のフォルダをたどり、.mcap を開きます。S1 の計測、画像処理、学習のどの記録を開いても、同じ MCAP レイアウトになります。学習の記録だけを開く場合も、`prepare` で 3D モデルを用意しておいてください。
 
-すでに動いている ROS 2 セッションを記録するだけなら、別の端末で同じ ROS_DOMAIN_ID と S1_ROS_PORT を設定し、`./sdk/s1 lichtblick record --seconds 30` を実行します。記録フォルダの名前は s1-record-日時-PID です。記録は Zstd で圧縮し、カメラは H.264 と表示用の復号画像の両方を保存します。長時間収録する前に、空き容量を確かめてください。
+すでに動いている ROS 2 セッションを記録するだけなら、別の端末で同じ ROS_DOMAIN_ID と S1_ROS_PORT を設定し、`s1 lichtblick record --seconds 30` を実行します。この単独記録コマンドは実機と `/sim` 配下の両方を購読します。記録フォルダの名前は s1-record-日時-PID です。記録は Zstd で圧縮し、カメラは H.264 と表示用の復号画像の両方を保存します。長時間収録する前に、空き容量を確かめてください。
 
 ## 6. 切り分け
 
-- `./sdk/s1 lichtblick test` は、機体も GUI も使わずに、一時ポートで SIM とブリッジを起動します。実行には Node.js 22 以降を使います。静的 TF、動的 TF、IMU、四輪速度、診断、H.264、復号画像の 7 種を WebSocket から受信し、記録の結果を表示します。
-- 映像が届かないときは、`./sdk/s1 ros2 topic hz /camera/image_color` と `./sdk/s1 ros2 topic hz /camera/image_color/ffmpeg` を順に実行して、どちらが止まっているかを調べます。両方とも止まっていたら、撮影枚数とゲートウェイのログを見直します。
+- `s1 lichtblick test` は、機体も GUI も使わずに、一時ポートで SIM とブリッジを起動します。実行には Node.js 22 以降を使います。静的 TF、動的 TF、IMU、四輪速度、診断、H.264、復号画像の 7 種を WebSocket から受信し、記録の結果を表示します。
+- 映像が届かないときは、`s1 ros2 topic hz /camera/image_color` と `s1 ros2 topic hz /camera/image_color/ffmpeg` を順に実行して、どちらが止まっているかを調べます。両方とも止まっていたら、撮影枚数とゲートウェイのログを見直します。
 - 3D が出ないときは、`prepare` が成功しているか、/tf_static があるかを調べます。60 Hz を超えるトピックの警告は、複数のノードから送られる TF などでも出ます。
 - `/s1-live` が 502 のときは、専用ブリッジが動いているか、古い GUI イメージが残っていないかを調べます。レイアウトに自分で加えた変更は保存されます。初期配置に戻したいときは、別名でバックアップを取ってから S1 用レイアウトを削除し、画面を開き直します。
 
 ## 7. 縮小画像を機体で推論する
 
 ```bash
-./sdk/s1 lichtblick real --camera 180 --camera-size 640x360 --vision bright --seconds 40 --no-record
+s1 lichtblick real --camera 180 --camera-size 640x360 --vision bright --seconds 40 --no-record
 ```
 
 Image に映像、Vision タブに明るい領域の重心と平均スコア、Latency タブに推論時間が表示されます。座標は左上が原点で、右端と下端が 1 です。スコアが 0 のときの座標は使いません。720p の映像を配信したい場合は `--camera-size 640x360` を省きます。どちらの場合も、機体上では 640×360 に縮小した結果を NEON で直接読みます。`--no-record` を外すと、4 種の /vision トピックも MCAP に記録されます。詳しくは [モデルとトピックの仕様](07-s1-api.md) を見てください。

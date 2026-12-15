@@ -6,77 +6,107 @@
 
 ## 01　純正 OS と追加ソフトウェアの境界
 
-下の図では、青が開発 PC、緑が機体に追加する SDK、橙が純正サービスを表します。純正 Scratch に追加するのは起動処理だけで、Launcher とアプリは別プロセスで動かします。
-
-![機体外の PC、機体内 SDK、純正サービス間の接続](figures/architecture.svg)
-
-初回の登録が済めば USB は外せます。機体外のスマホは、Wi-Fi の UDP 10607 で純正 dji_sw_uav に直接つながります。ただし Launcher が dji_camera と dji_vision を止めるので、スマホがつながっていても純正の映像や認識は使えないことがあります。
+アプリは S1 の Android 上で一般ユーザーとして動作します。PC は USB でアプリを管理します。機体上のプロジェクトは独立した LWRCL ノードとして Zenoh で通信し、PC を切断した後も動作します。
 
 ## 02　PC と機体の通信経路
 
-実機の計測値は、下の図の順に PC の ROS 2 まで届きます。機体からの TLS 接続と PC 側の Zenoh 接続は、どちらもゲートウェイが終端します。
+### 新規プロジェクトの機体内通信
 
 ```mermaid
-sequenceDiagram
-    participant D as 純正 HDVT
-    participant L as 機体内 SDK
-    participant G as PC ゲートウェイ
-    participant B as PC ブリッジ
-    participant R as ROS 2
-    D->>L: DUSS / Unix データグラム
-    L->>G: Wi-Fi / TLS / TCP 38652
-    G->>B: Zenoh / PC 内 TCP 7447
-    B->>R: rmw_zenoh / ROS 2 トピック
+flowchart LR
+  subgraph S["S1 本体・Android API 19"]
+    A["プロジェクト A<br/>LWRCL"]
+    B["プロジェクト B<br/>LWRCL"]
+    A <-->|Zenoh TCP 127.0.0.1| B
+  end
+  PC["開発 PC"] -. USB で配布・起動・停止 .-> S
+  PC <-->|Wi-Fi 探索・Zenoh TCP| A
+  PC <-->|Wi-Fi 探索・Zenoh TCP| B
 ```
 
-| 接続 | 役割 | 設定場所 |
-|---|---|---|
-| 機体 TCP 38652 | ペアリング済みの TLS 接続 | PC 側の address と key |
-| PC 127.0.0.1:7447 | SDK 内部の Zenoh とブリッジ | ゲートウェイ |
-| PC 7458 | launch と app-run の ROS 2 通信 | S1_ROS_PORT、ドメイン 78 |
-| PC 7448 | 通常の SIM で使うルーターの既定ポート | zenoh.bash |
-| 機体内の一時接続 | アプリの ROS 2 トピックを中継 | Launcher が ZENOH_CONNECT を設定 |
+`s1 project new NAME` と `--from` の新規アプリは LWRCL 標準の Zenoh を使います。後から起動したプロジェクトが稼働中の各プロジェクトに直接接続します。起動後に USB を外しても通信できます。Wi-Fi ではマルチキャストで探索し、TCP で通信します。純正センサー・指令系との接続はありません。例えば `/sdk/raw` を購読する場合、同じ型で配信するプロジェクトが必要です。SIM では `/sim/sdk/raw` をシミュレータが配信します。
 
-policy は実行のたびに PC の空きポートを使い、ドメインは環境で指定しなければ 93 になります。観測するときは、同じセッションの中で起動する --live を使ってください。
+初回はホストで `dev-env/scripts/setup-s1-lwrcl --api 19` を実行します。次は作成済みの myapp と USB 登録済みの S1 を使う例です。配布・起動・停止の際には選択した 1 台を USB 接続します。
 
-## 03　起動から終了までの責務
+```bash
+s1 project build myapp
+s1 project deploy myapp
+s1 project run myapp
+s1 project stop myapp
+```
 
-| 段階 | 実行場所と処理 | 確認方法 |
-|---|---|---|
-| 導入 | PC が USB でバックアップ、機体の鍵と Launcher を照合 | Paired S1 行、一覧、TLS 応答 |
-| 起動 | 機体の Scratch 起動処理から SDK が起動。HDVT を維持 | [サービス構成](02-s1-services.md) |
-| 待機 | Launcher が接続待ち。アプリは実行要求まで待機 | wifi-status |
-| 配布 | PC が ARMv7 ELF を送信し、機体と SHA-256 を照合 | DEPLOYED とハッシュ |
-| 実行 | 計測とブリッジの準備後に一般権限でアプリを起動 | SDK READY、USER START |
-| 終了 | アプリのログと終了コードを返す | USER EXIT、記録ファイル |
+機体では `/data/s1-launcher/work/projects/NAME/` に実行ファイル、ライブラリ、app.log を配置します。再起動後の自動起動はありません。復旧前に各プロジェクトを停止してください。restore 後もこのディレクトリは残ります。
 
-特権が必要な処理は、機体の s1_hw が UID 0 で受け持ちます。Launcher とユーザーアプリは UID 29051 で動きます。アプリの標準入力は /dev/null につながっていて、標準出力と標準エラーはログに使われます。ユーザーデータのやり取りには ROS 2 トピックを使います。
+### 標準の ROS 2 コマンドで確認する
 
-### 修正箇所を特定する
+ROS 2 Jazzy の `rmw_zenoh_cpp` からも、LWRCL が ROS 2 互換の型で配信するトピックを検出・購読できます。バックエンドの選択だけでは、マルチキャスト探索が無効な設定や、異なるドメインのノードには接続できません。
 
-次の表のパスは、リポジトリの sdk ディレクトリを起点に書いています。
+開発コンテナの新しい Bash で次を実行します。最初の 1 行は ROS 2 環境、Zenoh の peer モード、マルチキャスト探索、実機のドメインを設定します。設定はその端末だけで有効です。
 
-| パス | 変更するときに確認すること |
+```bash
+source /sdk/tools/peer-ros2.bash s1
+ros2 node list --no-daemon --spin-time 2
+ros2 topic list -t --no-daemon --spin-time 2
+ros2 topic echo /diagnostics --once
+```
+
+Microduck では 1 行目を `source /sdk/tools/peer-ros2.bash duck` に変更します。S1 はドメイン 78、Microduck は 0 を使います。`--no-daemon` は別の通信設定で起動済みの ROS 2 デーモンを使わずに探索します。SIM には別の端末を使ってください。
+
+Wi-Fi のマルチキャストが WSL や Docker の境界を越えない場合、S1 の起動時に表示された Wi-Fi 側のアドレスを `export ROBOT_ZENOH_PEER=192.168.1.23:17678` のように設定し、再度 source します。自動探索に戻すには `unset ROBOT_ZENOH_PEER` を実行して再度 source します。機体の選択操作は通信を分離しないため、同じネットワーク・ドメインの他機体も探索対象になります。
+
+#### peer-ros2.bash が変更する設定
+
+`source` は現在の Bash に設定を読み込みます。機体への書き込みやルーターの起動は行いません。設定はその端末と、そこから起動するプロセスに引き継がれます。通常の SIM 用設定に戻すには新しい端末を開きます。
+
+S1 を ROS 2 Jazzy で自動探索する場合、スクリプトを使わず次のコマンドを実行しても同じ接続設定になります。Microduck ではドメイン番号を 0 に変更します。
+
+```bash
+source /opt/ros/jazzy/setup.bash
+export ROS_DOMAIN_ID=78
+export RMW_IMPLEMENTATION=rmw_zenoh_cpp
+export ZENOH_ROUTER_CHECK_ATTEMPTS=-1
+unset ZENOH_ROUTER ZENOH_SESSION_CONFIG_URI
+export ZENOH_CONFIG_OVERRIDE='mode="peer";scouting/multicast/enabled=true;scouting/multicast/interface="auto";listen/endpoints=["tcp/0.0.0.0:0"];connect/endpoints=[]'
+```
+
+| 設定 | 動作 |
 |---|---|
-| s1、robot/s1/wifi/units.py | 機体選択、一覧、登録フォルダ名を機体 ID にそろえる処理 |
-| robot/s1/wifi/provision.py | USB 導入、照合、バックアップ、純正復旧 |
-| robot/s1/wifi/client.py | TLS、アプリ枠、配布、実行結果 |
-| tools/s1-zenoh-gateway | 機体と PC 内部のデータ変換 |
-| robot/s1/ros2/s1_ros2/s1_ros2 | bridge、telemetry、commands、media、diagnostics |
-| sim/learning/s1 | train、sil、observe、workflow と onboard |
-| observation | Live と MCAP のレイアウト |
+| ROS 2 の setup.bash | ROS 2 のコマンドとライブラリを読み込みます。スクリプトは ROS_DISTRO が設定済みならそのディストリビューションを使い、未設定なら jazzy を使います。 |
+| ROS_DOMAIN_ID | S1 は 78、Microduck は 0。機体のノードと同じ ROS 2 ドメインを使います。 |
+| RMW_IMPLEMENTATION | ROS 2 の通信に rmw_zenoh_cpp を選びます。 |
+| ZENOH_ROUTER_CHECK_ATTEMPTS | −1 にして ROS 2 起動時のルーター確認を省きます。 |
+| unset | 別の端末設定から引き継いだ固定ルーターやセッション設定ファイルの指定を解除します。 |
+| mode と scouting | peer として参加し、自動選択したネットワークインターフェースでマルチキャスト探索を有効にします。 |
+| listen/endpoints | PC 側の全 IPv4 インターフェースで TCP 接続を受け付けます。末尾の 0 は OS が空きポートを選ぶ指定です。信頼できるネットワークで使ってください。 |
+| connect/endpoints | 自動探索時は接続先を固定しません。 |
+
+**接続先を直接指定する場合**　スクリプトは `ROBOT_ZENOH_PEER` にホスト名または IPv4 アドレスとポートが設定されていると、自動探索用の設定を次の内容に置き換えます。マルチキャスト探索と PC 側の待ち受けを無効にし、PC から指定先へ TCP で接続します。次のアドレスは例です。
+
+```bash
+export ZENOH_CONFIG_OVERRIDE='mode="peer";scouting/multicast/enabled=false;listen/endpoints=[];connect/endpoints=["tcp/192.168.1.23:17678"]'
+```
+
+**設定を確認するには**　次のコマンドで現在の値を表示できます。
+
+```bash
+printenv ROS_DOMAIN_ID RMW_IMPLEMENTATION ZENOH_ROUTER_CHECK_ATTEMPTS ZENOH_CONFIG_OVERRIDE
+```
+
+## 03　起動と停止
+
+配布時に選択中の機体と USB 接続した機体の登録鍵を照合し、実行ファイルと共有ライブラリをプロジェクト別に配置します。起動時に一般権限へ切り替え、起動済みのプロジェクトとの接続先を設定します。停止時はプロセス ID、開始時刻、実行ファイルを照合します。
 
 ## 04　機体管理と障害の切り分け
 
-初回に、機体ごとにランダムな 32 バイトのペアリング鍵を作ります。公開用の ID は、用途を示す固定文字列と鍵の SHA-256 から先頭 12 桁を取り、s1- を付けたものです。認証に使うのは ID ではなく元の鍵です。USB シリアルが同じ機体や、登録時の IP が重なっている機体でも、鍵が別なら個別に選べます。
+機体のシリアル番号を一覧表示と選択に使います。登録済みの機体は USB に 1 台だけ接続し、`s1 list --usb` で更新します。取得できないときは従来の ID を維持します。USB デバイスの識別子や SSID からの推測は行いません。認証には機体ごとのペアリング鍵を使い、選択状態と配布記録は鍵に基づく内部 ID で保持します。
 
 ```bash
-./sdk/s1 list
+s1 list
 # 2 台以上の場合。値は一覧から転記
-export S1_ID=s1-xxxxxxxxxxxx
-./sdk/s1 id
-./sdk/s1 wifi-status
-unset S1_ID
+s1 select SERIAL
+s1 id
+s1 wifi-status
+s1 info
 ```
 
 | dev-env/artifacts/s1-pair 内 | 用途 |
@@ -84,14 +114,13 @@ unset S1_ID
 | devices.txt | 登録 ID とセットアップ時の IP。一覧は自動生成 |
 | 機体ID/address | 登録先。DHCP 変更時の一時指定は S1_IP |
 | 機体ID/key | 秘密鍵。配布やログへの貼り付けは禁止 |
-| 機体ID/deployed.sha256 | 配布済みアプリ枠と照合する値 |
 | 機体ID/setup-*/manifest.json | 導入前のファイル属性とハッシュ |
 
 ### 問題が起きたら
 
 1. ID が一覧にないときは、登録したときと同じワークスペース、同じ PC で実行しているかを見直します。list はネットワークを探索しないので、機体の電源を入れただけでは行は増えません。
 2. 接続できないときは、登録 IP と現在の IP、Wi-Fi の端末間通信、既存の接続の三つを調べます。鍵を別の機体のフォルダへコピーしないでください。
-3. アプリが動かないときは、wifi-status、配布ハッシュ、SDK READY、USER EXIT の順に見ていきます。別のアプリを配布していた場合は、対象の実験を配布し直します。
+3. アプリが動かないときは機体の app.log と、PC のネットワーク・ドメイン設定を確認します。
 4. 純正へ戻すときは、USB の対象を S1_ID では選ばないので、対象の S1 だけを USB でつなぎます。`restore-check --usb` で状態を確かめてから `restore --usb` を実行してください。microSD で一時的に止める方法は導入ガイド第 5 節に、復旧できる範囲は [初回導入ガイド](04-robomaster-s1.md) にあります。
 
 ## 05　ユーザーアプリの計算量
@@ -116,41 +145,7 @@ unset S1_ID
 
 この機体では MemAvailable が得られません。MemFree はいま使われていないページの量であって、その分を追加で確保できると保証する値ではありません。そこで、重みを読み込む前、読み込んだ直後、連続実行中のそれぞれで、RSS と機体全体の MemFree を合わせて記録します。フレームや履歴を上限なくキューへ積まないようにしてください。
 
-## 06　セットアップで有効になる CPU 配置
-
-setup が用意する Launcher は、一般権限アプリの起動先を CPU 2・3、読み取り補助プロセス s1_hw の実行先を CPU 4 に設定します。そのため、通常の配布と起動では CPU を指定する必要はありません。純正サービスと、カメラ、マイクの配置は変えません。
-
-wifi-status に CPU app=2,3 s1_hw=4 (automatic) と出ていれば、一般権限での起動時テストと s1_hw の実測マスクが両方とも一致しています。アプリが自分で配置を変えた場合、現在の値はアプリのログで調べます。
-
-app-build、app-deploy、launch、policy deploy が作る ARMv7 実行ファイルには、CPU を選ぶ初期化処理が組み込まれます。組み込んでも、実行権限は一般ユーザーのままです。この初期化処理を含まない実行ファイルにも、Launcher が起動時に CPU 2・3 を割り当てます。ただし、スレッド単位の自動分散が働くのは、SDK でビルドして配布した実行ファイルだけです。app-run は配布済みのファイルを実行するだけです。
-
-```bash
-# 通常の推論と ROS 2 通信
-./sdk/s1 launch ./my_s1_app my_app --seconds 60
-
-# 以下は個別に調整する場合のみ。CPU 4 は s1_hw と共有
-./sdk/s1 launch ./my_s1_app my_app --seconds 60 -- -DS1_APP_CPUS=2,3,4
-
-# スレッド配置をアプリ自身で管理する場合
-./sdk/s1 app-deploy ./my_s1_app my_app -- -DS1_APP_DISTRIBUTE=OFF
-```
-
-| 指定 | 向いている処理 |
-|---|---|
-| 2,3（既定） | 同じ処理量の並列演算、単一スレッド推論と通信の分離 |
-| 2,3,4 | 追加の軽い処理。CPU 4 は CPU 2・3 より処理量が小さいため均等分割に注意 |
-| 0,1,2,3,4 | 全 CPU の比較試験。純正サービスと CPU を共有するので通信遅延を確認 |
-| inherit | ビルド時の配置処理を省略。起動元の設定を使用 |
-
-通常のビルドでは、main が始まる前に通常スケジューリングを要求します。ログの policy=0 は SCHED_OTHER を、actual=0xc は CPU 2・3 を、0x1c は CPU 2・3・4 を表します。実際のマスクが要求と違うときは、実行環境と起動ログを調べてください。
-
-### 並列化の範囲
-
-この S1 では、使ってよい CPU を指定しただけだと、複数のスレッドが同じコアに集まることがあります。そこで既定では、実行ファイルにリンクされた pthread_create の呼び出しごとに、選択した CPU を生成順に割り当てます。CPU 2・3 の場合、最初のワーカーが 3、次が 2 です。通信ライブラリが作るスレッドも対象になることがあります。
-
-すでに個別に配置されている親スレッド、共有ライブラリの中だけで完結するスレッド生成、独自の実行系は、自動分散の対象になりません。単一スレッドの演算が分割されることもありません。並列ライブラリの側で配置を決める場合は S1_APP_DISTRIBUTE=OFF を指定してください。この指定はビルドのたびに必要で、省くと既定に戻ります。
-
-## 07　PC 上の MuJoCo と SIL
+## 06　PC 上の MuJoCo と SIL
 
 ```mermaid
 flowchart TB
@@ -171,7 +166,7 @@ flowchart TB
  R -->|オドメトリ| P
 ```
 
-## 08　物理モデルと実機の差
+## 07　物理モデルと実機の差
 
 物理モデルは `sdk/robot/s1/ros2/s1_ros2/models/s1.xml` にあります。自由度は、平面上の X・Y・方位、四輪、カメラの左右・上下を合わせた 9 です。駆動力と反力トルクは、各輪の周速と、車体速度をローラー方向に投影した速度との差から、上限付きで求めます。表示用の形状と座標系は、S1 の URDF から取っています。
 

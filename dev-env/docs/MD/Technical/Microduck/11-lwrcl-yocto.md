@@ -65,11 +65,11 @@ SIL の出力先は、ほかの方式と同じ `yocto/x86_64/` です。同じ�
 
 ```bash
 ./sdk/build samples/lwrcl --target android --backend native --abi arm64-v8a
-./sdk/s1 devices
+s1 devices
 # SERIAL に接続済みの端末番号を指定
-S1_LWRCL_BACKEND=native ./sdk/s1 deploy "$SERIAL" status
-S1_LWRCL_BACKEND=native ./sdk/s1 check "$SERIAL" status
-S1_LWRCL_BACKEND=native ./sdk/s1 exec "$SERIAL" status
+S1_LWRCL_BACKEND=native s1 deploy "$SERIAL" status
+S1_LWRCL_BACKEND=native s1 check "$SERIAL" status
+S1_LWRCL_BACKEND=native s1 exec "$SERIAL" status
 ```
 
 ARMv7 向けには `--abi armeabi-v7a` を指定します。両方の ABI に対応した端末で ARMv7 を選ぶ場合は、転送から実行まで `S1_LWRCL_ABI=armeabi-v7a` も設定してください。KDE の S1 メニューでは、Deploy、Verify、Run のそれぞれで Native LWRCL を選べます。

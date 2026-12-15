@@ -18,9 +18,9 @@ sudo apt install ros-jazzy-diagnostic-msgs ros-jazzy-image-transport ros-jazzy-f
   ros-jazzy-ffmpeg-image-transport-msgs ros-jazzy-rosbag2-storage-mcap libegl1 libegl-mesa0
 python3 -m venv dev-env/artifacts/s1-venv
 dev-env/artifacts/s1-venv/bin/pip install -r sdk/robot/s1/ros2/requirements.txt
-./sdk/s1 ros2 build
-./sdk/s1 ros2 test
-./sdk/s1 ros2 smoke
+s1 ros2 build
+s1 ros2 test
+s1 ros2 smoke
 ```
 
 ビルドするのは sdk/robot/s1/ros2 内の 3 パッケージです。生成先は dev-env/artifacts/s1-ros2-jazzy で、S1_ROS_WS で変更できます。別の robomaster_msgs を含む環境は重ねないでください。smoke は、専用の名前空間で SIM と TF を起動し、走行、停止、LED、画像、H.264 を自動で検査します。
@@ -31,9 +31,9 @@ Docker と Compose v2 を使います。開発環境を導入済みの場合は�
 
 ```bash
 ./dev-env/scripts/run-dev setup
-./sdk/s1 lichtblick prepare
+s1 lichtblick prepare
 ./dev-env/scripts/run-dev gui
-./sdk/s1 lichtblick test
+s1 lichtblick test
 ```
 
 ## 3D モデルの材質とテクスチャ
@@ -42,11 +42,11 @@ Docker と Compose v2 を使います。開発環境を導入済みの場合は�
 
 通常表示では、DAE のゴムと樹脂を別の材質として扱い、車輪のボルト色はボルトだけに適用します。また、頂点の白黒マスクを表示色から除外し、拡散色を sRGB に変換します。上部コントローラーと左右のアンテナは、原本の TOP_Base_Color.png を参照します。標準の RobotModel では、法線マップによる凹凸は再現していません。形状、法線、UV、関節は原本のままです。
 
-RViz 2 で材質を比べたいときだけ、現在の SIM を終了してから `./sdk/s1 ros2 sim rviz:=true mesh_materials:=false` を実行します。この設定では、Xacro の材質指定をそのまま使います。
+RViz 2 で材質を比べたいときだけ、現在の SIM を終了してから `s1 ros2 sim rviz:=true mesh_materials:=false` を実行します。この設定では、Xacro の材質指定をそのまま使います。
 
 ## ROS 2 と Zenoh の接続
 
-`./sdk/s1 ros2` は rmw_zenoh_cpp を選択します。sim と real を単独で実行した場合、ROS 2 用ルーターの既定の接続先は `127.0.0.1:7448` です。Launcher が起動する実機用ルーターは既定で 7458 番を使います。既存のルーターを共有するときは router:=false を付けます。複数の系統を同時に起動するときは、系統ごとに ROS_DOMAIN_ID と S1_ROS_PORT を分けてください。SIM に対して通常の ros2 コマンドを別の端末から使う場合は、その端末で次を実行します。
+`s1 ros2` は rmw_zenoh_cpp を選択します。sim と real を単独で実行した場合、ROS 2 用ルーターの既定の接続先は `127.0.0.1:7448` です。Launcher が起動する実機用ルーターは既定で 7458 番を使います。既存のルーターを共有するときは router:=false を付けます。複数の系統を同時に起動するときは、系統ごとに ROS_DOMAIN_ID と S1_ROS_PORT を分けてください。SIM に対して通常の ros2 コマンドを別の端末から使う場合は、その端末で次を実行します。
 
 ```bash
 source /opt/ros/jazzy/setup.bash
@@ -59,39 +59,82 @@ source sdk/robot/s1/ros2/zenoh.bash
 
 ## 機体上の C++ アプリとトピックで通信する
 
-`launch` と `app-run` は、PC の ROS 2 ルーターとブリッジを自動で起動します。別のゲートウェイや `ros2 real` が動いている場合は、停止してから実行してください。複数台を登録している場合は、S1_ID で対象機を選びます。
+### 標準の ROS 2 コマンドで確認する
+
+ROS 2 Jazzy の `rmw_zenoh_cpp` からも、LWRCL が ROS 2 互換の型で配信するトピックを検出・購読できます。バックエンドの選択だけでは、マルチキャスト探索が無効な設定や、異なるドメインのノードには接続できません。
+
+開発コンテナの新しい Bash で次を実行します。最初の 1 行は ROS 2 環境、Zenoh の peer モード、マルチキャスト探索、実機のドメインを設定します。設定はその端末だけで有効です。
 
 ```bash
-export ROS_DOMAIN_ID=78 S1_ROS_PORT=7458
-./sdk/s1 app-new my_s1_app
-./sdk/s1 launch my_s1_app my_app --seconds 60
+source /sdk/tools/peer-ros2.bash s1
+ros2 node list --no-daemon --spin-time 2
+ros2 topic list -t --no-daemon --spin-time 2
+ros2 topic echo /diagnostics --once
 ```
 
-アプリは `RobotSDK::zenoh_pico` にリンクし、環境変数 `ZENOH_CONNECT` で渡されるループバック TCP 接続先を使います。そこから先は、Launcher がペアリング済み Wi-Fi の TLS 接続で、Zenoh を PC のルーターまで中継します。PC 側の ROS 2 ノードも、同じドメインとポートを使います。
+Microduck では 1 行目を `source /sdk/tools/peer-ros2.bash duck` に変更します。S1 はドメイン 78、Microduck は 0 を使います。`--no-daemon` は別の通信設定で起動済みの ROS 2 デーモンを使わずに探索します。SIM には別の端末を使ってください。
 
-テンプレートの `/s1_app` は、`/sdk/raw` を 3 件受信すると `/user/hello` に 3 件送信して終了します。型は両方とも `std_msgs/msg/String` です。実機なしで同じトピックの送受信を検証するには、`./sdk/tools/s1-topic-test` を実行します。この試験は、専用のドメインとローカルルーターを使います。
+Wi-Fi のマルチキャストが WSL や Docker の境界を越えない場合、S1 の起動時に表示された Wi-Fi 側のアドレスを `export ROBOT_ZENOH_PEER=192.168.1.23:17678` のように設定し、再度 source します。自動探索に戻すには `unset ROBOT_ZENOH_PEER` を実行して再度 source します。機体の選択操作は通信を分離しないため、同じネットワーク・ドメインの他機体も探索対象になります。
+
+#### peer-ros2.bash が変更する設定
+
+`source` は現在の Bash に設定を読み込みます。機体への書き込みやルーターの起動は行いません。設定はその端末と、そこから起動するプロセスに引き継がれます。通常の SIM 用設定に戻すには新しい端末を開きます。
+
+S1 を ROS 2 Jazzy で自動探索する場合、スクリプトを使わず次のコマンドを実行しても同じ接続設定になります。Microduck ではドメイン番号を 0 に変更します。
+
+```bash
+source /opt/ros/jazzy/setup.bash
+export ROS_DOMAIN_ID=78
+export RMW_IMPLEMENTATION=rmw_zenoh_cpp
+export ZENOH_ROUTER_CHECK_ATTEMPTS=-1
+unset ZENOH_ROUTER ZENOH_SESSION_CONFIG_URI
+export ZENOH_CONFIG_OVERRIDE='mode="peer";scouting/multicast/enabled=true;scouting/multicast/interface="auto";listen/endpoints=["tcp/0.0.0.0:0"];connect/endpoints=[]'
+```
+
+| 設定 | 動作 |
+|---|---|
+| ROS 2 の setup.bash | ROS 2 のコマンドとライブラリを読み込みます。スクリプトは ROS_DISTRO が設定済みならそのディストリビューションを使い、未設定なら jazzy を使います。 |
+| ROS_DOMAIN_ID | S1 は 78、Microduck は 0。機体のノードと同じ ROS 2 ドメインを使います。 |
+| RMW_IMPLEMENTATION | ROS 2 の通信に rmw_zenoh_cpp を選びます。 |
+| ZENOH_ROUTER_CHECK_ATTEMPTS | −1 にして ROS 2 起動時のルーター確認を省きます。 |
+| unset | 別の端末設定から引き継いだ固定ルーターやセッション設定ファイルの指定を解除します。 |
+| mode と scouting | peer として参加し、自動選択したネットワークインターフェースでマルチキャスト探索を有効にします。 |
+| listen/endpoints | PC 側の全 IPv4 インターフェースで TCP 接続を受け付けます。末尾の 0 は OS が空きポートを選ぶ指定です。信頼できるネットワークで使ってください。 |
+| connect/endpoints | 自動探索時は接続先を固定しません。 |
+
+**接続先を直接指定する場合**　スクリプトは `ROBOT_ZENOH_PEER` にホスト名または IPv4 アドレスとポートが設定されていると、自動探索用の設定を次の内容に置き換えます。マルチキャスト探索と PC 側の待ち受けを無効にし、PC から指定先へ TCP で接続します。次のアドレスは例です。
+
+```bash
+export ZENOH_CONFIG_OVERRIDE='mode="peer";scouting/multicast/enabled=false;listen/endpoints=[];connect/endpoints=["tcp/192.168.1.23:17678"]'
+```
+
+**設定を確認するには**　次のコマンドで現在の値を表示できます。
+
+```bash
+printenv ROS_DOMAIN_ID RMW_IMPLEMENTATION ZENOH_ROUTER_CHECK_ATTEMPTS ZENOH_CONFIG_OVERRIDE
+```
 
 ## SIM で走行する
 
-一つ目の端末で次を実行すると、Lichtblick と MCAP 記録が同時に起動します。画面や記録が要らなければ、代わりに `./sdk/s1 ros2 sim` を使います。
+一つ目の端末で次を実行すると、Lichtblick と MCAP 記録が同時に起動します。画面や記録が要らなければ、代わりに `s1 ros2 sim` を使います。
 
 ```bash
 export ROS_DOMAIN_ID=77 S1_ROS_PORT=7448
-./sdk/s1 lichtblick sim
+s1 lichtblick sim
 ```
 
 二つ目の端末に SIM と同じドメインを設定し、前進、LED の点灯、位置表示を試します。実機と SIM を同時に使う場合は、それぞれに別の `ROS_DOMAIN_ID` を設定してください。
 
 ```bash
 export ROS_DOMAIN_ID=77 S1_ROS_PORT=7448
-./sdk/s1 ros2 topic pub -r 20 -t 20 /cmd_vel geometry_msgs/msg/Twist \
+s1 ros2 topic pub -r 20 -t 20 /sim/cmd_vel geometry_msgs/msg/Twist \
   '{linear: {x: 0.10}}'
-./sdk/s1 ros2 topic pub -1 /leds/color std_msgs/msg/ColorRGBA \
+s1 ros2 topic pub -1 /sim/leds/color std_msgs/msg/ColorRGBA \
   '{g: 0.85, b: 1.0}'
-./sdk/s1 ros2 topic echo /odom --once
+s1 ros2 topic echo /sim/odom --once
 ```
 
-車体は 4 m 四方の領域の中央から走り始めます。MuJoCo は 2 ms 刻みで、四輪の回転、メカナムの駆動力、車体の移動、壁との接触を計算します。通常の SIM は、IMU、オドメトリ、車輪とカメラの関節角を 50 Hz で配信します。車体が壁に接触すると、SIM は現在の駆動指令を解除し、`/sdk/contact` に通知します。
+車体は 4 m 四方の領域の中央から走り始めます。MuJoCo は 2 ms 刻みで、四輪の回転、メカナムの駆動力、車体の移動、壁との接触を計算します。通常の SIM は、IMU、オドメトリ、車輪とカメラの関節角を 50 Hz で配信します。車体が壁に接触すると、SIM は現在の駆動指令を解除し、`/sim/sdk/contact` に通知します。
 
 カメラはジンバルの左右、上下の回転に追従し、640×360、10 fps で描画します。映像の処理には EGL と PyAV の libx264 が必要なので、既存の環境でも requirements.txt のインストールと ROS 2 ビルドをやり直してください。実機のカメラ校正、ローラー個々の接触、段差、転倒、センサー雑音は再現していません。バッテリーは簡易的な負荷モデルです。
 
@@ -118,28 +161,28 @@ flowchart TD
 実機の映像を表示する場合は、次のどちらか一方を実行します。標準の 1280×720 では縮小処理をしません。通信量を抑えたいときは 640×360 を指定します。どちらのモードでも、機体の Hantro H1 が圧縮し、PC 側で復号します。
 
 ```bash
-./sdk/s1 lichtblick real --camera 120 --seconds 40
-./sdk/s1 lichtblick real --camera 120 --camera-size 640x360 --seconds 40
+s1 lichtblick real --camera 120 --seconds 40
+s1 lichtblick real --camera 120 --camera-size 640x360 --seconds 40
 ```
 
 受信できているかどうかは、SIM の起動中に別の端末で次のように調べます。実機の場合は、ROS_DOMAIN_ID と S1_ROS_PORT を起動時と同じ値に変更します。
 
 ```bash
 export ROS_DOMAIN_ID=77 S1_ROS_PORT=7448
-./sdk/s1 ros2 topic type /camera/image_color/ffmpeg
-./sdk/s1 ros2 topic echo /camera/image_color/ffmpeg --once --field encoding
-./sdk/s1 ros2 topic echo /camera/image_color --once --field width
-./sdk/s1 ros2 topic hz /camera/image_color
+s1 ros2 topic type /camera/image_color/ffmpeg
+s1 ros2 topic echo /camera/image_color/ffmpeg --once --field encoding
+s1 ros2 topic echo /camera/image_color --once --field width
+s1 ros2 topic hz /camera/image_color
 ```
 
-型が `ffmpeg_image_transport_msgs/msg/FFMPEGPacket`、encoding の先頭が `h264`、SIM の復号画像の幅が 640 と表示されれば正常です。周波数表示は Ctrl+C で終了します。圧縮トピックだけが届いて復号画像が出ない場合は、`./sdk/s1 ros2 run image_transport list_transports` で ffmpeg の購読プラグインがあることを確かめ、次のキーフレームを待ちます。実機で、指定した枚数の配信が終わった場合は、ゲートウェイと実機用 launch を再起動します。
+型が `ffmpeg_image_transport_msgs/msg/FFMPEGPacket`、encoding の先頭が `h264`、SIM の復号画像の幅が 640 と表示されれば正常です。周波数表示は Ctrl+C で終了します。圧縮トピックだけが届いて復号画像が出ない場合は、`s1 ros2 run image_transport list_transports` で ffmpeg の購読プラグインがあることを確かめ、次のキーフレームを待ちます。実機で、指定した枚数の配信が終わった場合は、ゲートウェイと実機用 launch を再起動します。
 
 ### 実機を接続せずに受信を検証する
 
 引数には、保存済みの S1 の Annex B ファイルを指定します。このテストは PC 内だけで Zenoh と ROS 2 を起動し、H.264 を 4093 バイト単位で送って、圧縮パケットと復号画像を数えます。最後のフレームは、映像の終端を示す空の Zenoh サンプルで取り出します。
 
 ```bash
-./sdk/s1 ros2 video-test ./live.h264
+s1 ros2 video-test ./live.h264
 ```
 
 
@@ -149,9 +192,9 @@ export ROS_DOMAIN_ID=77 S1_ROS_PORT=7448
 この推論では、機体のカメラ処理を担当する SDK プロセスが、GPU の縮小結果を直接読みます。PC から有効にするには `--vision bright` を付けます。省略すると画像推論は実行されません。次の例は、それぞれ別のセッションで使います。最初は合成カラーバーで試せます。
 
 ```bash
-./sdk/s1 wifi-gateway --ros2 --onboard-pattern 60 --vision bright --seconds 25
-./sdk/s1 lichtblick real --camera 120 --vision bright --seconds 40 --no-record
-./sdk/s1 lichtblick real --camera 120 --camera-size 640x360 --vision bright --seconds 40 --no-record
+s1 wifi-gateway --ros2 --onboard-pattern 60 --vision bright --seconds 25
+s1 lichtblick real --camera 120 --vision bright --seconds 40 --no-record
+s1 lichtblick real --camera 120 --camera-size 640x360 --vision bright --seconds 40 --no-record
 ```
 
 ```mermaid
@@ -189,8 +232,8 @@ flowchart TD
 
 ```bash
 export ROS_DOMAIN_ID=78 S1_ROS_PORT=7458
-./sdk/s1 ros2 topic echo /vision/bright_region --once
-./sdk/s1 ros2 topic echo /vision/inference_us --once
+s1 ros2 topic echo /vision/bright_region --once
+s1 ros2 topic echo /vision/inference_us --once
 ```
 
 ### 学習例とモデルの変更
@@ -201,8 +244,8 @@ export ROS_DOMAIN_ID=78 S1_ROS_PORT=7458
 python3 -B sdk/robot/s1/vision/train.py --header /tmp/s1-weights.hpp
 cmp /tmp/s1-weights.hpp sdk/robot/s1/vision/weights.hpp
 python3 -B sdk/robot/s1/vision/test_model.py
-sdk/tools/s1-vision-test "$(./sdk/s1 id)"
-sdk/tools/s1-vision-test "$(./sdk/s1 id)" --camera-size 640x360
+sdk/tools/s1-vision-test "$(s1 id)"
+sdk/tools/s1-vision-test "$(s1 id)" --camera-size 640x360
 ```
 
 上の最初の 3 行は PC 内だけで実行できます。末尾の 2 行は実機のカメラを使います。
@@ -216,10 +259,10 @@ sdk/tools/s1-vision-test "$(./sdk/s1 id)" --camera-size 640x360
 次の例では、全灯を青で毎秒 2 回点滅させ、2 秒後に水色の常時点灯に戻します。
 
 ```bash
-./sdk/s1 ros2 topic pub -1 /leds/effect robomaster_msgs/msg/LEDEffect \
+s1 ros2 topic pub -1 /leds/effect robomaster_msgs/msg/LEDEffect \
   '{mask: 63, submask: 255, effect: 3, color: {b: 1.0}, t1: 0.25, t2: 0.25}'
 sleep 2
-./sdk/s1 ros2 topic pub -1 /leds/color std_msgs/msg/ColorRGBA \
+s1 ros2 topic pub -1 /leds/color std_msgs/msg/ColorRGBA \
   '{g: 0.78, b: 0.78}'
 ```
 
@@ -232,23 +275,23 @@ SIM は起動時に全灯を水色にします。実機では、起動時の指�
 
 ```bash
 # 端末 A。ROS 2 ブリッジを同時に起動
-./sdk/s1 wifi-gateway --ros2 --seconds 60 \
+s1 wifi-gateway --ros2 --seconds 60 \
   --camera 90 --mic-camera-off --mic-seconds 10
 
 # 端末 B。短い配信を逃さないようあらかじめ準備
 export ROS_DOMAIN_ID=78 S1_ROS_PORT=7458
-./sdk/s1 ros2 topic echo /camera/image_color --once --field width
-./sdk/s1 ros2 topic echo /camera/audio_raw --once --field header
+s1 ros2 topic echo /camera/image_color --once --field width
+s1 ros2 topic echo /camera/audio_raw --once --field header
 ```
 
 Lichtblick で表示して記録する場合は、先のゲートウェイを終了してから次を実行します。機体の撮影と録音はオプションを付けた場合だけ有効になります。ユーザーアプリや別のゲートウェイを同時に起動しないでください。
 
 ```bash
 export ROS_DOMAIN_ID=78 S1_ROS_PORT=7458
-./sdk/s1 lichtblick real --seconds 60 --camera 90 --mic-seconds 10
+s1 lichtblick real --seconds 60 --camera 90 --mic-seconds 10
 ```
 
-既定では、車輪指令は計算するだけです。一方、LED と音の要求は実機に届きます。車輪の実出力は、四輪を浮かせて行う低速の診断用です。四輪を浮かせた状態で、ROS 2 から Wi-Fi 経由で短時間回転させて停止するところまでは確認済みです。実出力を行うときは、周囲の安全を確かめたうえで、端末 A を `./sdk/s1 gateway --sensors --bench --seconds 60` で起動します。このとき、映像・音声の送受信、ユーザーアプリ、外部ルーター、`--ros2` による自動起動は併用できません。端末 B では `./sdk/s1 ros2 real enable_drive:=true` を使います。接続先は tcp/127.0.0.1:7447 に限定されます。車体データが 150 ms 以上途切れた場合や、速度指令が 180 ms 以上途切れた場合は、停止を要求します。停止後は、実機が静止していることと sdk/ack の結果を確かめてください。
+既定では、車輪指令は計算するだけです。一方、LED と音の要求は実機に届きます。車輪の実出力は、四輪を浮かせて行う低速の診断用です。四輪を浮かせた状態で、ROS 2 から Wi-Fi 経由で短時間回転させて停止するところまでは確認済みです。実出力を行うときは、周囲の安全を確かめたうえで、端末 A を `s1 gateway --sensors --bench --seconds 60` で起動します。このとき、映像・音声の送受信、ユーザーアプリ、外部ルーター、`--ros2` による自動起動は併用できません。端末 B では `s1 ros2 real enable_drive:=true` を使います。接続先は tcp/127.0.0.1:7447 に限定されます。車体データが 150 ms 以上途切れた場合や、速度指令が 180 ms 以上途切れた場合は、停止を要求します。停止後は、実機が静止していることと sdk/ack の結果を確かめてください。
 
 ## 型付きの車体計測とウォッチドッグ
 
@@ -271,9 +314,9 @@ export ROS_DOMAIN_ID=78 S1_ROS_PORT=7458
 ```bash
 # 起動中の実機用 Launcher の既定値。SIM では起動時と同じ値を指定する
 export ROS_DOMAIN_ID=78 S1_ROS_PORT=7458
-./sdk/s1 ros2 topic echo /sdk/watchdog --once
-./sdk/s1 ros2 topic echo /diagnostics --once
-./sdk/s1 ros2 topic echo /sdk/wheel_speeds --once
+s1 ros2 topic echo /sdk/watchdog --once
+s1 ros2 topic echo /diagnostics --once
+s1 ros2 topic echo /sdk/wheel_speeds --once
 ```
 
 ## トピックと単位

@@ -336,16 +336,6 @@ def run(args, session, agent, bridge=None):
             motion_worker = threading.Thread(target=stream_motion, daemon=True)
             motion_worker.start()
         print('READY',args.prefix,flush=True)
-        topic_worker = None
-        def relay_topics():
-            try:
-                agent.relay_topics(done)
-            except Exception as exc:
-                if not done.is_set():
-                    errors.append(exc)
-        launched = False
-        next_tick = 0.
-        ready_timeout = start+15
         try:
             while not stopping and time.monotonic() - start < args.seconds:
                 if errors:
@@ -353,17 +343,6 @@ def run(args, session, agent, bridge=None):
                 now = time.monotonic()
                 if bridge and bridge[0].poll() is not None:
                     raise RuntimeError("ROS 2 launch exited")
-                if args.user_image and not launched and now > ready_timeout:
-                    raise RuntimeError("SDK telemetry or ROS bridge not ready, user code not started")
-                if launched and now >= next_tick:
-                    code, _, data = agent.request("USER TICK").partition(":")
-                    if data:
-                        sys.stdout.buffer.write(bytes.fromhex(data))
-                        sys.stdout.buffer.flush()
-                    if int(code) >= 0:
-                        print("USER EXIT",code,flush=True)
-                        return int(code)
-                    next_tick=now+.05
                 if now >= deadline:
                     state = agent.read()
                     state['hz'] = gate.hz
@@ -384,16 +363,6 @@ def run(args, session, agent, bridge=None):
                         put('sensors/robot', dict(seq=state['seq'], mono_ns=raw_state['mono_ns'],
                                                  value=raw_state['robot'], reason=raw_state['robot_reason']))
                     put('state',state)
-                    if (args.user_image and not launched and
-                        (raw_state['robot'] or {}).get('chassis_valid') and
-                        (bridge is None or bridge[1].exists())):
-                        print('SDK READY', 'ROS 2 + Zenoh' if bridge else 'Zenoh',flush=True)
-                        if agent.request('USER START')!='OK':
-                            raise RuntimeError('S1 Launcher rejected user application')
-                        topic_worker=threading.Thread(target=relay_topics,daemon=True)
-                        topic_worker.start()
-                        launched=True
-                        print('USER START',flush=True)
                     if 'raw' in state:
                         raw = dict(state['raw'],seq=state['seq'])
                         if 'wheels' in state:
@@ -417,13 +386,8 @@ def run(args, session, agent, bridge=None):
                     put('display/requested',dict(id=result['id'],value=result['display_request']))
                 if result.get('hz'):
                     deadline = time.monotonic()
-            if args.user_image and not stopping:
-                print("User application deadline exceeded", file=sys.stderr)
-                return 124
         finally:
             done.set()
-            if topic_worker:
-                topic_worker.join(7)
             if audio_worker:
                 audio_worker.join(35)
             if motion_worker:
@@ -455,12 +419,7 @@ def main():
     parser.add_argument('--blaster',choices=('ir','gel'),help='arm the blaster: ir only, or gel and ir')
     parser.add_argument('--wifi',action='store_true', help=argparse.SUPPRESS)  # Legacy spelling, Wi-Fi only.
     parser.add_argument('--ros2',action='store_true')
-    parser.add_argument('--user-image')
     args = parser.parse_args()
-    if args.user_image is not None and (not args.sensors or not re.fullmatch('[0-9a-f]{64}',args.user_image)):
-        parser.error('expected deployed Wi-Fi image SHA-256 and --sensors')
-    if args.user_image:
-        args.ros2=True
     if args.ros2 and (args.router or args.prefix!='robot/s1'):
         parser.error('--ros2 requires local Wi-Fi gateway defaults')
     if not math.isfinite(args.impulse_g) or args.impulse_g <= 0:
@@ -468,9 +427,9 @@ def main():
     video_options.check_video_options(parser, args)
     args.camera_size = args.camera_size or video_options.FULL
     if args.bench and (not args.sensors or args.router is not None or args.prefix!='robot/s1'
-                       or args.user_image is not None or args.ros2 or args.mic_camera_off
+                       or args.ros2 or args.mic_camera_off
                        or args.pcm or args.camera not in (None, "live") or args.onboard_pattern is not None or args.h264):
-        parser.error('--bench requires local --sensors with optional --camera live, without audio, router, custom prefix, --ros2 or user app')
+        parser.error('--bench requires local --sensors with optional --camera live, without audio, router, custom prefix, --ros2')
     if (args.gimbal or args.blaster) and (not args.sensors or args.router is not None or args.prefix!='robot/s1'):
         parser.error('--gimbal and --blaster require local --sensors without router or custom prefix')
     if not 1<=args.mic_seconds<=600:
@@ -488,6 +447,7 @@ def main():
     cfg.insert_json5('connect/endpoints' if args.router else 'listen/endpoints',
                      json.dumps([args.router or 'tcp/127.0.0.1:7447']))
     from robot.s1.wifi.client import wifi_agent, ros_bridge
+    from robot.s1.wifi.units import live_session
     if args.camera == 'live':
         from robot.s1.wifi.client import connection
         with connection(args.serial) as probe:
@@ -498,8 +458,9 @@ def main():
         if not args.native_live:
             print('Legacy camera: restarting capture every 300 frames', flush=True)
     log = args.metrics_jsonl.open('x', encoding='utf-8') if args.metrics_jsonl else nullcontext()
-    with log as args.metrics_file, zenoh.open(cfg) as session, ros_bridge(args.ros2) as bridge, wifi_agent(args.serial,args.user_image,bench=args.bench) as agent:
-        return run(args,session,agent,bridge)
+    with log as args.metrics_file, zenoh.open(cfg) as session, ros_bridge(args.ros2) as bridge, wifi_agent(args.serial,bench=args.bench) as agent:
+        with live_session(args.serial, args.ros2):
+            return run(args,session,agent,bridge)
 
 
 if __name__ == '__main__':

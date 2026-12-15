@@ -8,7 +8,7 @@
 
 [RoboMaster S1 ｜ 初回導入・Wi-Fi Launcher・CMake アプリ開発・純正復旧](../RoboMaster-S1/04-robomaster-s1.md) ｜ [PDF](../../../PDF/Technical/RoboMaster-S1/04-robomaster-s1.pdf)
 
-S1 の C++ アプリは、Zenoh-Pico を使って ROS 2 トピックを購読・配信します。PC 側の ROS 2 ブリッジとルーターは、`./sdk/s1 launch` と `./sdk/s1 app-run` が自動で起動します。既定値は `ROS_DOMAIN_ID=78`、`S1_ROS_PORT=7458` です。
+新規の `s1 project` は LWRCL の Zenoh で機体内のプロジェクト同士を直接接続します。Wi-Fi でもピアを探索します。PC では `s1 topic list -t` で確認します。
 
 robotd の通信、サーボ、IMU、Zenoh 接続については、[図解と仕様](../Microduck/03-robotd-internals.md)（[PDF](../../../PDF/Technical/Microduck/03-robotd-internals.pdf)）を見てください。
 
@@ -28,10 +28,10 @@ Microduck 開発環境と SDK の技術解説は、[PDF](../../../PDF/Technical/
 
 | 領域 | 含まれるもの |
 |---|---|
-| シミュレーション | Microduck の公式モデル・ONNX ポリシー・BAM、倒立振子の C++ SIL、Isaac Sim / PhysX |
+| シミュレーション | Microduck の公式モデル・ONNX ポリシー・BAM、Isaac Sim / PhysX |
 | GUI と記録 | KDE / Selkies、RViz、Lichtblick / MCAP Navigator、Foxglove WebSocket、ROS 2 MCAP |
 | 通信 | ROS 2 Jazzy、Zenoh、tatsuyai713 の lwrcl、MuJoCo と Isaac の関節状態の観測 |
-| 学習 | SB3 の CPU PPO、Microduck の mjlab GPU PPO、Isaac Lab の直立 PPO と学習ログ |
+| 学習 | Microduck の mjlab GPU PPO、Isaac Lab の直立 PPO と学習ログ |
 | ビルド | Ubuntu 24.04 開発環境、Android ARM64 用クロスビルド、固定版の依存ソース取得 |
 
 コンテナの境界、通信経路、成果物の配置は [開発システム構成](01-system.md) に書いてあります。
@@ -83,20 +83,20 @@ NVIDIA に対応した Linux 環境では、初回のセットアップで [KDE 
 
 KDE/Selkies のベースには、tatsuyai713 の GHCR にある Ubuntu 24.04 amd64 版を使います。ローカルに取得済みであれば、それを再利用します。このベースをもとに、このプロジェクトの GUI ユーザーイメージ `robot-dev-desktop:kde` を作り、ROS 2、MuJoCo/PPO、RViz、lwrcl、Android NDK を導入します。Lichtblick と Isaac Lab のイメージも、このときに準備します。初回のビルドには、Docker のデータ領域に十分な空き容量が必要です。2 回目以降は、`./scripts/run-dev gui` だけで KDE と Lichtblick を起動できます。
 
-[KDE デスクトップ](https://127.0.0.1:6443/) には、ホストと同じユーザー名と、初回のセットアップで入力したパスワードでログインします。KDE は英語表示で起動しますが、日本語入力は有効になっていて、`setup --language ja` を使えば表示も日本語にできます。Robot Control Center、共有フォルダ、Lichtblick、Isaac は、KDE のデスクトップアイコンから開けます。
+[KDE デスクトップ](https://127.0.0.1:6443/) には、ホストと同じユーザー名と、初回のセットアップで入力したパスワードでログインします。KDE は英語表示で起動しますが、日本語入力は有効になっていて、`setup --language ja` を使えば表示も日本語にできます。Robot Control Center、Workspace、Projects and Results、Lichtblick は、KDE のデスクトップアイコンから開けます。
 
-SIL を動かすときは、[Lichtblick](https://127.0.0.1:8080/) を開いてから、KDE のアプリメニューで **Microduck SIL** または **MuJoCo SIL** を起動します。ホストの端末から `./scripts/run-dev sil` を実行しても、KDE のデスクトップに MuJoCo のウィンドウが開きます。
+KDE の **Microduck** フォルダから **Microduck SIL** を起動します。ホストの端末から `./scripts/run-dev microduck` を実行しても、KDE のデスクトップに MuJoCo のウィンドウが開きます。
 
-Lichtblick には、関節、シミュレーション時刻、制御と報酬がライブで配信されます。記録は `artifacts/` に MCAP として保存され、[MCAP Navigator](https://127.0.0.1:8081/) の左ペインから開けます。[rclone の接続設定](07-public-mcap.md#rclone-経由の読み取り) を追加すれば、クラウド上の録画も選べます。WebSocket で直接接続する方法やプロットの手順は、[SIL・GUI・MCAP](05-simulation.md#lichtblick-で-sil-をライブ観測)を見てください。
+Lichtblick には、関節、シミュレーション時刻、制御出力がライブで配信されます。記録は `artifacts/` に MCAP として保存され、[MCAP Navigator](https://127.0.0.1:8081/) の左ペインから開けます。[rclone の接続設定](07-public-mcap.md#rclone-経由の読み取り) を追加すれば、クラウド上の録画も選べます。WebSocket で直接接続する方法やプロットの手順は、[SIL・GUI・MCAP](05-simulation.md#lichtblick-で-sil-をライブ観測)を見てください。
 
 ### CMake で Microduck アプリを開発する
 
 次のコマンドは、リポジトリ直下で実行します。コンパイル、テスト、実行は、コンテナの中で行います。
 
 ```bash
-./sdk/microduck new my_duck
+duck new my_duck
 ./sdk/build my_duck --target sil
-./sdk/microduck sil duck_node --backend robotd
+duck sil duck_node --backend robotd
 ./sdk/build my_duck --target stock
 ./sdk/build my_duck --target yocto
 ```
@@ -105,7 +105,7 @@ Lichtblick には、関節、シミュレーション時刻、制御と報酬が
 
 ### Robot Control Center
 
-KDE の **Robot Control Center** を開くと、上段から S1 Tour、S1 MuJoCo SIM、S1 SIM + Record MCAP、S1 Live、Microduck SIL、MuJoCo SIL、Isaac Sim、Lichtblick、MCAP Navigator、Run Program を起動できます。Lichtblick は起動時に WSS に接続します。記録の再生は、別のウィンドウでできます。
+KDE の **Robot Control Center** は用途別に分かれています。**Development** でガイド、SDK、サンプル、成果物を開きます。**Microduck** と **RoboMaster S1** から機種別に SIM を起動できます。**Test and Replay** では SDK の単体テスト、Lichtblick、MCAP Navigator を利用できます。コンテナの保存・統合・停止と USB の設定はデスクトップの **Container Tools** にあります。
 
 一覧に出るのはこのプロジェクトの Compose サービスだけで、状態とリソース使用量を 3 秒ごとに更新します。行を選ぶと、直近 100 行のログが表示されます。**Start** はビルド済みのサービスを起動し、**Shell** は選択したコンテナのターミナルを開きます。KDE と gateway の停止と再起動は、ホストから行ってください。
 
@@ -113,7 +113,7 @@ KDE の **Robot Control Center** を開くと、上段から S1 Tour、S1 MuJoCo
 
 ```bash
 ./scripts/run-dev start
-./scripts/workspace exec dev ./scripts/run-sil
+./scripts/workspace exec dev /usr/local/bin/robot-entrypoint ./scripts/run-microduck artifacts/microduck-demo --steps 300
 ```
 
 | 作業 | 手順 |
@@ -124,8 +124,8 @@ KDE の **Robot Control Center** を開くと、上段から S1 Tour、S1 MuJoCo
 | Android ARM64 | [クロスコンパイル](04-cross.md) |
 | tatsuyai713 の既存プロジェクト、OSS、設計との対応 | [依存と構成](02-components.md) |
 
-`./scripts/workspace` は、初回の実行時に UID/GID を設定した `.env` を作ります。ポートや ROS ドメインを変えたいときは、このファイルを編集します。VS Code の Dev Containers を使う場合は、GUI のセットアップを済ませたあとで **Reopen in Container** が使えます。`.devcontainer/devcontainer.json` の `initializeCommand` は、ホスト側の `scripts/workspace` で起動設定を解決し、router、desktop、foxglove、lichtblick が起動するまで待ちます。稼働中の Desktop は再利用します。VS Code では `dev-env/` を開いてください。
+`./scripts/workspace` は、初回の実行時に UID/GID を設定した `.env` を作ります。ポートや ROS ドメインを変えたいときは、このファイルを編集します。VS Code の Dev Containers を使う場合は、GUI のセットアップを済ませたあとで **Reopen in Container** が使えます。`.devcontainer/devcontainer.json` の `initializeCommand` は、ホスト側の `scripts/workspace` で起動設定を解決し、router、desktop、foxglove、lichtblick が起動するまで待ちます。稼働中の Desktop は再利用します。VS Code では `robo-dev-env/` と `dev-env/` のどちらからも接続できます。[WSL での手順](../../../../VSCode-WSL.md) を参照してください。
 
 作業を保存して `./scripts/run-dev stop` を実行すると、開発・観測サービスに加え、robotd セッション、S1 の観測・KDE セッション、Compose の一時実行コンテナ（Isaac、学習など）も停止します。S1 の KDE セッションでは記録を先に終了します。`artifacts/` はホストに残ります。
 
-倒立振子の SIL は PC 用の C++ サンプルを、Microduck の SIL は公式のモデルとポリシーを使います。
+Microduck の SIL は公式のモデルとポリシーを使います。

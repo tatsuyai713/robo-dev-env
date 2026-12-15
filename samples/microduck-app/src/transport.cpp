@@ -2,6 +2,10 @@
 #include <chrono>
 #include <memory>
 #include <rclcpp/rclcpp.hpp>
+#include <diagnostics.hpp>
+#ifdef ROBOT_SIM_TIME
+#include <sim_clock.hpp>
+#endif
 #include <geometry_msgs/msg/twist.hpp>
 #include <std_msgs/msg/string.hpp>
 
@@ -13,18 +17,24 @@ void start_transport(int argc, char** argv, const std::function<void(Exchange)>&
     struct Shutdown { ~Shutdown() { rclcpp::shutdown(); } } shutdown;
     Velocity command{};
     auto received = Clock::now();
-    auto node = std::make_shared<rclcpp::Node>("duck_node");
-    auto publisher = node->create_publisher<String>("/microduck/sdk/state", 10);
-    auto input = node->create_subscription<Twist>("/microduck/sdk/cmd_vel", 1,
+    auto node = std::make_shared<rclcpp::Node>(DUCK_NODE_NAME, ROBOT_NODE_NAMESPACE);
+#ifdef ROBOT_SIM_TIME
+    auto sim_clock = robot::follow_sim_clock(node);
+#endif
+    robot::PackageHealth health(robot::diagnostics(node));
+    auto publisher = node->create_publisher<String>("microduck/sdk/state", 10);
+    auto input = node->create_subscription<Twist>("microduck/sdk/cmd_vel", 1,
         [&](Twist::SharedPtr msg) {
             command = {msg->linear.x, msg->linear.y, msg->angular.z};
             received = Clock::now();
         });
     run([&](const std::string& data) {
+        health.received();
         rclcpp::spin_some(node);
         String frame;
         frame.data = data;
         publisher->publish(frame);
+        health.sent();
         return Clock::now() - received < std::chrono::milliseconds(250) ? command : Velocity{};
     });
 }

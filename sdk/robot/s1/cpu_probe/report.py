@@ -1,4 +1,4 @@
-"""Print per-core and parallel NEON rates from cpu_probe app-run logs."""
+"""Print per-core and parallel NEON rates from cpu_probe application logs."""
 import sys
 from collections import defaultdict
 from pathlib import Path

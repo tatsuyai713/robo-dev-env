@@ -5,8 +5,9 @@ usage() {
   echo "$0 new DIR | build DIR [--target sil|stock|yocto]" >&2
   echo "$0 sil NAME [--backend robotd|mujoco] [--steps N]" >&2
   echo "$0 {deploy|check|run} NAME USER@HOST [--target stock|yocto] [--transport zenoh|native] [--router tcp/host:7447] [--backend robotd|jsonl|direct] [--socket PATH]" >&2
-  exit 2
+  exit "${1:-2}"
 }
+if [[ ${1:-} == --help || ${1:-} == -h ]]; then usage 0 2>&1; fi
 if [[ ${1:-} == nodes ]]; then
   shift
   exec "$(dirname "$0")/tools/microduck-nodes" "$@"
@@ -15,6 +16,7 @@ if [[ ${1:-} == new ]]; then
   [[ $# == 2 ]] || usage
   src="$(dirname "$0")/../samples/microduck-app"
   [[ -f "$src/CMakeLists.txt" ]] || exit 1
+  [[ ! -e $2 && ! -L $2 ]] || { echo "Already exists: $2. Choose another directory." >&2; exit 2; }
   mkdir -- "$2"
   cp -R "$src/." "$2/"
   exit 0
@@ -29,7 +31,7 @@ fi
 [[ $# -ge 2 && $2 =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] || usage
 mode=$1 name=$2
 shift 2
-if [[ -e /workspace/scripts/run-dev ]]; then
+if [[ $(cd "$(dirname "$0")" && pwd) == /sdk ]]; then
   workspace=/workspace
 else
   workspace="$(cd "$(dirname "$0")/../dev-env" && pwd)"
@@ -127,7 +129,7 @@ else
       test -r /opt/native-libs/lib/liblwrcl_native.so && test -r /opt/native-libs/lib/libstd_msgs.so ||
         { echo 'Missing Yocto Native runtime' >&2; exit 1; }
     elif [ '$profile' = yocto ]; then
-      test -r /opt/zenoh-libs/lib/liblwrcl.so && test -r /opt/zenoh/lib/libzenohc.so ||
+      test -r /opt/zenoh-libs/lib/libstd_msgs.so && test -r /opt/zenoh/lib/libzenohc.so ||
         { echo 'Missing Yocto Zenoh runtime' >&2; exit 1; }
     fi
     if [ '$mode' = check ]; then

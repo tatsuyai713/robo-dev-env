@@ -27,7 +27,9 @@ def main():
     fallen = truth_count = 0
     while reader.has_next():
         topic, data, _ = reader.read_next()
-        if topic == "/microduck/sim/ground_truth":
+        if topic.startswith("/sim/"):
+            topic = topic[4:]
+        if topic in ("/microduck/ground_truth", "/microduck/sim/ground_truth"):
             truth1 = deserialize_message(data, PoseStamped).pose.position.x
             if truth0 is None:
                 truth0 = truth1

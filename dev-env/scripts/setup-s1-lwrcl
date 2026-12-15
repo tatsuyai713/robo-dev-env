@@ -1,25 +1,39 @@
 #!/usr/bin/env bash
 case ${1:-} in -h|--help)
-  printf '使い方  %s %s\n%s\n' "$0" '' 'Android NDK イメージから S1 用の ARMv7 SDK を構築します。'
+  printf '使い方  %s %s\n%s\n' "$0" '[--api LEVEL] (既定 24)' 'Android NDK イメージから S1 用の ARMv7 SDK を構築します。'
   exit 0 ;;
 esac
 set -euo pipefail
 cd "$(dirname "$0")/.."
+api=24
+if (( $# )); then
+    if [[ $# != 2 || $1 != --api || ! $2 =~ ^(19|2[0-9]|3[0-5])$ ]]; then
+        echo "使い方  $0 [--api 19..35]" >&2
+        exit 2
+    fi
+    api=$2
+fi
 image=robot-dev-android:ndk-r28c
+if (( api < 24 )); then image=robot-dev-s1:ndk-r23c; fi
 base=artifacts/s1-sdk
+if (( api != 24 )); then base+=/api$api; fi
 mkdir -p "$base"
-key=$( { docker image inspect --format '{{.Id}}' "$image"; sha256sum scripts/build-s1-lwrcl; } | sha256sum | cut -d' ' -f1)
+read -r url revision < <(awk '$1 == "core" && $2 == "lwrcl" {print $3, $4}' config/sources.lock)
+[[ $revision =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid LWRCL commit in config/sources.lock" >&2; exit 1; }
+key=$( { docker image inspect --format '{{.Id}}' "$image"; echo "$api $revision"; sha256sum scripts/build-s1-lwrcl; } | sha256sum | cut -d' ' -f1)
 if [[ ! -s $base/armeabi-v7a/lib/liblwrcl.so || $(cat "$base/key" 2>/dev/null || :) != "$key" ]]; then
     tmp=$(mktemp -d "$base/.build-XXXXXXXX")
-    id=$(docker create --entrypoint bash "$image" /tmp/build-s1-lwrcl)
+    id=$(docker create -e ANDROID_API="$api" -e LWRCL_URL="$url" -e LWRCL_REVISION="$revision" \
+        --entrypoint bash "$image" /tmp/build-s1-lwrcl)
     trap 'docker rm -f "$id" >/dev/null; rm -rf "$tmp"' EXIT
     docker cp scripts/build-s1-lwrcl "$id:/tmp/build-s1-lwrcl"
     docker start -a "$id"
     test "$(docker inspect -f '{{.State.ExitCode}}' "$id")" = 0
     docker cp "$id:/opt/android/zenoh/armeabi-v7a/." "$tmp/"
-    test -s "$tmp/lib/liblwrcl.so"
+    for lib in lwrcl zenohc; do test -s "$tmp/lib/lib$lib.so"; done
+    grep -q "^armeabi-v7a:$api:" "$tmp/.zenoh-android-target"
     rm -rf "$base/armeabi-v7a"
     mv "$tmp" "$base/armeabi-v7a"
     echo "$key" > "$base/key"
 fi
-../sdk/s1 build ../samples/robomaster-s1 lwrcl32
+if (( api == 24 )); then ../sdk/s1 build ../samples/robomaster-s1 lwrcl32; fi

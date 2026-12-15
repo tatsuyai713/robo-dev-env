@@ -24,11 +24,11 @@ def check(node, ns):
                      ('sdk/raw',String), ('sdk/wheels',JointState), ('sdk/wheel_speeds',WheelSpeeds),
                      ('sdk/buttons',Joy), ('sdk/chassis',ChassisStatus), ('sdk/chassis_flags',UInt32),
                      ('odom', Odometry), ('imu', Imu), ('joint_states', JointState),
-                     ('battery', BatteryState), ('sim/markers', MarkerArray),
+                     ('battery', BatteryState), ('markers', MarkerArray),
                      ('camera/image_color/ffmpeg', FFMPEGPacket), ('camera/image_color', Image), ('camera/image_h264', H264Packet)]
     for key, cls in topics:
         node.create_subscription(cls, key, lambda m, k=key: last.update({k:m}), 5)
-    node.create_subscription(TFMessage, '/tf',
+    node.create_subscription(TFMessage, 'tf',
         lambda m: frames.update(t.child_frame_id for t in m.transforms), 10)
     vel = node.create_publisher(Twist, 'cmd_vel', 1)
     wheels = node.create_publisher(WheelSpeeds, 'cmd_wheels', 1)
@@ -68,7 +68,7 @@ def check(node, ns):
         assert abs(last['odom'].twist.twist.linear.x) < .001  # coast below 1 mm/s
     assert last['sdk/watchdog'].status[0].message == 'command_timeout'
     assert last['sdk/wheel_speeds'].front_left == 0.
-    lights = last['sim/markers'].markers[4:]
+    lights = last['markers'].markers[4:]
     assert len(lights) == 20 and all(m.color.g == 1. for m in lights)
     assert all(m.type == m.MESH_RESOURCE and m.mesh_resource.endswith(".dae") for m in lights)
     for side in ('left','right'):
@@ -78,7 +78,7 @@ def check(node, ns):
     phases = set()
     for _ in range(18):
         wait(.05)
-        lights = last['sim/markers'].markers[4:]
+        lights = last['markers'].markers[4:]
         assert len({(m.action,m.color.r,m.color.g,m.color.b) for m in lights}) == 1
         phases.add(lights[0].action)
     assert phases == {0, 2}, phases

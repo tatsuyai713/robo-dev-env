@@ -2,35 +2,11 @@
 import argparse
 from hashlib import sha256
 import json
-import math
 from pathlib import Path
 
 import numpy as np
 
-from goal import DT, LATERAL, TOLERANCE, Mujoco, command
-
-
-def check_motion(env, weights):
-    pos, yaw, fallen = env.reset()
-    # Reproduce the application timeline. Latch arrival so the policy cannot
-    # restart in response to the final few centimetres of settling motion.
-    for _ in range(round(7 / DT)):
-        pos, yaw, fallen = env.step(np.zeros(2))
-        if fallen:
-            return dict(passed=False, reason="fell during stand")
-    target = pos + .20 * np.array([math.cos(yaw), math.sin(yaw)])
-    active = reached = False
-    for _ in range(round(5 / DT)):
-        velocity = np.zeros(2) if reached else command(weights, target - pos, yaw)
-        velocity[1] = np.clip(velocity[1], -LATERAL, LATERAL)
-        active |= bool(velocity[0] > 0)
-        pos, yaw, fallen = env.step(velocity)
-        distance = float(np.linalg.norm(target - pos))
-        reached |= distance <= TOLERANCE
-        if fallen:
-            break
-    return dict(passed=active and reached and not fallen, reached=reached,
-                active=active, fallen=bool(fallen), final_distance_m=distance)
+from goal import Mujoco, check_motion
 
 
 def main():

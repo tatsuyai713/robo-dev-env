@@ -31,7 +31,7 @@ Protobuf や JSON の記録は、ナビゲーターで中身を見られます�
 
 ## MCAP Navigator のストレージ
 
-[7cbe4b8](https://github.com/tatsuyai713/mcap-navigator/commit/7cbe4b87a360f9583eabf38c25c36399e73e439b) の Web UI と配信サーバーを使っています。左ペインの色と選択状態は、Lichtblick のテーマに合わせて変わります。既定のストレージは、ローカルの `samples` と `recordings` です。Microduck の記録は、`samples → microduck` から選ぶと再生が始まります。
+[6ec6882](https://github.com/tatsuyai713/mcap-navigator/commit/6ec688249f09f5fc240f106b69009316bf6d8a34) の Web UI と配信サーバーを使っています。左ペインの色と選択状態は、Lichtblick のテーマに合わせて変わります。既定のストレージは、ローカルの `samples` と `recordings` です。Microduck の記録は、`samples → microduck` から選ぶと再生が始まります。
 
 ### rclone 経由の読み取り
 

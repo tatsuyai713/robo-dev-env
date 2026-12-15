@@ -71,9 +71,10 @@ def main():
     parser.add_argument("model", type=Path)
     parser.add_argument("--nodes", type=Path, default=Path(__file__).with_name("duck_nodes_zenoh" if __file__.endswith("_zenoh") else "duck_nodes"))
     parser.add_argument("--steps", type=int, default=0)
+    parser.add_argument("--sim", action="store_true")
     args = parser.parse_args()
     policy = Policy(args.model)
-    with subprocess.Popen([str(args.nodes.resolve()), "policy", "--steps", str(args.steps)],
+    with subprocess.Popen([str(args.nodes.resolve()), "policy", *(["--sim"] if args.sim else []), "--steps", str(args.steps)],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
         try:
             for line in child.stdout:

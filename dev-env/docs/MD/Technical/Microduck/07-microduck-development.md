@@ -24,7 +24,7 @@ flowchart LR
 | /microduck/joint_states | name と position、velocity | rad と rad/s。空配列は欠測 |
 | /microduck/imu | 姿勢と角速度 | 加速度の共分散先頭 −1 は未提供 |
 | /microduck/base_pose | オドメトリと姿勢 | IMU 欠測時は yaw のみ |
-| /microduck/sim/ground_truth | MuJoCo の姿勢と位置 | SIL 限定。取得時差を考慮 |
+| /sim/microduck/ground_truth | MuJoCo の姿勢と位置 | SIL 限定。取得時差を考慮 |
 
 [robotd 通信仕様と関節一覧](03-robotd-internals.md) ｜ [自作 ONNX を使う手順](08-microduck-robotd-workflow.md)
 
@@ -44,9 +44,9 @@ Python のポリシー評価経路を使う場合は、/microduck/policy_step �
 ### LWRCL で独自ノードを開発する場合
 
 ```bash
-./sdk/microduck nodes sil --steps 200
-./sdk/microduck nodes sil --steps 200 --model /workspace/artifacts/walk.onnx
-./sdk/microduck nodes build --target yocto
+duck nodes sil --steps 200
+duck nodes sil --steps 200 --model /workspace/artifacts/walk.onnx
+duck nodes build --target yocto
 ```
 
 2 行目は、準備した ONNX を dev-env/artifacts/walk.onnx に置いた場合のコマンドです。最初はモデルを指定せずに状態の取得と記録ができることを確かめ、そのあとでモデルの入力と出力を検証します。独自ノードが書く JSONL は ROS 2 の MCAP とは形式が違うので、両者はコマンドの連番と時刻で突き合わせます。

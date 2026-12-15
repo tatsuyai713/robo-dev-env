@@ -19,11 +19,6 @@ COPY config/simulation.requirements.txt config/microduck.requirements.txt /tmp/
 RUN python3 -m venv --system-site-packages /opt/sim && /opt/sim/bin/pip install --no-cache-dir -r /tmp/simulation.requirements.txt -r /tmp/microduck.requirements.txt
 ENV PATH=/opt/sim/bin:$PATH
 
-FROM dev AS mujoco-rl
-COPY config/rl.requirements.txt /tmp/rl.requirements.txt
-RUN pip install --no-cache-dir torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu \
-    && pip install --no-cache-dir -r /tmp/rl.requirements.txt
-
 FROM rust:1.92-bookworm AS rust
 
 FROM dev AS native-tools

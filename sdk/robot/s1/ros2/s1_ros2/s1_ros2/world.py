@@ -26,7 +26,7 @@ class World:
                     mesh = visual.find("geometry/mesh")
                     scale = tuple(map(float, mesh.get("scale", "1 1 1").split()))
                     self.lights.append((zone, frame, xyz, index, mesh.get("filename"), scale))
-        self.pub = node.create_publisher(MarkerArray, 'sim/markers', 1)
+        self.pub = node.create_publisher(MarkerArray, 'markers', 1)
 
     def update(self, robot, stamp):
         if not self.pub.get_subscription_count():

@@ -37,20 +37,20 @@ KDE の **Microduck SIL** でバイナリを選ぶと、Lichtblick が WSS 接�
 
 | トピック | 用途 |
 |---|---|
-| `/microduck/joint_states` | 15 関節の角度、速度、アクチュエータ出力 |
-| `/microduck/base_pose` | MuJoCo が計算した胴体の位置と姿勢 |
-| `/microduck/model` | RViz 用 STL マーカー |
-| `/tf` | 各リンクと IMU の座標変換 |
-| `/microduck/imu` | IMU 姿勢、角速度 rad/s、加速度 m/s² |
-| `/microduck/policy_step` | 14 次元のポリシー出力、15 個の目標角度、使用した速度指令、ポリシー SHA-256 |
-| `/microduck/clock` | 仮想時刻 |
-| `/microduck/lwrcl_status` | lwrcl の C++ 購読ノードが計数した正常・不正の関節状態 |
+| `/sim/microduck/joint_states` | 15 関節の角度、速度、アクチュエータ出力 |
+| `/sim/microduck/base_pose` | MuJoCo が計算した胴体の位置と姿勢 |
+| `/sim/microduck/model` | RViz 用 STL マーカー |
+| `/sim/tf` | 各リンクと IMU の座標変換 |
+| `/sim/microduck/imu` | IMU 姿勢、角速度 rad/s、加速度 m/s² |
+| `/sim/microduck/policy_step` | 14 次元のポリシー出力、15 個の目標角度、使用した速度指令、ポリシー SHA-256 |
+| `/sim/microduck/clock` | 仮想時刻 |
+| `/sim/microduck/lwrcl_status` | lwrcl の C++ 購読ノードが計数した正常・不正の関節状態 |
 
 実行中に、別の端末から指令を変えられます。これはシミュレーション用の指令で、採用された値は MCAP の `policy_step` に残ります。
 
 ```bash
 ./scripts/workspace exec dev /usr/local/bin/robot-entrypoint ros2 topic pub --once \
-  /microduck/sim/cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.30}}'
+  /sim/microduck/sdk/cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.30}}'
 ```
 
 終了したあとは、同じ Lichtblick の左ペインから MCAP を開くか、次のコマンドで記録を検査します。
@@ -93,7 +93,7 @@ ACCEPT_EULA=Y ./scripts/isaac import-microduck
 ACCEPT_EULA=Y ./scripts/isaac run-microduck --steps 1500
 ```
 
-[Lichtblick](https://127.0.0.1:8080/) では、`/microduck/isaac/joint_states`、`/microduck/isaac/joint_targets`、`/microduck/isaac/base_pose`、`/microduck/isaac/links` を表示できます。3D の固定フレームは `world` です。lwrcl の受信診断は `/microduck/isaac/lwrcl_status` に出ます。各実行の MCAP と元の時系列は、`artifacts/isaac/microduck/run.*/` に保存されます。
+[Lichtblick](https://127.0.0.1:8080/) では、`/sim/microduck/joint_states`、`/sim/microduck/joint_targets`、`/sim/microduck/base_pose`、`/sim/microduck/model` を表示できます。3D の固定フレームは `world` です。lwrcl の受信診断は `/sim/microduck/lwrcl_status` に出ます。各実行の MCAP と元の時系列は、`artifacts/isaac/microduck/run.*/` に保存されます。
 
 KDE の **Microduck Isaac Sim** は、PhysX をヘッドレスで実行し、Chrome の Lichtblick でライブ接続を開きます。ネイティブの RTX ウィンドウを試す場合は、`run-microduck --desktop` を指定します。ただし、この PC ではネイティブ描画中に RTX プラグインのクラッシュが起きています。このほか、Isaac Sim のコンテナからは、オプションの `run-microduck --stream --steps 3000` で WebRTC 配信も使えます。
 

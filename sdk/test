@@ -4,7 +4,7 @@
 No robot, USB, network or container is used. A suite or test whose optional
 package (mbedtls, zenoh, av, numpy, ...) is not installed is reported as SKIP
 with the missing module, not as a failure. Tests that need a built binary or
-ROS 2 stay with their own entry points (sdk/s1 test, sdk/s1 ros2 test, CMake).
+ROS 2 stay with their own entry points (s1 test, s1 ros2 test, CMake).
 """
 import argparse
 import importlib
@@ -24,6 +24,12 @@ FOLDERS = ('samples/robomaster-s1/tests', 'sdk/tests', 'sdk/robot/s1', 'sdk/robo
            'sdk/sim/microduck/isaac')
 
 
+OPTIONAL_MODULES = {
+    'av', 'gymnasium', 'matplotlib', 'mbedtls', 'mujoco', 'numpy', 'onnx',
+    'onnxruntime', 'PIL', 'scipy', 'torch', 'yaml', 'zenoh',
+}
+
+
 def missing(exc):
     """Name of an absent third-party module, or None when the import error is ours."""
     # mock.patch('a.b.c') reports an unimportable a.b as a missing attribute.
@@ -35,9 +41,8 @@ def missing(exc):
             exc = cause
     if not isinstance(exc, ModuleNotFoundError) or not exc.name:
         return None
-    top = exc.name.split('.')[0]
-    own = any((base/top).is_dir() or (base/(top+'.py')).is_file() for base in (Path.cwd(), root, sdk))
-    return None if own else top
+    # A broken submodule or transitive dependency must still fail the suite.
+    return exc.name if exc.name in OPTIONAL_MODULES else None
 
 
 class Result(unittest.TextTestResult):
@@ -54,9 +59,10 @@ def run(module):
     try:
         loaded = importlib.import_module(module)
     except ModuleNotFoundError as exc:
-        if not missing(exc):
+        name = missing(exc)
+        if not name:
             raise
-        print(json.dumps(dict(skip='missing module '+missing(exc))))
+        print(json.dumps(dict(skip='missing module '+name)))
         return 0
     suite = unittest.defaultTestLoader.loadTestsFromModule(loaded)
     result = unittest.TextTestRunner(stream=sys.stderr, resultclass=Result).run(suite)
@@ -84,22 +90,33 @@ def main():
     if not files:
         parser.error('no test file matches')
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
-    total = dict(ok=0, skip=0, fail=0, tests=0)
+    total = dict(ok=0, skip=0, fail=0, tests=0, skipped_tests=0)
     for path in files:
         name = path.relative_to(root)
         try:
             child = subprocess.run([sys.executable, '-B', str(Path(__file__).resolve()), '--run', path.stem],
                                    cwd=path.parent, env=env, capture_output=True, text=True, timeout=600)
-            report = json.loads(child.stdout.strip().splitlines()[-1]) if child.returncode in (0, 1) else {}
             detail = child.stderr
-        except (subprocess.TimeoutExpired, ValueError, IndexError) as exc:
-            report, detail = {}, str(exc)
+            report = {}
+            lines = child.stdout.splitlines()
+            if lines and child.returncode in (0, 1):
+                try:
+                    report = json.loads(lines[-1])
+                except json.JSONDecodeError:
+                    pass
+            if not isinstance(report, dict) or (child.returncode and report.get('ok') is not False):
+                report = {}
+            if not report:
+                detail = child.stdout + child.stderr or f'Test process exited with status {child.returncode}\n'
+        except subprocess.TimeoutExpired as exc:
+            report, detail = {}, str(exc) + '\n'
         if 'skip' in report:
             total['skip'] += 1
             print(f'SKIP  {name} ({report["skip"]})', flush=True)
             continue
         total['tests'] += report.get('ran', 0)
         note = f'{report.get("ran", 0)} test' + ('s' if report.get('ran') != 1 else '')
+        total['skipped_tests'] += report.get('skips', 0)
         if report.get('skips'):
             note += f', {report["skips"]} skipped: ' + '; '.join(report['skipped'])
         if report.get('ok'):
@@ -111,8 +128,8 @@ def main():
             total['fail'] += 1
             print(f'FAIL  {name} ({note})', flush=True)
             print(detail, end='', flush=True)
-    print(f'{total["ok"]} passed, {total["skip"]} skipped, {total["fail"]} failed '
-          f'({total["tests"]} tests in {len(files)} file' + ('s)' if len(files) != 1 else ')'))
+    print(f'Files: {total["ok"]} passed, {total["skip"]} skipped, {total["fail"]} failed '
+          f'({len(files)} total). Tests: {total["tests"]} run, {total["skipped_tests"]} skipped.')
     sys.exit(1 if total['fail'] else 0)
 
 

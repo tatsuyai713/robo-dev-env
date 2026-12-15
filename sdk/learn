@@ -37,7 +37,7 @@ def save(path, data):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, epilog='Edit RUN/control.hpp after train. Use a new RUN for each model.')
-    parser.add_argument('mode', choices=['demo','train','init','build','sil','cross','deploy','real'])
+    parser.add_argument('mode', choices=['demo','io','train','init','build','sil','cross','deploy','real'])
     parser.add_argument('robot', choices=['microduck','s1'])
     parser.add_argument('run', nargs='?',help='Experiment ID')
     parser.add_argument('--engine', choices=['mujoco','isaac'], default='mujoco')
@@ -46,8 +46,29 @@ def main():
     parser.add_argument('--host', help='Microduck SSH user@host')
     parser.add_argument('--target', choices=['stock','yocto'], default='stock',help='Microduck runtime')
     parser.add_argument('--router',help='Microduck Yocto Zenoh endpoint')
-    parser.add_argument('--drive', action='store_true',help='Required for real Microduck. S1 real runs inference only.')
+    parser.add_argument('--drive', action='store_true',help='Required for real Microduck.')
+    parser.add_argument('--io', type=Path, help='input/output selection to copy into a new training run')
     a=parser.parse_args()
+    sys.path.insert(0, str(templates))
+    if a.mode == 'io':
+        if a.run or a.io:
+            parser.error('Use learn io ROBOT > custom.yaml')
+        import signal_io
+        print(signal_io.template(a.robot), end='')
+        return
+    if a.io:
+        if a.mode != 'train':
+            parser.error('--io requires train')
+        try:
+            if a.robot == 's1':
+                sys.path.insert(0, str(source))
+                import project_io
+                project_io.parse(a.io)
+            else:
+                import signal_io
+                signal_io.read(a.io, 'microduck')
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
     if a.mode=='demo':
         if a.run: parser.error('demo takes only the robot name')
         scripts=dev/'scripts'
@@ -57,18 +78,23 @@ def main():
     if not a.run or not re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.-]{0,63}',a.run):
         parser.error('Use a short, unique experiment ID')
     is_s1 = a.robot=='s1'
-    if a.mode=='real' and (a.drive==is_s1):
-        parser.error('Microduck real requires --drive. S1 real only supports observation.')
+    if is_s1 and a.mode in ('real', 'deploy'):
+        parser.error('Use s1 project new TRAINING --training, s1 train TRAINING, s1 project new NAME --from TRAINING, then s1 project deploy NAME and s1 project run NAME')
+    if a.mode == 'real' and not a.drive:
+        parser.error('Microduck real requires --drive.')
     if not is_s1 and a.mode in ('deploy','real') and not a.host:
         parser.error('Provide --host user@host')
     if is_s1 and (a.host or a.router or a.target!='stock'):
-        parser.error('S1 uses its paired Wi-Fi ID')
+        parser.error('--host, --router and --target yocto are Microduck options')
     if a.router and a.target!='yocto':
         parser.error('--router requires Yocto')
     base=art/('s1-training' if is_s1 else 'microduck-goal')
     base.mkdir(parents=True,exist_ok=True)
     lock=(base/'.learn.lock').open('a')
-    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        parser.error(f'Another {a.robot} training or policy operation is running. Retry after it finishes.')
     run=base/a.run
     user=run/'control.hpp'
     if a.mode=='train':
@@ -80,7 +106,15 @@ def main():
     weights=run/'weights.hpp'
     if not weights.is_file() or not (run/'manifest.json').is_file():
         parser.error('No trained model. Start with train.')
+    io = run/'io.yaml'
+    hook = run/'signal_control.hpp'
     if a.mode in ('init','train'):
+        if not io.exists():
+            import signal_io
+            io.write_text(a.io.read_text() if a.io else signal_io.template(a.robot))
+        if not hook.exists():
+            shutil.copyfile(templates/hook.name, hook)
+        print('Edit',io, 'and', hook)
         if not user.exists(): shutil.copyfile(templates/'control.hpp',user)
         print('Edit',user)
         return
@@ -90,11 +124,16 @@ def main():
             parser.error('Microduck model failed evaluation or its digest changed.')
     if not user.is_file(): parser.error('Run init first to create control.hpp')
     inputs=[user,weights,run/'manifest.json',run/'policy.npy',source/'policy.hpp',templates/'robot_policy.hpp']
+    if io.exists():
+        inputs.append(io)
+    inputs.append(hook if hook.exists() else templates/hook.name)
+    inputs.extend([templates/'signal_io.py', templates/'signals.yaml'])
     if is_s1:
-        inputs.extend(sorted(p for p in (source/'onboard').iterdir() if p.is_file()))
+        inputs.extend([sdk/'robot'/name for name in ('package_health.hpp', 'diagnostics.hpp', 'sim_clock.hpp')])
         inputs.extend(sorted(p for p in (templates/'s1_lwrcl').glob('*') if p.is_file()))
     else:
-        inputs.extend([templates/'duck.cpp',templates/'duck.cmake'])
+        inputs.extend([templates/'duck.cpp', templates/'duck.cmake', sdk/'robot/package_health.hpp',
+                       sdk/'robot/diagnostics.hpp', sdk/'robot/sim_clock.hpp'])
     def snapshot():
         return {str(Path('sdk') / p.relative_to(sdk) if p.is_relative_to(sdk)
                     else Path('dev-env') / p.relative_to(dev)): digest(p) for p in inputs}
@@ -111,11 +150,20 @@ def main():
         else:
             for p in (user,weights,source/'policy.hpp',templates/'robot_policy.hpp'):
                 shutil.copyfile(p,project/p.name)
+            import signal_io
+            try:
+                selected = signal_io.read(io, 'microduck')[1] if io.exists() else {}
+            except ValueError as exc:
+                parser.error(str(exc))
+            signal_io.generate(selected, project)
+            shutil.copyfile(hook if hook.exists() else templates/hook.name, project/hook.name)
+            if io.exists():
+                shutil.copyfile(io, project/'io.yaml')
             shutil.copyfile(templates/'duck.cpp',project/'main.cpp')
             shutil.copyfile(templates/'duck.cmake',project/'CMakeLists.txt')
             call(sdk/'build',project,'--target','sil')
             if a.mode=='sil':
-                call(duck,'sil','goal_policy','--backend','robotd')
+                call(duck,'sil','goal_policy','--backend',os.environ.get('DUCK_SIM_BACKEND','robotd'))
         if snapshot()!=hashes: parser.error('Sources changed during test. Repeat sil.')
         if a.mode=='sil':
             save(proof,dict(inputs=hashes,project={p.name:digest(p) for p in project.iterdir() if p.is_file()}))
@@ -123,8 +171,7 @@ def main():
     if not proof.exists() or json.loads(proof.read_text())!=dict(inputs=hashes,project={p.name:digest(p) for p in project.iterdir() if p.is_file()}):
         parser.error('No matching SIL result. Repeat sil before cross or deploy.')
     if is_s1:
-        if a.mode=='cross': call(s1,'app-build',project,'s1_policy')
-        else: call(s1,'policy',a.mode,a.run,*(['--live'] if a.mode=='real' and a.live else []))
+        call(sdk/'build',project,'--target','s1-zenoh')
         return
     if a.mode in ('cross','deploy'):
         call(sdk/'build',project,'--target',a.target)

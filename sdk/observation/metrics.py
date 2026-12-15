@@ -95,7 +95,12 @@ def analyze(path):
     from rosidl_runtime_py.utilities import get_message
     reader = SequentialReader()
     reader.open(StorageOptions(uri=str(path),storage_id='mcap'),ConverterOptions('cdr','cdr'))
-    types = {t.name:t.type for t in reader.get_all_topics_and_types()}
+    names = reader.get_all_topics_and_types()
+    def logical(name):
+        return name[4:] if name.startswith('/sim/') else name
+    types = {logical(t.name):t.type for t in names}
+    if len(types) != len(names):
+        raise ValueError('SIM と実機の同名トピックが含まれています。記録を分けてください。')
     found = [robot for robot,names in SENSORS.items() if set(names) & types.keys()]
     if len(found) != 1:
         raise ValueError(f'{path} の機種を判別できません。位置、IMU、関節のいずれかを含む単一機種の記録を指定してください。')
@@ -104,6 +109,7 @@ def analyze(path):
     decoders = {name:get_message(types[name]) for name in fields if name in types}
     while reader.has_next():
         name, data, stamp = reader.read_next()
+        name = logical(name)
         metrics.add(name, stamp, deserialize_message(data, decoders[name]) if name in decoders else None)
     return dict(file=str(path), robot=metrics.robot, metrics=metrics.values(), topics=dict(metrics.counts))
 

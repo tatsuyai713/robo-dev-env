@@ -1,5 +1,8 @@
+#include "io.hpp"
+#include <sim_clock.hpp>
 #include "control.hpp"
 #include <chrono>
+#include <cstdlib>
 #include <cmath>
 #include <iostream>
 #include <memory>
@@ -8,9 +11,10 @@
 #include <geometry_msgs/msg/twist.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <diagnostics.hpp>
+#include "signal_control.hpp"
 
 using namespace std::chrono_literals;
-using Clock = std::chrono::steady_clock;
 using Goal = geometry_msgs::msg::Point;
 using Twist = geometry_msgs::msg::Twist;
 using Odometry = nav_msgs::msg::Odometry;
@@ -18,18 +22,26 @@ using Odometry = nav_msgs::msg::Odometry;
 int main(int argc, char** argv) try {
     rclcpp::init(argc, argv);
     struct Shutdown { ~Shutdown() { rclcpp::shutdown(); } } shutdown;
-    auto node = std::make_shared<rclcpp::Node>("s1_goal_policy");
+#ifdef __ANDROID__
+    const char* project = std::getenv("S1_PROJECT_NODE");
+    auto node = std::make_shared<rclcpp::Node>(project ? project : "s1_goal_policy", "/");
+#else
+    auto node = std::make_shared<rclcpp::Node>("s1_goal_policy", "/sim");
+    auto sim_clock = robot::follow_sim_clock(node);
+#endif
+    robot::PackageHealth health(robot::diagnostics(node), 200);
+    RobotSignals signals(node);
     std::mutex lock;
-    Clock::time_point last{};
+    int64_t last{};
     float x{}, y{}, yaw{}, gx{}, gy{};
     bool valid = false, target = false;
-    auto goal = node->create_subscription<Goal>("/rl/goal", 1, [&](Goal::SharedPtr msg) {
+    auto goal = node->create_subscription<Goal>(robot_io::target_relative, 1, [&](Goal::SharedPtr msg) {
         std::lock_guard<std::mutex> guard(lock);
         gx = msg->x;
         gy = msg->y;
         target = std::isfinite(gx) && std::isfinite(gy);
     });
-    auto odom = node->create_subscription<Odometry>("/odom", 1, [&](Odometry::SharedPtr msg) {
+    auto odom = node->create_subscription<Odometry>(robot_io::pose_relative, 1, [&](Odometry::SharedPtr msg) {
         const auto& pose = msg->pose.pose;
         const auto& q = pose.orientation;
         std::lock_guard<std::mutex> guard(lock);
@@ -39,20 +51,24 @@ int main(int argc, char** argv) try {
                 std::abs(q.x*q.x + q.y*q.y + q.z*q.z + q.w*q.w - 1.) <= .01;
         if (!valid) return;
         yaw = std::atan2(2*(q.w*q.z + q.x*q.y), 1 - 2*(q.y*q.y + q.z*q.z));
-        last = Clock::now();
+        health.received();
+        last = node->now().nanoseconds();
     });
-    auto out = node->create_publisher<Twist>("/rl/cmd_vel", 1);
-    auto timer = node->create_wall_timer(50ms, [&] {
+    auto out = node->create_publisher<Twist>(robot_io::velocity_relative, 1);
+    auto timer = node->create_timer(50ms, [&] {
+        on_signals(signals);
         Twist cmd{};
         {
             std::lock_guard<std::mutex> guard(lock);
-            if (valid && target && Clock::now()-last < 200ms) {
+            const auto age = node->now().nanoseconds() - last;
+            if (valid && target && age >= 0 && age < 200000000) {
                 auto v = robot::step(robot::Policy{}, robot::observe(x,y,yaw,gx,gy), control);
                 cmd.linear.x = v.x;
                 cmd.linear.y = v.y;
             }
         }
         out->publish(cmd);
+        health.sent();
     });
     rclcpp::spin(node);
     return 0;

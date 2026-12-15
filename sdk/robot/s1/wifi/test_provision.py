@@ -20,6 +20,7 @@ class Fake:
             self.install(SCRATCH+'.bak',(SDK/'dji_scratch.py.bak').read_bytes(),600)
             self.install(LOG,b'dji_vision stopped\ndji_camera stopped\ndji_sw_uav stopped\nSDK profile ready\n',600)
     def path(self,p): return self.root / p[1:]
+    def robot_serial(self): return None
     def pull(self,p): return self.path(p).read_bytes()
     def shell(self,c):
         if c.startswith(PYTHON) and 's1_safe_boot' in c:return '0'

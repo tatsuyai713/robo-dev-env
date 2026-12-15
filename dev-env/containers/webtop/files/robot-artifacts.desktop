@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Projects and Results
+Comment=Open projects, builds, training runs and recordings in /workspace/artifacts
+Comment[ja]=プロジェクト、ビルド結果、学習結果、収録データを開く
+Exec=dolphin /workspace/artifacts
+Icon=folder-documents
+Terminal=false
+Categories=Development;

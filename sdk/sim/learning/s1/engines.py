@@ -103,7 +103,7 @@ class Isaac:
                              gpu_found_lost_aggregate_pairs_capacity=2**14,
                              gpu_total_aggregate_pairs_capacity=2**14)
         self.sim = sim.SimulationContext(sim.SimulationCfg(dt=self.dt, render_interval=5,
-                                                          physx=physx))
+                                                          physx=physx, device="cpu"))
         for i in range(self.count):
             prims.create_prim(f"/World/S1_{i}", "Xform")
         cfg = RigidObjectCfg(

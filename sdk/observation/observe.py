@@ -21,9 +21,9 @@ DEV = Path('/workspace') if KDE else SDK.parent / 'dev-env'
 WS = DEV / 'scripts/workspace'
 ART = DEV / 'artifacts'
 SAMPLES = SDK.parent / 'samples'
-DUCK = """/tf /tf_static /microduck/imu /microduck/clock /microduck/joint_states
+DUCK = """/diagnostics /tf /tf_static /microduck/imu /microduck/clock /microduck/joint_states
 /microduck/base_pose /microduck/model /microduck/policy_step /microduck/lwrcl_status
-/microduck/robot_state /microduck/sim/ground_truth /microduck/sdk/state
+/microduck/robot_state /microduck/ground_truth /microduck/sdk/state
 /microduck/sdk/policy /microduck/sdk/cmd_vel /microduck/control/sample
 /microduck/control/goal /microduck/control/health /microduck/control/trace""".split()
 
@@ -98,6 +98,18 @@ def replay_url(host, nav):
     return base + '?' + urlencode({'ds':'remote-file','ds.url':base+'api/file/'+quote(nav)})
 
 
+def has_recording(path):
+    """Check the rosbag2 summary, ignoring per-topic and per-file counts."""
+    metadata = path / 'metadata.yaml'
+    if not metadata.is_file():
+        return False
+    # rosbag2 Jazzy emits the total at depth one, under rosbag2_bagfile_information.
+    total = re.search(r'^  message_count:[ \t]+([0-9]+)[ \t]*$', metadata.read_text(), re.M)
+    if total is None or int(total[1]) == 0:
+        return False
+    return any(f.is_file() and f.stat().st_size > 0 for f in path.glob('*.mcap'))
+
+
 def record(robot, seconds):
     """Use an isolated recorder. Stop only this run's container, leaving the graph intact."""
     domain_id = domain(robot)
@@ -108,12 +120,13 @@ def record(robot, seconds):
     cmd = [WS, 'run', '--no-deps', '-T', '--pull','never', '-d', '--name', name,
            '-e', 'ROS_DOMAIN_ID='+domain_id]
     if robot == 's1':
-        topics = runpy.run_path(str(SDK/'tools/s1-lichtblick'))['TOPICS']
+        lb = runpy.run_path(str(SDK/'tools/s1-lichtblick'))
+        topics = list(dict.fromkeys(lb['TOPICS'] + ['/sim/clock'] + list(map(lb['sim_topic'], lb['TOPICS']))))
         cmd += ['s1-sim', 'record', name, *topics]
     else:
         cmd += ['dev','ros2','bag','record','-s','mcap','--storage-config-file',
                 '/workspace/config/mcap.yaml','--disable-keyboard-controls',
-                '--output','/workspace/artifacts/'+name,'--topics',*DUCK]
+                '--output','/workspace/artifacts/'+name,'--topics','/sim/clock',*DUCK,*('/sim'+t for t in DUCK)]
     cid = output(*cmd).splitlines()[-1]
     if not re.fullmatch('[0-9a-f]{12,64}',cid):
         raise RuntimeError(f'記録コンテナの ID を取得できません。{name}')
@@ -139,7 +152,7 @@ def record(robot, seconds):
         sp.run(['docker','rm',cid],check=True,stdout=sp.DEVNULL)
     if status != '0':
         raise RuntimeError('記録に失敗しました。')
-    if not (path/'metadata.yaml').is_file() or re.search(r'^  message_count: 0$',(path/'metadata.yaml').read_text(),re.M):
+    if not has_recording(path):
         raise RuntimeError(f'受信データがありません。{robot} の実行状態と ROS_DOMAIN_ID={domain_id} を確認してください。')
     print('保存完了',path)
     print('./sdk/observe replay',path)
@@ -232,7 +245,7 @@ def session(args):
                 time.sleep(.25)
             if app.returncode:
                 raise RuntimeError(f'アプリ終了コード {app.returncode}')
-    if not (path/'metadata.yaml').is_file() or re.search(r'^  message_count: 0$',(path/'metadata.yaml').read_text(),re.M):
+    if not has_recording(path):
         raise RuntimeError('MCAP にデータがありません。アプリの ROS_DOMAIN_ID と使用トピックを確認してください。')
     print('./sdk/observe replay',path)
 
@@ -253,7 +266,7 @@ def main():
     for sub in [live,replay]:
         sub.add_argument('--open',action='store_true',help='ブラウザも開く')
     run = subs.add_parser('session',help='S1 のアプリ起動と同時にライブ配信・記録を開始',
-                          usage='%(prog)s s1 [--sim] [--open] -- ./sdk/s1 launch PROJECT APP --seconds 60')
+                          usage='%(prog)s s1 [--sim] [--open] -- s1 sim myapp')
     run.add_argument('robot',choices=['s1'])
     run.add_argument('--sim',action='store_true',help='SIM 用のドメインとポートを使用')
     run.add_argument('--open',action='store_true',help='ブラウザも開く')

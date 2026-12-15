@@ -1,0 +1,15 @@
+model: s1_goal_mlp_v1
+inputs:
+  pose:
+    topic: /odom
+    type: nav_msgs/msg/Odometry
+    fields: [pose.pose.position.x, pose.pose.position.y, pose.pose.orientation]
+  target:
+    topic: /rl/goal
+    type: geometry_msgs/msg/Point
+    fields: [x, y]
+outputs:
+  velocity:
+    topic: /rl/cmd_vel
+    type: geometry_msgs/msg/Twist
+    fields: [linear.x, linear.y]

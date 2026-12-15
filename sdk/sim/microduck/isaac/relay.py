@@ -70,9 +70,10 @@ def main():
         "base_pose": (PoseStamped, "geometry_msgs/msg/PoseStamped"),
         "links": (MarkerArray, "visualization_msgs/msg/MarkerArray"),
     }
-    topics = {key: f"/microduck/isaac/{key}" for key in topic_types}
     rclpy.init()
-    node = rclpy.create_node("microduck_isaac_relay")
+    node = rclpy.create_node("microduck_isaac_relay", namespace="/sim")
+    topics = {key: node.resolve_topic_name("microduck/" + ("model" if key == "links" else key))
+              for key in topic_types}
     writer = SequentialWriter()
     count = 0
     try:

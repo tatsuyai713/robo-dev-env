@@ -9,7 +9,7 @@ target="${1:-host}"
 build="${ROBOT_BUILD_ROOT:-$root/artifacts/build}/$target"
 options=()
 case "$target" in
-  host) ;;
+  host) exec /sdk/build defaults ;;
   zenoh|native)
     options=(-DBUILD_LWRCL_DIAGNOSTIC=ON "-DROBOT_BACKEND=$target")
     ;;
@@ -19,7 +19,7 @@ case "$target" in
     if [[ $target == android-native ]]; then backend=native; fi
     options=(-DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a
              "-DANDROID_PLATFORM=android-${ANDROID_API:-31}" -DANDROID_STL=c++_shared
-             -DBUILD_SIL_WORKER=OFF -DBUILD_LWRCL_DIAGNOSTIC=ON "-DROBOT_BACKEND=$backend")
+             -DBUILD_LWRCL_DIAGNOSTIC=ON "-DROBOT_BACKEND=$backend")
     ;;
   *) echo "Usage: $0 {host|zenoh|native|android|android-native}" >&2; exit 2 ;;
 esac

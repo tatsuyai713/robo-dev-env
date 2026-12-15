@@ -68,8 +68,11 @@ class IsaacWalk:
             (data.joint_pos - self.rest)[0, self.joints], data.joint_vel[0, self.joints],
         )).cpu().numpy()
         # 34:48 contains the previous action. The 13 command slots are body
-        # twist, head offsets and pose offsets. Only vx, vy are non-zero.
-        self.obs[0, 48:50] = velocity
+        # twist, head offsets and pose offsets. Training uses zero yaw.
+        # Keep Python and exported float32 C++ inference on the same
+        # millimetre-per-second command grid before contact integration.
+        self.obs[0, 48:50] = np.round(np.asarray(velocity[:2], dtype=np.float64), 3)
+        self.obs[0, 50] = velocity[2] if len(velocity) > 2 else 0.
         action = self.policy.run(None, {"obs": self.obs})[0]
         if action.shape != (1, 14) or not np.isfinite(action).all():
             raise ValueError("Invalid walking policy output")

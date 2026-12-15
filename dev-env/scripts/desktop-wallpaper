@@ -4,6 +4,7 @@ case ${1:-} in -h|--help)
   exit 0 ;;
 esac
 set -eu
+/workspace/scripts/desktop-color-scheme &
 /workspace/scripts/desktop-shortcuts
 export QT_SELECT=qt5
 for attempt in {1..40}; do
@@ -13,8 +14,9 @@ for attempt in {1..40}; do
       var d = screens[i];
       if (d.wallpaperPlugin !== "org.kde.image") continue;
       d.currentConfigGroup = ["Wallpaper", d.wallpaperPlugin, "General"];
-      if (!d.readConfig("Image", "")) {
-        d.writeConfig("Image", "file:///workspace/config/desktop/microduck-eclipse.png");
+      var current = d.readConfig("Image", "");
+      if (!current || current === "file:///workspace/config/desktop/microduck-eclipse.png") {
+        d.writeConfig("Image", "file:///workspace/config/desktop/microduck-s1-eclipse.png");
       }
     }
     print(screens.length);

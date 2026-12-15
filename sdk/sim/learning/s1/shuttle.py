@@ -105,27 +105,63 @@ def rollout(item):
         sim.close()
 
 
+def valid_evaluation(result):
+    # Apply the same criteria when publishing a model and reusing a saved run.
+    if not isinstance(result, dict) or 'error' in result:
+        return False
+    for channel in ('command', 'actual'):
+        metrics = result.get(channel)
+        excess = metrics.get('excess') if isinstance(metrics, dict) else None
+        if type(excess) not in (float, int) or excess != 0:
+            return False
+    legs = result.get('legs')
+    if not isinstance(legs, list) or len(legs) != 2:
+        return False
+    for leg in legs:
+        error = leg.get('error_m') if isinstance(leg, dict) else None
+        if type(error) not in (float, int) or not abs(error) <= .02:
+            return False
+    return True
+
+
 def train(folder):
+    import fcntl, os
+    folder.mkdir(parents=True, exist_ok=True)
+    fd = os.open(folder, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit(f'{folder} は学習中です。完了を待ってください。') from None
+        _train_locked(folder)
+    finally:
+        os.close(fd)
+
+
+def _train_locked(folder):
     import hashlib,json,sys
     import numpy as np
     from concurrent.futures import ProcessPoolExecutor
-    sys.path.insert(0,str(MODEL.parents[1]))
-    try:
-        folder.mkdir(parents=True)
-    except FileExistsError:
+    # A dependency failure before the first generation leaves an empty directory.
+    if any(folder.iterdir()):
         path = folder / 'shuttle.json'
         try:
             saved = json.loads(path.read_text())
             policy = Shuttle(saved['weights'])
             if not policy.smooth or saved['xml_sha256'] != hashlib.sha256(MODEL.read_bytes()).hexdigest():
                 raise ValueError
-            legs = saved['validation']['legs']
-            if len(legs) != 2 or not all(abs(leg['error_m']) <= .02 for leg in legs):
+            if not valid_evaluation(saved['validation']):
                 raise ValueError
         except (OSError, ValueError, KeyError, TypeError, OverflowError):
             raise SystemExit(f'{path} を再利用できません。学習中なら完了を待ち、再学習する場合は別の実験名を指定してください。') from None
         print(f'学習済みモデルを再利用します。再学習する場合は別の実験名を指定してください。\n{path}')
         return
+    sys.path.insert(0, str(MODEL.parents[1]))
+    try:
+        from s1_ros2 import physics
+    except ModuleNotFoundError as exc:
+        raise SystemExit(f'{sys.executable}: {exc.name} が見つかりません。開発コンテナの MuJoCo 環境を確認してください。') from None
+    print(f"MuJoCo {physics.mj.__version__} / {folder}", flush=True)
     rng=np.random.default_rng(43)
     lo=np.array([.070,1.30,1.30,0.,-.25])
     hi=np.array([.076,1.90,1.90,.014,.25])
@@ -148,9 +184,11 @@ def train(folder):
             with (folder/'metrics.jsonl').open('a') as stream: print(json.dumps(line),file=stream)
     evaluation=rollout((winner,2))
     baseline=rollout(([.07709193896553782,.36258445448861454,.1283734411686292,.0049821193974179155],2))
-    if best<=-1e8 or any(evaluation[k]['excess'] for k in ('command','actual') if k in evaluation) or 'legs' not in evaluation or max(abs(v['error_m']) for v in evaluation['legs'])>.02:
+    if best <= -1e8 or not valid_evaluation(evaluation):
         raise RuntimeError(evaluation)
     model=dict(weights=winner,seed=43,engine='MuJoCo',algorithm='CEM',episodes=192,
                xml_sha256=hashlib.sha256(MODEL.read_bytes()).hexdigest(),validation=evaluation,baseline=baseline,targets=dict(speed=TARGET,peak_accel=APEAK,vmax=VMAX,amax=AMAX))
-    (folder/'shuttle.json').write_text(json.dumps(model,indent=2)+'\n')
+    temporary = folder/'shuttle.json.tmp'
+    temporary.write_text(json.dumps(model, indent=2, allow_nan=False)+'\n')
+    temporary.replace(folder/'shuttle.json')
     print(model,flush=True)

@@ -12,7 +12,7 @@ case $action in
     exec docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -e PYTHONPATH=/sdk \
       -v "${ROBOT_HOST_WORKSPACE:-$root}:/workspace" -v "${ROBOT_HOST_WORKSPACE:-$root}/../sdk:/sdk:ro" \
       --pull never robot-dev-lwrcl-native:local python3 /sdk/robot/microduck/nodes/sil.py "$@" ;;
-  *) echo "sdk/microduck nodes build --target sil|yocto [--backend native|zenoh]"
-     echo "sdk/microduck nodes sil [--steps N] [--model /workspace/artifacts/model.onnx]"
+  *) echo "duck nodes build --target sil|yocto [--backend native|zenoh]"
+     echo "duck nodes sil [--steps N] [--model /workspace/artifacts/model.onnx]"
      [[ $action == help ]] ;;
 esac

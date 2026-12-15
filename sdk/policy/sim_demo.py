@@ -8,16 +8,16 @@ from nav_msgs.msg import Odometry
 
 def main():
     rclpy.init()
-    node = rclpy.create_node('first_drive')
-    publisher = node.create_publisher(Twist, '/cmd_vel', 1)
+    node = rclpy.create_node('first_drive', namespace='/sim')
+    publisher = node.create_publisher(Twist, 'cmd_vel', 1)
     positions = []
-    sub = node.create_subscription(Odometry, '/odom', lambda m: positions.append(
+    sub = node.create_subscription(Odometry, 'odom', lambda m: positions.append(
         (m.pose.pose.position.x, m.pose.pose.position.y)), 10)
     try:
         deadline = time.monotonic() + 18
         while not positions or not publisher.get_subscription_count():
             if time.monotonic() > deadline:
-                raise RuntimeError('SIM /odom or /cmd_vel unavailable')
+                raise RuntimeError('SIM /sim/odom or /sim/cmd_vel unavailable')
             rclpy.spin_once(node, timeout_sec=.1)
         start = time.monotonic()
         # Let the viewer connect, then drive forward, stop and pause.

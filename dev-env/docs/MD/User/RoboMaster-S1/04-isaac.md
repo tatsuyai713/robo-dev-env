@@ -4,9 +4,9 @@
 >
 > 操作ミス、書き込み中の電源断、不具合により、機体が起動せず復旧できない場合があります。実機への SDK 導入、設定変更、操作はご自身の責任で行い、作業前に復旧手順を確認してください。PC 上のシミュレーションも利用できます。
 
-[02](02-project.md) の推論アプリを仮想機体で試すだけなら、既定の MuJoCo のままで進められます。この章では GPU を使い、別の実験名を付けて Isaac Sim で学習します。
+[02](02-project.md) の推論アプリを仮想機体で試すだけなら、既定の MuJoCo のままで進められます。この章では別の実験名を付けて Isaac Sim で学習します。Isaac の起動には NVIDIA GPU が必要です。WSL でも動作するように、車体の物理計算には PhysX の CPU 実行を使います。
 
-コマンドはホスト PC の端末で、リポジトリ直下（`sdk/` と `dev-env/` がある場所）から実行します。
+ホスト PC の端末でリポジトリ直下を開き、`export PATH="$PWD/sdk:$PATH"` を実行してから進めます。
 
 Isaac のイメージは、[01 のセットアップ](01-drive.md) で作成済みです。03 の MuJoCo で学習を終えている場合は、この章を飛ばして [05](05-application.md) に進めます。
 
@@ -24,15 +24,24 @@ Isaac のイメージは、[01 のセットアップ](01-drive.md) で作成済�
 
 ## 学習の実行
 
+学習用プロジェクトを作成します。追加の信号を使う場合は、[入出力の設定](../signals.md) を読み、次のコマンドで表示されるフォルダにある `io.yaml` を編集してください。
+
 ```bash
 run=s1-isaac-01
-ACCEPT_EULA=Y ./sdk/learn train s1 "$run" --engine isaac --seed 43
+s1 project new "$run" --training
+s1 project info "$run"
+```
+
+次に学習を実行し、条件と成績を確認します。
+
+```bash
+ACCEPT_EULA=Y s1 train "$run" --engine isaac --seed 43
 dir=dev-env/artifacts/s1-training/$run
 cat "$dir/manifest.json"
 tail -n 3 "$dir/metrics.jsonl"
 ```
 
-学習が終わったら、表示された内容で engine が isaac になっていることを確かめます。平面での評価と物理モデルの走行試験は、06 で分けて見ます。`weights.hpp` と `control.hpp` ができていれば 05 へ進めます。同じ実験名では上書きできないので、やり直すときは末尾の数字を変えてください。GPU のメモリが足りなくなった場合は、ほかの SIM を終了してから空きを調べます。
+学習が終わったら、表示された内容で engine が isaac になっていることを確かめます。保存先に `policy.npy` と `model.json` があれば、05 で推論プロジェクトを作成します。同じ実験名では上書きできないので、やり直すときは末尾の数字を変えてください。GPU のメモリが足りなくなった場合は、ほかの SIM を終了してから空きを調べます。
 
 ---
 

@@ -10,7 +10,7 @@ Scratch が復旧マーカーを調べた後、Launcher は純正サービスが
 
 `s1_hw` は UID 0 で動く SDK 内部専用のプロセスで、カメラとマイクは別の補助プロセスが受け持ちます。Launcher は Wi-Fi 接続を受ける前に UID 29051 に切り替わり、ユーザーアプリも UID 29051 で起動します。
 
-`launch` と `app-run` は、PC の ROS 2 ブリッジとルーターを自動で起動します。ユーザーアプリは、`ZENOH_CONNECT` が指す機体内の TCP 接続先を使って ROS 2 トピックを購読、配信します。この Zenoh の通信は、既存のペアリング済み Wi-Fi TLS 接続を通って PC へ中継されます。詳しくは [アプリの配置と起動](04-robomaster-s1.md) と [API 第 25 節](07-s1-api.md) を見てください。
+プロジェクトは LWRCL の Zenoh で通信します。[機体内と PC の接続](01-s1-architecture.md) を参照してください。
 
 ### 状態の見分け方
 
@@ -81,7 +81,7 @@ flowchart LR
 
 ## 通信と負荷の記録を読み分ける
 
-- `./sdk/s1 wifi-status` は、一時的な接続エラーが起きると最大 2 回まで再試行します。配布や実行の再送と、切れたセッションの再開はしません。
+- `s1 wifi-status` は、一時的な接続エラーが起きると最大 2 回まで再試行します。配布や実行の再送と、切れたセッションの再開はしません。
 - センサーを購読しているときの `vbus.reception` には、最後の受信からの時間（age_ns）と、50 Hz の基準周期 20 ms からの平均絶対偏差（mean_abs_jitter_ns）が、ナノ秒単位で入っています。連番の飛び（wire_seq_skipped）は欠落を見つける手がかりになります。受信キューで実際に破棄した件数は queue_dropped に出ます。
 - ゲートウェイの標準エラーに出る `S1_VIDEO` は、PC で受信が完了したフレームを集計したものです。interval_p95_ms は受信間隔、publish_p95_ms は配信処理時間の 95 パーセンタイルで、どちらも直近最大 150 回分から求めます。撮影から画面表示までの遅延は含みません。
 - `system.cpu_core_busy_pct` の値は CPU 0〜4 の順に並びます。初回や、カウンターが戻った区間に出る null は欠測を表すので、稼働率 0% と混同しないでください。
@@ -91,13 +91,13 @@ flowchart LR
 登録済みの機体を対象に、リポジトリ直下から実行します。USB は要りません。まず次のコマンドで、60 秒間、約 2 秒おきに接続を調べます。監視している間は、同じ機体のアプリを配布することも実行することもできません。
 
 ```bash
-./sdk/s1 wifi-status --watch --seconds 60
+s1 wifi-status --watch --seconds 60
 ```
 
 一時的な通信断から戻ると Wi-Fi reconnected と表示され、通信に 3 回続けて失敗すると監視は終了します。次のコマンドは、監視が終わってから実行してください。既存のログは上書きできないので、ファイル名は毎回変えます。
 
 ```bash
-./sdk/s1 wifi-gateway --seconds 60 --metrics-jsonl s1-run01.jsonl
+s1 wifi-gateway --seconds 60 --metrics-jsonl s1-run01.jsonl
 python3 sdk/robot/s1/capacity/report.py s1-run01.jsonl
 ```
 

@@ -13,8 +13,17 @@ if (robot === "s1") {
 }
 void main(async () => {
   if (robot !== "microduck" && robot !== "s1") return {};
+  // Read the actual topic list inside PlayerManager so the same URL works
+  // for live hardware and simulation without relying on a launch flag.
   const { RobotLayout } = await import("./RobotLayout");
-  return { extraProviders: [createElement(RobotLayout, {
-    key: robot, s1: robot === "s1", robotd: new URLSearchParams(location.search).get("source") === "robotd",
-  })] };
+  const { WebRoot } = await import("../../../packages/suite-web/src/WebRoot");
+  const { StudioApp } = await import("@lichtblick/suite-base");
+  const Shell = ({ children }: { children: React.JSX.Element }) =>
+    createElement(RobotLayout, {
+      s1: robot === "s1", robotd: new URLSearchParams(location.search).get("source") === "robotd",
+      children,
+    });
+  return { rootElement: createElement(WebRoot, {
+    extraProviders: undefined, dataSources: undefined, children: createElement<{ Shell: typeof Shell }>(StudioApp, { Shell }),
+  }) };
 });

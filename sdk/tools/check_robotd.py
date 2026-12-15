@@ -25,7 +25,9 @@ def main():
     truth = []
     while reader.has_next():
         topic, data, _ = reader.read_next()
-        if topic == "/microduck/sim/ground_truth":
+        if topic.startswith("/sim/"):
+            topic = topic[4:]
+        if topic in ("/microduck/ground_truth", "/microduck/sim/ground_truth"):
             truth.append(deserialize_message(data, PoseStamped).pose.position.x)
         if topic not in TOPICS:
             continue

@@ -28,7 +28,7 @@ def main():
     parser.add_argument('card', type=Path, nargs='?')
     args = parser.parse_args()
     if not args.card:
-        parser.error('FAT32 microSD のマウント先を指定してください。例 ./sdk/s1 restore /media/user/S1\n'
+        parser.error('FAT32 microSD のマウント先を指定してください。例 s1 restore /media/user/S1\n'
                      'カード直下の空ファイル S1SAFE.TXT で SDK 起動を抑止します。USB 保守は --usb を明示してください。')
     try:
         root = args.card.resolve(strict=True)

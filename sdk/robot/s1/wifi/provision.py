@@ -10,7 +10,9 @@ from pathlib import Path
 import re
 import secrets
 import shlex
+import stat
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -118,6 +120,11 @@ class USB:
     def shell(self, command):
         return self.run(self.adb+['shell', command]).decode().strip()
 
+    def robot_serial(self):
+        code = Path(__file__).with_name('read_serial.py').read_text()
+        result = self.shell(PYTHON + shlex.quote(code))
+        return result if re.fullmatch('[A-Z0-9]{10,32}', result) else None
+
     def checked(self, command):
         output = self.shell(command + ' && echo S1_OK')
         require(output.splitlines()[-1:] == ['S1_OK'], 'S1 operation failed: ' + (output or command))
@@ -161,7 +168,6 @@ adb -s "$1" push "$d/file" "$2" >/dev/null''', 'sh', self.serial, temp], data)
 
 
 def snapshot(usb, pair, action):
-    import stat
     directories = [BASE, WORK, STAGE]
     files = [DISABLED, SCRATCH, SCRATCH+'.bak', SCRIPT_PATH, OLD_PATH, LOG, KEY, EXE,
              WORK+'/user', WORK+'/.stage', STAGE+'/payload']
@@ -264,6 +270,11 @@ def provision(usb, pair, action, expected_key=None):
         require(ip, 'Connect the S1 to Wi-Fi before pairing')
         address = str(ipaddress.IPv4Address(ip.group(1)))
         secret = files[KEY] if KEY in files else (expected_key or secrets.token_bytes(32))
+        serial = usb.robot_serial()
+        if serial:
+            remember_serial(pair, serial)
+        else:
+            print('Hardware serial unavailable. Retaining existing ID.', file=sys.stderr)
         save(pair/'key', secret)
         save(pair/'address', (address+'\n').encode())
     save(known, json.dumps(sorted(hashes)).encode())
@@ -289,7 +300,7 @@ with open('/dev/null','r+b') as null:
             require(usb.running(), 'Launcher did not stay running. Check S1 and retry setup.')
         elif files.get(EXE) != program:
             print('Updated launcher on disk. Reboot S1 to activate this version.')
-        print('Paired S1', unit_id(secret), address)
+        print('Paired S1', (pair/'serial').read_text().strip() if (pair/'serial').exists() else unit_id(secret), address)
         return
 
     if files.get(DISABLED)==PAUSE_TAG:
@@ -322,6 +333,27 @@ with open('/dev/null','r+b') as null:
         (pair/local).unlink(missing_ok=True)
 
 
+def pairing_key(usb):
+    meta = usb.inspect([KEY])
+    if KEY not in meta:
+        return None
+    require(meta[KEY][0]==stat.S_IFREG and meta[KEY][1]==0 and meta[KEY][4]==32,
+            'Invalid device pairing file')
+    secret = usb.pull(KEY)
+    require(len(secret)==32, 'Invalid device pairing key length')
+    return secret
+
+
+def remember_serial(pair, serial):
+    require(re.fullmatch('[A-Z0-9]{10,32}', serial), 'Invalid S1 serial')
+    path = pair/'serial'
+    require(not path.exists() or path.read_text().strip() == serial, 'S1 serial changed for this pairing')
+    for other in pair.parent.glob('*/serial'):
+        if other != path and (other.parent/'key').is_file():
+            require(other.read_text().strip() != serial, 'Serial belongs to another pairing')
+    save(path, (serial+'\n').encode())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=['setup','restore','restore-check','pause','resume'])
@@ -336,18 +368,12 @@ def main():
         fcntl.flock(registry,fcntl.LOCK_EX)
         inventory(root)
         usb = USB(args.serial)
-        meta = usb.inspect([KEY])
-        if KEY in meta:
-            import stat
-            require(meta[KEY][0]==stat.S_IFREG and meta[KEY][1]==0 and meta[KEY][4]==32,
-                    'Invalid device pairing file')
-            secret = usb.pull(KEY)
-        elif args.action == 'setup':
+        secret = pairing_key(usb)
+        if secret is None and args.action == 'setup':
             secret = secrets.token_bytes(32)
-        else:
+        elif secret is None:
             # Only setup creates an identity. An unpaired restore keeps its USB backup by serial.
             require(args.action not in ('pause','resume'), 'Expected an installed S1 Launcher')
-            secret = None
         uid = unit_id(secret) if secret else 'unpaired-'+usb.serial
         pair = root/uid
         pair.mkdir(mode=0o700,exist_ok=True)

@@ -51,10 +51,10 @@ class StatusRetryTest(unittest.TestCase):
         self.sleep.assert_not_called()
         self.assertEqual(self.connections, 5)
 
-    def test_app_start_not_replayed(self):
+    def test_session_start_not_replayed(self):
         self.agent.request.side_effect = ConnectionResetError()
         with self.assertRaises(ConnectionResetError):
-            with client.wifi_agent('fake', '0'*64):
+            with client.wifi_agent('fake'):
                 self.fail('unexpected application start')
         self.assertEqual(self.connections, 1)
         self.agent.request.assert_called_once()
@@ -63,17 +63,17 @@ class StatusRetryTest(unittest.TestCase):
     def test_quit_failure_keeps_original_error(self):
         self.agent.request.side_effect = ['READY', ConnectionResetError()]
         with self.assertRaisesRegex(ValueError, 'original'):
-            with client.wifi_agent('fake', None):
+            with client.wifi_agent('fake'):
                 raise ValueError('original')
         self.assertEqual([c.args[0] for c in self.agent.request.call_args_list], ['SDK', 'QUIT'])
         self.agent.request.reset_mock()
         self.agent.request.side_effect = ['READY', 'unexpected']
         with self.assertRaisesRegex(RuntimeError, 'SDK shutdown failed'):
-            with client.wifi_agent('fake', None):
+            with client.wifi_agent('fake'):
                 pass
         self.agent.request.side_effect = ['READY', ConnectionResetError()]
         with self.assertRaises(ConnectionResetError):
-            with client.wifi_agent('fake', None):
+            with client.wifi_agent('fake'):
                 pass
 
     def fake_clock(self):

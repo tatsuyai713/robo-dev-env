@@ -32,9 +32,9 @@ PC から観測するときは、SSH で純正ソケットを PC に転送しま
 セットアップ済みのリポジトリ直下で、次のコマンドを実行します。初期設定では機体への出力が無効になっているので、確かめられるのは速度を計算して表示するところまでです。
 
 ```bash
-./sdk/microduck new my_duck
+duck new my_duck
 ./sdk/build my_duck --target sil
-./sdk/microduck sil duck_node --backend robotd
+duck sil duck_node --backend robotd
 ```
 
 このあとは、03〜04 でビルドと依存関係、05〜06 で制御とシミュレーション、07〜08 で観測と実測例、09 で実機への配布を扱います。
@@ -137,7 +137,7 @@ SIL 実行時の `--backend` で、センサーと指令の接続先が決まり
 ### 純正制御の挙動を調べる
 
 ```bash
-./sdk/microduck sil duck_node --backend robotd
+duck sil duck_node --backend robotd
 ```
 
 セッションはまず MuJoCo の body_server を起動し、TCP 接続の準備ができるのを待ってから `robotd --sim` を起動します。専用ソケットの準備が終わると、シミュレーション内で動作を有効にします。アプリは JSON-RPC の `robot.subscribe` を送り、`robot.state` の通知を受け取ります。この経路では、純正の指令調停と推論を含めた動作を調べられます。
@@ -145,7 +145,7 @@ SIL 実行時の `--backend` で、センサーと指令の接続先が決まり
 ### 推論と物理モデルの挙動を調べる
 
 ```bash
-./sdk/microduck sil duck_node --backend mujoco
+duck sil duck_node --backend mujoco
 ```
 
 `direct.py` は Unix ソケットを開き、1 行 1 JSON の購読要求を待ちます。そのうえで ONNX による推論と MuJoCo の物理ステップを進め、関節角、速度、姿勢、角速度を返します。指令が入力されたあと 0.5 秒以上更新がなければ、シミュレーターの側でも速度をゼロにします。この経路は、純正 robotd 固有の指令調停や保護処理を通りません。
@@ -219,9 +219,9 @@ SIL 実行時の `--backend` で、センサーと指令の接続先が決まり
 ```bash
 target=user@192.0.2.10
 ./sdk/build my_duck --target stock
-./sdk/microduck deploy duck_node "$target" --target stock
-./sdk/microduck check duck_node "$target" --target stock
-./sdk/microduck run duck_node "$target" --target stock
+duck deploy duck_node "$target" --target stock
+duck check duck_node "$target" --target stock
+duck run duck_node "$target" --target stock
 ```
 
 ユーザー名とアドレスは実機に合わせてください。SSH は登録済みのホスト鍵を検証し、非対話の公開鍵認証で接続します。コマンドは、機体の CPU が aarch64 であることと、転送したファイルが手元のビルドと一致することを調べます。run は標準出力と終了コードを端末に返します。

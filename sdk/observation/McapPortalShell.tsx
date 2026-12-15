@@ -5,9 +5,10 @@ import { useMessagePipeline } from "@lichtblick/suite-base/components/MessagePip
 import { McapPortalShell as Navigator } from "../../../packages/mcap-portal/src/McapPortalShell";
 
 // Run below PlayerManager so playback follows the selected recording, including cloud sources.
+const logical = (name: string) => name.replace(/^\/sim\//, "/");
 const isS1 = (topics: readonly { name: string }[]) =>
-  topics.some((t) => ["/sdk/wheels", "/sdk/raw", "/sdk/encoders", "/s1/state", "/vision/bright_region"].includes(t.name)) ||
-  (topics.some((t) => t.name === "/rl/goal") && topics.some((t) => t.name === "/rl/cmd_vel"));
+  topics.some((t) => ["/sdk/wheels", "/sdk/raw", "/sdk/encoders", "/s1/state", "/vision/bright_region"].includes(logical(t.name))) ||
+  (topics.some((t) => logical(t.name) === "/rl/goal") && topics.some((t) => logical(t.name) === "/rl/cmd_vel"));
 
 export function McapPortalShell({ children }: { children: React.JSX.Element }) {
   const play = useMessagePipeline((ctx) => ctx.startPlayback);
@@ -21,7 +22,7 @@ export function McapPortalShell({ children }: { children: React.JSX.Element }) {
     if (!isS1(data.topics) && data.currentTime.sec === data.startTime.sec && data.currentTime.nsec === data.startTime.nsec) {
       return undefined;
     }
-    return isS1(data.topics) || data.topics.some((t) => t.name === "/microduck/imu") ? playerState.playerId : undefined;
+    return isS1(data.topics) || data.topics.some((t) => logical(t.name) === "/microduck/imu") ? playerState.playerId : undefined;
   });
   // Restoring a saved layout may seek back to frame zero after startPlayback.
   // Retry only at startup, and always honor an explicit pause or seek.
@@ -51,7 +52,7 @@ export function McapPortalShell({ children }: { children: React.JSX.Element }) {
   }, [playerId, canPlay, atStart]);
 
   const robotd = useMessagePipeline(({ playerState }) =>
-    playerState.activeData?.topics.some((t) => t.name === "/microduck/robot_state") ?? false);
+    playerState.activeData?.topics.some((t) => logical(t.name) === "/microduck/robot_state") ?? false);
   const s1 = useMessagePipeline(({ playerState }) => isS1(playerState.activeData?.topics ?? []));
   return <RobotLayout robotd={robotd} s1={s1} playback><Navigator>{children}</Navigator></RobotLayout>;
 }

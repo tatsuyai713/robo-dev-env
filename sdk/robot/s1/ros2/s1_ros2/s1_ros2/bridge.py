@@ -10,6 +10,7 @@ from rclpy.node import Node
 from rclpy.executors import ExternalShutdownException
 from rclpy.qos import QoSProfile, DurabilityPolicy
 from std_msgs.msg import Bool, String
+from rosgraph_msgs.msg import Clock
 from robomaster_msgs.msg import ArmorHit
 from .commands import Commands
 from .diagnostics import Diagnostics, Watchdog
@@ -51,6 +52,7 @@ class Driver(Node):
             from s1_sensors.encoder import EncoderTracker
             self.encoder_tracker = EncoderTracker()
             self.robot = Physics()
+            self.sim_clock = self.create_publisher(Clock, 'clock', 1)
             self.camera = SimCamera(self)
             self.set_online(True)
         else:
@@ -60,6 +62,8 @@ class Driver(Node):
             self.open_gateway()
             self.set_online(False)
         self.commands = Commands(self, self.send, None if self.sim else self.relay)
+        from s1_sensors.package_graph import PackageGraph
+        self.package_graph = PackageGraph(self, ('s1_app', 's1_policy', 's1_goal_policy'))
         self.timer = self.create_timer(.02 if self.sim else .005, self.poll)
         self.get_logger().info('S1 mode '+('simulation' if self.sim else
                                'bench' if self.enabled else 'drive preview'))
@@ -204,6 +208,10 @@ class Driver(Node):
         self.world.update(self.robot,stamp)
         if self.tick%interval==0:
             self.camera.update(self.robot.render, stamp)
+        # Publish the tick after sensor messages so a lockstep controller
+        # can run its ROS timer even when wall time is paused or accelerated.
+        tick = rclpy.time.Time(nanoseconds=round(self.robot.elapsed * 1e9))
+        self.sim_clock.publish(Clock(clock=tick.to_msg()))
         self.tick+=1
 
     def poll(self):
@@ -233,6 +241,7 @@ class Driver(Node):
                 self.text('ack',dict(id=key,op=op,ok=False,error='timeout'))
 
     def close(self):
+        self.package_graph.close()
         if self.sim:
             self.robot.close()
         if self.session:

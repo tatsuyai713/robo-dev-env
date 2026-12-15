@@ -80,7 +80,7 @@ ssh "$target" 'test -S /run/robotd.sock && echo ROBOTD_OK'
 
 初めて計測する場合は、A2 で同梱の velstand を選び、A5 まで進んでください。歩行モデルと設定のハッシュ、MCAP、集計結果は一組にして残します。
 
-独自の制御系を作る場合は、B1 で Native と MuJoCo がつながることを確かめます。続く B2 の ./sdk/microduck nodes sil では、関節制御と記録を試せます。機体のバスを所有するプロセスは、必ず一つだけにしてください。
+独自の制御系を作る場合は、B1 で Native と MuJoCo がつながることを確かめます。続く B2 の duck nodes sil では、関節制御と記録を試せます。機体のバスを所有するプロセスは、必ず一つだけにしてください。
 
 
 次は [06　Microduck の CMake アプリ開発](06-microduck-app.md) に進みます。

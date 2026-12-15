@@ -2,6 +2,8 @@
 
 コマンドはホスト PC の端末で、リポジトリ直下から実行します。
 
+[機種別の YAML から信号を選び、LWRCL の購読・配信コードを生成する手順](../signals.md)
+
 02 と 03 のうち、使うほうの実験名を `run` に指定します。以降の例は 02 の名前で書いてあるので、03 を使う場合は `microduck-isaac-01` に変えてください。
 
 ```bash
@@ -31,7 +33,7 @@ inline robot::Velocity control(const robot::Policy& model,
 ## ビルドする
 
 ```bash
-./sdk/learn build microduck "$run"
+duck learn build "$run"
 ```
 
 CMake が LWRCL の rclcpp ノードを作り、続けて前方目標の推論テストを実行します。`100% tests passed` と表示されれば成功です。

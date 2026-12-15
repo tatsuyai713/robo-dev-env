@@ -47,10 +47,15 @@ def _encode(spec):
     return (json.dumps(spec, indent=2, allow_nan=False) + '\n').encode('utf-8')
 
 
-def write(directory, policy_sha256):
+def write(directory, policy_sha256, topics=None):
     """Write after generating the header, and bind the manifest to the exact bytes."""
     header_sha256 = sha256((directory / 'weights.hpp').read_bytes()).hexdigest()
-    data = _encode(definition(policy_sha256, header_sha256))
+    spec = definition(policy_sha256, header_sha256)
+    if topics:
+        for key in ('pose', 'target'):
+            spec['preprocessing'][key]['topic'] = topics[key]
+        spec['postprocessing']['topic'] = topics['velocity']
+    data = _encode(spec)
     (directory / 'model.json').write_bytes(data)
     return sha256(data).hexdigest()
 

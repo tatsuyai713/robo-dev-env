@@ -11,11 +11,8 @@
 
 int main(int argc, char **argv) {
     rclcpp::init(argc, argv);
-    const char *isaac = std::getenv("MICRODUCK_ISAAC_OBSERVER");
-    const bool observe_isaac = isaac != nullptr && std::string(isaac) == "1";
-    const std::string prefix = observe_isaac ? "/microduck/isaac" : "/microduck";
-    auto node = std::make_shared<rclcpp::Node>(
-        observe_isaac ? "microduck_isaac_lwrcl_observer" : "microduck_lwrcl_observer");
+    const std::string prefix = "microduck";
+    auto node = std::make_shared<rclcpp::Node>("microduck_lwrcl_observer", "/sim");
     auto status = node->create_publisher<std_msgs::msg::String>(prefix + "/lwrcl_status", 10);
     unsigned long valid = 0;
     unsigned long invalid = 0;

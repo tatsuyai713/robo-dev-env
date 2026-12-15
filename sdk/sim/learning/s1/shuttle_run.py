@@ -55,23 +55,33 @@ result=dict(mode=args.mode,session=run.name,success=False,digest=fingerprint,leg
 clock=time.monotonic
 
 
-def play(node, driver, gateway):
-    motion = node.create_publisher(Twist, '/cmd_vel', 1)
-    action = node.create_publisher(Twist, '/rl/cmd_vel', 5)
-    goal = node.create_publisher(Point, '/rl/goal', 5)
-    distance = node.create_publisher(Float32, '/rl/distance', 5)
-    led = node.create_publisher(ColorRGBA, '/leds/color', 5)
+def play(node, driver, gateway, health):
+    motion = node.create_publisher(Twist, 'cmd_vel', 1)
+    action = node.create_publisher(Twist, 'rl/cmd_vel', 5)
+    goal = node.create_publisher(Point, 'rl/goal', 5)
+    distance = node.create_publisher(Float32, 'rl/distance', 5)
+    led = node.create_publisher(ColorRGBA, 'leds/color', 5)
     palette = [(0.,1.,0.), (0.,.4,1.), (1.,.35,0.), (.65,0.,1.)]
     last_color = None
     angles = None
 
+    sim_now = None
+    if not bench:
+        from rosgraph_msgs.msg import Clock
+        def on_tick(msg):
+            nonlocal sim_now
+            sim_now = msg.clock.sec + msg.clock.nanosec * 1e-9
+        node.create_subscription(Clock, 'clock', on_tick, 1)
+        result['engine'] = 'isaac' if os.getenv('ROBOT_ISAAC_SOCKET') else 'mujoco'
+
     wheel_time = None
     def receive(msg):
         nonlocal angles, wheel_time
+        health.received()
         wheel_time = clock()
         angles = tuple(msg.position)
 
-    node.create_subscription(JointState, '/sdk/wheels', receive, 1)
+    node.create_subscription(JointState, 'sdk/wheels', receive, 1)
     monitor_camera = bench and not args.no_camera
     last_frame = None
     camera_deadline = clock()+16.
@@ -81,7 +91,7 @@ def play(node, driver, gateway):
             last_frame = clock()
     if monitor_camera:
         from sensor_msgs.msg import Image
-        node.create_subscription(Image, '/camera/image_color', received_image, 1, raw=True)
+        node.create_subscription(Image, 'camera/image_color', received_image, 1, raw=True)
     start = None
     next_tick = 0.
     try:
@@ -89,7 +99,11 @@ def play(node, driver, gateway):
             if driver.poll() is not None or (gateway is not None and gateway.poll() is not None):
                 raise RuntimeError("ROS driver or Wi-Fi session exited")
             rclpy.spin_once(node, timeout_sec=.05)
-            now = clock()
+            if not bench and sim_now is None:
+                if clock() > camera_deadline:
+                    raise RuntimeError('Missing /sim/clock')
+                continue
+            now = clock() if bench else sim_now
             if monitor_camera:
                 if last_frame is None:
                     angles = None
@@ -115,6 +129,7 @@ def play(node, driver, gateway):
                 led.publish(ColorRGBA(r=r,g=g,b=b,a=1.))
                 last_color = color
             action.publish(command)
+            health.sent()
             target = LENGTH if previous == 0 else 0.
             goal.publish(Point(x=target))
             distance.publish(Float32(data=abs(target-x)))
@@ -137,7 +152,7 @@ def play(node, driver, gateway):
 def execute():
     port=int(os.environ['S1_ROS_PORT'])
     with ExitStack() as stack:
-        workers=stack.enter_context(lb['live_session'](port,run/'recording',show=args.live))
+        workers=stack.enter_context(lb['live_session'](port,run/'recording',show=args.live, simulation=not bench))
         gw=None
         if bench:
             with socket.socket() as probe:
@@ -153,10 +168,13 @@ def execute():
             os.environ['S1_SHUTTLE_WHEEL_ODOM']='1'
         driver=stack.enter_context(lb['child']([sdk/'s1','ros2',*cmd,'router:=false']))
         rclpy.init(args=[],signal_handler_options=SignalHandlerOptions.NO)
-        node=rclpy.create_node('s1_shuttle')
+        node=rclpy.create_node('s1_shuttle', namespace='/' if bench else '/sim')
+        from s1_sensors.package_graph import PackageGraph
+        health = PackageGraph(node, (), monitor_frames=True, monitor_output=True)
         try:
-            play(node, driver, gw)
+            play(node, driver, gw, health)
         finally:
+            health.close()
             node.destroy_node()
             rclpy.shutdown()
         if any(w.poll() is not None for w in workers):
@@ -180,4 +198,4 @@ finally:
     print(text)
     if (run/'recording/metadata.yaml').is_file():
         print('ライブ配信は終了しました。記録を再生するには次を実行してください。')
-        print('./sdk/observe replay',run/'recording','--open')
+        print(sdk/'observe', 'replay', run/'recording', '--open')

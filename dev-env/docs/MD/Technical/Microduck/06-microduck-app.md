@@ -1,5 +1,9 @@
 # 06　Microduck の CMake アプリ開発
 
+名前付きプロジェクトで LWRCL の標準 Zenoh を使う場合は [Yocto 機体内で複数の C++ アプリを動かす](../../User/Microduck/06-deploy.md) を参照してください。
+
+開発コンテナ内で新しく作る場合は [クイックスタート](../../User/quickstart.md) の `duck project new myduck` と `duck sim myduck` が使えます。以下ではホストから配置先やバックエンドを指定します。SIM の ROS トピックには `/sim` が付きます。
+
 [Microduck の制御方式を選ぶ　robotd による計測 ／ LWRCL による独自制御](05-microduck-control-workflows.md)
 
 robotd の通信、サーボ、IMU、Zenoh 接続の仕組みは、[図解と仕様](03-robotd-internals.md) ｜ [PDF](../../../PDF/Technical/Microduck/03-robotd-internals.pdf) にまとめてあります。
@@ -9,9 +13,9 @@ robotd の通信、サーボ、IMU、Zenoh 接続の仕組みは、[図解と仕
 ## 1. プロジェクトを作成する
 
 ```bash
-./sdk/microduck new my_duck
+duck new my_duck
 ./sdk/build my_duck --target sil
-./sdk/microduck sil duck_node --backend robotd
+duck sil duck_node --backend robotd
 ```
 
 `new` は[テンプレート](../../../../../samples/microduck-app)を新しいディレクトリに複製します。同じ名前のディレクトリが既にある場合は上書きしません。できたアプリは、既定では 50 Hz で 150 フレームを読み、25 フレームごとに関節数、角速度、指令値を表示します。アプリのほうから速度指令を送ることはありません。
@@ -47,7 +51,7 @@ flowchart LR
 アプリ名とシミュレーション方式は、Robot Control Center の **Microduck App SIL** からも選べます。KDE を起動している場合は、Lichtblick が開きます。純正デーモンを通さずに MuJoCo と ONNX へ直接つなぐ場合は、次を実行します。
 
 ```bash
-./sdk/microduck sil duck_node --backend mujoco
+duck sil duck_node --backend mujoco
 ```
 
 速度指令を機体に反映させる動作を試すときは、SIL だけを `-- -DDUCK_COMMANDS=ON -DDUCK_FRAMES=0` でビルドします。実機用アプリは、純正サービスの有効化もモーターの初期化も行いません。初回は出力を無効にしたままで動作を確かめてください。
@@ -57,9 +61,9 @@ flowchart LR
 ```bash
 target=user@192.0.2.10
 ./sdk/build my_duck --target stock
-./sdk/microduck deploy duck_node "$target" --target stock
-./sdk/microduck check duck_node "$target" --target stock
-./sdk/microduck run duck_node "$target" --target stock
+duck deploy duck_node "$target" --target stock
+duck check duck_node "$target" --target stock
+duck run duck_node "$target" --target stock
 ```
 
 ユーザー名と IP は実機に合わせて書き換えます。実機側には、SSH 公開鍵認証、確認済みのホスト鍵、書き込みと実行ができるホーム、POSIX シェル、mktemp、sha256sum、robotd ソケットの利用権限が必要です。転送用のコンテナには、ホストの `~/.ssh/id_ed25519` と `~/.ssh/known_hosts` を読み取り専用で渡します。別の鍵やポートを使うときは、`MICRODUCK_KEY` と `MICRODUCK_KNOWN_HOSTS` にホスト上の絶対パスを、`MICRODUCK_PORT` に SSH ポートを指定してください。認証は非対話で行うため、鍵のパスフレーズは入力できません。
@@ -71,9 +75,9 @@ stock の deploy は、成果物が ARM64 で静的リンクされているか�
 ```bash
 ./sdk/build my_duck --target yocto
 ./dev-env/scripts/run-dev lwrcl-yocto zenoh duck_node --self-test
-./sdk/microduck deploy duck_node "$target" --target yocto
-./sdk/microduck check duck_node "$target" --target yocto --backend jsonl
-./sdk/microduck run duck_node "$target" --target yocto --backend jsonl --router tcp/192.0.2.20:7447
+duck deploy duck_node "$target" --target yocto
+duck check duck_node "$target" --target yocto --backend jsonl
+duck run duck_node "$target" --target yocto --backend jsonl --router tcp/192.0.2.20:7447
 ```
 
 `--self-test` は、ARM64 コンテナの中で通信を初期化し、実機に接続する前に終了します。deploy の転送先は `~/.microduck/zenoh/bin/` で、対象機には [互換の Yocto ランタイム](11-lwrcl-yocto.md)が必要です。ルーターには、機体から到達できるアドレスを指定してください。開発用 Compose のルーターは、既定では外部に公開していません。
@@ -88,12 +92,12 @@ stock の deploy は、成果物が ARM64 で静的リンクされているか�
 
 ```bash
 ./sdk/build my_duck --target sil --backend native -- -DDUCK_NAME=duck_native
-./sdk/microduck sil duck_native --backend mujoco --steps 50
+duck sil duck_native --backend mujoco --steps 50
 ./sdk/build my_duck --target yocto --backend native -- -DDUCK_NAME=duck_native
 ./dev-env/scripts/run-dev lwrcl-yocto native duck_native --self-test
-./sdk/microduck deploy duck_native "$target" --target yocto --transport native
-./sdk/microduck check duck_native "$target" --target yocto --transport native --backend robotd
-./sdk/microduck run duck_native "$target" --target yocto --transport native --backend robotd
+duck deploy duck_native "$target" --target yocto --transport native
+duck check duck_native "$target" --target yocto --transport native --backend robotd
+duck run duck_native "$target" --target yocto --transport native --backend robotd
 ```
 
 転送先は `~/.microduck/native/bin/` で、機体側には [Yocto Native ランタイム（/opt/native-libs）](11-lwrcl-yocto.md) が必要です。Native では `--router` を指定できません。Native でも SIL の機体状態は記録できますが、Native のアプリ内トピックは、ROS 2 の MCAP 記録や Lichtblick には直接流れません。

@@ -6,7 +6,7 @@
 
 [02](02-project.md) で mycontroller を仮想機体で実行できた方は、その記録を [08](08-review.md) で開けます。この章からは、別の実験として、学習条件と C++ の制御関数を調べていきます。
 
-コマンドはホスト PC の端末で、リポジトリ直下（`sdk/` と `dev-env/` がある場所）から実行します。
+ホスト PC の端末でリポジトリ直下を開き、`export PATH="$PWD/sdk:$PATH"` を実行してから進めます。
 
 この章では、01 で作成したコンテナをそのまま使います。Isaac Sim で学習する方は、04 へ進んで構いません。両方を試して比較する場合は、それぞれ別の実験名で実行してください。
 
@@ -16,15 +16,24 @@
 
 ## 学習の実行
 
+学習用プロジェクトを作成します。追加の信号を使う場合は、[入出力の設定](../signals.md) を読み、次のコマンドで表示されるフォルダにある `io.yaml` を編集してください。
+
 ```bash
 run=s1-mujoco-01
-./sdk/learn train s1 "$run" --engine mujoco --seed 43
+s1 project new "$run" --training
+s1 project info "$run"
+```
+
+次に学習を実行し、条件と成績を確認します。
+
+```bash
+s1 train "$run" --engine mujoco --seed 43
 dir=dev-env/artifacts/s1-training/$run
 cat "$dir/manifest.json"
 tail -n 3 "$dir/metrics.jsonl"
 ```
 
-学習が終わったら、表示された内容で engine が mujoco になっていることを確かめます。平面での評価と物理モデルの走行試験は、06 で分けて見ます。`weights.hpp` と `control.hpp` ができていれば 05 へ進めます。同じ実験名では上書きできないので、やり直すときは末尾の数字を変えてください。
+学習が終わったら、表示された内容で engine が mujoco になっていることを確かめます。保存先に `policy.npy` と `model.json` があれば、05 で推論プロジェクトを作成します。同じ実験名では上書きできないので、やり直すときは末尾の数字を変えてください。
 
 ---
 

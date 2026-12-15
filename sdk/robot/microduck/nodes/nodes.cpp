@@ -22,10 +22,10 @@ using Twist = geometry_msgs::msg::Twist;
 using JointState = sensor_msgs::msg::JointState;
 using ImuMsg = sensor_msgs::msg::Imu;
 using Node = std::shared_ptr<rclcpp::Node>;
-constexpr auto sample_topic = "/microduck/control/sample";
-constexpr auto goal_topic = "/microduck/control/goal";
-constexpr auto health_topic = "/microduck/control/health";
-constexpr auto trace_topic = "/microduck/control/trace";
+constexpr auto sample_topic = "microduck/control/sample";
+constexpr auto goal_topic = "microduck/control/goal";
+constexpr auto health_topic = "microduck/control/health";
+constexpr auto trace_topic = "microduck/control/trace";
 constexpr int64_t cycle = 20000000;
 struct Options {
     std::string role, port, mount;
@@ -59,7 +59,7 @@ Options parse(int argc, char **argv) {
         else
             throw std::runtime_error("unknown option " + arg);
     }
-    require(!o.sim || (o.port.empty() && o.role == "bus"), "sim requires a virtual bus");
+    require(!o.sim || o.port.empty(), "sim requires a virtual bus");
     require(!o.bench || o.steps > 0, "bench requires a finite --steps");
     if (o.port.empty())
         require(o.mount.empty() && !o.bench, "bench requires a serial device");
@@ -80,8 +80,8 @@ struct Telemetry {
     std::shared_ptr<rclcpp::Publisher<JointState>> joints;
     std::shared_ptr<rclcpp::Publisher<ImuMsg>> imu;
     explicit Telemetry(Node node)
-        : joints(node->create_publisher<JointState>("/microduck/joint_states", 1)),
-          imu(node->create_publisher<ImuMsg>("/microduck/imu", 1)) {}
+        : joints(node->create_publisher<JointState>("microduck/joint_states", 1)),
+          imu(node->create_publisher<ImuMsg>("microduck/imu", 1)) {}
     void publish(const Sample &s) {
         JointState j{};
         auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -124,7 +124,7 @@ void bus(const Options &o) {
         io = std::make_unique<Mock>();
     else
         io = std::make_unique<Dynamixel>(o.port, o.mount == "beta", o.bench);
-    auto node = std::make_shared<rclcpp::Node>("duck_bus");
+    auto node = std::make_shared<rclcpp::Node>("duck_bus", o.sim ? "/sim" : "/");
     auto samples = node->create_publisher<String>(sample_topic, 1);
     auto health = node->create_publisher<String>(health_topic, 4);
     Telemetry telemetry(node);
@@ -257,14 +257,14 @@ void signal_ready(const Options &o) {
     }
 }
 void control(const Options &o) {
-    auto node = std::make_shared<rclcpp::Node>("duck_" + o.role);
+    auto node = std::make_shared<rclcpp::Node>("duck_" + o.role, o.sim ? "/sim" : "/");
     const auto id = std::to_string(now()) + "-" + o.role;
     auto output = node->create_publisher<String>(goal_topic, 1);
     auto trace = node->create_publisher<String>(trace_topic, 1);
     int64_t received = 0;
     Vec cmd{};
     auto velocity =
-        node->create_subscription<Twist>("/microduck/sdk/cmd_vel", 1, [&](Twist::SharedPtr m) {
+        node->create_subscription<Twist>("microduck/sdk/cmd_vel", 1, [&](Twist::SharedPtr m) {
             cmd = {m->linear.x, m->linear.y, m->angular.z};
             constexpr Vec limits{.1, .05, .3};
             for (int i = 0; i < 3; i++) {
@@ -329,7 +329,7 @@ void control(const Options &o) {
     }
 }
 void record(const Options &o) {
-    auto node = std::make_shared<rclcpp::Node>("duck_recorder");
+    auto node = std::make_shared<rclcpp::Node>("duck_recorder", o.sim ? "/sim" : "/");
     std::vector<std::shared_ptr<void>> subs;
     int n = 0;
     auto last = now();

@@ -1,25 +1,11 @@
 # 06　強化学習
 
-倒立振子を MuJoCo と Isaac Lab で学習します。MuJoCo は CPU 上で Gymnasium と Stable-Baselines3 の PPO を使います。Isaac Lab は Isaac Sim の GPU ベクトル環境で RSL-RL の PPO を使います。ただし、状態の順序、力のスケール、物理パラメーターは基盤ごとに違うので、製品の Observation や Action の定義と比べるときは、各タスクの仕様を見てください。
-
 ## MuJoCo
 
-KDE のターミナルでは、`cd /workspace` で移動してから `python /sdk/sim/learning/train_mujoco.py --output artifacts/ppo-42` を実行すると学習できます。専用の CPU 学習コンテナでも、同じコマンドを実行できます。
+- [Microduck の学習](../../User/Microduck/02-mujoco.md)
+- [RoboMaster S1 の学習](../../User/RoboMaster-S1/03-mujoco.md)
 
-```bash
-./scripts/workspace build mujoco-rl
-./scripts/workspace --profile rl run --rm --pull never mujoco-rl \
-  python /sdk/sim/learning/train_mujoco.py --steps 2048 --seed 42 --output artifacts/ppo-42
-```
-
-学習が終わると、学習済みの `policy.zip` と、SHA-256、乱数 seed、型、関節順序、周期などを記録した `manifest.json` が出力されます。
-
-学習済みのポリシーは SIL で評価でき、そのとき適用されたアクションと C++ 制御コアの出力を同じ MCAP に記録できます。
-
-```bash
-./scripts/workspace --profile rl run --rm mujoco-rl ./scripts/run-sil \
-  artifacts/sil-ppo-42 --policy artifacts/ppo-42/policy.zip --seed 42
-```
+訓練結果から推論ノードを作るときは、[機種別の信号定義](../../User/signals.md) で入出力を選択します。
 
 ## Isaac Sim 5.1.0 / Isaac Lab 2.3.1
 
@@ -29,14 +15,14 @@ Microduck の USD 変換、ライブ観測、直立 PPO については、[Micro
 
 ```bash
 ./scripts/isaac build
-ACCEPT_EULA=Y ./scripts/isaac verify
-ACCEPT_EULA=Y ./scripts/isaac train --num_envs 256 --max_iterations 100 --seed 42
+ACCEPT_EULA=Y ./scripts/isaac import-microduck
+ACCEPT_EULA=Y ./scripts/isaac train-microduck --num_envs 32 --max_iterations 2 --seed 42
 ```
 
 checkpoint と TensorBoard イベントは `artifacts/isaac/rsl_rl/` に出力されます。GPU 上の observation と action は Isaac Lab の中で処理します。学習のサマリーは、次のようにして MCAP に書き出せます。
 
 ```bash
-RUN="rsl_rl/cartpole_direct/REPLACE_WITH_RUN_DIRECTORY" # 実際のディレクトリに置き換える
+RUN="rsl_rl/microduck_isaac_balance/REPLACE_WITH_RUN_DIRECTORY" # 実際のディレクトリに置き換える
 ACCEPT_EULA=Y ./scripts/isaac export-metrics "$RUN"
 ./scripts/workspace exec dev /usr/local/bin/robot-entrypoint /usr/bin/python3 /sdk/sim/learning/metrics_to_mcap.py \
   "artifacts/isaac/$RUN/metrics.jsonl" artifacts/isaac-metrics-01

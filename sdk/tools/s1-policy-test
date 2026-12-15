@@ -1,18 +1,26 @@
 #!/usr/bin/env bash
-# No S1 device or Wi-Fi pairing required.
-set -eo pipefail
-cd "$(dirname "$0")/../.."
-source /opt/ros/jazzy/setup.bash
-export ROS_DOMAIN_ID=91
-export S1_ROS_PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
-source sdk/robot/s1/ros2/zenoh.bash
-source sdk/tools/s1-pico-host-build
-cmake -S sdk/sim/learning/s1/onboard -B "$d/policy" -DCMAKE_PREFIX_PATH="$d/install"
-cmake --build "$d/policy"
-ZENOH_CONFIG_OVERRIDE="listen/endpoints=[\"tcp/127.0.0.1:$S1_ROS_PORT\"]" \
-    /opt/ros/jazzy/lib/rmw_zenoh_cpp/rmw_zenohd >"$d/router.log" 2>&1 &
-pid=$!
-trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
-sleep .5
-export EGL_PLATFORM=surfaceless ZENOH_CONNECT="tcp/127.0.0.1:$S1_ROS_PORT"
-python3 -B sdk/sim/learning/s1/onboard/test_ros.py "$d/policy/s1_policy"
+# Exercise the exported LWRCL node with a private Zenoh router and simulated clock.
+set -euo pipefail
+sdk=$(cd "$(dirname "$0")/.." && pwd)
+workspace="$sdk/../dev-env"
+if [[ $sdk == /sdk ]]; then workspace=/workspace; fi
+base="$workspace/artifacts/s1-training"
+mkdir -p "$base"
+run=$(mktemp -d "$base/policy-test-XXXXXXXX")
+rmdir "$run"
+trap 'rm -rf -- "$run"' EXIT
+"$sdk/s1" policy run "${run##*/}" --engine planar
+python3 -B - "$run" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+run = Path(sys.argv[1])
+report = json.loads((run/'sil.json').read_text())
+topics = json.loads((run/report['session']/'topics.json').read_text())
+assert report['success'] and report['reached'] and report['stale_odom_zero'], report
+assert report['max_axis_m_s'] <= report['speed_limit_m_s'] + 1e-6, report
+for name in ('/clock', '/odom', '/rl/goal', '/rl/cmd_vel'):
+    assert topics.get('/sim'+name, 0) and not topics.get(name), topics
+print('LWRCL SIL passed. Goal reached and stopped on missing odometry.')
+PY

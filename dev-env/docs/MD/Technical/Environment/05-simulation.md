@@ -4,24 +4,10 @@
 
 [純正 robotd の MuJoCo SIL・実機の状態購読・MCAP 記録](../Microduck/04-robotd.md)
 
-## Lockstep SIL
+## 機種別の SIL
 
-Lockstep SIL では、`sdk/sim/sil.py` が MuJoCo の `InvertedPendulum-v5` を進め、選択した C++ 実行ファイル（既定は `artifacts/bin/pendulum/balance`）と標準入出力でやり取りして step ID を照合します。制御側が応答するまでの期限は、実時間で 2 秒です。シミュレーション時刻は整数の ns で進み、物理モデルを reset すると episode ID が増えます。既定では、描画なしで 500 ステップ実行します。記録するときは既定で毎秒 100 ステップまでに抑え、停止したあとで、step ID が連続しているかと、必須トピックそれぞれの件数を検証します。
-
-```bash
-./scripts/workspace exec dev ./scripts/run-sil artifacts/sil-seed42 --steps 200 --seed 42 --realtime
-./scripts/workspace exec dev /usr/local/bin/robot-entrypoint ros2 bag info artifacts/sil-seed42
-./scripts/workspace exec dev ./scripts/replay artifacts/sil-seed42
-```
-
-| ROS 2 トピック | 型 | 内容 |
-|---|---|---|
-| `/sil/joint_states` | `sensor_msgs/msg/JointState` | シミュレーション時刻付き関節位置・速度 |
-| `/sil/clock` | `rosgraph_msgs/msg/Clock` | シミュレーション時刻 |
-| `/sil/step` | `std_msgs/msg/String` | JSON v1 の step、episode、seed、結果状態、requested/applied action、reward、終了理由 |
-| `/sil/lwrcl_status` | `std_msgs/msg/String` | lwrcl 診断ノード起動時の heartbeat |
-
-記録は、`rosbag2_storage_mcap` が ROS 2 の CDR を Zstd のチャンク圧縮で保存します。bag の受信時刻と、`JointState.header.stamp` や `sim_time_ns` とでは用途が違います。欠損がないかを調べるには、`/sil/step` の step ID を使ってください。ディレクトリは、一度の実行につき一つ作られます。再生するときは、トピックを `/replay/*` にリマップします。別のプロセスで記録している場合は、Ctrl+C で止めたあと、`metadata.yaml` ができるまで待ちます。
+- Microduck のビルド済みアプリを選ぶには、KDE の **Robot Control Center → Microduck → App SIL** を開きます。[SIL での動作確認](../../User/Microduck/05-sil.md)
+- RoboMaster S1 で SIM を起動して収録するには、**RoboMaster S1 → S1 SIM + Record MCAP** を選びます。Ctrl+C で収録を終了します。[S1 の操作と観測](../RoboMaster-S1/05-s1-lichtblick.md)
 
 ## lwrcl と ROS 2 の疎通
 
@@ -37,11 +23,7 @@ lwrcl と ROS 2 は、起動時に同じ router と ROS ドメインを使いま
 
 ## Lichtblick で SIL をライブ観測
 
-1. [Lichtblick](https://127.0.0.1:8080/) を開きます。Lichtblick は、同じホストとポートの `/live` を通して Foxglove WebSocket に接続します。
-2. KDE のアプリメニューから **MuJoCo SIL** を起動します。ホストの端末で `./scripts/run-dev sil` を実行しても起動できます。既定では MuJoCo のウィンドウを開き、1,500 ステップ実行して MCAP を記録します。
-3. **Topics** に `/sil/joint_states`、`/sil/clock`、`/sil/step` が出ていることを確かめます。**Plot** パネルでは、たとえば `/sil/joint_states.position[1]` で倒立振子の角度を表示できます。
-
-Lichtblick Desktop から直接接続する場合は、**Foxglove WebSocket** を選んで `wss://127.0.0.1:8765` を指定します。ポートを変えている場合は、`.env` の `FOXGLOVE_PORT` に合わせてください。リアルタイムモードでは、壁時計に合わせてステップを進めます。描画や計算が周期に収まらないときは、シミュレーションが遅くなります。
+デスクトップの機種別フォルダで **Microduck Live** または **S1 Live** を開きます。SIM のトピックは `/sim` 配下にあります。Microduck の関節状態は `/sim/microduck/joint_states`、S1 の位置と速度は `/sim/odom` で確認できます。
 
 ## Lichtblick で MCAP を閲覧
 
@@ -54,29 +36,11 @@ Lichtblick Desktop から直接接続する場合は、**Foxglove WebSocket** �
 ./scripts/run-dev gui
 ```
 
-ブラウザで [KDE デスクトップ](https://127.0.0.1:6443/) を開き、ホストのユーザー名と、セットアップのときに入力したパスワードでログインします。HTTPS には開発用 CA が署名した証明書を使います。ログインしたら、KDE のターミナルで次を実行します。
+ブラウザで [KDE デスクトップ](https://127.0.0.1:6443/) を開き、ホストのユーザー名と、セットアップのときに入力したパスワードでログインします。HTTPS には開発用 CA が署名した証明書を使います。機種ごとの起動手順はこの章の冒頭を参照してください。
 
-```bash
-cd /workspace
-./scripts/run-sil artifacts/gui-01 --gui --realtime
-ros2 launch /sdk/sim/view.launch.py
-```
-
-RViz を先に起動しておく場合は、別のターミナルを使います。RViz では、Fixed Frame を `world` に設定し、RobotModel を追加して `/robot_description` を選ぶと、倒立振子が表示されます。KDE の GUI は Selkies WebRTC で配信しています。
-
-Webtop のソースは [containers/webtop/](../../../../containers/webtop/README.md) に取り込んであり、直接編集できます。ROS 2 と開発ツールは、ローカルのユーザー Dockerfile が同じイメージに導入し、あわせて KDE のアプリメニューに `Robot Development Terminal`、`MuJoCo SIL`、`Microduck SIL` を追加します。Compose の開発用 Zenoh router は内部ネットワークを使い、GUI、Lichtblick、Foxglove はホストの loopback に公開されます。
+[Webtop の公開ベースイメージ](../../../../containers/webtop/README.md) に開発用の設定を追加します。ROS 2 と開発ツールは、ローカルのユーザー Dockerfile が同じイメージに導入し、あわせて KDE のアプリメニューに `Robot Development Terminal`、`Microduck SIL` を追加します。Compose の開発用 Zenoh router は内部ネットワークを使い、GUI、Lichtblick、Foxglove はホストの loopback に公開されます。
 
 Lichtblick、Isaac Lab、ROS 2 の各コンテナは、同じワークスペースの `artifacts/` を見ています。Isaac Lab の GPU コンテナは、ホストから `scripts/isaac` で実行します。同じ PC で複数の SIL を同時に動かす場合は、実行ごとに別の `ROS_DOMAIN_ID` を設定してください。
-
-## コンテナ内で手動実行
-
-```bash
-./scripts/run-dev start
-./scripts/run-dev shell
-# 以降は dev コンテナのシェル内
-./scripts/run-sil artifacts/sil-run
-```
-
 
 ### KDE の画面配信と NVENC
 

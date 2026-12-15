@@ -43,7 +43,7 @@ Visualization Manager:
     - Class: rviz_default_plugins/MarkerArray
       Name: SIM arena and LEDs
       Topic:
-        Value: sim/markers
+        Value: markers
         Depth: 1
       Enabled: true
       Value: true

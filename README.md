@@ -1,5 +1,7 @@
 # robo-dev-env
 
+[duck config と s1 config で SIM・学習を設定する](dev-env/docs/MD/User/config.md)
+
 Microduck と RoboMaster S1 向けの開発環境と SDK です。Docker で開発用デスクトップを起動し、シミュレーション、学習、C++ アプリのビルド、実機への配布を行えます。動作の観測には Lichtblick、記録には MCAP を使います。
 
 ## セットアップ
@@ -11,7 +13,29 @@ Ubuntu 24.04 の PC に Docker Engine と Compose v2 を用意し、リポジト
 ./dev-env/scripts/run-dev gui
 ```
 
+VS Code で `robo-dev-env` を開いたまま、F1 → **Dev Containers: Reopen in Container** で desktop に接続できます。Windows では [WSL からの接続手順](dev-env/VSCode-WSL.md) を参照してください。
+
 端末に表示された KDE の URL をブラウザで開き、ホストのユーザー名とセットアップ時のパスワードでログインします。
+
+## SDK コマンドの実行場所
+
+開発コンテナのターミナルでは `s1` と `duck` をそのまま使えます。ホストや WSL で実行する手順では、リポジトリ直下で次の設定を一度行います。現在の端末だけで SDK のコマンドを優先します。
+
+```bash
+export PATH="$PWD/sdk:$PATH"
+s1 --help
+```
+
+## 最初の C++ アプリ
+
+[作成・編集・SIM 実行の手順](dev-env/docs/MD/User/quickstart.md) を開き、KDE または Dev Container のターミナルで、使う機種の行を実行します。作成は初回のみです。
+
+| 機種 | 新規作成 | 編集後のビルドと SIM 実行 |
+|---|---|---|
+| Microduck | `duck project new myduck` | `duck sim myduck` |
+| RoboMaster S1 | `s1 project new myapp` | `s1 sim myapp` |
+
+ビルドは `s1 project build myapp --sim` です。学習用は `s1 project new mytrain --training` で作成し、`s1 train mytrain` で学習します。コンテナの Bash では `s1` と `duck` の操作名や登録済みの名前を Tab で補完できます。[作成と補完の手順](dev-env/docs/MD/User/quickstart.md)
 
 ## デモ
 

@@ -10,9 +10,10 @@ SOURCE = SDK / 'sim/learning/s1'
 sys.path.insert(0, str(SOURCE))
 import train
 import model_io
+import project_io
 
 
-def export_app(run, dest):
+def export_app(run, dest, io=project_io.DEFAULT):
     if not dest.is_dir() or any(dest.iterdir()):
         raise ValueError(f'出力先には作成済みの空のディレクトリを指定してください。{dest}')
     weights, spec = train.load_model(run)
@@ -22,12 +23,16 @@ def export_app(run, dest):
     control = run / 'control.hpp'
     if not control.exists():
         control = SDK / 'policy/control.hpp'
-    shutil.copytree(SOURCE / 'onboard', dest, dirs_exist_ok=True,
-                    ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+    for name in ('main.cpp', 'CMakeLists.txt', 'run'):
+        shutil.copy2(project_io.TEMPLATE/name, dest/name)
+    shutil.copyfile(io, dest/'io.yaml')
+    topics = project_io.generate(dest/'io.yaml', dest)
+    hook = run/'signal_control.hpp'
+    shutil.copyfile(hook if hook.exists() else SDK/'policy'/hook.name, dest/hook.name)
     for path in (SOURCE / 'policy.hpp', SDK / 'policy/robot_policy.hpp', control):
         shutil.copyfile(path, dest / path.name)
     train.export(weights, dest / 'weights.hpp')
-    model_io.write(dest, digest)
+    model_io.write(dest, digest, topics)
     (dest / 'model.sha256').write_text(digest)
 
 
@@ -35,8 +40,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run_dir', type=Path)
     parser.add_argument('dest_dir', type=Path)
+    parser.add_argument('--io', type=Path, default=project_io.DEFAULT)
     args = parser.parse_args()
     try:
-        export_app(args.run_dir, args.dest_dir)
+        export_app(args.run_dir, args.dest_dir, args.io)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         parser.error(str(exc))

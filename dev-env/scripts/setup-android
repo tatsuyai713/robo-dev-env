@@ -10,3 +10,4 @@ cd "$(dirname "$0")/.."
 docker build --pull=false -t robot-dev-s1:ndk-r23c -f containers/S1Legacy.Dockerfile containers
 ../sdk/s1 build ../samples/robomaster-s1
 ./scripts/setup-s1-lwrcl
+./scripts/setup-s1-lwrcl --api 19

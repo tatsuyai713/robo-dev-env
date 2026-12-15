@@ -29,7 +29,7 @@ PC は Ubuntu 24.04（x86_64）で、Docker Engine と Compose v2 を入れて�
 PC の端末を、リポジトリ直下でもう一つ開きます。同じ機種の SIM を先に起動していた場合は、Ctrl+C で終了させてから次を実行します。
 
 ```bash
-./sdk/learn demo microduck
+duck demo
 ```
 
 実行すると、KDE に Lichtblick が開きます。機体が着座した状態から立ち上がり、前進を始めるまで待ってください。最初の 7 秒は前進指令がゼロなので、すぐには歩き出しません。歩き始めたら、左右の膝が交互に動き、IMU の角速度が歩行に合わせて変化しているかを見ます。デモは 800 回計測したところで記録を確定します。
@@ -55,6 +55,16 @@ PC だけで進める場合は、この節を飛ばしてください。初め�
 target=user@robot-host
 ssh "$target" 'test -S /run/robotd.sock && echo ROBOTD_OK'
 ```
+
+ホスト鍵を確認した後、コンテナの端末で次のように接続できます。接続先は実際のユーザー名とホスト名に置き換えます。
+
+```bash
+duck select user@robot-host
+duck shell
+```
+
+`duck select` が保存するのはシェルの接続先です。`duck shell user@other-host` は今回だけ別の機体に接続します。終了は `exit` です。既定では WSL の `~/.ssh/id_ed25519` と `~/.ssh/known_hosts`、ポート 22 を使います。変更する場合は `MICRODUCK_KEY`、`MICRODUCK_KNOWN_HOSTS`、`MICRODUCK_PORT` を設定してください。
+
 
 3. `ROBOTD_OK` と表示されたら、この接続先を 06 で使うので控えておきます。ここで調べたのはソケットがあるかどうかだけで、アプリから接続する権限は 06 の配布時に確かめます。認証に失敗した場合は、ユーザー名と登録済みの鍵を見直してください。接続できても何も表示されない場合は、robotd が動いているかを調べます。
 

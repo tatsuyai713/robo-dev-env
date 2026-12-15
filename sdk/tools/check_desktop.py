@@ -1,6 +1,7 @@
 """Validate installed KDE shortcuts as the logged-in user, without executing actions."""
 from configparser import ConfigParser
 from pathlib import Path
+import json
 import os
 import shlex
 import shutil
@@ -15,7 +16,7 @@ expected = {"home", "trash"}
 expected.update("container-" + key for key in ("commit", "flatten", "stop", "usb"))
 expected.update("robot-" + key for key in (
     "chrome", "containers", "isaac", "lichtblick", "mcap-navigator",
-    "microduck", "robotd", "shared", "sil", "workspace"))
+    "microduck", "robotd", "artifacts", "workspace-folder", "workspace"))
 microduck = {"robot-"+s for s in ("microduck", "robotd", "isaac", "microduck-live", "microduck-mcap")}
 s1 = {"robot-s1-"+s for s in ("sim", "record", "live", "mcap", "tour")}
 expected.update(microduck | s1)
@@ -30,6 +31,8 @@ def check(condition, reason):
 for name in sorted(expected):
     folder = "Microduck" if name in microduck else "RoboMaster S1" if name in s1 else ""
     path = desktop / folder / (name + ".desktop")
+    if name.startswith("container-"):
+        path = desktop / "Container Tools" / path.name
     if folder:
         check(not (desktop / path.name).exists(), f"Duplicate launcher {name}")
         path = Path("/workspace/containers/webtop/files") / path.name
@@ -61,15 +64,17 @@ for name in sorted(expected):
     else:
         check(item["URL"] in ("trash:/", Path.home().as_uri()), f"{name}: invalid link")
     print(name, item.get("Exec", item.get("URL")))
-for cmd in ("konsole", "kdialog", "dolphin", "docker", "kioclient5", "flock",
+for cmd in ("/sdk/duck", "/sdk/s1", "konsole", "kate", "kdialog", "dolphin", "docker", "kioclient5", "flock",
             "/opt/container-tools/bin/docker-squash", "/opt/sim/bin/python"):
     check(shutil.which(cmd), f"Missing {cmd}")
-for path in ("/host/shared", "/sdk/tools/robot_control.py", "/workspace/scripts/workspace",
+for entry in json.loads(Path("/workspace/Robot.code-workspace").read_text())["folders"]:
+    path = Path("/workspace") / entry["path"]
+    check(path.is_dir(), f"Missing VS Code workspace folder {path}")
+for path in ("/workspace/docs/MD/User/README.md", "/sdk/tools/robot_control.py", "/workspace/scripts/workspace",
              "/usr/local/lib/docker-flatten-lib.sh", "/workspace/compose.yaml", Path.home() / "host_home", "/host_home"):
     check(Path(path).exists(), f"Missing {path}")
-for name in ("microduck", "pendulum"):
-    check(any(os.access(p, os.X_OK) for p in Path("/workspace/artifacts/bin", name).glob("*")),
-          f"Missing {name} program. Run /sdk/build defaults.")
+check(any(os.access(p, os.X_OK) for p in Path("/workspace/artifacts/bin/microduck").glob("*")),
+      "Missing microduck program. Run /sdk/build defaults.")
 if errors:
     raise SystemExit("\n".join(errors))
 subprocess.run(["bash", "-ec", "source /usr/local/lib/desktop-target.sh"], check=True)

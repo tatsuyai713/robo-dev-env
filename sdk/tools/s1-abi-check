@@ -76,7 +76,7 @@ def check(root, app):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("firmware_dir", type=Path, help="directory from sdk/s1 firmware --runtime")
+    parser.add_argument("firmware_dir", type=Path, help="directory from s1 firmware --runtime")
     parser.add_argument("executable", type=Path, help="legacy ARMv7 Android ELF")
     args = parser.parse_args()
     try:

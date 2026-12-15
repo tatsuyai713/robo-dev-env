@@ -20,9 +20,6 @@ RUN set -eux; \
         fcitx5-frontend-gtk3 fcitx5-frontend-gtk4 fcitx5-frontend-qt5 fcitx5-frontend-qt6 && \
       locale-gen ja_JP.UTF-8 && \
       update-locale LANG=ja_JP.UTF-8 LANGUAGE=ja_JP:ja LC_ALL=ja_JP.UTF-8 && \
-      if [ -f /usr/share/plasma/layout-templates/org.kubuntu.desktop.defaultPanel/contents/layout.js ]; then \
-        sed -i "s/addInputPanelFn( panel_obj );/\\/\\/ addInputPanelFn( panel_obj );/" /usr/share/plasma/layout-templates/org.kubuntu.desktop.defaultPanel/contents/layout.js; \
-      fi && \
       apt-get clean && rm -rf /var/lib/apt/lists/*; \
       echo "ja_JP.UTF-8 UTF-8" > /etc/locale.gen || true; \
       echo 'LANG=ja_JP.UTF-8' > /etc/default/locale; \
@@ -203,11 +200,11 @@ COPY --from=android /opt/android-ndk /opt/android-ndk
 COPY --from=android /opt/android/zenoh /opt/android/zenoh
 RUN printf '%s\n' /opt/zenoh/lib /opt/zenoh-libs/lib > /etc/ld.so.conf.d/robot-lwrcl.conf && ldconfig
 
-COPY config/simulation.requirements.txt config/rl.requirements.txt config/microduck.requirements.txt /tmp/robot-requirements/
+COPY config/simulation.requirements.txt config/microduck.requirements.txt /tmp/robot-requirements/
 RUN /usr/bin/python3 -m venv --system-site-packages /opt/sim \
     && /opt/sim/bin/pip install --no-cache-dir torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu \
     && /opt/sim/bin/pip install --no-cache-dir -r /tmp/robot-requirements/simulation.requirements.txt \
-    -r /tmp/robot-requirements/rl.requirements.txt -r /tmp/robot-requirements/microduck.requirements.txt \
+    -r /tmp/robot-requirements/microduck.requirements.txt \
     && rm -rf /tmp/robot-requirements
 
 COPY scripts/ros-entrypoint /usr/local/bin/robot-entrypoint

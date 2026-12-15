@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Workspace
+Comment=Open /workspace
+Exec=dolphin /workspace
+Icon=folder-development
+Terminal=false
+Categories=FileManager;

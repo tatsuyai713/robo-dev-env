@@ -45,7 +45,9 @@ def record(node, name, directory):
     pan = node.create_publisher(GimbalCommand, 'cmd_gimbal', 5)
     led = node.create_publisher(LEDEffect, 'leds/effect', 5)
     paths = {key: node.resolve_topic_name(key) for key in TOPICS}
-    paths.update(tf='/tf', tf_static='/tf_static')
+    # Preserve the existing portable sample MCAP names, recording from the isolated graph.
+    paths.update(tf=node.resolve_topic_name('tf'), tf_static=node.resolve_topic_name('tf_static'))
+    paths['sim/markers'] = node.resolve_topic_name('markers')
     limit = time.monotonic()+15
     while True:
         types = dict(node.get_topic_names_and_types())

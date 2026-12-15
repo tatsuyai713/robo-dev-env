@@ -1,27 +1,23 @@
-// Paired S1 application deployment. Fixed image slot, no shell or path arguments.
+// Paired S1 hardware service. Projects run independently of Wi-Fi sessions.
 #include <s1/agent_session.hpp>
 #include "capture.hpp"
 #include "hardware.hpp"
 #include "service_guard.hpp"
-#include "topic_link.hpp"
 #include <mbedtls/ssl.h>
 #include <mbedtls/net_sockets.h>
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/entropy.h>
-#include <mbedtls/sha256.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/prctl.h>
 #include <net/if.h>
 #include <netinet/tcp.h>
 #include <grp.h>
-#include <elf.h>
 #include <fstream>
 #include <thread>
 #include <cstring>
 
 namespace {
-constexpr unsigned max_image = 32*1024*1024;
 constexpr uid_t app_uid=29051;
 std::string cpu_profile;
 struct Channel {
@@ -58,76 +54,20 @@ struct Channel {
     }
 };
 
-std::string digest(const std::string& data) {
-    unsigned char raw[32];
-    if(mbedtls_sha256((const unsigned char*)data.data(),data.size(),raw,0)) return {};
-    std::string s;
-    for(auto v:raw) { s+="0123456789abcdef"[v>>4]; s+="0123456789abcdef"[v&15]; }
-    return s;
-}
-bool valid(const std::string& data,const std::string& hash) {
-    if(data.size()<sizeof(Elf32_Ehdr) || hash.size()!=64) return false;
-    Elf32_Ehdr hdr;
-    memcpy(&hdr,data.data(),sizeof(hdr));
-    return !memcmp(hdr.e_ident,ELFMAG,SELFMAG) && hdr.e_ident[EI_CLASS]==ELFCLASS32 &&
-        hdr.e_ident[EI_DATA]==ELFDATA2LSB && hdr.e_machine==EM_ARM && hdr.e_type==ET_DYN &&
-        digest(data)==hash;
-}
-bool install(Channel& c,unsigned size,const std::string& hash) {
-    if(size>max_image || !size) return false;
-    std::string data(size,'\0');
-    if(!c.read(data.data(),size) || !valid(data,hash)) return false;
-    unlink(".stage");
-    int fd=open(".stage",O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0700);
-    if(fd<0) return false;
-    bool ok=write(fd,data.data(),size)==ssize_t(size) && !fsync(fd);
-    close(fd);
-    if(!ok || rename(".stage","user")) { unlink(".stage"); return false; }
-    return true;
-}
-bool verify(const std::string& expected) {
-    int fd=open("user",O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
-    if(fd<0) return false;
-    struct stat st{};
-    bool ok=!fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_size>0 && st.st_size<=max_image;
-    if(ok) {
-        std::string data(st.st_size,'\0');
-        ok=read(fd,data.data(),data.size())==st.st_size && valid(data,expected);
-    }
-    close(fd);
-    return ok;
-}
-
 void session(Channel& c,int camera,int mic) {
     std::string cmd;
     if(!c.command(cmd)) return;
     if(cmd=="CPU_STATUS") { c.send(cpu_profile+"\n"); return; }
     if(cmd=="STATUS") { c.send("S1-WIFI-1 29051\n"); return; }
-    if(cmd.rfind("DEPLOY ",0)==0) {
-        std::istringstream in(cmd);
-        std::string op,hash,extra; unsigned size;
-        if(in>>op>>size>>hash && !(in>>extra) && install(c,size,hash)) c.send("STORED "+hash+"\n");
-        else c.send("REJECTED\n");
-        return;
-    }
     const bool bench=cmd=="BENCH";
-    const bool app=cmd.rfind("RUN ",0)==0;
-    TopicLink topics;
-    std::string endpoint;
-    unsigned domain=0;
-    if(app) {
-        std::istringstream in(cmd.substr(4));
-        std::string hash,extra;
-        if(!(in>>hash>>domain) || domain>232 || in>>extra || !verify(hash) ||
-           (endpoint=topics.open()).empty()) { c.send("REJECTED\n"); return; }
-    } else if(!bench && cmd!="SDK") { c.send("REJECTED\n"); return; }
+    if(!bench && cmd!="SDK") { c.send("REJECTED\n"); return; }
     int pair[2];
     if(socketpair(AF_UNIX,SOCK_STREAM,0,pair)) return;
     std::thread worker([&]{
         try {
-            serve(pair[1],Clock::now()+1h,bench,app,s1::hardware::request,endpoint,domain);
+            serve(pair[1],Clock::now()+1h,bench,s1::hardware::request);
         } catch(const std::exception&) {
-            // A failed hardware request ends this session and its child app.
+            // A failed hardware request ends this session.
         }
         close(pair[1]);
     });
@@ -145,17 +85,6 @@ void session(Channel& c,int camera,int mic) {
     bool need_reply=true;
     while((!need_reply || receive()) && c.command(cmd)) {
         std::string line;
-        if(app && cmd.rfind("ZENOH ",0)==0) {
-            std::istringstream in(cmd.substr(6));
-            unsigned n;
-            std::string extra;
-            if(!(in>>n) || in>>extra || n>16384) break;
-            std::string data(n,'\0');
-            if(n && !c.read(data.data(),n)) break;
-            if(!c.send(topics.exchange(data))) break;
-            need_reply=false;
-            continue;
-        }
         const bool camera_request=cmd.rfind("CAMERA ",0)==0 || cmd.rfind("PATTERN ",0)==0 ||
             cmd.rfind("CAMERA_SMALL ",0)==0 || cmd.rfind("PATTERN_SMALL ",0)==0 ||
             cmd.rfind("CAMERA_VISION ",0)==0 || cmd.rfind("PATTERN_VISION ",0)==0 ||

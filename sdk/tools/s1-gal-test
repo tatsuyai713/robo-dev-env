@@ -9,7 +9,7 @@ PYTHONPATH=sdk dev-env/artifacts/s1-venv/bin/python -B - "$serial" "$tmp/bars.h2
 import sys
 import threading
 from robot.s1.wifi.client import wifi_agent
-with wifi_agent(sys.argv[1], None) as client, open(sys.argv[2], 'wb') as f:
+with wifi_agent(sys.argv[1]) as client, open(sys.argv[2], 'wb') as f:
     client.publish_pattern(30, f.write, threading.Event(), "640x360")
     result = client.request("VIDEO_SCALING")
     print(result)

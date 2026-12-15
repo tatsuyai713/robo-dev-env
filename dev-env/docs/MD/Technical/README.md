@@ -52,7 +52,6 @@ Microduck と RoboMaster S1 の構成、通信、SDK の仕様を掲載してい
 | [12　シミュレーション SDK](../../../../sdk/sim/README.md) | [PDF](../../PDF/Technical/Environment/12-sdk-sim.pdf) |
 | [13　サンプル一覧](../../../../samples/README.md) | [PDF](../../PDF/Technical/Environment/13-samples.pdf) |
 | [14　Webtop の構成](../../../containers/webtop/README.md) | [PDF](../../PDF/Technical/Environment/14-dev-env-containers-webtop.pdf) |
-| [15　PixelFlux](../../../containers/webtop/files/pixelflux/README.md) | [PDF](../../PDF/Technical/Environment/15-pixelflux.pdf) |
-| [16　Mesa D3D12 の検証](../../../containers/webtop/files/patches/mesa-d3d12-bgrx-validation.md) | [PDF](../../PDF/Technical/Environment/16-patches-mesa-d3d12-bgrx-validation.pdf) |
 | [17　共通の推論 API と LWRCL](Environment/17-policy-api.md) | [PDF](../../PDF/Technical/Environment/17-policy-api.pdf) |
 | [18　ワークスペースの設定と操作](Environment/18-workspace-details.md) | [PDF](../../PDF/Technical/Environment/18-workspace-details.pdf) |
+| [19　Windows の VS Code と WSL の接続](../../../VSCode-WSL.md) | [PDF](../../PDF/Technical/Environment/19-vscode-wsl.pdf) |

@@ -331,18 +331,6 @@ services:
       router:
         condition: service_healthy
     command: ["./scripts/run-lwrcl-diagnostic", "microduck"]
-  mujoco-rl:
-    <<: *workspace
-    profiles: [rl]
-    image: robot-dev-mujoco-rl:jazzy
-    build:
-      context: .
-      dockerfile: containers/Dockerfile
-      target: mujoco-rl
-    depends_on:
-      router:
-        condition: service_healthy
-    command: ["python", "/sdk/sim/learning/train_mujoco.py", "--output", "artifacts/policy-mujoco"]
   s1-adb:
     profiles: [s1]
     image: robot-dev-s1-adb:local

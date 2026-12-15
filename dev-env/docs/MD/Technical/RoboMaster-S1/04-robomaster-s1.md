@@ -1,12 +1,14 @@
 # 04　S1 での C++ アプリの実行
 
+[機体内通信の構成](01-s1-architecture.md) と [開発手順](03-s1-development.md) も参照してください。
+
 > **警告｜RoboMaster S1 が使用不能になるおそれがあります**
 >
 > 操作ミス、書き込み中の電源断、不具合により、機体が起動せず復旧できない場合があります。実機への SDK 導入、設定変更、操作はご自身の責任で行い、作業前に復旧手順を確認してください。PC 上のシミュレーションも利用できます。
 
-[SIM 学習から SIL、Wi-Fi 配布、実機推論、浮上試験まで](../../../../../sdk/sim/learning/s1/README.md)
+[学習と推論プロジェクトの作成](../../User/RoboMaster-S1/02-project.md)
 
-初回は USB で S1 に Launcher を導入し、PC と機体をペアリングします。それ以後は、アプリの転送、起動、再実行も、センサー、H.264 映像、マイク音声の受信も、Wi-Fi で行えます。S1 の電源を入れると Launcher と映像・音声の補助プロセスが待機しますが、ユーザーアプリは PC から起動するまで動きません。
+初回は USB と Wi-Fi で機体を登録します。アプリの転送、起動、停止には USB を使います。起動後のプロジェクト同士は USB を外しても通信できます。
 
 ## 1. 初回登録の確認
 
@@ -14,10 +16,11 @@
 |---|---|
 | PC のセットアップ、シミュレーション、学習、記録の再生 | 機体への接続は不要。初回のダウンロードにはインターネットが必要 |
 | 初回の機体登録 | 先に S1 を Wi-Fi に接続。PC から機体に届く状態で USB もつなぎ、登録完了まで両方を維持 |
-| 登録後のアプリ転送・実行・映像受信 | Wi-Fi のみ。次回の電源投入時も USB は不要 |
+| プロジェクトの転送・起動・停止 | 登録済みの機体を USB で接続。起動後は取り外し可能 |
+| 映像受信・ネットワーク上のピアとの通信 | Wi-Fi |
 | Launcher 更新・SDK 撤去 | 更新は USB と Wi-Fi、撤去は USB。microSD による起動抑止はどちらも不要 |
 
-[03 の手順 4](03-s1-development.md) で登録済みなら、PC で `./sdk/s1 wifi-status` を実行し、`TLS paired` が出たら第 2 節に進みます。以下の登録作業は初回だけ行います。
+[03 の手順 4](03-s1-development.md) で登録済みなら、PC で `s1 wifi-status` を実行し、`TLS paired` が出たら第 2 節に進みます。以下の登録作業は初回だけ行います。
 
 1. 純正アプリで機体の初期設定を済ませ、PC から到達できる Wi-Fi に機体を接続します。端末間通信が禁止されたゲスト Wi-Fi では動作しません。
 2. 初回導入には、USB ADB が使える機体が必要です。接続できるかどうかは、下記の第 5 節の USB 手順で確かめます。純正アプリの LAB や側面ボタンで ADB を有効にする方法は検証していません。復旧をこれらの操作に頼らないでください。
@@ -25,28 +28,28 @@
 4. PC には Ubuntu 24.04 x86_64、Docker Engine、Compose v2、Git、Python 3.12 と venv を用意します。以下のコマンドはリポジトリ直下で実行します。初回のビルドにはインターネット接続が必要です。
 
 ```bash
-./sdk/s1 setup
-./sdk/s1 list
-./sdk/s1 wifi-status
+s1 setup
+s1 list
+s1 wifi-status
 ```
 
 ### 機体を識別する
 
-セットアップのときは、USB に S1 を 1 台だけ接続します。USB シリアルは機体間で共通なので、機体の識別には使いません。代わりに、機体に保存するランダムな鍵から公開用 ID を生成します。画面の Paired S1 行に表示された ID を、本体のラベルに控えてください。`dev-env/artifacts/s1-pair/` に機体 ID 以外の名前で保存されている登録フォルダは、list などを実行したときに、鍵とバックアップごと機体 ID の名前へ改名されます。
+機体のシリアル番号を一覧表示と選択に使います。登録済みの機体は USB に 1 台だけ接続し、`s1 list --usb` で更新します。取得できないときは従来の ID を維持します。USB デバイスの識別子や SSID からの推測は行いません。認証には機体ごとのペアリング鍵を使い、選択状態と配布記録は鍵に基づく内部 ID で保持します。
 
 | 状況 | 操作 |
 |---|---|
 | 登録が 1 台 | 以降の Wi-Fi コマンドは機体を自動選択 |
-| 登録が複数 | `./sdk/s1 list` で確認し、対象の端末で `export S1_ID=s1-xxxxxxxxxxxx` の値を実際の ID に置換 |
-| 選択を確認する | `./sdk/s1 id`。指定を解除するには `unset S1_ID` |
-| IP が変わった | `S1_IP=192.168.1.23 ./sdk/s1 wifi-status` の IP を現在の値に置換。以降も使う場合は S1_IP を export |
-| Launcher 更新 | 鍵を維持するため同じ ID。純正復旧後の新規登録では ID が変わる |
+| 登録が複数 | `s1 list` で確認し、対象の端末で `s1 select SERIAL` のSERIAL を一覧の機体シリアルに置換 |
+| 選択を確認する | `s1 id`。詳細は `s1 info` |
+| IP が変わった | `S1_IP=192.168.1.23 s1 wifi-status` の IP を現在の値に置換。以降も使う場合は S1_IP を export |
+| Launcher 更新 | 機体シリアルは共通。再登録で鍵が変わると内部 ID が変わる |
 
 一覧は `dev-env/artifacts/s1-pair/devices.txt` に残ります。ここに書かれている IP は登録時の値です。list は PC 上の登録一覧を表示するだけで、機体と TLS 接続できるかどうかは wifi-status で調べます。設定を誤っても、他の機体へ自動で切り替わることはありません。
 
 setup は、ビルド環境、PC 用の Python 依存関係、機体用の Launcher を準備します。機体に対しては、起動ファイルを PC に退避し、鍵と実行ファイルを転送して再照合します。また、純正 Scratch の起動処理に Launcher の呼び出しを追加します。既存の対応済み sdk.sh はそのまま残します。Launcher は起動時に純正サービスが稼働していることを確かめ、CPU の割り当ても自動で行います。通常はビルドオプションを指定せずに使えます。
 
-標準構成であれば、確認結果として次の 2 行が表示されます。Launcher が稼働中の機体に setup を実行して実行ファイルが置き換わると、再起動を求める表示が出ます。その場合は、機体を再起動してから `./sdk/s1 wifi-status` を実行して確かめます。`wifi-status` が Legacy Launcher と表示した場合は、稼働中の Launcher が CPU 配置の問い合わせに応答していないので、`./sdk/s1 setup` で Launcher を更新し、機体を再起動してください。fallback という表示は、読み取り補助プロセスが標準の配置と異なる状態であることを示します。
+標準構成であれば、確認結果として次の 2 行が表示されます。Launcher が稼働中の機体に setup を実行して実行ファイルが置き換わると、再起動を求める表示が出ます。その場合は、機体を再起動してから `s1 wifi-status` を実行して確かめます。`wifi-status` が Legacy Launcher と表示した場合は、稼働中の Launcher が CPU 配置の問い合わせに応答していないので、`s1 setup` で Launcher を更新し、機体を再起動してください。fallback という表示は、読み取り補助プロセスが標準の配置と異なる状態であることを示します。
 
 ```text
 TLS paired S1-WIFI-1 29051
@@ -55,132 +58,50 @@ CPU app=2,3 s1_hw=4 (automatic)
 
 [自動配置とスレッド分散の仕組み](01-s1-architecture.md)
 
-USB ケーブルを抜くのは、セットアップが完了し、`./sdk/s1 wifi-status` に `TLS paired S1-WIFI-1 29051` と表示されてからです。抜いた状態でもう一度同じコマンドを実行し、再び `TLS paired` が出たら、第 2〜4 節の通常作業は Wi-Fi だけで進めます。
+USB ケーブルを抜くのは、セットアップが完了し、`s1 wifi-status` に `TLS paired S1-WIFI-1 29051` と表示されてからです。抜いた状態でもう一度同じコマンドを実行し、再び `TLS paired` が出たら、Wi-Fi による SDK の接続確認は完了です。第 3 節では USB を再接続します。
 
 Wi-Fi で ADB を公開する必要はありません。接続先は機体の wlan0、TCP 38652 番です。ペアリング鍵とバックアップは dev-env/artifacts/s1-pair/機体ID/ にあります。秘密鍵が含まれているので、公開したり共有したりしないでください。
 
 ## 2. テンプレートから初めてのアプリを作る
 
-ユーザーアプリの通信には ROS 2 トピックを使います。PC で ROS 2 Jazzy Desktop、colcon、xacro、rmw_zenoh_cpp を用意し、[API 第 23 節の初回準備](07-s1-api.md) を済ませてください。機体に ROS 2 をインストールする必要はありません。
+開発コンテナで次を実行します。学習結果を使う場合は [学習プロジェクトからの生成](03-s1-development.md) に沿って推論用の名前を指定してください。
 
 ```bash
-export ROS_DOMAIN_ID=78 S1_ROS_PORT=7458
-./sdk/s1 ros2 build
-./sdk/s1 app-new my_s1_app
-./sdk/s1 launch ./my_s1_app my_app --seconds 60
+s1 project new myapp
+s1 project info myapp
+s1 sim myapp
+s1 project build myapp
 ```
 
-`my_app` は CMake の実行ターゲット名です。[テンプレートの main.cpp](../../../../../sdk/robot/s1/template/main.cpp) は `/sdk/raw` を 3 件受信し、`/user/hello` に「Hello from RoboMaster S1!」を 3 回送信して終了します。どちらのトピックも型は `std_msgs/msg/String` です。作成された `my_s1_app/main.cpp` を編集したら、同じ `launch` コマンドで再ビルドできます。
+編集先は `/workspace/artifacts/s1-projects/myapp/` です。[main.cpp](../../../../../sdk/robot/s1/template/main.cpp) の `control()` に処理を書きます。通常アプリでは [peer.hpp](../../../../../sdk/robot/s1/template/peer.hpp) が購読、配信、診断を担当します。SIM と実機のどちらも LWRCL の Zenoh バックエンドを使います。SIM の名前空間は `/sim`、実機は `/` です。
 
-```mermaid
-flowchart TD
-  A[PC で CMake ターゲットをビルド] --> B[Wi-Fi で暗号化転送]
-  B --> C[S1 で ARM ELF と SHA-256 を照合]
-  C --> D[PC の ROS 2 ルーターとブリッジを自動起動]
-  D --> E[有効な車体計測とブリッジの準備完了を待つ]
-  E --> F[S1 でユーザーアプリを起動]
-  F --> G["/sdk/raw を購読 → /user/hello を配信"]
-  G --> H[ログと終了コードを PC で受信]
-  H --> I[セッション終了・次の要求を待機]
-```
+## 3. アプリを転送、起動、停止する
 
-`SDK READY`、`USER START` に続いて次のログが出ることが、成功の目安です。ここに出る受信数と配信数は、機体上のアプリが記録した値です。別の ROS 2 ノードまで届いたことを検証するには、[API 第 25 節](07-s1-api.md) の受信手順を使います。
-
-```text
-App UID 29051
-/sdk/raw received=3
-/user/hello published=3 Hello from RoboMaster S1!
-USER EXIT 0
-```
-
-### 機体の権限とトピックの経路
-
-```mermaid
-flowchart TD
-  subgraph S1["S1 / Android 4.4.4"]
-    H["s1_hw / UID 0・SDK 内部専用"] --> L["Launcher / UID 29051"]
-    D["純正 HDVT・映像・音声の補助プロセス"] --> L
-    L -->|起動| U["ユーザーアプリ / UID 29051"]
-    U <-->|ZENOH_CONNECT| T["機体内ループバック TCP"]
-  end
-  subgraph PC["PC / ROS 2 Jazzy"]
-    G["SDK ゲートウェイ / 7447"] <--> B["ROS 2 ブリッジ"]
-    B <--> R["rmw_zenoh ルーター / 7458"]
-    R <--> N["ROS 2 ユーザーノード"]
-  end
-  L <-->|Wi-Fi TLS| G
-  T <-->|同じ TLS 接続で Zenoh を中継| R
-```
-
-`launch` と `app-run` は PC で ROS 2 を自動起動します。既定の `ROS_DOMAIN_ID` は 78、`S1_ROS_PORT` は 7458 です。Launcher がアプリに渡す `ZENOH_CONNECT` は、セッション専用の機体内 TCP 接続先です。アプリはこれを使うので、IP アドレスやポート番号をアプリに書き込む必要はありません。
-
-機体側で特権が必要な処理は、SDK の内部だけに限っています。`s1_hw` は UID 0 で実行されますが、ユーザーアプリには公開されません。ユーザーアプリの標準入力は `/dev/null` で、標準出力と標準エラーはログ専用です。データの受け渡しは、トピックの購読と配信だけで行います。
-
-## 3. 自分の CMake プロジェクトを使う
-
-launch などのコマンドには、既存プロジェクトの実行ターゲットを指定します。install 規則は要りません。最初は `my_s1_app/main.cpp` を自分のプロジェクトにコピーし、次のように Zenoh-Pico を静的リンクしてください。
-
-```cmake
-cmake_minimum_required(VERSION 3.22)
-project(my_robot LANGUAGES CXX)
-find_package(RobotSDK CONFIG REQUIRED)
-add_executable(my_controller main.cpp)
-target_compile_features(my_controller PRIVATE cxx_std_17)
-target_link_libraries(my_controller PRIVATE RobotSDK::zenoh_pico)
-```
+`s1 project build` は Android API 19、ARMv7 用の実行ファイルとライブラリをまとめます。転送には登録済みの機体を USB で 1 台だけ接続します。シリアル番号を一覧から転記し、選択した機体を確認してください。
 
 ```bash
-# 一括ビルド・転送・実行
-./sdk/s1 launch ~/my_robot my_controller --seconds 60
-
-# 個別に行う場合。追加の CMake 設定は -- の後ろに書く
-./sdk/s1 app-build ~/my_robot my_controller -- -DMY_OPTION=ON
-./sdk/s1 app-deploy ~/my_robot my_controller
-./sdk/s1 app-run --seconds 60
+s1 list --usb
+s1 select シリアル番号
+s1 id
+s1 project deploy myapp
+s1 project run myapp
 ```
 
-app-build は、PC に作成したファイルのパスを返します。ビルド済みの実行ファイルだけを転送したい場合は、次のようにそのパスを wifi-deploy に渡します。
+`deploy` は変更を再ビルドし、選択した機体と USB 接続中の機体の登録情報を照合して転送します。機体側の保存先はプロジェクトごとに分かれています。`run` のあとに USB を外してもアプリは動き続けます。別のプロジェクトも同じ操作で並行起動できます。
+
+停止するときは同じ機体を USB に接続し、次を実行します。
 
 ```bash
-bin=$(./sdk/s1 app-build ~/my_robot my_controller)
-./sdk/s1 wifi-deploy "$bin"
-./sdk/s1 app-run
+s1 project stop myapp
 ```
 
-- 配布できるのは、32 MiB 以下の単一の Android ARMv7 PIE です。NDK r23c の API 16 向けにビルドし、API 19 で実行します。データファイルや共有ライブラリの自動配布には対応していないので、追加ライブラリは静的リンクしてください。
-- 初回は Zenoh-Pico 1.10.2 のソース取得にインターネット接続が必要です。以後は PC に保存した ARMv7 用ライブラリを再利用します。プロジェクトのビルドコンテナのネットワークは無効なので、独自の依存ソースは事前に用意してください。
-- 機体のアプリ保存先は 1 枠だけで、次の転送に成功すると中身が入れ替わります。`app-run` は、PC が記録した SHA-256 と機体の内容を照合します。
-- 実行時間の既定は 300 秒で、1〜3500 秒の範囲で指定できます。この時間には起動待ちも含まれます。終了コードは PC に伝わり、時間切れの場合は 124 になります。Ctrl+C や通信断でセッションが終了すると、Launcher は子プロセスを終了させます。標準出力と標準エラーは、PC でまとめて受け取ります。
+更新時は停止、再転送、起動の順に操作します。
 
-## 4. ROS 2 と Zenoh を併用する
+## 4. 機体内と Wi-Fi の通信範囲を確認する
 
-ROS 2 Jazzy Desktop、colcon、xacro、rmw_zenoh_cpp が使える PC で実行します。初回だけ、`sudo apt install ros-jazzy-ffmpeg-image-transport ros-jazzy-ffmpeg-image-transport-msgs ros-jazzy-image-transport` で PC に映像プラグインを導入し、[API 第 23 節の ROS 2 の準備](07-s1-api.md) を済ませてください。
+機体内のプロジェクト同士はループバック経由で直接通信します。PC や外部ルーターは不要です。信頼できる Wi-Fi に参加してから起動すると、同じネットワークのピアとも通信できます。アドレス変更後はアプリを再起動してください。機体の選択操作は、ネットワーク上のトピックを分離しません。
 
-```bash
-./sdk/s1 ros2 build
-./sdk/s1 launch ./my_s1_app my_app --seconds 60
-# ユーザーアプリを実行せず計測だけ行う場合
-./sdk/s1 wifi-gateway --ros2 --seconds 120
-```
-
-計測用の `wifi-gateway` が動いている間に、別の端末で次のように受信します。ここで設定している値は Launcher の既定値で、通常の SIM とは分けて使います。
-
-```bash
-export ROS_DOMAIN_ID=78 S1_ROS_PORT=7458
-./sdk/s1 ros2 topic echo /imu --once
-./sdk/s1 ros2 topic echo /battery --once
-```
-
-PC のゲートウェイはローカルの TCP 7447 番で待機し、機体との通信には Wi-Fi を使います。既存のゲートウェイがあれば、終了してから始めてください。通常の車輪指令は、計算を確かめるためだけのものです。四輪を浮かせた状態での実出力試験は `gateway` に `--sensors --bench` を、合成映像を機体内で生成する場合は `--onboard-pattern 30` を指定し、それぞれ別々に実行します。四輪を浮かせた状態で、ROS 2 から Wi-Fi 経由で短時間回転させて停止するところまでは確認済みです。USB は、初回導入、純正復旧、個別の診断ツールに使います。実施条件は [API 一覧](07-s1-api.md) を見てください。
-
-映像と音声は、[API 第 21〜23 節](07-s1-api.md) の手順に従って Wi-Fi で取得できます。機体は、純正の dji_camera が停止済みで、dji_hdvt_uav が稼働中のものを使ってください。純正カメラとの同時使用はできません。撮影と録音の許可を確かめ、先のゲートウェイを終了してから実行します。
-
-```bash
-./sdk/s1 wifi-gateway --ros2 --seconds 60 \
-  --camera 90 --mic-camera-off --mic-seconds 10
-```
-
-映像は `--camera live` を付けると連続で取得し、枚数を指定する場合は 1〜300 枚の範囲です。音声は 1〜600 秒を指定できます。`--ros2` が自動で起動するブリッジも、購読者の一つです。PC は H.264 を `/camera/image_color/ffmpeg` に配信し、ffmpeg_image_transport で復号します。Lichtblick では `/camera/image_color` を表示します。機体がないときは、`./sdk/s1 lichtblick sim` で同じ受信経路を試せます。
+通常アプリは `/sdk/raw` の入力を待ち、受け取った文字列を `control()` に渡して `/user/hello` へ結果を出力します。両方とも `std_msgs/msg/String` です。実機の既存センサー・指令ブリッジには未接続です。実機で試すには、別のピアで入力を配信してください。[機体選択と通信の確認](../../User/RoboMaster-S1/02-project.md) も参照してください。
 
 ## 5. トラブル時と純正起動への復旧
 
@@ -193,7 +114,7 @@ PC のゲートウェイはローカルの TCP 7447 番で待機し、機体と�
 
 PC でユーザーアプリを終了しても、Launcher は機体に常駐したままです。純正映像が戻るのは、Launcher が終了し、監視プロセスがサービスを再開した後です。[サービス構成](02-s1-services.md) も見てください。
 
-Launcher は、起動して TLS 待受の準備を終えると、最初の接続を受け付ける前に dji_vision と dji_camera を停止します。dji_sw_uav は稼働させたままにします。スマホの映像や画像認識は利用できなくなる場合があります。純正サービスの起動を確認できない場合、Launcher は待機した後に終了します。通常の運用は Wi-Fi 経由で、起動時に ADB は要りません。ADB が必要なのは、初回の setup と、明示的に行う USB 保守です。純正カメラに戻す場合は、microSD で SDK の起動を抑止します。
+Launcher は、起動して TLS 待受の準備を終えると、最初の接続を受け付ける前に dji_vision と dji_camera を停止します。dji_sw_uav は稼働させたままにします。スマホの映像や画像認識は利用できなくなる場合があります。純正サービスの起動を確認できない場合、Launcher は待機した後に終了します。通常の運用は Wi-Fi 経由で、起動時に ADB は要りません。ADB は初回登録、アプリの転送・起動・停止、USB 保守に使います。純正カメラに戻す場合は、microSD で SDK の起動を抑止します。
 
 ### 5.1　接続だけが失敗する場合
 
@@ -205,24 +126,24 @@ Wi-Fi の IP アドレスが変わったときは、ルーターで機体の現�
 
 ```bash
 export S1_IP=192.168.23.5
-./sdk/s1 wifi-status
+s1 wifi-status
 ```
 
 上記の IP は例です。指定を解除するには同じ端末で `unset S1_IP` を実行します。
 
 ### 5.2　microSD で SDK を起動しない（ADB 不要）
 
-この方法は、setup が Scratch の起動処理に組み込む microSD の確認処理に依っています。microSD を確認しない起動処理が残っている機体では効かないので、先に USB をつないで `./sdk/s1 setup` を実行しておいてください。機体の電源を切り、FAT32 の microSD の最上位に空ファイル `S1SAFE.TXT` を置いてから起動します。二重拡張子に注意してください。カードは起動前に挿入してください。ファイルを取り除いて次回起動すると、通常の起動条件に戻ります。この方法では、鍵、アプリ、設定は削除しません。
+この方法は、setup が Scratch の起動処理に組み込む microSD の確認処理に依っています。microSD を確認しない起動処理が残っている機体では効かないので、先に USB をつないで `s1 setup` を実行しておいてください。機体の電源を切り、FAT32 の microSD の最上位に空ファイル `S1SAFE.TXT` を置いてから起動します。二重拡張子に注意してください。カードは起動前に挿入してください。ファイルを取り除いて次回起動すると、通常の起動条件に戻ります。この方法では、鍵、アプリ、設定は削除しません。
 
 Scratch が動作し、機体がカードを認識できることが必要です。機体の電源投入後にカードを挿しても、起動済みの SDK は止まりません。カードがマウントされていない場合、機体側は L1860 の SD デバイスの FAT32 を読み取り専用で調べます。対応しているのは、512 バイトセクターで、MBR または GPT の先頭 16 エントリー内にある FAT32 です。exFAT は対象外です。カード内のコードは実行しません。
 
 PC でカードをマウントし、次の例のパスを実際のマウント先に置き換えて実行します。どのコマンドも、対象は PC 上のカードだけです。restore は、pause と同じく自動起動を抑止します。
 
 ```bash
-./sdk/s1 restore /media/user/S1
-./sdk/s1 restore-check /media/user/S1
+s1 restore /media/user/S1
+s1 restore-check /media/user/S1
 # 再開する場合のみ
-./sdk/s1 resume /media/user/S1
+s1 resume /media/user/S1
 ```
 
 `restore-check` は、PC 上でマーカーがあるかどうかだけを調べます。マーカーを作成したら「S1SAFE.TXT あり」と表示されることを確かめ、上の再開用コマンドは実行せずに、カードを安全に取り外します。カードを機体に挿して起動し、純正アプリで接続と映像を確かめます。復旧中はカードを入れたままにします。SDK を再開するときは、電源を切ってカードを PC に戻し、`resume` の後に「S1SAFE.TXT なし」と表示されることを確かめてから、再度起動します。USB 側の一時停止設定は、これとは別に残ります。
@@ -234,22 +155,22 @@ PC でカードをマウントし、次の例のパスを実際のマウント�
 Launcher の稼働中にカメラを強制的に再開すると、SDK の撮影と競合します。この手順は、先に 5.2 で起動を抑止し、それでもまだ停止中のサービスがある場合に使います。以下のコマンドはリポジトリ直下で実行します。
 
 ```bash
-./sdk/s1 usb auto
-./sdk/s1 devices
+s1 usb auto
+s1 devices
 ```
 
-一覧に対象の L1860 が device と表示されたら、以下の SERIAL を、表示されたシリアル番号に置き換えて実行します。対象を確認できない場合は書き込みを進めず、USB ケーブル、接続先、機体の電源を見直してください。
+一覧に対象の L1860 が device と表示されたら、以下 の SERIAL を、表示されたシリアル番号に置き換えて実行します。対象を確認できない場合は書き込みを進めず、USB ケーブル、接続先、機体の電源を見直してください。
 
 ```bash
-./sdk/s1 services SERIAL status
+s1 services SERIAL status
 # 停止中の対象がある場合のみ
-./sdk/s1 services SERIAL recover
-./sdk/s1 services SERIAL status
+s1 services SERIAL recover
+s1 services SERIAL status
 ```
 
 status はサービスの状態を表示するだけです。recover は、dji_camera、dji_vision、dji_sw_uav のうち、停止中のものだけを起動します。このコマンドでは機体は再起動しません。検証機では、純正起動時にも `dji_hdvt_cls` は stopped です。この項目が stopped というだけで、復旧に失敗したとは判定しません。
 
-`./sdk/s1 pause --usb` は SDK の起動を一時停止し、`./sdk/s1 resume --usb` は再開します。どちらも機体を再起動します。導入前から存在する確認済みの ADB 起動設定は、そのまま保持します。機体の `/data/sdk.sh` が SDK の確認済みのものと一致しない場合、setup、pause、resume は `Legacy or unknown sdk.sh` と表示して、機体を変更せずに中止します。その場合は、5.4 の `restore-check --usb` で復元元を先に照合してください。
+`s1 pause --usb` は SDK の起動を一時停止し、`s1 resume --usb` は再開します。どちらも機体を再起動します。導入前から存在する確認済みの ADB 起動設定は、そのまま保持します。機体の `/data/sdk.sh` が SDK の確認済みのものと一致しない場合、setup、pause、resume は `Legacy or unknown sdk.sh` と表示して、機体を変更せずに中止します。その場合は、5.4 の `restore-check --usb` で復元元を先に照合してください。
 
 ### 5.4　SDK を撤去して導入前の起動状態に戻す
 
@@ -257,14 +178,14 @@ status はサービスの状態を表示するだけです。recover は、dji_c
 
 ```bash
 # 退避・照合のみ。機体には書き込まない
-./sdk/s1 restore-check --usb
+s1 restore-check --usb
 
 ```
 
 表示された退避先と、復元元の SHA-256 を確かめます。退避先は `dev-env/artifacts/s1-pair/<ID>/restore-check-*/` です。照合エラーが出たら、退避したファイルと manifest.json を保管し、別機体のバックアップで上書きしないでください。次のコマンドは、照合に成功し、かつ撤去する場合だけ実行します。
 
 ```bash
-./sdk/s1 restore --usb
+s1 restore --usb
 ```
 
 restore --usb は、現在のファイルを PC に退避し、導入前の dji_scratch.py（既知の ADB 設定があればそれを含む）を復元して、SHA-256 を再照合します。さらに、Launcher、機体の鍵、配布したアプリ、既知の SDK 起動設定を取り除いて、機体を再起動します。再起動後は、純正アプリで接続と通常動作を確かめてください。もう一度 Wi-Fi 開発を行う場合は setup が必要です。

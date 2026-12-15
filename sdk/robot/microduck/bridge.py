@@ -27,7 +27,7 @@ TOPICS = {
 class Bridge:
     def __init__(self, node):
         self.node = node
-        self.pub = {key: node.create_publisher(kind, key, 10) for key, kind in TOPICS.items()}
+        self.pub = {key: node.create_publisher(kind, key.lstrip("/"), 10) for key, kind in TOPICS.items()}
         self.model = mujoco.MjModel.from_xml_path(str(SCENE))
         self.data = mujoco.MjData(self.model)
         self.indices = [self.model.joint(name).qposadr.item() for name in JOINTS]
@@ -40,15 +40,17 @@ class Bridge:
         self.pub["/microduck/robot_state"].publish(String(data=json.dumps(state)))
         self.pub["/microduck/clock"].publish(Clock(clock=stamp))
         self.pub["/microduck/joint_states"].publish(JointState(
-            header=header, name=JOINTS, position=state["joints"], velocity=state.get("velocities", [])))
-        odom = state["odom"]
-        xyz = odom["position"]
+            header=header, name=JOINTS, position=list(map(float, state["joints"])),
+            velocity=list(map(float, state.get("velocities", [])))))
+        # Older robotd versions omit odometry. Match the IPC default for display only.
+        odom = state.get("odom", {"position": [0., 0., 0.], "yaw": 0.})
+        xyz = list(map(float, odom["position"]))
         yaw = odom["yaw"] / 2
         q = [math.cos(yaw), 0., 0., math.sin(yaw)]
         imu = state.get("imu")
         if imu and sum(v*v for v in imu["quat"]) > 1e-8:
             q = imu["quat"]
-            x, y, z = imu["gyro"]
+            x, y, z = map(float, imu["gyro"])
             msg = Imu(header=Header(stamp=stamp, frame_id="trunk_base"),
                       orientation=quaternion(q), angular_velocity=Vector3(x=x, y=y, z=z))
             msg.linear_acceleration_covariance[0] = -1.
@@ -58,9 +60,10 @@ class Bridge:
         self.data.qpos[self.indices] = state["joints"]
         mujoco.mj_forward(self.model, self.data)
         self.pub["/tf"].publish(TFMessage(transforms=link_transforms(self, stamp)))
-        self.pub["/microduck/base_pose"].publish(PoseStamped(
-            header=header, pose=Pose(position=Point(x=xyz[0], y=xyz[1], z=xyz[2]),
-                                     orientation=quaternion(q))))
+        if "odom" in state:
+            position = Point(x=xyz[0], y=xyz[1], z=xyz[2])
+            self.pub["/microduck/base_pose"].publish(PoseStamped(
+                header=header, pose=Pose(position=position, orientation=quaternion(q))))
         if time.monotonic() - self.last_mesh >= 1:
             self.pub["/microduck/model"].publish(visual_meshes(self, stamp, SOURCE))
             self.last_mesh = time.monotonic()

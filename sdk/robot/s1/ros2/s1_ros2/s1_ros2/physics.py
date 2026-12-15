@@ -1,5 +1,7 @@
 """MuJoCo SIL. ROS coordinates internally, SDK wire conventions at the boundary."""
 import math
+import socket
+import json
 import os
 from pathlib import Path
 
@@ -21,6 +23,12 @@ class Physics(Simulation):
         self.model = mj.MjModel.from_xml_path(str(path))
         self.data = mj.MjData(self.model)
         self.renderer = None
+        self.physx = None
+        if os.environ.get('ROBOT_ISAAC_SOCKET'):
+            with socket.socket(socket.AF_UNIX) as sock:
+                sock.settimeout(5)
+                sock.connect(os.environ['ROBOT_ISAAC_SOCKET'])
+                self.physx = sock.makefile('rwb')
         mj.mj_forward(self.model, self.data)
 
     def render(self):
@@ -30,6 +38,8 @@ class Physics(Simulation):
         return self.renderer.render()
 
     def close(self):
+        if self.physx:
+            self.physx.close()
         if self.renderer is not None:
             self.renderer.close()
             self.renderer = None
@@ -41,6 +51,9 @@ class Physics(Simulation):
             raise ValueError('expected a positive multiple of the physics timestep')
         d.ctrl[:4] = self._rates if self._charge else _IDLE
         walls = set()
+        if self.physx:
+            start = dict(dt=dt, position=d.qpos[:2].tolist(), velocity=d.qvel[:2].tolist())
+            force = np.zeros(2)
         for _ in range(n):
             d.ctrl[4:] = -np.radians(self._gimbal_rate) if d.time < self._gimbal_until else 0.
             # Saturating longitudinal slip force, with reaction torque at each hub.
@@ -51,12 +64,22 @@ class Physics(Simulation):
             d.qfrc_applied[:2] = _rotate(fx, fy, d.qpos[2])
             d.qfrc_applied[2] = torque
             d.qfrc_applied[3:7] = -_WHEEL_RADIUS*traction
+            if self.physx:
+                force += d.qfrc_applied[:2] / n
             mj.mj_step(m, d)
             for contact in d.contact:
                 for index in contact.geom:
                     name = m.geom(index).name
                     if name in ('east','west','north','south'):
                         walls.add(name)
+        if self.physx:
+            start['force'] = force.tolist()
+            self.physx.write((json.dumps(start, allow_nan=False) + '\n').encode())
+            self.physx.flush()
+            position, velocity = json.loads(self.physx.readline())
+            # Keep the contact solver's correction on collision frames.
+            if not walls:
+                d.qpos[:2], d.qvel[:2] = position, velocity
         mj.mj_forward(m, d)  # Align IMU and camera transforms with final qpos.
         self.elapsed = d.time
         self._display()

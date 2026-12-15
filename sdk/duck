@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Microduck SDK. Create a C++ app, run it in SIM or use the learning tools."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+SDK = Path(__file__).resolve().parent
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(SDK / 'tools'))
+import robot_config as cfg
+
+DEV = Path('/workspace') if SDK == Path('/sdk') else SDK.parent / 'dev-env'
+ROOT = DEV / 'artifacts/microduck-projects'
+TRAINING = DEV / 'artifacts/microduck-training-packages'
+MODELS = DEV / 'artifacts/microduck-goal'
+DEFAULTS = {'engine': 'mujoco', 'seed': 43}
+LEGACY = {'new', 'build', 'sil', 'nodes', 'deploy', 'check', 'run'}
+LEARNING = ('train', 'init', 'build', 'sil', 'cross', 'deploy', 'real')
+
+
+def name(value):
+    if not re.fullmatch('[a-z][a-z0-9_-]{0,48}', value):
+        raise argparse.ArgumentTypeError('Use 1–49 lowercase letters, digits, _ or -, starting with a letter.')
+    return value
+
+
+def call(*cmd, **kwargs):
+    print('+', *cmd, flush=True)
+    subprocess.run(cmd, check=True, **kwargs)
+
+
+def package_dir(key):
+    # Existing training packages remain usable in their original location.
+    return TRAINING / key if (TRAINING / key).exists() else ROOT / key
+
+
+def package_type(key):
+    folder = package_dir(key)
+    if folder.is_symlink() or (MODELS / key).is_symlink():
+        return None
+    if (folder / 'CMakeLists.txt').is_file():
+        return 'app'
+    if (folder / 'training.json').is_file() or (MODELS / key / 'manifest.json').is_file():
+        return 'training'
+    return None
+
+
+SELECTED = DEV / 'artifacts/config/duck-ssh-target'
+
+
+def remote(args, parser):
+    target = args.target
+    if not target and SELECTED.is_file():
+        target = SELECTED.read_text().strip()
+    if not target or not re.fullmatch(r'[a-zA-Z0-9_][a-zA-Z0-9_.-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*', target):
+        parser.error('Specify USER@HOST or run duck select USER@HOST first.')
+    if args.action == 'select':
+        SELECTED.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode='w', dir=SELECTED.parent, delete=False) as tmp:
+            tmp.write(target + '\n')
+        os.replace(tmp.name, SELECTED)
+        print('Selected:', target)
+        return
+    port = os.environ.get('MICRODUCK_PORT', '22')
+    if not re.fullmatch('[0-9]{1,5}', port) or not 1 <= int(port) <= 65535:
+        parser.error('Expected MICRODUCK_PORT in 1..65535')
+    if args.action == 'project':
+        binary = 'app_' + args.name
+        if args.operation in ('deploy', 'check'):
+            return call(SDK / 'microduck', args.operation, binary, target, '--target', 'yocto')
+    elif not sys.stdin.isatty() or not sys.stdout.isatty():
+        parser.error('duck shell requires an interactive terminal.')
+    home = Path.home() / 'host_home' if SDK == Path('/sdk') else Path.home()
+    def ssh_path(variable, filename):
+        path = Path(os.environ.get(variable, home/'.ssh'/filename))
+        host = os.environ.get('ROBOT_HOST_HOME')
+        if SDK == Path('/sdk') and host and path.is_relative_to(host) and not path.is_relative_to(home):
+            path = home / path.relative_to(host)
+        if not path.is_file():
+            parser.error(f'Missing {path}. Check {variable}.')
+        return str(path)
+    key = ssh_path('MICRODUCK_KEY', 'id_ed25519')
+    known = ssh_path('MICRODUCK_KNOWN_HOSTS', 'known_hosts')
+    ssh = ['ssh', '-F', '/dev/null', '-p', port, '-i', key,
+           '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=yes',
+           '-o', 'ConnectTimeout=8', '-o', 'UserKnownHostsFile=' + known]
+    if args.action == 'project':
+        cmd = ['sh', '-s', '--', args.operation, binary]
+        if args.operation == 'run':
+            path = DEV / 'artifacts/bin/lwrcl/zenoh' / binary
+            if not path.is_file() or path.is_symlink():
+                parser.error(f'Run duck project build {args.name} --yocto and deploy first')
+            cmd.append(hashlib.sha256(path.read_bytes()).hexdigest())
+        with (SDK / 'tools/duck-peer').open() as script:
+            return call(*ssh, '-T', '-o', 'BatchMode=yes', target, *cmd, stdin=script)
+    print(f'SSH {target}:{port}. Type exit to disconnect.', flush=True)
+    os.execvp('ssh', [*ssh, '-t', target])
+
+
+
+def main(argv):
+    if argv and argv[0] in ('topic', 'node'):
+        os.execv(SDK / 'tools/peer-ros2', ['peer-ros2', 'duck', *argv])
+    if argv and argv[0] == 'config':
+        return cfg.main('duck', argv[1:])
+    if argv and argv[0] in LEGACY:
+        os.execv(SDK / 'microduck', ['duck', *argv])
+    if len(argv) > 1 and argv[0] == 'learn' and argv[1] in LEARNING:
+        os.execv(SDK / 'learn', ['learn', argv[1], 'microduck', *argv[2:]])
+    parser = argparse.ArgumentParser(prog='duck', description=__doc__, epilog=
+        'Existing CMake apps: duck new DIR, duck build DIR --target sil, duck sil BINARY. '
+        'Other commands: nodes, deploy, check, run. Use duck help to list commands.')
+    sub = parser.add_subparsers(dest='action', required=True)
+    sub.add_parser('topic', help='Wi-Fi peers: list, info or echo')
+    sub.add_parser('node', help='Wi-Fi peers: list or info')
+    select = sub.add_parser('select', help='Save the SSH target for shell and Yocto projects')
+    select.add_argument('target', metavar='USER@HOST')
+    shell = sub.add_parser('shell', help='Open an SSH shell on Microduck')
+    shell.add_argument('target', nargs='?', metavar='USER@HOST', help='Defaults to duck select USER@HOST')
+    sub.add_parser('config', help='List or change saved SIM and training settings')
+    project = sub.add_parser('project', help='Manage applications and training projects')
+    operations = project.add_subparsers(dest='operation', required=True)
+    new = operations.add_parser('new')
+    new.add_argument('name', type=name, metavar='NAME')
+    new.add_argument('--training', action='store_true', help='Create a training project')
+    build = operations.add_parser('build', help='Build a named application for SIM or Yocto')
+    build.add_argument('name', type=name)
+    platform = build.add_mutually_exclusive_group()
+    platform.add_argument('--yocto', action='store_true', help='Build ARM64 with the LWRCL Zenoh backend')
+    for action in ('deploy', 'check', 'run', 'stop'):
+        device = operations.add_parser(action, help=f'{action.capitalize()} a Yocto application on Microduck')
+        device.add_argument('name', type=name)
+        device.add_argument('target', nargs='?', metavar='USER@HOST', help='Defaults to duck select USER@HOST')
+    platform.add_argument('--sim', action='store_true', help='Build for SIM (default)')
+    filters = operations.add_parser('list', help='List all projects or filter by type').add_mutually_exclusive_group()
+    filters.add_argument('--training', action='store_true')
+    filters.add_argument('--app', action='store_true')
+    operations.add_parser('info').add_argument('name', type=name)
+    train = sub.add_parser('train', help='Train a named goal policy with MuJoCo or Isaac')
+    train.add_argument('name', type=name)
+    train.add_argument('--engine', choices=['mujoco', 'isaac'])
+    train.add_argument('--seed', type=int)
+    train.add_argument('--io', type=Path, help='Initial signal selection YAML')
+    sim = sub.add_parser('sim', help='Run an app or trained policy in SIM')
+    sim.add_argument('name', type=name)
+    sim.add_argument('--engine', choices=cfg.ENGINES)
+    sim.add_argument('--live', action=argparse.BooleanOptionalAction, help='Open Lichtblick in KDE')
+    sub.add_parser('demo', help='Run the Microduck walking demo in SIM')
+    sub.add_parser('io', help='Print the editable signal catalog')
+    learn = sub.add_parser('learn', help='Additional policy operations, e.g. duck learn build myrun')
+    learn.add_argument('mode', choices=LEARNING)
+    if not argv or argv == ['help']:
+        parser.print_help()
+        return
+    # Accept the former positional type in existing scripts.
+    if (len(argv) == 4 and argv[:2] == ['project', 'new']
+            and argv[2] in ('app', 'training') and not argv[3].startswith('-')):
+        argv = ['project', 'new', argv[3]] + (['--training'] if argv[2] == 'training' else [])
+    args = parser.parse_args(argv)
+    if args.action in ('select', 'shell'):
+        return remote(args, parser)
+    if args.action in ('demo', 'io'):
+        os.execv(SDK / 'learn', ['learn', args.action, 'microduck'])
+    if args.action == 'project' and args.operation == 'list':
+        for key in sorted({p.name for base in (ROOT, TRAINING, MODELS) for p in base.glob('*') if p.is_dir()}):
+            kind = package_type(key)
+            if (args.training and kind != 'training') or (args.app and kind != 'app'):
+                continue
+            if kind and re.fullmatch('[a-z][a-z0-9_-]{0,48}', key):
+                print(key, kind)
+        return
+    folder = package_dir(args.name)
+    if args.action == 'project' and args.operation == 'new' and args.training and not folder.exists():
+        folder = TRAINING / args.name
+    run = MODELS / args.name
+    config = folder / 'training.json'
+    if args.action == 'project' and args.operation == 'new':
+        if len(argv) == 3 and args.name in ('app', 'training'):
+            parser.error('Specify a package name after the type')
+        if folder.exists() or folder.is_symlink() or run.exists() or run.is_symlink():
+            parser.error(f'Already exists: {args.name}. See duck project list')
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        if args.training:
+            catalog = subprocess.check_output([SDK / 'learn', 'io', 'microduck'], text=True)
+            folder.mkdir()
+            (folder/'io.yaml').write_text(catalog)
+            config.write_text(json.dumps(DEFAULTS, indent=2) + '\n')
+        else:
+            call(SDK / 'microduck', 'new', folder)
+    kind = package_type(args.name)
+    if args.action == 'train':
+        if kind == 'app' or (folder.exists() and kind != 'training') or folder.is_symlink():
+            parser.error(f'{args.name} is not a training package')
+        if run.exists() or run.is_symlink():
+            parser.error('Training results already exist. Use duck sim NAME or choose a new name.')
+        settings = json.loads(config.read_text()) if config.is_file() else DEFAULTS.copy()
+        if not isinstance(settings, dict) or settings.keys() != DEFAULTS.keys():
+            parser.error('training.json requires engine and seed')
+        saved = cfg.read('duck')
+        for key in DEFAULTS:
+            settings[key] = saved.get('train.' + key, settings[key])
+            if getattr(args, key) is not None:
+                settings[key] = getattr(args, key)
+        if settings['engine'] not in ('mujoco', 'isaac') or type(settings['seed']) is not int or settings['seed'] < 0:
+            parser.error('Invalid engine or seed')
+        opts = ['--engine', settings['engine'], '--seed', str(settings['seed'])]
+        io = args.io or folder/'io.yaml'
+        if args.io or io.is_file():
+            opts.extend(['--io', str(io)])
+        os.execv(SDK / 'learn', ['learn', 'train', 'microduck', args.name, *opts])
+    if args.action == 'sim':
+        saved = cfg.read('duck')
+        engine = args.engine or saved.get('sim.engine', 'mujoco')
+        if args.live is None:
+            args.live = saved.get('sim.live', False)
+        os.environ['ROBOTD_NO_VIEW'] = '0' if args.live else '1'
+        backend = 'isaac' if engine == 'isaac' else saved.get('sim.backend', 'robotd')
+    if not kind:
+        parser.error(f'Unknown package: {args.name}. Check duck project list')
+    if args.action == 'project' and args.operation not in ('new', 'info'):
+        if kind != 'app':
+            parser.error(f'Use duck train {args.name} for a training package')
+        if args.operation != 'build':
+            return remote(args, parser)
+        if args.yocto:
+            return call(SDK / 'build', folder, '--target', 'yocto', '--backend', 'zenoh', '--',
+                        '-DDUCK_NAME=app_' + args.name, '-DDUCK_FRAMES=0', '-DDUCK_MESSAGING=ON',
+                        '-DDUCK_COMMANDS=OFF')
+        return build_app(folder, args.name)
+    if kind == 'training':
+        if args.action == 'project':
+            if config.is_file():
+                print(config)
+                if (folder/"io.yaml").exists():
+                    print(folder/"io.yaml")
+            print('Results:', run)
+            print(f'SIM: duck sim {args.name}' if (run/'manifest.json').is_file() else f'duck train {args.name}')
+            return
+        if not (run / 'manifest.json').is_file():
+            parser.error(f'Run duck train {args.name} first')
+        os.environ['DUCK_SIM_BACKEND'] = backend
+        return cfg.simulate('duck', engine, [SDK / 'learn', 'sil', 'microduck', args.name, *(['--live'] if args.live else [])])
+    if args.action == 'project':
+        print(folder)
+        print('Edit:', folder / 'src/behavior.cpp')
+        print('SIM: duck sim', args.name)
+        return
+    binary = build_app(folder, args.name)
+    cfg.simulate('duck', engine, [SDK / 'microduck', 'sil', binary, '--backend', backend])
+
+
+def build_app(folder, key):
+    binary = 'simapp_' + key
+    call(SDK / 'build', folder, '--target', 'sil', '--', '-DDUCK_NAME=' + binary)
+    return binary
+
+
+if __name__ == '__main__':
+    try:
+        main(sys.argv[1:])
+    except subprocess.CalledProcessError as exc:
+        sys.exit(exc.returncode or 1)
+    except (OSError, ValueError) as exc:
+        sys.exit(str(exc))
