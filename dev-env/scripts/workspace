@@ -30,7 +30,9 @@ fi
 if [[ ! -f /sdk/build ]]; then
   mkdir -p -- "$ROBOT_HOST_SHARE"
 fi
+launch_gui=false
 if [[ "${1:-}" == gui ]]; then
+  launch_gui=true
   if [[ $# -ne 1 ]]; then
     echo "GUI setup options belong to ./scripts/run-dev setup." >&2
     exit 2
@@ -56,6 +58,13 @@ if [[ "$gpu" == auto ]]; then
   if "$nvidia"; then gpu=nvidia; fi
 fi
 export ROBOT_BROWSER_GPU="$gpu"
+if [[ ${1:-} == prepare-browser ]]; then
+  if [[ $gpu == nvidia ]]; then ./scripts/build-browser-nvidia; fi
+  exit 0
+fi
+if "$launch_gui" && [[ $gpu == nvidia ]] && ! docker image inspect robot-dev-browser:nvidia >/dev/null 2>&1; then
+  ./scripts/build-browser-nvidia
+fi
 encoder="${ROBOT_DESKTOP_ENCODER:-auto}"
 case "$encoder" in
   auto|nvenc|software) ;;

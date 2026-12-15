@@ -40,3 +40,17 @@ WEBTOP_BASE_IMAGE=my-webtop:local ./dev-env/scripts/build-desktop-base
 共通層のビルドには、作業ツリーから依存リストと ROS 起動スクリプトだけを渡します。一方、ユーザー用の `robot-dev-desktop:kde` には Web ログイン用の PBKDF2-HMAC-SHA256 ハッシュとセッション鍵が含まれるので、公開しないでください。旧方式のイメージは `run-dev setup` で再ビルドします。
 
 Chrome は独立した browser サービスで動かし、KDE の X11 に表示します。Lichtblick のアイコンには MCAP Navigator の同梱アセットを、Isaac Sim のアイコンには NVIDIA の同梱アセットを使っています。MuJoCo と Docker のアイコンは、それぞれ [MuJoCo](https://github.com/google-deepmind/mujoco/tree/main/doc/_static/favicons) と [Docker Docs](https://github.com/docker/docs/tree/main/static/assets/images) が公開しているものです。
+
+## NVIDIA の動画復号を確認する
+
+Linux amd64 の NVIDIA 環境では、セットアップ時にブラウザ用の `robot-dev-browser:nvidia` を作成します。既存の共通 KDE イメージを使う場合も、[上流 Webtop の NVDEC ビルド](https://github.com/tatsuyai713/kde-selkies-webtop-devcontainer/commit/8e5ebede69051f1c697d6c843303c38e8374240e) からドライバーを取り込みます。初回の取得にはネット接続が必要です。ソフトウェア描画を選んだ場合はこのビルドを省略します。
+
+手元の 8 ビット H.264 ファイルをホストの `dev-env/artifacts/video.h264` に置き、GUI 起動後にホストのリポジトリ直下で次を実行します。機体との接続は不要です。
+
+```bash
+./dev-env/scripts/check-browser-gpu /workspace/artifacts/video.h264
+```
+
+`NVDEC frames=` の後に正の枚数が出れば、コンテナ内で VA-API を介して NVIDIA の復号器を使えています。引数なしの場合は Chrome の描画デバイスを確認します。
+
+Lichtblick の動画再生中は Chrome の別タブで `chrome://media-internals` を開き、対象の `WebCodecs::VideoDecoder` の `kIsPlatformVideoDecoder` と `kVideoDecoderName` を確認します。DRI3 のない Xvfb では Chrome がハードウェア復号を選べず、`false` と `FFmpegVideoDecoder` が表示される場合があります。このときは CPU で復号しています。

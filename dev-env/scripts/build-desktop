@@ -22,3 +22,4 @@ docker build --platform linux/amd64 --build-context robot_workspace=. --build-co
   --build-arg "DESKTOP_BUILD_NONCE=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" \
   --build-arg "USER_UID=$(id -u)" --build-arg "USER_GID=$(id -g)" \
   -f "$desktop/linuxserver-kde.user.dockerfile" -t robot-dev-desktop:kde "$desktop"
+scripts/workspace prepare-browser

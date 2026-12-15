@@ -1,10 +1,15 @@
 #!/usr/bin/env bash
 case ${1:-} in -h|--help)
-  printf '使い方  %s %s\n%s\n' "$0" '' 'KDE でブラウザを開いた後に Chrome の描画環境を確認します。'
+  printf '使い方  %s %s\n%s\n' "$0" '[VIDEO.h264]' 'KDE の Chrome 描画環境を確認します。動画ファイルを指定するとコンテナ内で NVDEC を検証します。'
   exit 0 ;;
 esac
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if (( $# > 0 )); then
+  [[ $# == 1 ]] || { echo "Usage: $0 [VIDEO.h264]" >&2; exit 2; }
+  exec ./scripts/workspace exec -T browser check-nvdec "$1"
+fi
+echo "Chrome の描画デバイスを確認します。動画の復号方式は chrome://media-internals で確認してください。"
 ./scripts/workspace exec -T browser bash -eu <<'CHECK'
 gpu=$(pgrep -f '^/opt/google/chrome/chrome --type=gpu-process' | head -1)
 if [[ -z "$gpu" ]]; then

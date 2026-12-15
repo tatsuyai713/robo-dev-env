@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Build against the same Webtop source even when using a cached older KDE base.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+rev=8e5ebede69051f1c697d6c843303c38e8374240e
+driver=robot-webtop-nvdec:$rev
+if ! docker image inspect "$driver" >/dev/null 2>&1; then
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  curl -fsSL --retry 3 "https://raw.githubusercontent.com/tatsuyai713/kde-selkies-webtop-devcontainer/$rev/files/linuxserver-kde.base.dockerfile" -o "$work/Dockerfile"
+  echo "dd66fd485d5d808efe6c281f252fb13400a1ccfff06efe32c28aa47b30eca1db  $work/Dockerfile" | sha256sum -c -
+  docker build --target nvdec-driver -t "$driver" "$work"
+fi
+docker build --build-context "nvdec=docker-image://$driver" -f containers/BrowserNvidia.Dockerfile -t robot-dev-browser:nvidia .
