@@ -103,12 +103,20 @@ button:hover {{ transform: translateY(-1px); }}
     {msg_html}
     <form method="POST" action="{AUTH_PATH}/login">
       <label>Username</label>
-      <input type="text" name="username" autofocus required>
+      <input type="text" name="username" autocomplete="username" autofocus required>
       <div style="height:12px;"></div>
       <label>Password</label>
-      <input type="password" name="password" required>
+      <input type="password" name="password" autocomplete="current-password" enterkeyhint="go" required>
       <button type="submit">Continue</button>
     </form>
+    <script>
+      const password = document.querySelector('input[name="password"]');
+      password.addEventListener('keydown', event => {{
+        if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+        event.preventDefault();
+        if (!event.repeat) password.form.requestSubmit();
+      }});
+    </script>
   </div>
 </body></html>""".encode()
 

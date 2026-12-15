@@ -178,15 +178,43 @@ case $action in
   *) exec python3 -B "$sdk/tools/s1-project" "$action" "$@" ;;
 esac
 mkdir -p "$envdir/artifacts/bin/s1"
+find_s1_usb() {
+  devices=()
+  for path in /sys/bus/usb/devices/*; do
+    [[ -r $path/idVendor && -r $path/idProduct ]] || continue
+    [[ $(<"$path/idVendor"):$(<"$path/idProduct") == 2ca3:001f ]] || continue
+    printf -v device_path '/dev/bus/usb/%03d/%03d' "$(<"$path/busnum")" "$(<"$path/devnum")"
+    devices+=("$device_path")
+  done
+}
+
+# Docker keeps the old USB device number across stops and reconnects.
+# Only refresh an existing USB mapping; leave Wi-Fi-only sessions alone.
+if [[ $action == devices ]]; then
+  container=$("$ws" ps -aq s1-adb)
+  if [[ -n $container ]]; then
+    mapped=$(docker inspect -f '{{range .HostConfig.Devices}}{{.PathOnHost}}{{end}}' "$container")
+    if [[ $mapped =~ ^/dev/bus/usb/[0-9]{3}/[0-9]{3}$ ]]; then
+      find_s1_usb
+      if [[ ${#devices[@]} == 1 && ${devices[0]} != "$mapped" ]]; then
+        echo "DJI USB device $mapped -> ${devices[0]}"
+        action=usb
+        set -- "${devices[0]}"
+      elif [[ ${#devices[@]} == 0 ]]; then
+        echo "S1 USB 未接続。古い USB 割り当てを解除します。" >&2
+        "$ws" up -d --no-build --pull never --wait s1-adb
+        adbctl devices -l
+        exit
+      elif [[ ${#devices[@]} -gt 1 && " ${devices[*]} " != *" $mapped "* ]]; then
+        echo "S1 が複数あります。s1 usb で接続先を指定してください: ${devices[*]}" >&2
+        exit 1
+      fi
+    fi
+  fi
+fi
 if [[ $action == usb ]]; then
   if [[ $# == 1 && $1 == auto ]]; then
-    devices=()
-    for path in /sys/bus/usb/devices/*; do
-      [[ -r $path/idVendor && -r $path/idProduct ]] || continue
-      [[ $(<"$path/idVendor"):$(<"$path/idProduct") == 2ca3:001f ]] || continue
-      printf -v device_path '/dev/bus/usb/%03d/%03d' "$(<"$path/busnum")" "$(<"$path/devnum")"
-      devices+=("$device_path")
-    done
+    find_s1_usb
     [[ ${#devices[@]} == 1 ]] || { echo "Expected one DJI 2ca3:001f USB device, found ${#devices[@]}" >&2; exit 1; }
     set -- "${devices[0]}"
     echo "DJI USB device $1"
