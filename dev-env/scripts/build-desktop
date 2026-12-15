@@ -5,23 +5,7 @@ case ${1:-} in -h|--help)
 esac
 set -euo pipefail
 cd "$(dirname "$0")/.."
-base_image=robot-dev-desktop-base:local
-if [[ -n ${ROBOT_DESKTOP_BASE_IMAGE:-} ]]; then
-  base_image=$ROBOT_DESKTOP_BASE_IMAGE
-  docker image inspect "$base_image" >/dev/null 2>&1 || docker pull --platform linux/amd64 "$base_image"
-elif docker image inspect robot-dev-desktop-base:local >/dev/null 2>&1; then
-  base_image=robot-dev-desktop-base:local
-elif docker image inspect ghcr.io/tatsuyai713/robot-kde-base:1.0.0 >/dev/null 2>&1; then
-  base_image=ghcr.io/tatsuyai713/robot-kde-base:1.0.0
-elif docker pull --platform linux/amd64 ghcr.io/tatsuyai713/robot-kde-base:1.0.0; then
-  base_image=ghcr.io/tatsuyai713/robot-kde-base:1.0.0
-else
-  echo "共通イメージを取得できなかったため、ローカルで構築します。" >&2
-  scripts/build-desktop-base </dev/null
-fi
-echo "KDE 共通イメージ: $base_image" >&2
-[[ $(docker image inspect --format '{{index .Config.Labels "io.robot-dev.desktop.role"}}' "$base_image") == base ]] ||
-  { echo "Robot KDE 共通イメージを指定してください: $base_image" >&2; exit 2; }
+source scripts/desktop-base.sh
 desktop="$PWD/containers/webtop/files"
 IFS= read -r -s KDE_BUILD_PASSWORD
 [[ -n "$KDE_BUILD_PASSWORD" ]] || exit 2

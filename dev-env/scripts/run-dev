@@ -92,7 +92,7 @@ case "${1:-start}" in
       ./scripts/setup-gateway
       ./scripts/trust-host-ca
       ./scripts/prepare-assets microduck
-      ./scripts/workspace build router dev lichtblick lwrcl
+      ./scripts/workspace build router dev lichtblick
       ./scripts/setup-s1-sim
       ./scripts/workspace build robotd
       ./scripts/workspace build microduck-app

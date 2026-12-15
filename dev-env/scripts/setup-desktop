@@ -48,13 +48,15 @@ scripts/setup-gateway
 scripts/trust-host-ca
 echo "2/5  Microduck と ROS 2 のコンテナを構築します。"
 scripts/prepare-assets microduck
-scripts/workspace build router dev lwrcl lichtblick
+scripts/workspace build router dev lichtblick
 echo "3/5  RoboMaster S1 の SIM と Android SDK を準備します。"
 scripts/setup-s1-sim
 scripts/setup-android
 echo "4/5  robotd、Yocto とサンプルをビルドします。"
 scripts/workspace build robotd
 scripts/workspace build microduck-app
+source scripts/desktop-base.sh
+export ROBOT_DESKTOP_BASE_IMAGE="$base_image"
 scripts/setup-lwrcl-yocto
 for target in sil stock yocto; do
   ../sdk/build ../samples/microduck-app --target "$target"

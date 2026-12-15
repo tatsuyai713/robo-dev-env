@@ -25,9 +25,16 @@ ensure_image() {
 }
 ensure_image linux/amd64 "$sdk"
 ensure_image linux/arm64 "$runtime"
-for pair in dev:robot-dev:jazzy microduck-app:robot-dev-microduck-app:local lwrcl:robot-dev-lwrcl:jazzy; do
+for pair in dev:robot-dev:jazzy microduck-app:robot-dev-microduck-app:local; do
   docker image inspect "${pair#*:}" >/dev/null 2>&1 || ./scripts/workspace build "${pair%%:*}"
 done
+# Headless installs can reuse a cached desktop base without downloading KDE.
+source scripts/desktop-base.sh --cached-only
+if [[ -n $base_image ]]; then
+  docker build --build-arg "BASE_IMAGE=$base_image" -t robot-dev-lwrcl:jazzy - < containers/LwrclPrebuilt.Dockerfile
+else
+  docker image inspect robot-dev-lwrcl:jazzy >/dev/null 2>&1 || ./scripts/workspace build lwrcl
+fi
 build=(docker build -f containers/LwrclYocto.Dockerfile --build-arg "SDK_IMAGE=$sdk")
 for stage in native cross emulator; do
   "${build[@]}" --target "$stage" -t "robot-dev-lwrcl-$stage:local" .
