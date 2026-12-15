@@ -124,7 +124,7 @@ KDE の **Robot Control Center** は用途別に分かれています。**Develo
 | Android ARM64 | [クロスコンパイル](04-cross.md) |
 | tatsuyai713 の既存プロジェクト、OSS、設計との対応 | [依存と構成](02-components.md) |
 
-`./scripts/workspace` は、初回の実行時に UID/GID を設定した `.env` を作ります。ポートや ROS ドメインを変えたいときは、このファイルを編集します。VS Code の Dev Containers を使う場合は、GUI のセットアップを済ませたあとで **Reopen in Container** が使えます。`.devcontainer/devcontainer.json` の `initializeCommand` は、ホスト側の `scripts/workspace` で起動設定を解決し、router、desktop、foxglove、lichtblick が起動するまで待ちます。稼働中の Desktop は再利用します。VS Code では `robo-dev-env/` と `dev-env/` のどちらからも接続できます。[WSL での手順](../../../../VSCode-WSL.md) を参照してください。
+`./scripts/workspace` は、初回の実行時に UID/GID を設定した `.env` を作ります。ポートや ROS ドメインを変えたいときは、このファイルを編集します。VS Code の Dev Containers を使う場合は、GUI のセットアップを済ませたあとで **Reopen in Container** が使えます。`.devcontainer/devcontainer.json` の `initializeCommand` は、ホスト側の `dev-env/scripts/workspace` で起動設定を解決し、router、desktop、foxglove、lichtblick が起動するまで待ちます。稼働中の Desktop は再利用します。VS Code ではリポジトリ直下の `robo-dev-env/` を開きます。接続後もリポジトリ全体が `/robo-dev-env` で開きます。`dev-env/` は別途 `/workspace` にマウントされます。[WSL での手順](../../../../VSCode-WSL.md) を参照してください。
 
 作業を保存して `./scripts/run-dev stop` を実行すると、開発・観測サービスに加え、robotd セッション、S1 の観測・KDE セッション、Compose の一時実行コンテナ（Isaac、学習など）も停止します。S1 の KDE セッションでは記録を先に終了します。`artifacts/` はホストに残ります。
 

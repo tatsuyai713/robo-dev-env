@@ -1,13 +1,49 @@
 #!/usr/bin/env bash
 case ${1:-} in -h|--help)
-  printf '使い方  %s %s\n%s\n' "$0" '[core|tools|mcap|lichtblick|isaac|imitation|microduck|all] [DEST]' 'sources.lock に従い固定バージョンを取得します。既定の対象は core です。'
+  printf '使い方  %s %s\n%s\n' "$0" '[core|tools|mcap|lichtblick|submodules|isaac|imitation|microduck|all] [DEST]' 'Git サブモジュールと sources.lock の依存を取得します。既定の対象は core です。'
   exit 0 ;;
 esac
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 group="${1:-core}"
 destination="${2:-$root/vendor}"
-case "$group" in core|tools|mcap|lichtblick|isaac|imitation|microduck|all) ;; *) echo "Usage: $0 [core|tools|mcap|lichtblick|isaac|imitation|microduck|all] [DEST]" >&2; exit 2 ;; esac
+case "$group" in core|tools|mcap|lichtblick|submodules|isaac|imitation|microduck|all) ;; *) echo "Usage: $0 [core|tools|mcap|lichtblick|submodules|isaac|imitation|microduck|all] [DEST]" >&2; exit 2 ;; esac
+# The host checkout owns the gitlinks. Containers may only have /workspace,
+# so they check the mounted files without trying to rewrite the host checkout.
+ensure_module() {
+  local module=$1 marker=$2 dir="$root/vendor/$1"
+  if [[ -e $root/../.git ]]; then
+    if [[ ! -e $dir/.git ]]; then
+      git -C "$root" submodule update --init --depth 1 -- "vendor/$module"
+    fi
+    if [[ $module == lwrcl ]]; then
+      local nested
+      nested=$(git -C "$dir" submodule status --recursive)
+      if grep -q '^-' <<<"$nested"; then
+        git -C "$dir" submodule update --init --recursive --depth 1
+      fi
+    fi
+  fi
+  if [[ ! -f $dir/$marker ]]; then
+    echo "Missing $module. On the host run dev-env/scripts/fetch-sources submodules" >&2
+    exit 1
+  fi
+}
+case $group in
+  core|lichtblick|mcap|submodules|all)
+    if [[ $destination != "$root/vendor" ]]; then
+      echo 'Git submodules use dev-env/vendor. Omit DEST.' >&2; exit 2
+    fi
+    if [[ $group != lichtblick && $group != mcap ]]; then
+      ensure_module lwrcl scripts/install_zenoh_android.sh
+      test -f "$root/vendor/lwrcl/libraries/src/yaml-cpp/CMakeLists.txt" || {
+        echo 'Initialize nested LWRCL submodules on the host.' >&2; exit 1;
+      }
+    fi
+    if [[ $group != core && $group != mcap ]]; then ensure_module lichtblick package.json; fi
+    if [[ $group != core && $group != lichtblick ]]; then ensure_module mcap-navigator packages/mcap-portal/package.json; fi
+    [[ $group == all ]] || exit 0 ;;
+esac
 mkdir -p "$destination"
 while read -r category name url revision; do
   [[ -n "$category" && "$category" != \#* ]] || continue
@@ -23,22 +59,6 @@ while read -r category name url revision; do
     git -c "url.https://github.com/.insteadOf=git@github.com:" -C "$temporary" submodule update --init --recursive --depth 1
     mv -T -- "$temporary" "$checkout"
     trap - EXIT
-  fi
-  # Only migrate clean detached checkouts of known workspace pins.
-  current=$(git -C "$checkout" rev-parse HEAD)
-  previous='^(10c7496f6b988479033bf5d4367971b2712ff72d|b157b1fb246da6d94fc1fa031f895a9ce5ccfecf|645ba56c1d78390d5750b60563d126b091113a64)$'
-  case $name in
-    lwrcl) ;;
-    lichtblick) previous='^a866dc8be240c9453dabe1b7afb599ad4e105651$' ;;
-    mcap-navigator) previous='^7cbe4b87a360f9583eabf38c25c36399e73e439b$' ;;
-    *) previous='^$' ;;
-  esac
-  if [[ $current != "$revision" && $current =~ $previous ]] &&
-     ! git -C "$checkout" symbolic-ref -q HEAD >/dev/null &&
-     [[ -z $(git -C "$checkout" status --porcelain) ]]; then
-    git -C "$checkout" fetch --no-recurse-submodules --depth 1 "$url" "$revision"
-    git -C "$checkout" checkout --detach "$revision"
-    git -C "$checkout" submodule update --init --recursive --depth 1
   fi
   [[ "$(git -C "$checkout" rev-parse HEAD)" == "$revision" ]] || {
     echo "Unexpected revision in $checkout (expected $revision)" >&2

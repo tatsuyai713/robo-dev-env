@@ -6,7 +6,14 @@ Microduck と RoboMaster S1 向けの開発環境と SDK です。Docker で開�
 
 ## セットアップ
 
-Ubuntu 24.04 の PC に Docker Engine と Compose v2 を用意し、リポジトリ直下で実行します。
+Ubuntu 24.04 の PC に Git、Docker Engine、Compose v2 を用意します。初めて取得するときは次を実行します。
+
+```bash
+git clone --branch robo-dev-env/upstream-zenoh https://github.com/tatsuyai713/robo-dev-env.git
+cd robo-dev-env
+```
+
+LWRCL、Lichtblick、MCAP Navigator は Git サブモジュールです。セットアップ時に自動で初期化します。すでにクローンしてある場合もリポジトリ直下で実行してください。
 
 ```bash
 ./dev-env/scripts/run-dev setup  # 初回のみ
@@ -16,6 +23,20 @@ Ubuntu 24.04 の PC に Docker Engine と Compose v2 を用意し、リポジト
 VS Code で `robo-dev-env` を開いたまま、F1 → **Dev Containers: Reopen in Container** で desktop に接続できます。Windows では [WSL からの接続手順](dev-env/VSCode-WSL.md) を参照してください。
 
 端末に表示された KDE の URL をブラウザで開き、ホストのユーザー名とセットアップ時のパスワードでログインします。
+
+### 既存の環境を更新する
+
+サブモジュールを編集中の場合は、変更を各リポジトリの作業ブランチに保存してから実行してください。
+
+```bash
+git pull --ff-only
+git submodule sync --recursive
+git submodule update --init --depth 1
+git submodule update --init --recursive --depth 1 -- dev-env/vendor/lwrcl
+git submodule status
+```
+
+[各リポジトリの配置と更新手順](dev-env/docs/MD/Technical/Environment/02-components.md) に、参照コミットの変更方法とビルド対象をまとめています。
 
 ## SDK コマンドの実行場所
 

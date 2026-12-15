@@ -1,0 +1,12 @@
+[submodule "lwrcl"]
+	path = dev-env/vendor/lwrcl
+	url = https://github.com/tatsuyai713/lwrcl.git
+	shallow = true
+[submodule "mcap-navigator"]
+	path = dev-env/vendor/mcap-navigator
+	url = https://github.com/tatsuyai713/mcap-navigator.git
+	shallow = true
+[submodule "lichtblick"]
+	path = dev-env/vendor/lichtblick
+	url = https://github.com/tatsuyai713/lichtblick-mcap-navigator.git
+	shallow = true

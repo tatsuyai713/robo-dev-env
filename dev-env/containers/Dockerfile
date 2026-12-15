@@ -28,9 +28,7 @@ ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/ca
 RUN apt-get update && apt-get install -y --no-install-recommends pkg-config curl xz-utils unzip clang libclang-dev \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/build
-COPY config/sources.lock config/sources.lock
-COPY scripts/fetch-sources scripts/fetch-sources
-RUN scripts/fetch-sources core /opt/src
+COPY vendor/lwrcl/ /opt/src/lwrcl/
 
 FROM native-tools AS idlc
 RUN apt-get update && apt-get install -y --no-install-recommends bison flex libssl-dev libacl1-dev \

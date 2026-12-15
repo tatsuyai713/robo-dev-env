@@ -1,6 +1,6 @@
 # YAML で推論用の信号を選ぶ
 
-[VS Code から desktop に接続](../../../VSCode-WSL.md) して、`/workspace` のターミナルで実行します。
+[VS Code から desktop に接続](../../../VSCode-WSL.md) して、`/robo-dev-env` の統合ターミナルで実行します。
 
 ## 実機と SIM で同じ YAML を使う
 

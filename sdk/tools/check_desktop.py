@@ -67,9 +67,12 @@ for name in sorted(expected):
 for cmd in ("/sdk/duck", "/sdk/s1", "konsole", "kate", "kdialog", "dolphin", "docker", "kioclient5", "flock",
             "/opt/container-tools/bin/docker-squash", "/opt/sim/bin/python"):
     check(shutil.which(cmd), f"Missing {cmd}")
-for entry in json.loads(Path("/workspace/Robot.code-workspace").read_text())["folders"]:
-    path = Path("/workspace") / entry["path"]
-    check(path.is_dir(), f"Missing VS Code workspace folder {path}")
+repo = Path("/robo-dev-env")
+for folder, alias in (("dev-env", "/workspace"), ("sdk", "/sdk"), ("samples", "/samples")):
+    path = repo / folder
+    check(path.is_dir() and path.samefile(alias), f"Incorrect VS Code mount {path}")
+tasks = json.loads((repo / ".vscode/tasks.json").read_text())
+check(tasks.get("tasks"), "Missing VS Code tasks")
 for path in ("/workspace/docs/MD/User/README.md", "/sdk/tools/robot_control.py", "/workspace/scripts/workspace",
              "/usr/local/lib/docker-flatten-lib.sh", "/workspace/compose.yaml", Path.home() / "host_home", "/host_home"):
     check(Path(path).exists(), f"Missing {path}")

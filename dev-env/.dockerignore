@@ -3,7 +3,18 @@
 .venv*
 **/__pycache__
 artifacts
-vendor
+vendor/*
+!vendor/lwrcl
+!vendor/lichtblick
+!vendor/mcap-navigator
+vendor/mcap-navigator/lichtblick
+vendor/**/.git
+vendor/**/node_modules
+vendor/**/.webpack
+vendor/lwrcl/zenoh_build_android
+vendor/lwrcl/dds_build_android
+vendor/lwrcl/**/build
+vendor/lwrcl/**/install
 .android
 
 .webtop-password

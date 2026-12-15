@@ -5,5 +5,9 @@ case ${1:-} in -h|--help)
 esac
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+case ${1:-} in
+  core|mcap) exec ./scripts/fetch-sources "$1" ;;
+  microduck) ./scripts/fetch-sources core ;;
+esac
 ./scripts/workspace build setup-tools
 exec ./scripts/workspace run --rm --no-deps -T --pull never setup-tools "$@"

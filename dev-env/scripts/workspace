@@ -5,6 +5,13 @@ case ${1:-} in -h|--help)
 esac
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# Initialize build inputs before sending the context to Docker.
+if [[ " $* " == *" build "* || " $* " == *" --build "* ]]; then
+  case " $* " in
+    *" lichtblick "*|*" mcap-navigator "*|*" build "|*" --build "*) ./scripts/fetch-sources submodules ;;
+    *" lwrcl "*|*" android "*) ./scripts/fetch-sources core ;;
+  esac
+fi
 # Read Compose locally. The host daemon resolves bind sources via ROBOT_HOST_WORKSPACE.
 if [[ ! -e .env ]]; then
   # noclobber must cover the redirection itself. A concurrent first run may win.

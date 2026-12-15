@@ -172,6 +172,8 @@ services:
       SELKIES_FRAMERATE: "30"
       START_DOCKER: "false"
     volumes:
+      - ${ROBOT_HOST_WORKSPACE:-.}/..:/robo-dev-env
+      - ${ROBOT_HOST_WORKSPACE:-.}/../samples:/robo-dev-env/samples:ro
       - ${ROBOT_HOST_WORKSPACE:-.}:/workspace
       - ${ROBOT_HOST_WORKSPACE:-.}/../sdk:/sdk
       - ${ROBOT_HOST_WORKSPACE:-.}/../samples:/samples:ro

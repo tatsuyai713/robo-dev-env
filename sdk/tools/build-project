@@ -35,6 +35,7 @@ if [[ -n ${ROBOT_HOST_WORKSPACE:-} && -d /workspace/scripts ]]; then
   local_workspace=/workspace
   case "$project/" in
     /samples/*|/sdk/*) project="$workspace/..${project}" ;;
+    /robo-dev-env/*) project="$workspace/..${project#/robo-dev-env}" ;;
     /workspace/*) project="$workspace${project#/workspace}" ;;
     "$HOME"/host_home/*) project="$ROBOT_HOST_HOME/${project#"$HOME"/host_home/}" ;;
     /host/shared/*) project="$ROBOT_HOST_SHARE/${project#/host/shared/}" ;;

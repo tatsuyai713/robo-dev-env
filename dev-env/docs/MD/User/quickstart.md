@@ -4,7 +4,7 @@
 
 [duck config と s1 config で SIM・学習を設定する](config.md)
 
-実機、USB、学習済みモデルの用意は不要です。[セットアップ](../../../README.md) のあと、KDE の **Robot Development Terminal** または [接続済みの VS Code](../../../VSCode-WSL.md) で作業します。以下はコンテナの `/workspace` で実行します。
+実機、USB、学習済みモデルの用意は不要です。[セットアップ](../../../README.md) のあと、KDE の **Robot Development Terminal** または [接続済みの VS Code](../../../VSCode-WSL.md) で作業します。VS Code の統合ターミナルは `/robo-dev-env` で開きます。
 
 ## 1　初回だけプロジェクトを作る
 

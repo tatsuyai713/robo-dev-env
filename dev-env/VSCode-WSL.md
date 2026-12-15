@@ -15,21 +15,24 @@ Windows に VS Code と Microsoft の **WSL**、**Dev Containers** 拡張機能�
    ```
 
 2. Windows の VS Code 左下に **WSL: Ubuntu** などの表示が出ることを確認します。出ない場合は F1 → **WSL: Connect to WSL using Distro...** で同じディストリビューションを選び、上記の `robo-dev-env` を開きます。
-3. F1 → **Dev Containers: Reopen in Container** を選びます。[リポジトリ直下の設定](../.devcontainer/devcontainer.json) が `dev-env/scripts/workspace` でサービスの起動を確認し、既存の desktop を再利用します。`dev-env/` を直接開いている場合も [従来の設定](.devcontainer/devcontainer.json) で同じ操作ができます。
+3. F1 → **Dev Containers: Reopen in Container** を選びます。[リポジトリ直下の設定](../.devcontainer/devcontainer.json) が `dev-env/scripts/workspace` でサービスの起動を確認し、既存の desktop を再利用します。`dev-env/` だけを開いている場合は、**ファイル → フォルダーを開く** で親フォルダーの `robo-dev-env` を開いてください。
 4. **ターミナル → 新しいターミナル** で確認します。
 
    ```bash
-   pwd                  # /workspace
+   pwd                  # /robo-dev-env
    whoami               # WSL と同じユーザー名が望ましい
    command -v duck      # /usr/local/bin/duck（旧イメージでは ~/.local/bin/duck）
    command -v s1        # /usr/local/bin/s1
    s1 project list      # 組み込みの smooth-01 も表示
    ```
 
-接続後の作業フォルダーはどちらも `/workspace` です。リポジトリ全体のパスとは異なります。
+エクスプローラーと新しい統合ターミナルは `/robo-dev-env` で開きます。直下に `dev-env/`、`sdk/`、`samples/` が並びます。SDK が使う `/workspace` は `/robo-dev-env/dev-env` と同じディレクトリです。
+
+既存の desktop に `/robo-dev-env` がない場合は、KDE の作業を保存してから WSL のリポジトリ直下で `dev-env/scripts/workspace --profile gui up -d --no-deps --force-recreate desktop` を実行し、再接続してください。
 
 | コンテナ | WSL 側 |
 |---|---|
+| `/robo-dev-env` | リポジトリ直下 |
 | `/workspace` | `dev-env/` |
 | `/workspace/artifacts/s1-projects` | `dev-env/artifacts/s1-projects/` |
 | `/workspace/artifacts/s1-training-packages` | `dev-env/artifacts/s1-training-packages/` |
@@ -40,9 +43,7 @@ Windows に VS Code と Microsoft の **WSL**、**Dev Containers** 拡張機能�
 | `/sdk` | `sdk/`（編集可） |
 | `/samples` | `samples/`（読み取り専用） |
 
-### SDK とサンプルをまとめて開く
-
-**コンテナに接続してから**、VS Code の **ファイル → ファイルからワークスペースを開く** で `/workspace/Robot.code-workspace` を選択します。エクスプローラーに Workspace、SDK、Samples (read-only) が並びます。ターミナルは `/workspace` で開きます。KDE 内で `code` を起動する必要はありません。
+### VS Code のタスクで開発する
 
 **ターミナル → タスクの実行** で **App · New C++ project** を選びます。機種は Microduck なら `duck`、RoboMaster S1 なら `s1` です。名前を入力し、[編集するファイル](docs/MD/User/quickstart.md) を保存したら **App · Build and run SIM** で同じ機種と名前を指定します。**App · List projects** は学習用を含む一覧を表示します。
 
@@ -54,9 +55,9 @@ Windows に VS Code と Microsoft の **WSL**、**Dev Containers** 拡張機能�
 
 ## 起動済みコンテナを直接選ぶ場合
 
-F1 → **Dev Containers: Attach to Running Container...** で手順 1 の docker ps で表示された名前（標準は `robot-dev-env-desktop-1`）を選びます。**ファイル → フォルダーを開く** で `/workspace` を指定します。
+F1 → **Dev Containers: Attach to Running Container...** で手順 1 の docker ps で表示された名前（標準は `robot-dev-env-desktop-1`）を選びます。**ファイル → フォルダーを開く** で `/robo-dev-env` を指定します。
 
-Attach で root になる場合は、F1 → **Dev Containers: Open Container Configuration File** で `"remoteUser": "tatsuyai"`（WSL の `id -un` の結果に変更）と `"workspaceFolder": "/workspace"` を設定し、接続し直します。root で生成すると WSL 側から編集できないことがあります。
+Attach で root になる場合は、F1 → **Dev Containers: Open Container Configuration File** で `"remoteUser": "tatsuyai"`（WSL の `id -un` の結果に変更）と `"workspaceFolder": "/robo-dev-env"` を設定し、接続し直します。root で生成すると WSL 側から編集できないことがあります。
 
 コンテナが一覧にない場合は WSL ウィンドウのターミナルで `docker context show` と `docker ps` を確認し、起動時と同じ Docker に接続してください。Windows から直接 WSL の共有パスを開いた場合も左下の接続表示を確認します。
 

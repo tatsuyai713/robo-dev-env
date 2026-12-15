@@ -4,19 +4,14 @@ case ${1:-} in -h|--help)
   exit 0 ;;
 esac
 set -euo pipefail
-cd /opt/src/lwrcl
-# A reused NDK image can predate the workspace's pinned LWRCL revision.
-: "${LWRCL_REVISION:?Missing LWRCL commit from sources.lock}"
-if [[ $(git rev-parse HEAD) != "$LWRCL_REVISION" ]]; then
-    git fetch --depth 1 "${LWRCL_URL:?Missing LWRCL URL}" "$LWRCL_REVISION"
-    git checkout --detach "$LWRCL_REVISION"
-    git submodule update --init --recursive --depth 1
-fi
-[[ $(git rev-parse HEAD) == "$LWRCL_REVISION" ]]
+mkdir -p /tmp/lwrcl
+cd /tmp/lwrcl
+tar -xf /tmp/lwrcl.tar
+export ZENOH_ANDROID_BUILD_DIR=/opt/src/lwrcl/zenoh_build_android
 export ANDROID_ABI=armeabi-v7a JOBS=6 CARGO_BUILD_JOBS=7
 : "${ANDROID_API:?specify ANDROID_API with setup-s1-lwrcl}"
-if [[ -d $PWD/zenoh_build_android/cdr-arm64-v8a/cyclonedds-cxx ]]; then
-    export CYCLONEDDS_CXX_SRC="$PWD/zenoh_build_android/cdr-arm64-v8a/cyclonedds-cxx"
+if [[ -d $ZENOH_ANDROID_BUILD_DIR/cdr-arm64-v8a/cyclonedds-cxx ]]; then
+    export CYCLONEDDS_CXX_SRC="$ZENOH_ANDROID_BUILD_DIR/cdr-arm64-v8a/cyclonedds-cxx"
 fi
 if (( ANDROID_API < 24 )); then
     export CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=off

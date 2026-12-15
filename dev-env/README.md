@@ -50,7 +50,7 @@ KDE のホスト名は `robot-desktop` です。変えたいときは `dev-env/.
 
 ### 開発を始める
 
-まず **Robot Control Center → Development** を開きます。[最初の C++ アプリ](docs/MD/User/quickstart.md) を **New C++ App** で作成し、編集して保存したら **Run in SIM** を選びます。SDK、サンプル、ユーザーガイド、信号選択の手順は **SDK and Guides** にあります。ホストの VS Code を使う場合は、[Dev Containers への接続手順](VSCode-WSL.md) に従い、接続後に `/workspace/Robot.code-workspace` を開きます。
+まず **Robot Control Center → Development** を開きます。[最初の C++ アプリ](docs/MD/User/quickstart.md) を **New C++ App** で作成し、編集して保存したら **Run in SIM** を選びます。SDK、サンプル、ユーザーガイド、信号選択の手順は **SDK and Guides** にあります。ホストの VS Code を使う場合は、[Dev Containers への接続手順](VSCode-WSL.md) に従い、リポジトリ直下を開くと、接続後に **ターミナル → タスクの実行** が使えます。
 
 | 目的 | Robot Control Center での操作 |
 |---|---|

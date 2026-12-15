@@ -5,14 +5,23 @@
   "dockerComposeFile": "../dev-env/compose.yaml",
   "service": "desktop",
   "runServices": ["router", "desktop", "foxglove", "lichtblick"],
-  "workspaceFolder": "/workspace",
+  "workspaceFolder": "/robo-dev-env",
   "remoteUser": "${localEnv:USER}",
   "overrideCommand": false,
   "shutdownAction": "none",
   "customizations": {
     "vscode": {
       "extensions": ["ms-vscode.cpptools", "ms-python.python", "ms-vscode.cmake-tools"],
-      "settings": { "python.defaultInterpreterPath": "/opt/sim/bin/python" }
+      "settings": {
+        "terminal.integrated.cwd": "/robo-dev-env",
+        "python.defaultInterpreterPath": "/opt/sim/bin/python",
+        "cmake.configureOnOpen": false,
+        "files.watcherExclude": {
+          "**/artifacts/cmake/**": true,
+          "**/artifacts/container-build/**": true,
+          "**/artifacts/**/node_modules/**": true
+        }
+      }
     }
   }
 }
