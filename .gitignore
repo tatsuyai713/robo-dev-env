@@ -16,3 +16,7 @@ dev-env/containers/webtop/files/build-*.log
 *.py[cod]
 /archive/
 /samples/public-mcap/
+
+# Device-specific DJI scripts
+/sdk/robot/s1/dji_scratch.py
+/sdk/robot/s1/dji_scratch.py.bak

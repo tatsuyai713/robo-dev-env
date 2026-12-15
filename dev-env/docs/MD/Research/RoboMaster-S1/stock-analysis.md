@@ -207,7 +207,9 @@ setup が機体に置くファイルは次のとおりで、転送のたびに�
 | /data/s1-launcher/key | root、0600 | ペアリング鍵 32 バイト |
 | /data/s1-launcher/work | UID 29051、0700 | ユーザーアプリの配置先 |
 
-書き換える前のファイルは、PC の `dev-env/artifacts/s1-pair/<ID>/setup-*/` に manifest.json と一緒に退避します。setup が対象にするのは、USB で 1 台だけつながっている L1860、API 19 の機体です。機体の dji_scratch.py が既知の内容でなければ、退避だけを残して機体には何も書きません。照合の基準にしている純正の dji_scratch.py の SHA-256 は次の値です。
+SDK 導入前の起動スクリプトは、PC の `dev-env/artifacts/s1-pair/<ID>/original/dji_scratch.py.bak` に保存します。PC のバックアップを失った場合も、USB 接続で `s1 setup` を実行すると、機体のスクリプトから既知の SDK 変更を取り除き、SHA-256 を照合してこのファイルを再作成します。既存の保存内容と一致しない場合は上書きせず、機体への書き込みも中止します。
+
+既知の SDK 変更済み機体では、再セットアップ時に現状のコピーを保存しません。未導入の機体や未知の変更がある機体では、実行直前のファイルを PC の `dev-env/artifacts/s1-pair/<ID>/setup-*/` に manifest.json と一緒に退避します。setup が対象にするのは、USB で 1 台だけつながっている L1860、API 19 の機体です。機体の dji_scratch.py が既知の内容でなければ、退避だけを残して機体には何も書きません。照合の基準にしている純正の dji_scratch.py の SHA-256 は次の値です。
 
 ```text
 4d3dc175f1b50bfb3f3a64ce0e053cd67f702c97c96c1f2f1f8c220335ee16bb
@@ -265,7 +267,7 @@ L1860 で再起動した直後は、USB 機器として認識されていても 
 
 リポジトリの sdk/robot/s1/sdk.sh と sdk/tools/sdk.sh は同じ内容で、機体では /data/sdk.sh に置いて使います。このスクリプトはサービスを止めません。L1860 の API 19 であることを確かめたうえで、Launcher が待つのと同じ 7 件が running になるのを 1 秒おきに 25 回まで待ち、そろえば「SDK profile ready」を、そろわなければ足りないサービスの名前を出力します。/data/sdk.disabled があれば、何もせずに終了します。
 
-sdk.sh を呼び出すフックは Launcher のものとは別で、リポジトリの sdk/robot/s1/dji_scratch.py に入っています。純正の dji_scratch.py.bak との差分がその呼び出しです。場所は socket_ctrl.init() の直後で、/data/sdk.sh があり /data/sdk.disabled がないときに、最長 35 秒の制限付きで実行し、出力を /data/sdk-vision.log に残します。
+旧 SDK の一部の機体では、Launcher とは別に sdk.sh を呼び出す処理が入っています。SDK は機体から読み取ったファイルの SHA-256 でこの版を識別し、旧 SDK の処理を除いた結果が既知の純正版と一致することを確認してから復元します。場所は socket_ctrl.init() の直後で、/data/sdk.sh があり /data/sdk.disabled がないときに、最長 35 秒の制限付きで実行し、出力を /data/sdk-vision.log に残します。
 
 setup は sdk.sh を機体に置きません。機体にこのフックと sdk.sh が既に入っていて、内容がリポジトリのものと一致する場合は、そのまま残して Launcher のフックをその後ろに足します。内容が一致しない sdk.sh がある機体では、setup は導入を中止します。sdk.sh とそのフックを機体に入れるのは `sdk/tools/s1-vision-profile` の install で、Launcher のフックが入った機体に対しては書き込みを拒否します。同じツールの verify は dji_vision と dji_camera が running であることを条件にしているので、Launcher が待受を始めた後は通りません。
 

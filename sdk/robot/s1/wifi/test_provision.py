@@ -3,8 +3,12 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).parent))
 import unittest.mock
 import provision as implementation
-from provision import (SCRATCH, SDK, SCRIPT_PATH, LOG, PYTHON, WORK, BASE, KEY, STOCK,
+from provision import (SCRATCH, SDK, SCRIPT_PATH, LOG, PYTHON, WORK, BASE, KEY,
                        patched, provision, digest)
+STUB = b'G_SCRIPT_FINISH = True\n\nwhile not G_SCRIPT_FINISH:\n    break\n'
+PROFILE_STUB = STUB.replace(implementation.MARKER, b'\n# S1 SDK vision profile. Test fixture\n' + implementation.MARKER)
+STOCK = digest(STUB)
+
 class Fake:
     serial='local_sim'
     adb=['no-hardware']
@@ -14,10 +18,10 @@ class Fake:
         self.ps=False
         self.booted=False
         self.path(SCRATCH).parent.mkdir(parents=True)
-        self.install(SCRATCH,(SDK/('dji_scratch.py' if profile else 'dji_scratch.py.bak')).read_bytes(),600)
+        self.install(SCRATCH,PROFILE_STUB if profile else STUB,600)
         if profile:
             self.install(SCRIPT_PATH,(SDK/'sdk.sh').read_bytes(),700)
-            self.install(SCRATCH+'.bak',(SDK/'dji_scratch.py.bak').read_bytes(),600)
+            self.install(SCRATCH+'.bak',STUB,600)
             self.install(LOG,b'dji_vision stopped\ndji_camera stopped\ndji_sw_uav stopped\nSDK profile ready\n',600)
     def path(self,p): return self.root / p[1:]
     def robot_serial(self): return None
@@ -65,6 +69,7 @@ class Fake:
     def running(self):return self.ps
 class ProvisionTest(unittest.TestCase):
     def test_stock_and_profile(self):
+        self.enterContext(unittest.mock.patch.multiple(implementation, STOCK=STOCK, PROFILE=digest(PROFILE_STUB)))
         for profile in [False,True,'recovery']:
             with tempfile.TemporaryDirectory() as d:
                 binary = Path(d)/'s1_wifi'
@@ -85,7 +90,19 @@ class ProvisionTest(unittest.TestCase):
                 key = usb.pull(KEY)
                 assert len(key)==32 and key==(pair/'key').read_bytes()
                 assert (pair/'address').read_text().strip()=='192.168.0.1'
+                # Simulate reinstalling from a new PC with no prior backups.
+                pair=Path(d)/'new-pc'
+                pair.mkdir()
+                if profile is True:
+                    usb.path(SCRATCH+'.bak').unlink()
                 provision(usb,pair,'setup')
+                backup = pair/'original'/'dji_scratch.py.bak'
+                self.assertEqual(backup.read_bytes(), original if profile == 'recovery' else STUB)
+                self.assertFalse(list(pair.glob('setup-*')))
+                inode = backup.stat().st_ino
+                provision(usb,pair,'setup')
+                self.assertEqual(backup.stat().st_ino, inode)
+                self.assertFalse(list(pair.glob('setup-*')))
                 assert usb.pull(KEY)==key and usb.pull(SCRATCH)==patched(original)
                 if profile is True:assert usb.pull(SCRIPT_PATH)==(SDK/'sdk.sh').read_bytes()
                 usb.install(WORK+'/user',b'fake',700)

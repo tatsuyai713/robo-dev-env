@@ -11,7 +11,6 @@
 | Webtop コンテナ | [GNU GPL v3](../../containers/webtop/LICENSE)。ベースイメージの構成と各ライブラリの出典は [Webtop リポジトリ](https://github.com/tatsuyai713/kde-selkies-webtop-devcontainer) を参照 |
 | Chrome の seccomp 設定 | [Apache-2.0](../../config/chrome-seccomp.LICENSE) |
 | KDE のアイコンと壁紙 | [robot-icons/](../../containers/webtop/files/robot-icons) の Docker、Isaac、Lichtblick、MuJoCo のロゴと、[旧壁紙](../../config/desktop/microduck-eclipse.png) と [Microduck・S1 の壁紙](../../config/desktop/microduck-s1-eclipse.png)（旧壁紙と S1 の RViz 表示を参考に AI で作成）。各ロゴは提供元の商標で、出典と利用条件は要確認 |
-| DJI 純正の起動スクリプト | [dji_scratch.py.bak](../../../sdk/robot/s1/dji_scratch.py.bak) は機体から取得した純正ファイル、[dji_scratch.py](../../../sdk/robot/s1/dji_scratch.py) はそれに SDK の呼び出しを加えたもの。DJI の著作物で、再配布条件は未確認 |
 | PDF 用の Mermaid | [Mermaid 本体](https://github.com/mermaid-js/mermaid) は MIT。バンドル内の依存は各提供元の条件を参照 |
 
 ## セットアップ時に取得するリポジトリ

@@ -167,7 +167,7 @@ adb -s "$1" push "$d/file" "$2" >/dev/null''', 'sh', self.serial, temp], data)
         return bool(self.shell('busybox pidof s1_wifi 2>/dev/null'))
 
 
-def snapshot(usb, pair, action):
+def read_device_files(usb):
     directories = [BASE, WORK, STAGE]
     files = [DISABLED, SCRATCH, SCRATCH+'.bak', SCRIPT_PATH, OLD_PATH, LOG, KEY, EXE,
              WORK+'/user', WORK+'/.stage', STAGE+'/payload']
@@ -179,53 +179,74 @@ def snapshot(usb, pair, action):
         if not p.startswith(WORK):
             require(info[1] == 0, f'Unexpected owner at {p}')
     require(SCRATCH in metadata, 'Missing Scratch script')
-    saved = Path(tempfile.mkdtemp(prefix=action+'-', dir=pair))
     data = {}
     for p in files:
         if p in metadata:
             content = usb.pull(p)
             require(len(content) == metadata[p][4], f'File changed during backup: {p}')
             data[p] = content
-            save(saved / p.replace('/', '_'), content)
+    return data, metadata
+
+
+def snapshot(usb, pair, action, data, metadata):
+    saved = Path(tempfile.mkdtemp(prefix=action+'-', dir=pair))
+    for p, content in data.items():
+        save(saved / p.replace('/', '_'), content)
     manifest = dict(serial=usb.serial, stock_sha256=STOCK, metadata=metadata,
                     sha256={p:digest(v) for p,v in data.items()})
     save(saved/'manifest.json', json.dumps(manifest, indent=2).encode())
     print('Verified USB backup', saved, flush=True)
-    return data, metadata
 
 
 def provision(usb, pair, action, expected_key=None):
-    stock = (SDK/'dji_scratch.py.bak').read_bytes()
-    profile = (SDK/'dji_scratch.py').read_bytes()
-    require(digest(stock) == STOCK and digest(profile) == PROFILE, 'Unexpected SDK reference files')
-    files, meta = snapshot(usb, pair, action)
+    files, meta = read_device_files(usb)
     if expected_key is not None:
         require(files.get(KEY, expected_key) == expected_key and
                 unit_id(expected_key)==pair.name, 'Pairing changed during backup')
     source = files[SCRATCH]
-    versions = {patched(stock):stock, patched(profile):profile}
-    for original in (stock, profile):
-        versions[original.replace(MARKER, LEGACY_HOOK + MARKER)] = original
-    # Preserve an already installed recovery configuration byte for byte.
-    # Never copy it onto a different device or synthesize it from a backup.
-    existing = source.replace(HOOK + MARKER, MARKER, 1)
-    if digest(existing) == RECOVERY_BASE:
-        versions[patched(existing)] = existing
-    base = versions.get(source, source)
-    restore_source = base if digest(base) == RECOVERY_BASE else stock
-    require(base in (stock,profile,restore_source), 'Unknown Scratch changes. Preserved backup and left device untouched.')
+    base = source
+    for hook in (HOOK, LEGACY_HOOK):
+        if hook + MARKER in source:
+            base = source.replace(hook + MARKER, MARKER, 1)
+            break
+    fingerprint = digest(base)
+    known_base = fingerprint in (STOCK, PROFILE, RECOVERY_BASE)
+    modified = known_base and (source != base or fingerprint == PROFILE)
+    if action != 'setup' or not modified:
+        snapshot(usb, pair, action, files, meta)
+    require(known_base,
+            'Unknown Scratch changes. Preserved backup and left device untouched.')
+    # Only remove the legacy SDK block from a known profile. Verify the
+    # resulting stock bytes independently before allowing any device writes.
+    restore_source = base
+    if fingerprint == PROFILE:
+        prefix, found, tail = base.partition(b'\n# S1 SDK vision profile.')
+        _, loop, body = tail.partition(MARKER)
+        restore_source = prefix + loop + body
+        require(found and loop and digest(restore_source) == STOCK, 'Cannot verify stock Scratch')
+    if action == 'setup':
+        # Reconstruct the verified pre-SDK copy even on a new PC.
+        original = pair/'original'/'dji_scratch.py.bak'
+        original.parent.mkdir(mode=0o700, exist_ok=True)
+        if original.exists():
+            require(original.read_bytes() == restore_source,
+                    f'Existing original differs. Backup preserved, device untouched: {original}')
+        else:
+            save(original, restore_source)
+        print('Verified pre-SDK backup', original, digest(restore_source), flush=True)
+    has_launcher = source != base
     # Keep the paired hashes across upgrades, even if an earlier transfer failed mid-install.
     known = pair/'versions.json'
     hashes = set(json.loads(known.read_text())) if known.exists() else set()
     if BINARY.is_file():
         hashes.add(digest(BINARY.read_bytes()))
     if EXE in files:
-        require(digest(files[EXE]) in hashes or source in versions, 'Unknown launcher executable')
+        require(digest(files[EXE]) in hashes or has_launcher, 'Unknown launcher executable')
         hashes.add(digest(files[EXE]))
     if KEY in files:
         require(len(files[KEY]) == 32, 'Invalid existing pairing key')
     if BASE in meta:
-        require(source in versions or known.exists() or EXE in files,
+        require(has_launcher or known.exists() or EXE in files,
                 'Unrecognized /data/s1-launcher directory')
     if action in ('setup', 'resume', 'pause') and SCRIPT_PATH in files:
         require(digest(files[SCRIPT_PATH]) == SCRIPT,
@@ -233,7 +254,7 @@ def provision(usb, pair, action, expected_key=None):
     if action == 'resume':
         require(source == patched(base), 'Update the launcher with setup before resuming')
     if action in ('pause','resume'):
-        require(source in versions and EXE in files and KEY in files,
+        require(has_launcher and EXE in files and KEY in files,
                 'Expected an installed S1 Launcher')
         require(DISABLED not in files or files[DISABLED] == PAUSE_TAG,
                 'Existing disable marker preserved')
@@ -264,7 +285,7 @@ def provision(usb, pair, action, expected_key=None):
                 'Build the ARMv7 S1 Wi-Fi launcher first')
         require(usb.shell('if [ -e /data/sdk.disabled ]; then echo disabled; fi') != 'disabled',
                 'SDK disabled by /data/sdk.disabled')
-        if base == profile:
+        if fingerprint == PROFILE:
             require(digest(files.get(SCRIPT_PATH,b'')) == SCRIPT, 'Unexpected existing SDK profile')
         ip = re.search(r'\binet\s+(\d+\.\d+\.\d+\.\d+)/', usb.shell('ip -4 addr show wlan0'))
         require(ip, 'Connect the S1 to Wi-Fi before pairing')

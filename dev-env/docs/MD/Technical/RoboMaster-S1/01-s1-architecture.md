@@ -114,7 +114,8 @@ s1 info
 | devices.txt | 登録 ID とセットアップ時の IP。一覧は自動生成 |
 | 機体ID/address | 登録先。DHCP 変更時の一時指定は S1_IP |
 | 機体ID/key | 秘密鍵。配布やログへの貼り付けは禁止 |
-| 機体ID/setup-*/manifest.json | 導入前のファイル属性とハッシュ |
+| 機体ID/original/dji_scratch.py.bak | SDK 導入前の検証済みファイル。変更済みの機体からも再生成可能 |
+| 機体ID/setup-*/manifest.json（既知の SDK 変更済み機体では省略） | 導入前のファイル属性とハッシュ |
 
 ### 問題が起きたら
 
