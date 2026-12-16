@@ -23,6 +23,17 @@ MCAP Navigator が開いたら、左側の SELECTED に出ているファイル�
 | `duck bench` | `sessions/名前/bench-日時/recording` |
 | `duck record`、`duck record --sim` | `recordings/microduck-observe-日時` |
 
+### 記録に入る duck_bridge のトピック
+
+| トピック（microduck/ 以下） | 何を見るか |
+|---|---|
+| `cmd_vel` と `cmd_vel_applied` | 送った速度と、robotd が実際に使った速度の差 |
+| `status` | policy、fallen、picked_up、limited_by、motion_blocked。指令が効かなかった理由 |
+| `odom`、`joint_states`、`joint_targets` | 進んだ距離、関節の実測と目標、effort の電流 |
+| `battery` | 1 秒ごとの電圧と残量 |
+
+SIM の記録は、仮想機体の 1 周期（20 ms）ごとに `robot_state` が 1 件ずつ入ります。件数が周期数より少ない場合は、記録の開始が遅れたか、通信が途切れています。
+
 ## 2 回分の差を数値で調べる
 
 最初は同梱データのまま試し、そのあとで A と B を上の表にある実際のフォルダに書き換えます。記録が複数の MCAP に分かれている場合は、ファイルを指定してください。

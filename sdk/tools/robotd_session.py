@@ -10,16 +10,16 @@ from robot.microduck.session import telemetry_session
 from contextlib import contextmanager, nullcontext
 from datetime import datetime
 import signal
+import sys
 import time
 
 import rclpy
 from rclpy.signals import SignalHandlerOptions
 
-from robot.microduck.bridge import Bridge
+from robot.microduck.bridge import Bridge, COMMANDS, DUCK_BRIDGE, Model
 from robot.package_graph import PackageGraph
-from robot.microduck.robotd import states
 from sim.microduck.robotd import process, simulator, ground_truth
-from geometry_msgs.msg import Point, Pose, PoseStamped
+from geometry_msgs.msg import Point, Pose, PoseStamped, Twist, Vector3
 from std_msgs.msg import Header
 from rosgraph_msgs.msg import Clock
 from robot.microduck.visual import quaternion
@@ -38,26 +38,64 @@ def deployed(program):
         yield app
 
 
+BRIDGE = Path("artifacts/bin/yocto/x86_64/duck_bridge")
+
+
+def first_frame(node, relay, timeout=15):
+    """Block until duck_bridge publishes robot.state, so no robotd frame precedes the recording."""
+    from std_msgs.msg import String
+    got = []
+    sub = node.create_subscription(String, "microduck/robot_state", lambda _: got.append(1), 10)
+    try:
+        deadline = time.monotonic() + timeout
+        while not got:
+            if relay.poll() is not None:
+                raise RuntimeError(f"duck_bridge exited with {relay.returncode}")
+            if time.monotonic() > deadline:
+                raise RuntimeError("duck_bridge did not relay robotd within 15 s")
+            rclpy.spin_once(node, timeout_sec=.02)
+    finally:
+        node.destroy_subscription(sub)
+
+
 @contextmanager
-def backend(args):
+def backend(args, folder, before_enable=None):
     if args.backend in ("mujoco", "isaac"):
         from sim.microduck.direct import direct
         endpoint = os.environ["ROBOT_ISAAC_SOCKET"] if args.backend == "isaac" else None
         with direct(args.vx or 0., endpoint, lockstep=args.program.name == "goal_policy") as session:
             yield session
         return
-    session = nullcontext(("/run/duck/robotd.sock", None)) if args.hardware else simulator()
+    session = nullcontext(("/run/duck/robotd.sock", None)) if args.hardware else simulator(folder, before_enable)
     truth = nullcontext() if args.hardware else ground_truth()
-    with session as (path, command), truth as read_body, states(path) as frames:
-        yield path, command, read_body, frames, "robotd"
+    with session as (path, command), truth as read_body:
+        yield path, command, read_body, None, "robotd"
+
+
+@contextmanager
+def duck_bridge(args, path, namespace):
+    """The same C++ bridge as on the robot. Managed SIMs run it as a service."""
+    if args.backend != "robotd" or args.managed:
+        yield None
+        return
+    if not BRIDGE.is_file():
+        raise RuntimeError("Missing duck_bridge. Run sdk/build sdk/robot/microduck/bridge --target sil")
+    # A physical robot forwarded over SSH stays read-only, as robotd-live always was.
+    with process([str(BRIDGE), *(["--observe"] if args.hardware else [])], MICRODUCK_SOCKET=path,
+                 DUCK_NAMESPACE=namespace,
+                 LD_LIBRARY_PATH="/tools/native:" + os.environ.get("LD_LIBRARY_PATH", "")) as proc:
+        yield proc
 
 
 def run(node, args, graph):
-    bridge = Bridge(node)
+    robotd = args.backend == "robotd"
+    # With robotd every state topic comes from duck_bridge; Python adds the mesh.
+    bridge = Model(node) if robotd else Bridge(node)
     if not args.hardware:
         bridge.pub["clock"] = node.create_publisher(Clock, "clock", 1)
         topic = "microduck/ground_truth"
         bridge.pub[topic] = node.create_publisher(PoseStamped, topic, 10)
+    cmd_vel = node.create_publisher(Twist, "microduck/cmd_vel", 10) if robotd else None
     mode = "hardware" if args.hardware else "sil"
     folder = Path("/robo-dev-env/workspace/microduck/results/recordings")
     folder.mkdir(parents=True, exist_ok=True)
@@ -65,65 +103,104 @@ def run(node, args, graph):
     extras = ["/diagnostics", "/microduck/sdk/state", "/microduck/sdk/policy", "/microduck/sdk/cmd_vel"]
     topics = [pub.topic_name for pub in bridge.pub.values()]
     extras = [node.resolve_topic_name(topic.lstrip("/")) for topic in extras]
-    with process(["ros2", "bag", "record", "-s", "mcap", "--storage-config-file",
-                  "config/mcap.yaml", "--output", bag, "--disable-keyboard-controls",
-                  "--topics", *topics, *extras]) as recorder:
-        deadline = time.monotonic() + 25
-        while not all(any(info.node_name.startswith("rosbag2_recorder")
-                          for info in node.get_subscriptions_info_by_topic(name))
-                      for name in topics):
-            if recorder.poll() is not None or time.monotonic() > deadline:
-                raise RuntimeError("MCAP recorder did not subscribe to all topics")
-            time.sleep(.1)
-        if args.wait_for_viewer:
+    if robotd:
+        extras += [node.resolve_topic_name(t) for t in (*DUCK_BRIDGE, *COMMANDS)]
+    runtime = TemporaryDirectory(prefix="duck-")
+    path = "/run/duck/robotd.sock" if args.hardware else runtime.name + "/robotd.sock"
+    with runtime, duck_bridge(args, path, node.get_namespace()) as relay:
+        if relay:
+            # Its publishers exist before robotd does: the recorder must hear the first frame.
+            topics += [node.resolve_topic_name(t) for t in DUCK_BRIDGE if t != "microduck/battery"]
+        with process(["ros2", "bag", "record", "-s", "mcap", "--storage-config-file",
+                      "config/mcap.yaml", "--output", bag, "--disable-keyboard-controls",
+                      "--topics", *dict.fromkeys([*topics, *extras])]) as recorder:
             deadline = time.monotonic() + 25
-            while not any("foxglove" in info.node_name for info in
-                          node.get_subscriptions_info_by_topic("microduck/imu")):
-                if time.monotonic() > deadline:
-                    node.get_logger().warning("Viewer not subscribed yet. Continuing with MCAP recording.")
-                    break
+            while not all(any(info.node_name.startswith("rosbag2_recorder")
+                              for info in node.get_subscriptions_info_by_topic(name))
+                          for name in topics):
+                if recorder.poll() is not None or time.monotonic() > deadline:
+                    raise RuntimeError("MCAP recorder did not subscribe to all topics")
+                if relay and relay.poll() is not None:
+                    raise RuntimeError(f"duck_bridge exited with {relay.returncode}")
                 time.sleep(.1)
-        with deployed(args.program) as executable, backend(args) as (path, command, read_body, frames, protocol), \
-                (process([str(executable)], MICRODUCK_SOCKET=path, MICRODUCK_BACKEND=protocol,
-                         **({"DUCK_FRAME_CLOCK": "1"} if protocol == "jsonl" else {}),
-                         LD_LIBRARY_PATH="/tools/native:" + os.environ.get("LD_LIBRARY_PATH", ""))
-                 if args.program else nullcontext()) as app:
-            print(f"Connected to {path}. Recording {bag}", flush=True)
-            if args.managed:
-                state = Path('artifacts/duck-sim-services')
-                (state/'socket.tmp').write_text(str(path))
-                (state/'socket.tmp').replace(state/'socket')
-            start = time.monotonic()
-            for tick, state in enumerate(frames, 1):
-                if recorder.poll() is not None:
-                    raise RuntimeError("MCAP recorder exited")
-                graph.received()
-                stamp = bridge.publish(state)
-                if read_body:
-                    body = read_body()
-                    # robotd t_ns is a host timestamp. Use MuJoCo's world time.
-                    ns = round(body["sim_time"]*1e9) if protocol == "robotd" else state["t_ns"]
-                    bridge.pub["clock"].publish(Clock(clock=rclpy.time.Time(nanoseconds=ns).to_msg()))
-                    x, y, z = body["trunk"]
-                    bridge.pub[topic].publish(PoseStamped(
-                        header=Header(stamp=stamp, frame_id="world"),
-                        pose=Pose(position=Point(x=x, y=y, z=z),
-                                  orientation=quaternion(body["imu"]["quat"]))))
-                if app and app.poll() is not None:
-                    if app.returncode:
+            if args.wait_for_viewer:
+                deadline = time.monotonic() + 25
+                while not any("foxglove" in info.node_name for info in
+                              node.get_subscriptions_info_by_topic("microduck/imu")):
+                    if time.monotonic() > deadline:
+                        node.get_logger().warning("Viewer not subscribed yet. Continuing with MCAP recording.")
+                        break
+                    time.sleep(.1)
+            with deployed(args.program) as executable, \
+                    backend(args, runtime.name, relay and (lambda _: first_frame(node, relay))) \
+                    as (path, command, read_body, frames, protocol), \
+                    (process([str(executable)], MICRODUCK_SOCKET=path, MICRODUCK_BACKEND=protocol,
+                             **({"DUCK_FRAME_CLOCK": "1"} if protocol == "jsonl" else {}),
+                             LD_LIBRARY_PATH="/tools/native:" + os.environ.get("LD_LIBRARY_PATH", ""))
+                     if args.program else nullcontext()) as app:
+                print(f"Connected to {path}. Recording {bag}", flush=True)
+                if args.managed:
+                    state = Path('artifacts/duck-sim-services')
+                    (state/'socket.tmp').write_text(str(path))
+                    # The bridge is a service of the managed SIM: duck bridge stop --sim can stop it.
+                    # Boot it before publishing the socket file, which is what duck commands wait for.
+                    sys.path.insert(0, str(Path(__file__).resolve().parent))
+                    import duck_bridge as managed_bridge
+                    try:
+                        managed_bridge.sim_service("boot", socket=str(path))
+                    except (OSError, ValueError, RuntimeError) as exc:
+                        node.get_logger().error(f"duck_bridge did not start in the managed SIM: {exc}")
+                    (state/'socket.tmp').replace(state/'socket')
+                start = time.monotonic()
+                # robotd paces the direct backends' frames. With robotd, this loop
+                # only adds SIM time, ground truth and the mesh at robotd's 50 Hz.
+                ticks = iter(frames) if frames is not None else paced(0.02)
+                for tick, state in enumerate(ticks, 1):
+                    if recorder.poll() is not None:
+                        raise RuntimeError("MCAP recorder exited")
+                    if relay and relay.poll() is not None:
+                        raise RuntimeError(f"duck_bridge exited with {relay.returncode}")
+                    graph.received()
+                    if robotd:
+                        stamp = node.get_clock().now().to_msg()
+                        bridge.publish_model(stamp)
+                    else:
+                        stamp = bridge.publish(state)
+                    if read_body:
+                        body = read_body()
+                        # robotd t_ns is a host timestamp. Use MuJoCo's world time.
+                        ns = round(body["sim_time"]*1e9) if protocol == "robotd" else state["t_ns"]
+                        bridge.pub["clock"].publish(Clock(clock=rclpy.time.Time(nanoseconds=ns).to_msg()))
+                        x, y, z = body["trunk"]
+                        bridge.pub[topic].publish(PoseStamped(
+                            header=Header(stamp=stamp, frame_id="world"),
+                            pose=Pose(position=Point(x=x, y=y, z=z),
+                                      orientation=quaternion(body["imu"]["quat"]))))
+                    if app and app.poll() is not None:
+                        if app.returncode:
+                            raise RuntimeError(f"Application exited with {app.returncode}")
+                        break
+                    if (command and not args.managed and (not app or args.vx is not None) and tick % 5 == 0):
+                        vx = (args.vx or 0.) if time.monotonic() - start >= 7 else 0.
+                        # The demo drives through duck_bridge, like any ROS node would.
+                        cmd_vel.publish(Twist(linear=Vector3(x=vx)))
+                    if tick == args.steps:
+                        break
+                else:
+                    if app and app.wait(timeout=3):
                         raise RuntimeError(f"Application exited with {app.returncode}")
-                    break
-                if command and not args.managed and (not app or args.vx is not None) and tick % 5 == 0:
-                    command("robot.move", vx=(args.vx or 0.) if time.monotonic() - start >= 7 else 0., vy=0., vyaw=0.)
-                if tick == args.steps:
-                    break
-            else:
-                if app and app.wait(timeout=3):
-                    raise RuntimeError(f"Application exited with {app.returncode}")
-        time.sleep(.3)
+            time.sleep(.3)
     if recorder.returncode:
         raise RuntimeError(f"Recorder failed with {recorder.returncode}")
     print("MCAP", next(Path(bag).glob("*.mcap")), flush=True)
+
+
+def paced(period):
+    deadline = time.monotonic()
+    while True:
+        yield None
+        deadline = max(deadline + period, time.monotonic() - period)
+        time.sleep(max(0., deadline - time.monotonic()))
 
 
 @telemetry_session()

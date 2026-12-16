@@ -64,16 +64,25 @@ KDE の **Microduck SIL** でバイナリを選ぶと、Lichtblick が WSS 接�
 
 CPU で推論して目で確かめるときは、`./scripts/run-microduck --policy /path/to/export.onnx` を使います。この経路は、入出力が同梱の `velstand` と互換のポリシーを前提にしています。
 
-GPU での歩行 PPO 学習では、公式の mjlab タスクを起動します。出力は `workspace/microduck/results/walk/` に保存されます。
+GPU での歩行 PPO 学習では、公式の mjlab タスクを `microduck-train` コンテナで起動します。通常は `duck stock` から使います。コンテナの作り直し、学習、エクスポート、robotd SIM での確認、実機への配布までの手順は [08 robotd を使った歩行モデルの評価](08-microduck-robotd-workflow.md) にあります。
+
+| 項目 | 内容 |
+|---|---|
+| イメージ | `robot-dev-microduck:cuda12.9`（[MicroduckTraining.Dockerfile](../../../../dev-env/containers/MicroduckTraining.Dockerfile)。CUDA 12.9.1 runtime、Ubuntu 24.04、Python 3.12、uv 0.8.22） |
+| Python 環境 | `dev-env/artifacts/microduck-training-env`。microduck_rl の `uv.lock` どおり mjlab 1.3.0、mujoco-warp 3.8.1、warp-lang 1.12.0、torch 2.9.1（CUDA 12）、rsl-rl-lib 5.0.1 |
+| キャッシュ | `dev-env/artifacts/microduck-training-cache`（uv と Warp のカーネル。初回の Warp コンパイルは約 30 秒） |
+| 作業ディレクトリ | `workspace/microduck/results/stock/NAME`。学習器の `logs/` はここにでき、`vendor/` には書き込みません |
+| GPU | Compose の `deploy.resources` で NVIDIA GPU を予約します。W&B は使わず、TensorBoard 形式で記録します（`WANDB_MODE=offline`） |
 
 ```bash
 ./scripts/prepare-assets microduck
-mkdir -p ../workspace/microduck/results/walk
-./scripts/workspace build microduck-train
-./scripts/workspace run --rm microduck-train
+duck stock setup
+duck stock train walk01 --task Mjlab-Velocity-Flat-MicroDuck --envs 256 --iterations 5
 ```
 
-正式なタスク設定、学習済みチェックポイントの再生、ONNX エクスポートの方法は、取得した `vendor/microduck_rl/README.md` に書かれています。
+`duck stock setup` は、イメージがなければ `./scripts/workspace --profile microduck-training build microduck-train` を実行し、続けて `uv sync --locked` で Python 環境をそろえます。Compose の既定コマンド（`./scripts/workspace run --rm microduck-train`）も残してあり、その場合の出力は `workspace/microduck/results/walk/` です。正式なタスク設定は、取得した `vendor/microduck_rl/README.md` を見てください。
+
+配布の練習用に、機体の代わりになる疑似機体のイメージ `robot-dev-duck-fake-robot:trixie`（[MicroduckFakeRobot.Dockerfile](../../../../dev-env/containers/MicroduckFakeRobot.Dockerfile)）も用意しています。Debian 13 に sshd、ユーザー microduck、robotd イメージの robotd と robotctl を入れたもので、`duck stock fake-robot up` で起動します。モーター、updaterd、configd はありません。
 
 ## Isaac Sim / Isaac Lab
 
@@ -103,7 +112,7 @@ PhysX で直立姿勢を学習する PPO タスクも用意しています。1,5
 ACCEPT_EULA=Y ./scripts/isaac train-microduck --num_envs 32 --max_iterations 2 --seed 42
 ```
 
-学習ログとチェックポイントは `artifacts/isaac/rsl_rl/microduck_isaac_balance/` に保存されます。Isaac 側は PhysX の位置アクチュエータを使うので、MuJoCo/BAM の `velstand` チェックポイントとは観測と行動の仕様が違います。実機デーモンやクライアントを開発する場合は、上流の [robotd を使うシミュレーション](https://github.com/pollen-robotics/microduck/blob/0a42f5e62858fe7d13b7fad3398ff2d6ede2fafa/docs/robot/simulation.md)を見てください。
+学習ログとチェックポイントは `artifacts/isaac/rsl_rl/microduck_isaac_balance/` に保存されます。Isaac 側は PhysX の位置アクチュエータを使うので、MuJoCo/BAM の `velstand` チェックポイントとは観測と行動の仕様が違います。実機デーモンやクライアントを開発する場合は、上流の [robotd を使うシミュレーション](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/docs/robot/simulation.md)を見てください。
 
 ## このワークスペースでの確認結果
 

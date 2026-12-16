@@ -29,8 +29,12 @@ def project_dir(key):
 
 S1 = SDK/'s1'
 DEVICE = ('start','stop','restart','status','remove','enable','disable','check','logs')
-DEFAULTS = dict(engine='mujoco', seed=43, physics_generations=3, parallel=16, device='gpu')
-PARALLEL = 4096  # most chassis run.envs() may advance together
+# training.json settings and their defaults. s1 config (robot_config.OPTIONS) is the one place they are defined.
+SETTINGS = ('engine', 'seed', 'physics_generations', 'parallel', 'device')
+DEFAULTS = {field: cfg.OPTIONS['s1']['train.' + field][0] for field in SETTINGS}
+DEVICES = cfg.OPTIONS['s1']['train.device'][1]
+PARALLEL = cfg.OPTIONS['s1']['train.parallel'][1][1]  # most chassis run.envs() may advance together
+OPTIONAL = ('pass', 'randomize')  # training.json keys without a CLI option or s1 config setting
 
 
 def name(value):
@@ -62,6 +66,10 @@ def learning():
     return s1_learning
 
 
+def warn(text):
+    print(text, file=sys.stderr, flush=True)
+
+
 def readme(folder, kind, key):
     text = (SDK/'policy/s1_app'/f'README-{kind}.md').read_text()
     (folder/'README.md').write_text(text.replace('NAME', key).replace('FOLDER', str(folder)))
@@ -86,6 +94,7 @@ def generate(key):
             print('model.hpp は不要になりました（C のコードは学習結果から自動生成します）。消してかまいません。')
         print(f'次の手順: {folder}/model.py にモデル（PyTorch）、train.py に報酬を書く → s1 train {key}')
         return
+    io.check_cmake(folder, 's1 project generate', out=warn)
     info = io.generate_app(folder)
     print('更新: ' + ' '.join(info['changed']) if info['changed'] else '変更はありません。')
     print('USER CODE BEGIN から USER CODE END までの間（自分のコード）は、そのまま残しています。')
@@ -95,9 +104,23 @@ def generate(key):
     print(f'次の手順: {folder}/app.hpp の USER CODE 区画 {regions} に自分のコードを書く → s1 sim {key}')
 
 
-def check_generated(key, folder):
+def migrate(key, args):
+    """s1 project migrate: the template parts of an app that s1 project generate does not rewrite."""
+    spec, folder = load(key), project_dir(key)
+    if spec['type'] != 'app':
+        sys.exit(f'{key} は学習用プロジェクトです。更新するひな形（CMakeLists.txt）は推論アプリと C++ アプリにだけあります。')
+    if spec.get('version') != 2:
+        sys.exit(f'{key}: 以前の形式のプロジェクトです。s1 project new で作り直してください。')
+    if not app_io().migrate_cmake(folder, replace=args.replace, dry_run=args.dry_run) and not args.dry_run:
+        sys.exit(1)
+
+
+def check_generated(key, folder, command):
+    io = app_io()
+    if (folder/'io.yaml').is_file():
+        io.check_cmake(folder, command, out=warn)
     try:
-        info = app_io().generate_app(folder, check=True)
+        info = io.generate_app(folder, check=True)
     except FileNotFoundError:
         sys.exit(f'io.yaml がありません: {folder}')
     if info['model']:
@@ -125,6 +148,7 @@ def regenerate(key, kind, folder, source, io):
     elif source:
         # The model (model.c, model.hpp) and its interface come from the training result again.
         own = folder/'io.yaml'
+        app_io().check_cmake(folder, f's1 project new {key} --from {source}', out=warn)
         learning().export_app(RESULTS/source, folder, io or (own if own.is_file() else None))
         readme(folder, 'inference', key)
         if source != trained:
@@ -132,7 +156,8 @@ def regenerate(key, kind, folder, source, io):
         print(f'モデル（model.c、model.hpp）を {source} の学習結果から作り直しました。自分のコードを書く場所: {folder}/app.hpp')
         return
     else:
-        shutil.copyfile(SDK/'policy/s1_app/CMakeLists.txt', folder/'CMakeLists.txt')
+        # An edited CMakeLists.txt is the user's: only a missing or unedited older template is written.
+        app_io().check_cmake(folder, f's1 project new {key}', out=warn)
         readme(folder, 'app', key)
     generate(key)
 
@@ -243,6 +268,11 @@ def manage(argv):
     new.add_argument('--io', type=Path, help='Robot input/output YAML for inference')
     new.add_argument('--example', choices=['goal'], help='With --training: start from a complete sample')
     sub.add_parser('generate', help='Write code from io.yaml').add_argument('name', type=name)
+    migrating = sub.add_parser('migrate', help='Update CMakeLists.txt of an app to the current template (keeps a .bak)')
+    migrating.add_argument('name', type=name)
+    migrating.add_argument('--dry-run', action='store_true', help='show the changes without writing')
+    migrating.add_argument('--replace', action='store_true',
+                         help='replace a file that cannot be updated in place with the template (the old file stays as .bak)')
     filters = sub.add_parser('list', help='List all projects or filter by type').add_mutually_exclusive_group()
     filters.add_argument('--training', action='store_true')
     filters.add_argument('--app', action='store_true')
@@ -271,6 +301,8 @@ def manage(argv):
         return export_app(args.name, args, parser)
     if args.action == 'generate':
         return generate(args.name)
+    if args.action == 'migrate':
+        return migrate(args.name, args)
     if args.action=='new':
         if args.name in ('training', 'inference', 'app') and len(argv) == 2:
             parser.error('Specify a package name after the type')
@@ -327,7 +359,7 @@ def train_options(parser):
     parser.add_argument('--physics-generations', type=int)
     parser.add_argument('--seed', type=int)
     parser.add_argument('--parallel', type=int, help='同時に進める車体の数（run.envs()）')
-    parser.add_argument('--device', choices=['cpu', 'gpu'], help='計算に使う装置。gpu は NVIDIA GPU（使えない環境では自動で CPU）')
+    parser.add_argument('--device', choices=DEVICES, help='計算に使う装置。gpu は NVIDIA GPU（使えない環境では自動で CPU）')
 
 
 def training(key, argv):
@@ -354,9 +386,21 @@ def export_app(key, args, parser):
 
 
 def train_goal(key, args, parser):
-    config=json.loads((project_dir(key)/'training.json').read_text())
-    if not isinstance(config,dict) or not config.keys() <= DEFAULTS.keys():
-        parser.error('training.json に書けるのは ' + '、'.join(DEFAULTS) + ' です')
+    path = project_dir(key)/'training.json'
+    try:
+        config = json.loads(path.read_text())
+    except FileNotFoundError:
+        parser.error(f'{path} がありません')
+    except json.JSONDecodeError as error:
+        parser.error(f'{path} を JSON として読めません（{error}）')
+    if not isinstance(config,dict) or not config.keys() <= {*DEFAULTS, *OPTIONAL}:
+        parser.error('training.json に書けるのは ' + '、'.join((*DEFAULTS, *OPTIONAL)) + ' です')
+    criteria = config.pop('pass', None)
+    config.pop('randomize', None)  # read and checked by the trainer itself from training.json
+    if criteria is not None:
+        problem = pass_problem(criteria)
+        if problem:
+            parser.error(problem)
     config = {**DEFAULTS, **config}  # a file written before a setting existed uses its default
     saved = cfg.read('s1')
     for field in config:
@@ -366,9 +410,12 @@ def train_goal(key, args, parser):
     if (config['engine'] not in ('mujoco','isaac') or type(config['seed']) is not int
             or config['seed']<0 or type(config['physics_generations']) is not int
             or config['physics_generations']<1 or type(config['parallel']) is not int
-            or not 1 <= config['parallel'] <= PARALLEL or config['device'] not in ('cpu', 'gpu')):
-        parser.error(f'engine は mujoco か isaac、seed は 0 以上、physics_generations は 1 以上、parallel は 1〜{PARALLEL} の整数、device は cpu か gpu にしてください')
+            or not 1 <= config['parallel'] <= PARALLEL or config['device'] not in DEVICES):
+        parser.error(f'engine は mujoco か isaac、seed は 0 以上、physics_generations は 1 以上、parallel は 1〜{PARALLEL} の整数、'
+                     f'device は {" か ".join(DEVICES)} にしてください')
     opts=[v for k in DEFAULTS for v in ('--'+k.replace('_','-'),str(config[k]))]
+    if criteria is not None:
+        opts += ['--pass', json.dumps(criteria)]
     if load(key).get('version') == 2:
         folder = project_dir(key)
         if any(not (folder/file).is_file() for file in ('model.py', 'train.py')):
@@ -382,6 +429,18 @@ def train_goal(key, args, parser):
                 parser.error(f'Missing {file}')
         os.environ['S1_TRAIN_PROJECT']=key
     os.execv(S1,[S1,'policy','train',key,*opts])
+
+
+def pass_problem(criteria):
+    """The same check of training.json's pass as the training workflow, without importing it (it needs PyYAML)."""
+    import math
+    if not isinstance(criteria, dict) or not criteria or set(criteria) - {'min', 'max'} or any(
+            not isinstance(group, dict) or not group or any(
+                isinstance(bound, bool) or not isinstance(bound, (int, float)) or not math.isfinite(bound)
+                for bound in group.values()) for group in criteria.values()):
+        return ('training.json の pass は {"min": {"成績の名前": 下限}, "max": {"成績の名前": 上限}} の形で書きます'
+                '（例 {"min": {"success_rate": 0.9}}。成績の名前は evaluate() が返す dict のキー）')
+    return None
 
 
 def app_commands(sub):
@@ -406,12 +465,12 @@ def execute_app(key, spec, args, parser):
         parser.error('Use s1 project new NAME and copy your application logic into the new project')
     if getattr(args, 'sim', False):
         if spec.get('version') == 2:
-            check_generated(key, ROOT/key)
+            check_generated(key, ROOT/key, f's1 project {args.action} --sim')
         cmd = [SDK/'tools/s1-policy', 'sim-'+args.action, key]
         os.execv(cmd[0], cmd)
     folder=ROOT/key
     if spec.get('version') == 2:
-        check_generated(key, folder)
+        check_generated(key, folder, f's1 project {args.action}')
     elif spec.get('training') and spec.get('middleware') == 'lwrcl' and args.action in ('build', 'deploy'):
         sys.path.insert(0, str(SDK/'sim/learning/s1'))
         import project_io
@@ -476,7 +535,7 @@ def main(key,*argv):
             if spec.get('runtime') != 'zenoh-peer':
                 parser.error('Use s1 project new NAME and copy your application logic into the new project')
             if spec.get('version') == 2:
-                check_generated(key, project_dir(key))
+                check_generated(key, project_dir(key), f's1 {action}')
             command = [SDK/'tools/s1-session-app', key, project_dir(key)]
             if args.live:
                 command.append('--live')

@@ -1,4 +1,11 @@
-"""Publish robot.state using the same ROS frames and topics as SDK SIL."""
+"""MuJoCo side of the Microduck ROS output.
+
+With robotd (SIM and robot) the C++ duck_bridge (robot/microduck/bridge/)
+publishes every state topic and relays commands. Python keeps only what needs
+the MuJoCo model: the mesh markers on microduck/model. `Bridge` still
+publishes the complete state for the direct MuJoCo/Isaac backends, which run
+without robotd and therefore without duck_bridge.
+"""
 from pathlib import Path
 import json
 import math
@@ -17,21 +24,44 @@ from .visual import link_transforms, quaternion, visual_meshes
 
 SOURCE = Path("/robo-dev-env/dev-env/vendor/microduck_rl")
 SCENE = SOURCE / "src/mjlab_microduck/robot/microduck/scene_backlash.xml"
-TOPICS = {
-    "/tf": TFMessage, "/microduck/imu": Imu, "/microduck/clock": Clock,
-    "/microduck/joint_states": JointState, "/microduck/base_pose": PoseStamped,
-    "/microduck/model": MarkerArray, "/microduck/robot_state": String,
-}
+# Topics of duck_bridge, relative to the node namespace (/sim in SIM).
+DUCK_BRIDGE = (
+    "tf", "microduck/joint_states", "microduck/joint_targets", "microduck/imu", "microduck/odom",
+    "microduck/base_pose", "microduck/cmd_vel_applied", "microduck/status", "microduck/battery",
+    "microduck/robot_state", "microduck/clock",
+)
+COMMANDS = ("microduck/cmd_vel", "microduck/cmd_head", "microduck/cmd_mouth", "microduck/cmd_skill",
+            "microduck/cmd_enable")
 
 
-class Bridge:
+class Model:
+    """Mesh markers of the Microduck MJCF, once a second, framed by duck_bridge's /tf."""
+
     def __init__(self, node):
         self.node = node
-        self.pub = {key: node.create_publisher(kind, key.lstrip("/"), 10) for key, kind in TOPICS.items()}
+        self.pub = {"/microduck/model": node.create_publisher(MarkerArray, "microduck/model", 10)}
         self.model = mujoco.MjModel.from_xml_path(str(SCENE))
         self.data = mujoco.MjData(self.model)
-        self.indices = [self.model.joint(name).qposadr.item() for name in JOINTS]
         self.last_mesh = 0
+
+    def publish_model(self, stamp):
+        if time.monotonic() - self.last_mesh >= 1:
+            self.pub["/microduck/model"].publish(visual_meshes(self, stamp, SOURCE))
+            self.last_mesh = time.monotonic()
+
+
+class Bridge(Model):
+    """Full state from the direct MuJoCo/Isaac backends (no robotd, no duck_bridge)."""
+    TOPICS = {
+        "/tf": TFMessage, "/microduck/imu": Imu, "/microduck/clock": Clock,
+        "/microduck/joint_states": JointState, "/microduck/base_pose": PoseStamped,
+        "/microduck/robot_state": String,
+    }
+
+    def __init__(self, node):
+        super().__init__(node)
+        self.pub.update({key: node.create_publisher(kind, key.lstrip("/"), 10) for key, kind in self.TOPICS.items()})
+        self.indices = [self.model.joint(name).qposadr.item() for name in JOINTS]
 
     def publish(self, state):
         # Host receipt time aligns live TF with the recorder. Preserve t_ns in raw JSON.
@@ -64,7 +94,5 @@ class Bridge:
             position = Point(x=xyz[0], y=xyz[1], z=xyz[2])
             self.pub["/microduck/base_pose"].publish(PoseStamped(
                 header=header, pose=Pose(position=position, orientation=quaternion(q))))
-        if time.monotonic() - self.last_mesh >= 1:
-            self.pub["/microduck/model"].publish(visual_meshes(self, stamp, SOURCE))
-            self.last_mesh = time.monotonic()
+        self.publish_model(stamp)
         return stamp

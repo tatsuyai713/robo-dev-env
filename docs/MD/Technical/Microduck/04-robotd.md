@@ -14,7 +14,7 @@ robotd は、機体の Linux 上でサーボと胴体 IMU を読み、歩行モ�
 
 ![二つの通信経路と指令の向き](figures/robotd-zenoh.svg)
 
-- 観測と MCAP 記録では、Python ブリッジが robotd を購読し、ROS 2 の `rmw_zenoh_cpp` を通じて配信します。実機の `robotd-live` から動作指令は送りません。
+- 観測、MCAP 記録、ROS 2 からの指令は、C++ の [duck_bridge](../../../../sdk/robot/microduck/bridge/bridge.cpp) が担います。SIL では robotd コンテナ内で起動し、LWRCL の Zenoh で配信します。実機では `duck bridge deploy` で機体上に常駐させます。SSH 転送を読む `robotd-live` では `--observe` で起動し、動作指令は送りません。
 - 自作アプリで制御する場合は、[Zenoh 版 duck_node](../../../../samples/microduck-app/src/transport.cpp) が lwrcl で `/microduck/sdk/cmd_vel` を購読します。出力を有効にした場合に限り、制御関数を通した速度を `robot.move` で渡します。純正向けの stock 版は、この購読をしません。
 
 ## SIL と実機観測の構成
@@ -26,7 +26,7 @@ flowchart LR
     Motion["起立・速度指令"] --> D
   end
   Body -->|位置の真値| Record
-  D -->|robot.state| B["状態購読 → ROS 2 Jazzy"]
+  D -->|robot.state| B["duck_bridge → Zenoh"]
   R["実機の robotd"] -->|Unix ソケットを SSH 転送| B
   B --> Z["rmw_zenoh_cpp → router"]
   Z --> F["foxglove_bridge"]
@@ -74,23 +74,37 @@ ssh -N -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes \
 ./scripts/run-dev robotd-live "$XDG_RUNTIME_DIR/microduck/robotd.sock"
 ```
 
-実機では、[購読クライアント](../../../../sdk/robot/microduck/robotd.py) が `robot.subscribe` だけを送ります。実機に対するトルク操作、速度指令、UART への直接アクセスはしません。ただし、Unix ソケットを読み取り専用でマウントしても、それだけでは RPC は制限されません。信頼できる接続先とコンテナだけを使ってください。通信が切れるとセッションは終了するので、転送を復旧してから再実行します。
+実機では、PC 上の duck_bridge が `--observe` で動き、`hello`、`robot.subscribe`、1 Hz の `robot.health` と `robot.mode` だけを送ります。指令トピックを作らず、終了時の速度 0 も送りません。実機に対するトルク操作、速度指令、UART への直接アクセスはしません。ただし、Unix ソケットを読み取り専用でマウントしても、それだけでは RPC は制限されません。信頼できる接続先とコンテナだけを使ってください。通信が切れると duck_bridge は再接続を続けます。転送を復旧すれば、そのまま配信が再開します。
+
+### 機体上で duck_bridge を常駐させる
+
+転送なしで Wi-Fi から見る場合や、ROS 2 ノードから歩かせる場合は、機体に duck_bridge を入れます。純正 Debian 13 と Yocto で同じ aarch64 バイナリを使い、実行に必要なライブラリを同梱します。機体の glibc は 2.38 以上が必要です。
+
+```bash
+duck bridge deploy user@robot-host   # ビルド、転送、自己診断、systemd ユーザーサービスの登録
+duck bridge status                   # 選択中の機体。logs、stop、start、restart、remove も同じ形
+duck record --seconds 30             # /duck_機体ID 以下を MCAP に保存
+```
+
+SSH ユーザーは `/run/robotd.sock` を読み書きできる必要があります。足りない場合、deploy は `usermod -aG` の例を出して止まります。duck_bridge は robotd を自分から有効化しません。安全規則は [03 の 05 節](03-robotd-internals.md#05zenoh-に接続する二つの経路) を見てください。
 
 ## 記録と検証
 
-`workspace/microduck/results/recordings/robotd-sil-*` または `workspace/microduck/results/recordings/robotd-hardware-*` に、MCAP と metadata.yaml が生成されます。各メッセージのスタンプには、ホストで受信した時刻を使います。純正の単調時計 `t_ns` は、生の状態 JSON に残します。
+`workspace/microduck/results/recordings/robotd-sil-*` または `workspace/microduck/results/recordings/robotd-hardware-*` に、MCAP と metadata.yaml が生成されます。各メッセージのスタンプには、純正の単調時計 `t_ns` を実時間に換算した値を使います。`t_ns` そのものは生の状態 JSON に残します。
 
 | トピック | 内容 |
 |---|---|
 | `/microduck/robot_state` | 純正状態の JSON。関節目標、電流、指令、ポリシー、安全状態、制御周期を含む。SIL の電流は負荷の近似値 |
-| `/microduck/joint_states` | 15 軸の角度 rad と速度 rad/s。未配信の速度とトルクは空配列 |
+| `/microduck/joint_states` | 15 軸の角度 rad、速度 rad/s、effort に電流 A。robotd が速度や電流を送らない版では空配列 |
+| `/microduck/joint_targets`、`/microduck/odom` | 目標関節角と、frame `odom` → `trunk_base` のオドメトリ |
+| `/microduck/status`、`/microduck/cmd_vel_applied`、`/microduck/battery` | duck_bridge の状態 JSON、適用速度、1 Hz の電池状態 |
 | `/microduck/imu` | 胴体角速度と姿勢。加速度は未提供で共分散の先頭を −1 に設定。IMU がない状態では配信しない |
 | `/microduck/base_pose` | 純正オドメトリ位置と IMU 姿勢。IMU 欠測時はオドメトリの yaw のみ使用 |
-| `/tf` と `/microduck/model` | MJCF の順運動学とメッシュ。Lichtblick では同じリンク名の URDF を表示 |
-| `/microduck/clock` | ROS の受信時刻。シミュレーターの経過時間とは異なる |
+| `/tf` と `/microduck/model` | duck_bridge が C++ で計算した順運動学と、Python が配信する MJCF のメッシュ。Lichtblick では同じリンク名の URDF を表示 |
+| `/microduck/clock` | 状態のスタンプと同じ時刻。シミュレーターの経過時間は `/sim/clock` |
 | `/sim/microduck/ground_truth` | SIL 限定。MuJoCo 本体を別途読み出した機体位置と姿勢。状態通知との間に取得時差がある |
 
-同梱の [歩行 MCAP](../../../../samples/microduck/robotd-walk-forward.mcap) では、MuJoCo の x 変位が 0.887 m、純正オドメトリが 1.016 m です。どちらの位置も、着座時を基準とした変位です。テスト環境で確認済みの範囲では、0.10、0.15 m/s の指令ではほぼ前進せず、0.20 m/s で歩行します。指令速度と移動速度は一致しません。[上流のシミュレーション仕様](https://github.com/pollen-robotics/microduck/blob/0a42f5e62858fe7d13b7fad3398ff2d6ede2fafa/docs/design/simulation.md#L361-L378) でも、MJCF の位置制御と学習時の BAM の差が報告されています。
+同梱の [歩行 MCAP](../../../../samples/microduck/robotd-walk-forward.mcap) では、MuJoCo の x 変位が 0.887 m、純正オドメトリが 1.016 m です。どちらの位置も、着座時を基準とした変位です。テスト環境で確認済みの範囲では、0.10、0.15 m/s の指令ではほぼ前進せず、0.20 m/s で歩行します。指令速度と移動速度は一致しません。[上流のシミュレーション仕様](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/docs/design/simulation.md#L361-L378) でも、MJCF の位置制御と学習時の BAM の差が報告されています。
 
 ```bash
 ./scripts/workspace run --rm --no-deps -T dev python3 -m tools.check_robotd \

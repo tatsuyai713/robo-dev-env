@@ -15,11 +15,12 @@ robotd は、機体内の Linux で常駐する Rust 製の制御プロセスで
 | 目的 | どこに接続するか |
 |---|---|
 | 純正機に自作アプリを載せる | 機体上の stock 版アプリから `/run/robotd.sock` を開く。 |
-| 開発 PC で見る・記録する | ソケットを SSH で転送し、Python が状態を ROS 2 と Zenoh に渡す。 |
+| 開発 PC で見る・記録する | duck_bridge が状態を ROS 2 と Zenoh に中継する。実機では機体上、SIM では PC 上で同じソースが動く。 |
+| ROS 2 ノードから指令する | duck_bridge が `microduck/cmd_vel` などを robotd の `robot.move` などに変換する。robotd の安全層を通る。 |
 | Zenoh 経由で指令を扱う | lwrcl 版の `duck_node` が指令を購読し、制御関数を通して robotd に渡す。 |
 | PC で純正制御を試す | `robotd --sim` が MuJoCo を機体として使う。実機への接続は不要。 |
 
-この資料が仕様の基準にしているのは、開発環境が固定する Pollen Robotics の Microduck ソース `0a42f5e6`、通信 API 77 と、SDK の実装です。出荷機の版や配線、実機での周期は未確認です。サーボの通信仕様と SDK の実行例は、区別して読んでください。
+この資料が仕様の基準にしているのは、開発環境が固定する Pollen Robotics の Microduck ソース `7ebe9ae2`、通信 API 78 と、SDK の実装です。出荷機の版や配線、実機での周期は未確認です。サーボの通信仕様と SDK の実行例は、区別して読んでください。
 
 ## 02　アプリと robotd の通信仕様
 
@@ -47,7 +48,7 @@ robotd は、機体内の Linux で常駐する Rust 製の制御プロセスで
 
 SDK の `Client::state()` は、改行までの受信データを組み立て、エラー応答であれば例外にします。通知の method が `robot.state` になるまで通常の応答を読み飛ばし、params の中身を返します。したがって、左膝の角度は生の通信では `params.joints[3]`、SDK の戻り値では `s.at("joints").at(3)` になります。
 
-実装は [通信型 duck-ipc-proto](https://github.com/pollen-robotics/microduck/blob/0a42f5e62858fe7d13b7fad3398ff2d6ede2fafa/duck-ipc-proto/src/lib.rs#L4706-L4750)、[要求処理 robotd](https://github.com/pollen-robotics/microduck/blob/0a42f5e62858fe7d13b7fad3398ff2d6ede2fafa/robotd/src/main.rs#L5487-L5555)、[SDK の client.hpp](../../../../sdk/robot/microduck/client.hpp) にあります。
+実装は [通信型 duck-ipc-proto](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/duck-ipc-proto/src/lib.rs#L4731-L4775)、[要求処理 robotd](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/robotd/src/main.rs#L5508-L5576)、[SDK の client.hpp](../../../../sdk/robot/microduck/client.hpp) にあります。
 
 ## 03　サーボと胴体 IMU を同じバスで読む
 
@@ -68,7 +69,7 @@ robotd は、ID 200 の IMU 基板を先頭に、サーボ 15 台と合わせて
 | 5〜9 | 30〜34 | 首 pitch、頭 pitch、yaw、roll、口 |
 | 10〜14 | 10〜14 | 右脚の股関節 yaw、roll、pitch、膝、足首 |
 
-実装は [bus.rs の read と write](https://github.com/pollen-robotics/microduck/blob/0a42f5e62858fe7d13b7fad3398ff2d6ede2fafa/duck-control/src/bus.rs#L655-L719)、[IMU 復号](https://github.com/pollen-robotics/microduck/blob/0a42f5e62858fe7d13b7fad3398ff2d6ede2fafa/duck-control/src/imu.rs#L1-L60)、[関節名と ID](https://github.com/pollen-robotics/microduck/blob/0a42f5e62858fe7d13b7fad3398ff2d6ede2fafa/duck-ipc-proto/src/lib.rs#L915-L944) にあります。
+実装は [bus.rs の read と write](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/duck-control/src/bus.rs#L655-L719)、[IMU 復号](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/duck-control/src/imu.rs#L1-L60)、[関節名と ID](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/duck-ipc-proto/src/lib.rs#L923-L952) にあります。
 
 ## 04　歩行指令が関節の目標角に変わるまで
 
@@ -93,23 +94,78 @@ SDK の Zenoh 入力は、最後のコールバックから 250 ms たつと要�
 
 頭部 IMU は別系統で、機種に応じて tofd または robotd が I²C から取得します。カメラは mediad、距離センサーは tofd が担当します。`robot.state` にある `frames` はセンサーの位置と姿勢で、画像や深度データは含みません。
 
-実装は [純正機のモデルと制御処理](02-microduck-internals.md)、[歩行制御 control.rs](https://github.com/pollen-robotics/microduck/blob/0a42f5e62858fe7d13b7fad3398ff2d6ede2fafa/robotd/src/control.rs#L810-L983)、[純正の設定例](https://github.com/pollen-robotics/microduck/blob/0a42f5e62858fe7d13b7fad3398ff2d6ede2fafa/deploy/robotd.toml#L34-L52) にあります。
+実装は [純正機のモデルと制御処理](02-microduck-internals.md)、[歩行制御 control.rs](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/robotd/src/control.rs#L810-L983)、[純正の設定例](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/deploy/robotd.toml#L34-L52) にあります。
 
 ## 05　Zenoh に接続する二つの経路
 
 以下の `microduck/sdk/…` は相対名です。SIM の完全名には `/sim/`、名前付き Yocto アプリでは `/duck_機体ID/` が付きます。対象の完全名は `duck topic list -t` で確認してください。
 
-純正 robotd 自体は、この構成では Zenoh に直接接続しません。接続を担うのは、開発環境の Python ブリッジと、lwrcl をリンクした C++ アプリです。観測だけであれば、機体に Zenoh を追加しなくても PC 側で変換できます。
+純正 robotd 自体は、この構成では Zenoh に直接接続しません。接続を担うのは、C++ の duck_bridge と、lwrcl をリンクした C++ アプリです。duck_bridge は SIM では PC 上の模擬 robotd の隣で、実機では無改造の robotd の隣で、同じソースから動きます。
 
 ![図5　緑は観測ブリッジ、青と橙はアプリの配信と指令受信](figures/robotd-zenoh.svg)
 
-### 経路 A　Python ブリッジで観測・記録する
+### 経路 A　duck_bridge で観測・記録・指令する
 
-`robotd.py` が `robot.subscribe` を送り、受け取った状態を `bridge.py` が ROS 2 の型に変換します。Compose 内の `tcp/router:7447` には、`rmw_zenoh_cpp` を介して接続します。rosbag2 が MCAP に記録し、Foxglove Bridge がライブデータを WebSocket に変換します。ブラウザからは、TLS ゲートウェイの WSS 8765 番を使います。
+[duck_bridge](../../../../sdk/robot/microduck/bridge/bridge.cpp) は robotd に 2 本の接続を開きます。状態用の接続は `hello` と `robot.subscribe` を送り、受け取った `robot.state` を割り当てなしで解析して、全トピックを配信します。指令用の接続は `robot.move` などの送信と、1 Hz の `robot.health` と `robot.mode` を受け持ちます。指令の処理で状態の配信が止まることはありません。
+
+ROS のヘッダー時刻には robotd の `t_ns`（CLOCK_MONOTONIC）を CLOCK_REALTIME に換算した値を入れます。換算値が受信時刻から 1 秒以上ずれた場合は受信時刻を使い、`status` の `bridge.stamp` が `receipt` になります。/tf は C++ 側で 15 関節から計算します。
+
+SIM では `robotd_session.py` が x86_64 版を子プロセスとして起動し、Python 側は表示用メッシュ、SIM 時刻、真値だけを配信します。rosbag2 が MCAP に記録し、Foxglove Bridge がライブデータを WebSocket に変換します。実機では `duck bridge deploy` が aarch64 版を systemd のユーザーサービスとして入れ、`duck live` と `duck record` が Wi-Fi の Zenoh で受け取ります。SSH 転送した実機ソケットを読む `robotd-live` では、PC 上の duck_bridge を `--observe` で起動し、指令トピックを作りません。
 
 ### 経路 B　C++ アプリで制御を組み込む
 
 `duck_node` の `transport.cpp` は、lwrcl の ROS 互換 API で状態を配信し、速度指令を購読します。受け取った Twist のうち、linear.x、linear.y、angular.z を制御関数に渡します。初期設定では DUCK_COMMANDS が OFF なので、速度を表示しても robotd へは送りません。stock 版は local.cpp を使い、SDK の Zenoh トピックを生成しません。
+
+### duck_bridge のトピック
+
+名前はノード名前空間からの相対名です。SIM では `/sim/`、実機では `/duck_機体ID12桁/` が付きます。
+
+| トピック | 型 | 方向と内容 |
+|---|---|---|
+| `microduck/joint_states` | sensor_msgs/JointState | 配信。15 関節の位置・速度。effort は電流 A |
+| `microduck/joint_targets` | sensor_msgs/JointState | 配信。robotd の目標関節角 |
+| `microduck/imu` | sensor_msgs/Imu | 配信。姿勢と角速度。加速度はないので `linear_acceleration_covariance[0]` が −1 |
+| `microduck/odom` | nav_msgs/Odometry | 配信。frame `odom`、child `trunk_base`。twist は odom の差分を胴体座標にしたもの |
+| `microduck/base_pose` | geometry_msgs/PoseStamped | 配信。胴体の位置と姿勢 |
+| `microduck/cmd_vel_applied` | geometry_msgs/Twist | 配信。robotd が実際に適用した速度（`move.applied`） |
+| `microduck/status` | std_msgs/String | 配信 10 Hz。mode、policy、enabled、fallen、limp、picked_up、gain、loop_hz、missed、move_source、limited_by、api_version、motion_blocked、bridge{…} の JSON |
+| `microduck/battery` | sensor_msgs/BatteryState | 配信 1 Hz。`robot.health` の電圧と残量。不明なら NaN |
+| `microduck/robot_state` | std_msgs/String | 配信。`robot.state` の params をそのまま |
+| `microduck/clock`、`tf`、`/diagnostics` | Clock、TFMessage、DiagnosticArray | 配信。時刻、16 個の座標変換、ノード診断 |
+| `microduck/cmd_vel`、`microduck/sdk/cmd_vel` | geometry_msgs/Twist | 購読 → `robot.move`。vx ±0.4、vy ±0.3、wz ±1.0 に制限 |
+| `microduck/cmd_head` | std_msgs/Float64MultiArray | 購読 → `robot.head`。4 値 |
+| `microduck/cmd_mouth` | std_msgs/Float32 | 購読 → `robot.mouth`。0〜1 に制限 |
+| `microduck/cmd_skill` | std_msgs/String | 購読 → `robot.do`。robotd が報告したスキル名だけ |
+| `microduck/cmd_enable` | std_msgs/Bool | 購読 → `robot.enable`。false の前に速度 0 を送る |
+
+Yocto 版のサンプルアプリ（`DUCK_ONBOARD`）は `imu`、`joint_states`、`base_pose`、`tf` を同じ名前空間に配信します。duck_bridge と同時に動かすと、この 4 トピックは配信元が 2 つになります。
+
+BatteryState は Jazzy と同じ型ハッシュで配信するので、rosbag2 と Foxglove で読めます。LWRCL の BatteryState は型が古く、LWRCL アプリからは購読できません。電圧が必要なアプリは `status` か `robot.health` を使ってください。
+
+### duck_bridge の安全規則
+
+1. 実機で robotd を自分から有効化しません。`cmd_enable` を受け取ったときだけ `robot.enable` を送ります。
+2. `cmd_vel` が 300 ms 途絶えると速度 0 を 1 回送り、そのあとは何も送りません。robotd の 500 ms の deadman より先に止めます。
+3. 終了時（SIGINT、SIGTERM、systemd の停止）に速度 0 を送ります。送信は Zenoh を閉じる前に行います。
+4. `picked_up`、`fallen`、`limp` の間は動作指令を転送しません。理由は `status.motion_blocked` に出ます。
+5. robotd との接続が切れると、100 ms から 2 秒までの間隔で再接続します。ソケットがない間は 20 ms ごとに確認します。
+6. 状態の配信は指令の処理を待ちません。
+7. 速度指令の送り元は一度に一つです。最初に届いた `cmd_vel` または `sdk/cmd_vel` が 300 ms の間だけ権利を持ち、もう一方は拒否して数えます。LWRCL は送信者を区別できないので、同じトピックに 2 つのノードが送る場合は検出できません。`cmd_vel` の Publisher が 2 つ以上あるときは、警告を出して `bridge.cmd_vel_publishers` に数を出します。
+8. NaN や無限大を含む指令は拒否して `bridge.rejected` に数えます。
+
+### 遅延と CPU（SIM の実測）
+
+`python3 -m tools.duck_bridge_bench latency` を robotd コンテナ内で 30 秒、3 回実行した値です。2026-12-17、x86_64 の開発 PC、負荷平均 3〜35 で測りました。単位は ms で、p50 / p95 / p99 です。
+
+| 区間 | 旧 Python ブリッジ | duck_bridge |
+|---|---|---|
+| robotd の採取時刻（`t_ns`）→ ブリッジの配信 | 1.03〜1.16 / 1.36〜1.58 / 1.6〜1.9 | 0.71〜1.10 / 1.11〜1.75 / 1.33〜1.94 |
+| 配信 → ROS 2 購読者の受信 | 0.12 / 0.25 / 0.32 | 0.11〜0.15 / 0.23〜0.27 / 0.28〜0.32 |
+| `t_ns` → ROS 2 購読者の受信 | 1.17〜1.30 / 1.57〜1.75 / 1.87〜2.07 | 0.82〜1.25 / 1.32〜1.95 / 1.57〜2.17 |
+| `cmd_vel` の配信 → robotd が次の周期で反映 | 指令経路なし | 約 10 / 19 / 20 |
+| ブリッジの CPU（1 コアに対する %） | 6.8〜7.4 | 1.4〜1.9 |
+
+`t_ns` から配信までの大半は robotd 自身の送信待ちで、ブリッジの解析と変換は 1 件あたり約 0.02 ms です。指令の遅延は 50 Hz の制御周期で決まり、ブリッジ内の処理は 0.01 ms 程度です。Zenoh の送信バッチ（最大 1 ms 待つ）を既定で切っており、これを有効にしたままだと配信 → 受信の p95 は約 1.1 ms でした。
 
 | 確認したいもの | トピックと意味 |
 |---|---|
@@ -120,9 +176,9 @@ SDK の Zenoh 入力は、最後のコールバックから 250 ms たつと要�
 
 ### 片方の経路だけが動く場合
 
-Lichtblick で IMU が見えていても、指令を受信するアプリが動いているとは限りません。実機の `robotd-live` は購読専用で、速度指令を中継しません。指令の経路は、SDK 側の受信、制御関数が返した速度、純正状態の `move.requested` と `move.applied` の順に調べて切り分けます。
+Lichtblick で IMU が見えていても、指令を受信するアプリが動いているとは限りません。実機の `robotd-live` は購読専用で、速度指令を中継しません。実機を ROS 2 から動かすときは、機体上の duck_bridge（`duck bridge deploy`）を使います。指令の経路は、SDK 側の受信、制御関数が返した速度、純正状態の `move.requested` と `move.applied` の順に調べて切り分けます。
 
-実装は [Python ブリッジ](../../../../sdk/robot/microduck/bridge.py)、[lwrcl 通信](../../../../samples/microduck-app/src/transport.cpp)、[セッション設定](../../../../dev-env/config/zenoh-session.json5) にあります。
+実装は [duck_bridge](../../../../sdk/robot/microduck/bridge/bridge.cpp)、[安全規則](../../../../sdk/robot/microduck/bridge/safety.hpp)、[SIM 表示用メッシュ](../../../../sdk/robot/microduck/bridge.py)、[lwrcl 通信](../../../../samples/microduck-app/src/transport.cpp)、[セッション設定](../../../../dev-env/config/zenoh-session.json5) にあります。
 
 ## 06　左膝の動きを実際の状態通知から読む
 

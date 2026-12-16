@@ -30,7 +30,7 @@
 | [microduck_rl](https://github.com/pollen-robotics/microduck_rl/tree/5cb94acc14fdaeca0e0e2b20e076b18761db0aaf) | `5cb94acc` | Apache-2.0（下の行の 3D モデルを除く） |
 | [microduck_rl の 3D モデル](https://github.com/pollen-robotics/microduck_rl/blob/5cb94acc14fdaeca0e0e2b20e076b18761db0aaf/LICENSE-MODELS.md)（`robot/microduck/assets/*.stl`、`robot/xl330_test_bench/assets/*.stl`） | `5cb94acc` | CC BY-NC-SA 4.0、Pollen Robotics。営利目的の利用は不可。共有するときは出典、ライセンスへのリンク、変更の有無を示し、改変物も同じライセンスで配布 |
 | [microduck-policies](https://huggingface.co/pollen-robotics/microduck-policies/tree/236d1835b03ac7b45d962efbf2fe3a6940206112)（学習済みポリシーの ONNX。[使用する 6 件](../../dev-env/config/robotd-policies.lock)） | `236d1835` | Apache-2.0、Pollen Robotics（モデルカードの `license` 欄で確認） |
-| [microduck](https://github.com/pollen-robotics/microduck/tree/0a42f5e62858fe7d13b7fad3398ff2d6ede2fafa) | `0a42f5e6` | Apache-2.0 |
+| [microduck](https://github.com/pollen-robotics/microduck/tree/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4) | `7ebe9ae2` | Apache-2.0 |
 | [lichtblick](https://github.com/tatsuyai713/lichtblick-mcap-navigator/tree/de538ca68decd2dea6c408a046d3cbb9883aa9f3) | `de538ca6` | MPL-2.0（BMW AG、Foxglove） |
 | [onnx2c](https://github.com/kraiskil/onnx2c/tree/1154edbefb891129948bd494188109d68da9d5d7)（S1 の学習済みモデル model.onnx を C のコードに変換。生成された model.c がアプリに入る） | `1154edbe` | 独自の条件（自由に使用・配布可、作者は無保証。リポジトリの LICENSE.txt） |
 | [protobuf](https://github.com/protocolbuffers/protobuf/tree/f0dc78d7e6e331b8c6bb2d5283e06aa26883ca7c)（onnx2c のビルドにだけ使用。実行ファイルに静的リンク） | v21.12 | BSD-3-Clause |
@@ -50,11 +50,16 @@
 | ONNX（onnx） | 1.19.1 | Apache-2.0 |
 | PyTorch（S1 の学習と ONNX の書き出し。CPU 版） | 2.9.1 | BSD-3-Clause。同梱ライブラリは個別条件あり |
 | [better-actuator-models](https://github.com/Rhoban/bam/tree/7aa9bb8c2d6d926fb60972e3de121893a3d7d6ec) | 7aa9bb8c | Apache-2.0 |
+| mjlab（`duck stock` の学習。microduck_rl の uv.lock で固定） | 1.3.0 | Apache-2.0 |
+| MuJoCo Warp ／ NVIDIA Warp（warp-lang） | 3.8.1 ／ 1.12.0 | Apache-2.0 |
+| rsl-rl-lib | 5.0.1 | BSD-3-Clause |
+| PyTorch（`duck stock` の学習。CUDA 12 版） | 2.9.1 | BSD-3-Clause。同梱の NVIDIA CUDA ライブラリは NVIDIA の条件 |
+| Viser（`duck stock play` のビューア） | 1.0.30 | Apache-2.0 |
 
 環境ごとの指定は [Microduck](../../dev-env/config/microduck.requirements.txt)、[シミュレーション](../../dev-env/config/simulation.requirements.txt)、[S1 Wi-Fi](../../sdk/robot/s1/wifi/requirements.txt)、[S1 ROS 2](../../sdk/robot/s1/ros2/requirements.txt) を見てください。
 
 ## コードと利用条件が異なる配布物
 
-- コンテナのビルドでは、このほかに PyTorch、xacro、OpenH264、Android NDK、Rust ツールチェーン、uv、s6-overlay、Selkies、NVIDIA CUDA のベースイメージ、lwrcl の Yocto イメージなどを取得します。それぞれの条件は各提供元を確かめてください。
+- コンテナのビルドでは、このほかに PyTorch、xacro、OpenH264、Android NDK、Rust ツールチェーン、uv、s6-overlay、Selkies、NVIDIA CUDA のベースイメージ、`duck stock fake-robot` の Debian 13（trixie）ベースイメージ、lwrcl の Yocto イメージなどを取得します。それぞれの条件は各提供元を確かめてください。
 - PDF の生成には markdown-it-py、Playwright、PyMuPDF を使います。PyMuPDF は AGPL-3.0 または商用ライセンスです。これらはリポジトリには含めていません。
 - Isaac Sim には NVIDIA の利用条件が適用されます。Isaac Lab のライセンスとは別に確認してください。

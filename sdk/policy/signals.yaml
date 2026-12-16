@@ -17,9 +17,17 @@ microduck:
     trace: [/microduck/control/trace, std_msgs/msg/String, 制御ログ JSON]
     ground_truth: [/microduck/ground_truth, geometry_msgs/msg/PoseStamped, SIM の真値・評価用]
     policy_step: [/microduck/policy_step, std_msgs/msg/String, MuJoCo の推論ログ]
-    joint_targets: [/microduck/joint_targets, std_msgs/msg/Float64MultiArray, Isaac 目標関節角の記録]
+    joint_targets: [/microduck/joint_targets, sensor_msgs/msg/JointState, robotd の目標関節角 (duck_bridge)。Isaac 直接実行の記録は Float64MultiArray]
+    odom: [/microduck/odom, nav_msgs/msg/Odometry, robotd のオドメトリ (duck_bridge)]
+    applied: [/microduck/cmd_vel_applied, geometry_msgs/msg/Twist, robotd が実際に適用した速度 (move.applied)]
+    robot_status: [/microduck/status, std_msgs/msg/String, duck_bridge の状態 JSON。mode・policy・fallen・picked_up・limited_by]
   outputs:
     sdk_velocity: [/microduck/sdk/cmd_vel, geometry_msgs/msg/Twist, SDK・SIM 共通の速度指令]
+    velocity: [/microduck/cmd_vel, geometry_msgs/msg/Twist, duck_bridge 経由の速度指令。robotd の安全層を通る]
+    head: [/microduck/cmd_head, std_msgs/msg/Float64MultiArray, 頭の目標 4 値 (duck_bridge)]
+    mouth: [/microduck/cmd_mouth, std_msgs/msg/Float32, 口の開き 0..1 (duck_bridge)]
+    skill: [/microduck/cmd_skill, std_msgs/msg/String, robotd のスキル名 (duck_bridge)]
+    enable: [/microduck/cmd_enable, std_msgs/msg/Bool, robotd の有効化。false は先に速度 0 (duck_bridge)]
     joint_goal: [/microduck/control/goal, std_msgs/msg/String, 関節制御ノード用 JSON]
 s1:
   inputs:

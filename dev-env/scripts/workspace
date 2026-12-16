@@ -75,9 +75,18 @@ case "$encoder" in
   auto|nvenc|software) ;;
   *) echo "ROBOT_DESKTOP_ENCODER must be auto, nvenc or software" >&2; exit 2 ;;
 esac
+# s1 train and the S1 SIM: an NVIDIA GPU in the s1-sim container, on native Linux (/dev/nvidiactl) and on
+# WSL 2 (/dev/dxg with the NVIDIA driver of Windows). Its image then gets a CUDA build of PyTorch.
+s1_gpu=false
+if [[ "$nvidia" == true ]] && [[ -c /dev/nvidiactl || ( -e /dev/dxg && -e /usr/lib/wsl/lib/libcuda.so.1 ) ]]; then
+  s1_gpu=true
+fi
+# The CUDA build of PyTorch adds about 10 GB to the image and measured no faster than the CPU for
+# S1 training on this SDK's examples, so it is opt-in: S1_SIM_TORCH=cu128 before building s1-sim.
+export S1_SIM_TORCH="${S1_SIM_TORCH:-cpu}"
 if [[ "${1:-}" != -f ]]; then
   files=(-f compose.yaml)
-  if [[ "$nvidia" == true && -c /dev/nvidiactl ]]; then files+=(-f compose.s1-sim-nvidia.yaml); fi
+  if "$s1_gpu"; then files+=(-f compose.s1-sim-nvidia.yaml); fi
   if [[ "$gpu" == nvidia ]]; then files+=(-f compose.browser-nvidia.yaml); fi
   selected=software
   if [[ "$encoder" != software && "$nvidia" == true ]]; then

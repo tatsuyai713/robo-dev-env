@@ -141,7 +141,8 @@ def operation(action, name='all', *, now=False, lines=100):
             in_container(cid,action,name,str(int(now)))
         finally:
             listing=in_container(cid,'installed','all','0',capture=True)
-            if not any(' active ' in line for line in listing.splitlines()):
+            import duck_bridge
+            if not any(' active ' in line for line in listing.splitlines()) and not duck_bridge.keeps_sim(cid):
                 subprocess.run(['docker','stop','-t','30',cid],check=True)
 
 

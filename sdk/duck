@@ -230,6 +230,12 @@ def main(argv):
         sys.path.insert(1, str(SDK))
         from observation import observe
         return observe.attach('microduck', argv, ssh_target)
+    if argv and argv[0] == 'stock':
+        import duck_stock
+        return duck_stock.main(argv[1:])
+    if argv and argv[0] == 'bridge':
+        import duck_bridge
+        return duck_bridge.main(argv[1:], ssh_target)
     if argv and argv[0] in LEGACY:
         os.execv(SDK / 'microduck', ['duck', *argv])
     if len(argv) > 1 and argv[0] == 'learn' and argv[1] in LEARNING:
@@ -242,6 +248,7 @@ def main(argv):
     sub.add_parser('node', help='Wi-Fi peers: list or info')
     sub.add_parser('live', help='View a running robot, or SIM with --sim, in Lichtblick')
     sub.add_parser('record', help='Save MCAP from a running robot, or SIM with --sim')
+    sub.add_parser('bridge', help='robotd to ROS 2 bridge: deploy|start|stop|restart|status|logs|remove [HOST] [--sim]')
     sub.add_parser('list', help='List saved SSH targets (offline)')
     sub.add_parser('id', help='Show selected SSH target')
     for action in (*QUERIES, 'setup', 'services'):
@@ -300,6 +307,7 @@ def main(argv):
     sim.add_argument('name', type=name)
     sim.add_argument('--engine', choices=cfg.ENGINES)
     sim.add_argument('--live', action=argparse.BooleanOptionalAction, help='Open Lichtblick in KDE')
+    sub.add_parser('stock', help='Upstream workflow: train, export ONNX, robotd SIM, deploy (duck stock --help)')
     sub.add_parser('demo', help='Run the Microduck walking demo in SIM')
     sub.add_parser('io', help='Print the editable signal catalog')
     learn = sub.add_parser('learn', help='Additional policy operations, e.g. duck learn build myrun')

@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Runs in robot-dev-lwrcl-cross:local. Bundles the Yocto-built duck_bridge with
+# the runtime libraries it links (LWRCL messages, zenoh-c, libstdc++), so the
+# same binary runs on a stock Debian robot that has no LWRCL runtime. glibc
+# and the dynamic loader stay the robot's: the bundle records the newest glibc
+# symbol version it needs and fails when that is newer than the given limit.
+set -euo pipefail
+src=${1:?binary} out=${2:?output directory} limit=${3:-2.41}
+: "${OECORE_TARGET_SYSROOT:?Run in the Yocto SDK image}"
+search=("$OECORE_TARGET_SYSROOT/opt/zenoh-libs/lib" "$OECORE_TARGET_SYSROOT/opt/zenoh/lib"
+        "$OECORE_TARGET_SYSROOT/usr/lib" "$OECORE_TARGET_SYSROOT/lib")
+system=" libc.so.6 libm.so.6 ld-linux-aarch64.so.1 libpthread.so.0 libdl.so.2 librt.so.1 libresolv.so.2 libutil.so.1 "
+mkdir -p "$(dirname "$out")"
+stage=$(mktemp -d "$out.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+mkdir "$stage/bin" "$stage/lib"
+cp "$src" "$stage/bin/duck_bridge"
+"$STRIP" "$stage/bin/duck_bridge"
+declare -A seen=()
+bundle() {
+    local dep dir found
+    for dep in $("$READELF" -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
+        [[ $system == *" $dep "* || -n ${seen[$dep]:-} ]] && continue
+        [[ $dep =~ ^lib[A-Za-z0-9_.+-]+\.so(\.[0-9]+)*$ ]] || { echo "Invalid dependency: $dep" >&2; exit 1; }
+        seen[$dep]=1
+        found=
+        for dir in "${search[@]}"; do
+            if [[ -f $dir/$dep ]]; then found=$dir/$dep; break; fi
+        done
+        [[ -n $found ]] || { echo "Missing $dep in the Yocto SDK" >&2; exit 1; }
+        cp -L "$found" "$stage/lib/$dep"
+        chmod 644 "$stage/lib/$dep"
+        "$STRIP" --strip-unneeded "$stage/lib/$dep"
+        bundle "$stage/lib/$dep"
+    done
+}
+bundle "$stage/bin/duck_bridge"
+need=$(for f in "$stage"/bin/* "$stage"/lib/*; do "$READELF" -V "$f"; done |
+       grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)
+if [[ $(printf '%s\n%s\n' "$need" "$limit" | sort -V | tail -1) != "$limit" ]]; then
+    echo "The bundle needs glibc $need, newer than $limit" >&2
+    exit 1
+fi
+echo "$need" > "$stage/GLIBC"
+(cd "$stage" && sha256sum bin/* lib/* > SHA256SUMS)
+chmod 755 "$stage"
+rm -rf "$out"
+mv "$stage" "$out"
+trap - EXIT
+echo "Bundled $(ls "$out/lib" | wc -l) libraries, $(du -sh "$out" | cut -f1), needs glibc >= $need"

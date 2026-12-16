@@ -152,6 +152,25 @@ s1 project build myapp
 
 実機向けには Android NDK のコンテナで ARMv7（armeabi-v7a、API 19）用の実行ファイルとライブラリを用意します。ここまでの操作では、機体には何も書き込まれません。`s1 project build myapp --sim` は PC 用のコンパイルだけを行います。ソースファイルを増やしたときは、CMakeLists.txt の `add_executable(s1_app main.cpp)` の main.cpp の後ろにファイル名を書き足します。
 
+### SDK を更新したあとの CMakeLists.txt
+
+CMakeLists.txt は自分のファイルなので、`s1 project generate` は書き換えません。1 行目の `# s1-app-template 2` はひな形の版です。この行は消さないでください。SDK を更新したあと、古い版のまま残っていると、`s1 project build`、`s1 project generate`、`s1 sim` と `s1 project new 名前 --from 学習名` で次のように扱います。
+
+| CMakeLists.txt の状態 | 扱い |
+|---|---|
+| 古いひな形から一切変えていない | 自動で新しいひな形に置き換え、元の内容は `CMakeLists.txt.bak` に残す |
+| 古いひな形に自分で書き足した | そのまま使い、警告を表示する。S1 と SIM のビルドはそのまま通る |
+| 最新の版 | 何もしない |
+
+古い版（2026 年 12 月 16 日より前に作ったアプリ）は、ROS 2（colcon build）でビルドするときに robomaster_msgs を探さないため、ジンバル（`GimbalCommand`）を使うコードがビルドできません。警告が出たら、次のコマンドで更新します。
+
+```bash
+s1 project migrate myapp --dry-run
+s1 project migrate myapp
+```
+
+`--dry-run` は変更点を表示するだけです。`s1 project migrate` は自分で書き足した行を残したまま、必要な行だけを直し、元のファイルを `CMakeLists.txt.bak` に残します（すでにあれば `.bak2`、`.bak3` と番号を増やします）。直す行そのものを書き換えていて自動で直せないときは、直し方を表示して何も変えません。その場合は表示どおりに手で直すか、`s1 project migrate myapp --replace` で新しいひな形に置き換えてから、自分の変更を `.bak` から移します。
+
 ## 3　アプリを登録して継続運転する
 
 ### まず SIM で試す
@@ -533,7 +552,7 @@ class Model(torch.nn.Module):
 
 **train.py** に、課題（試行の条件）、報酬、重みの探し方を書きます。`s1 train` は `train(run)` を呼び、返された学習済みの `Model` を保存します。その前に `evaluate(model, run)` を呼び、返された成績を記録します。この 2 つの関数の定義は自動生成されていて、自分で書くのは中身と、そこから使う関数です。
 
-学習は、複数の車体を同時に進めて行います。`run.envs()` が返す `envs` は、並列数（training.json の `parallel`。初期値は 16）ぶんの車体をまとめて扱う環境で、値はどれも「車体ごとに 1 行」の numpy の配列です。たとえば `envs.observe()` は形 (16, 5)、`envs.x` は長さ 16 の配列、`envs.led` は形 (16, 3) になります。報酬も、車体ごとの値を配列で計算します。
+学習は、複数の車体を同時に進めて行います。`run.envs()` が返す `envs` は、並列数（training.json の `parallel`。初期値は 16）ぶんの車体をまとめて扱う環境で、値はどれも「車体ごとに 1 行」の numpy の配列です。たとえば `envs.observe()` は形 (16, 5)、`envs.x` は長さ 16 の配列、`envs.led` は形 (16, 3) になります。報酬も、車体ごとの値を配列で計算します。`run.envs(tensors=True)` で作ると、同じ値が PyTorch のテンソル（`run.torch_device` の上）になります（使い分けは [04 の GPU と CPU を選ぶ](04-isaac.md#gpu-と-cpu-を選ぶ)。この章の例とサンプルは numpy の配列で書いています）。
 
 生成された train.py には、重みの数が少ないモデル向けの探し方（交差エントロピー法）が入っています。この例のモデルは重みが約 1,000 個あり、その方法では学習しきれなかったので、勾配を使う PPO に書き換えます（経緯は「うまくいかなかった点と直し方」にあります）。**train.py** を開き、3 つの区画を、生成された内容ごと次の内容に置き換えて保存します。
 
@@ -546,6 +565,8 @@ DURATION = 14.0  # 1 試行の最長時間 s
 STEPS = round(DURATION/DT)
 TURN = 2.0       # 車体が 1 rad 回るごとの減点
 AIM = 2.0        # 評価では、出発からこの時間まではジンバルを向ける時間として誤差を数えない s
+MARGIN = 0.05    # 学習では、ジンバルのずれがこの値 rad（合格の 0.1 rad の半分）を超えたぶんを重く減点する
+EVALUATION_ENGINE = None  # 評価に使うシミュレーター。None は学習したもの（training.json の engine）、'planar' は平面
 GREEN, BLUE, RED = np.array([0., 1., 0.]), np.array([0., 0., 1.]), np.array([1., 0., 0.])
 # 出力 9 個（車輪 4、ジンバル 2、LED 3）の大きさを ±1 程度にそろえる係数と、機体に渡せる範囲
 SCALE = np.array([WHEEL_RATE]*4 + [GIMBAL_RATE]*2 + [1.]*3, dtype=np.float32)
@@ -593,7 +614,8 @@ def reward(envs, previous, previous_yaw):
     d = distance(envs)
     step = DT/DURATION
     move = (previous - d)/1.5 - step*np.minimum(d/1.5, 1.)          # 近づいたぶん。遠いままなら減点
-    look = -2.*step*gimbal_error(envs)                               # ジンバルがゴールを向いていないと減点
+    error = gimbal_error(envs)
+    look = -2.*step*(error + 4.*np.maximum(error - MARGIN, 0.))      # ジンバルのずれを減点。MARGIN を超えたぶんは 5 倍
     light = -4.*step*np.abs(envs.led - led_target(d)).mean(axis=1)  # LED の色が規則と違うと減点
     turn = envs.yaw - previous_yaw
     turn = -TURN*np.abs(np.arctan2(np.sin(turn), np.cos(turn)))        # このステップで車体が回ったぶんを減点
@@ -719,7 +741,7 @@ def learn(run, model, critic, envs, iterations, rate, noise, rng):
     # USER CODE BEGIN train
     torch.manual_seed(run.seed)
     rng = np.random.default_rng(run.seed)
-    model, critic = Model().to(run.torch_device), Critic().to(run.torch_device)  # GPU が使える環境では GPU に置く
+    model, critic = Model().to(run.torch_device), Critic().to(run.torch_device)  # device が gpu なら GPU に置く
     learn(run, model, critic, run.envs('planar', 64), iterations=300, rate=1e-3, noise=(0.3, 0.05), rng=rng)
     if run.engine != 'planar':  # 物理シミュレーターで仕上げる
         learn(run, model, critic, run.envs(), run.physics_generations, rate=2e-4, noise=(0.05, 0.05), rng=rng)
@@ -729,10 +751,11 @@ def learn(run, model, critic, envs, iterations, rate, noise, rng):
 
 ```python
     # USER CODE BEGIN evaluate
-    envs = run.envs('planar', 32)
+    engine = EVALUATION_ENGINE or run.engine   # 学習したシミュレーターの車体 32 台で試す
+    envs = run.envs(engine, 32)
     result = rollout(model, envs, tasks(np.random.default_rng(20261216), envs.count))
     good = result['arrived'] & (result['light'] < 0.1) & (result['look'] < 0.1)
-    return dict(episodes=envs.count, successes=int(good.sum()), arrived=int(result['arrived'].sum()),
+    return dict(engine=engine, episodes=envs.count, successes=int(good.sum()), arrived=int(result['arrived'].sum()),
                 mean_distance_m=float(result['distance'].mean()), mean_led_error=float(result['light'].mean()),
                 start_led_error=float(result['first']),
                 mean_gimbal_error_rad=float(result['look'].mean()),
@@ -751,8 +774,8 @@ def learn(run, model, critic, envs, iterations, rate, noise, rng):
 | `rollout()` | 全部の車体で同時に 1 試行ずつ走らせて、入力、出力、報酬を記録します。`noise` を渡すと、モデルの出力にばらつきを足して、少しずつ違う動きを試します |
 | `improve()` | PPO の計算。`rollout()` の記録から、モデルと `Critic` の重みを少し動かします |
 | `learn()` | `rollout()` と `improve()` を決めた回数くり返します |
-| `train()` | `Model` と `Critic` を作って `run.torch_device`（GPU が使える環境では GPU）に置き、まず軽い平面シミュレーターの 64 台で 300 回、続けて物理シミュレーターで `physics_generations` 回学習して、その `Model` を返します |
-| `evaluate()` | 平面シミュレーターの車体 32 台で、ばらつきを足さずに 1 回ずつ試し、成功の条件を満たした台数を数えます |
+| `train()` | `Model` と `Critic` を作って `run.torch_device`（training.json の device で決まる装置）に置き、まず軽い平面シミュレーターの 64 台で 300 回、続けて物理シミュレーターで `physics_generations` 回学習して、その `Model` を返します |
+| `evaluate()` | 学習したシミュレーター（training.json の engine）の車体 32 台で、ばらつきを足さずに 1 回ずつ試し、成功の条件を満たした台数を数えます。`EVALUATION_ENGINE = 'planar'` にすると、速い平面シミュレーターで数えます |
 
 PPO は、次の考え方で重みを動かします。
 
@@ -777,7 +800,9 @@ train.py から使えるものは次のとおりです。`envs` の値は、ど�
 | `envs.gimbal_yaw`、`envs.gimbal_pitch` | ジンバルのヨー角（左が正）とピッチ角（下が正）rad |
 | `envs.led` | 最後に指令した LED の色。形 (車体の数, 3)。赤・緑・青の順で 0〜1 |
 | `envs.contact` | このステップで壁に当たった車体が `True` の配列 |
-| `run.torch_device` | モデルを置く装置（`torch.device`）。`Model().to(run.torch_device)` のように使います。GPU が使える環境では GPU、それ以外は CPU です |
+| `run.envs(tensors=True)` | 値が PyTorch のテンソル（`run.torch_device` の上）の環境。`envs.observe()` が float32 のテンソルを返し、`envs.act()` はテンソルを受け取り、`envs.x` などもテンソルです。`envs.device` が装置です |
+| `run.randomize(...)`、`run.envs(randomize=...)` | 観測の雑音、出力の遅れ、摩擦・質量・駆動力のばらつきを入れる（「ばらつきを入れて学習する」）。`randomize=False` の環境には入りません |
+| `run.torch_device` | モデルを置く装置（`torch.device`）。`Model().to(run.torch_device)` のように使います。実際に使う装置（`run.device`）が gpu のとき GPU、cpu のとき CPU です |
 | `run.seed`、`run.physics_generations` | 乱数の初期値、training.json の値 |
 | `run.log(...)` | metrics.jsonl に 1 行記録 |
 
@@ -816,7 +841,7 @@ train.py から使えるものは次のとおりです。`envs` の値は、ど�
 | 項 | 式 | 1 試行の合計の目安 | 係数と理由 |
 |---|---|---|---|
 | `move` | 近づいた距離 / 1.5 − `step` × 残りの距離 / 1.5 | ゴールまで進むと +1 | 1。主目的 |
-| `look` | −`step` × ジンバルの向きのずれ rad | ずっと 1 rad ずれていると −1 | 2。1 では、乱数によってジンバルの精度が揃わなかったため |
+| `look` | −`step` ×（ジンバルの向きのずれ rad ＋ 4 × `MARGIN` を超えたぶん） | ずっと 1 rad ずれていると約 −4.8 | 2。1 では、乱数によってジンバルの精度が揃わなかったため。`MARGIN`（0.05 rad）を超えたぶんを重くするのは、合格の基準 0.1 rad より厳しい目標で学習させるため（「うまくいかなかった点と直し方」の 9） |
 | `light` | −`step` × LED の色の差（0〜1） | ずっと違う色だと −1 | 4。色の差は、灰色のような中間の色でも 0.5 程度にしかならず、他の項より小さくなりやすいため |
 | `turn` | −このステップで車体が回った角度 rad | 合計 1 rad 回ると −1 | 2（`TURN`）。回ったぶんだけ、その場で減点します |
 
@@ -848,7 +873,8 @@ train.py から使えるものは次のとおりです。`envs` の値は、ど�
 | seed | 乱数の初期値。0 以上の整数 | `--seed 43` |
 | physics_generations | train.py に `run.physics_generations` として渡る整数。この例では物理シミュレーターで学習する回数 | `--physics-generations 3` |
 | parallel | 並列数。`run.envs()` が同時に進める車体の数。1〜4096 の整数 | `--parallel 16` |
-| device | 計算に使う装置。gpu（NVIDIA GPU。初期値）または cpu。gpu のときは、Isaac の物理計算と、`run.torch_device` に置いたモデルの計算を GPU で行います。GPU が使えない環境では自動で CPU に切り替わり、その旨が表示されます。MuJoCo の物理計算は常に CPU です。詳しくは [04](04-isaac.md) にあります | `--device cpu` |
+| device | 計算に使う装置。auto（初期値）、cpu、gpu（NVIDIA GPU）。auto は、シミュレーターと並列数から速いほうを選び、選んだ装置と理由を最初に表示します（測った結果、いまの例題ではほぼ CPU になります）。gpu のときは、Isaac の物理計算と、`run.torch_device` に置いたモデルの計算を GPU で行います。GPU が使えない環境では自動で CPU に切り替わり、その旨が表示されます。MuJoCo の物理計算は常に CPU です。詳しくは [04](04-isaac.md) にあります | `--device cpu` |
+| randomize | 省略可。学習の環境に入れるばらつき（次の「ばらつきを入れて学習する」）。書かなければ、ばらつきのない今までどおりの学習です | なし（training.json に書く） |
 
 ```bash
 s1 train mystop
@@ -860,11 +886,11 @@ s1 train mystop
 
 | シミュレーター | 同時に進める方法 | 並列数の目安 |
 |---|---|---|
-| 平面（`run.envs('planar')`） | 全部の車体を numpy の配列でまとめて計算 | 数千台でも軽い |
+| 平面（`run.envs('planar')`） | 全部の車体を numpy の配列でまとめて計算。`tensors=True` で device が gpu のときは、PyTorch で GPU の上でまとめて計算 | 数千台でも軽い |
 | MuJoCo | CPU のコアごとに別のプロセスで車体を進める | CPU のコア数まではほぼ台数に比例して速くなる。それより多いと、台数に比例して時間が延びる |
 | Isaac | 1 つのシーンに全部の車体を置き、1 回の物理計算でまとめて進める（CPU または GPU） | 数百〜数千台 |
 
-16 コアの PC では、この例の学習は約 60 秒で終わりました（平面シミュレーターの 300 回が約 50 秒、MuJoCo の 16 台での仕上げと保存が残り）。MuJoCo で学習するイメージの PyTorch は CPU 版なので、最初に「CPU で計算します」と表示されます。最後に結果の内容と保存先が表示されます。`evaluation` の `successes` が `episodes` と同じ 32 になっていれば、すべての試行で 3 つの条件を満たしています。
+Intel Core i7-14700K の PC では、この例の学習は約 52 秒で終わりました（平面シミュレーターでの 300 回の更新のあと、MuJoCo の 16 台での仕上げと保存）。最初に「計算に使う装置: cpu（device: auto。…）」のように、使う装置とその理由が表示されます。最後に結果の内容と保存先が表示されます。`evaluation` の `successes` が `episodes` と同じ 32 になっていれば、すべての試行で 3 つの条件を満たしています。
 
 ```text
   "evaluation": {
@@ -890,6 +916,62 @@ s1 project info mystop
 ```
 
 `metrics.jsonl` に進捗、`manifest.json` に学習条件と成績が残ります。学習したモデルは `model.onnx`（アプリを作るときに使う ONNX 形式）と `model.pt`（PyTorch の重み。Python で読み直すときに使えます）に保存されます。`reference.npz` は検査用の入力 64 組と、そのときの PyTorch の出力です。学習時の io.yaml、model.py、train.py の写しも一緒に保存されます。同じ名前では学習し直せないので、やり直すときは新しい名前でプロジェクトを作り、ファイルをコピーします。コードの誤りなどで学習が途中で失敗した場合は、直してから同じ名前でもう一度実行できます。
+
+### ばらつきを入れて学習する
+
+シミュレーターの車体は、実機より素直です。実機では、床で車輪が滑り、指令は少し遅れて届き、自己位置には誤差があります。学習のときに、こうしたばらつきを車体ごとに乱数で入れておくと、乱れに強いモデルになりやすくなります（ドメインランダム化）。初期設定では何も入れません。そのとき、平面と MuJoCo の学習結果は、この機能を入れる前と 1 ビットも変わりません（Isaac は、壁で止まるように直したぶん動きが変わっています。[04](04-isaac.md)）。
+
+training.json に `randomize` を書くと、`run.envs()` で作るすべての環境に入ります。
+
+```json
+{
+  "engine": "mujoco",
+  "randomize": {
+    "observation_noise": 0.02,
+    "action_delay": [0, 3],
+    "friction": [0.3, 1.0],
+    "mass": [0.8, 1.5],
+    "drive_force": [0.3, 1.0]
+  }
+}
+```
+
+| 項目 | 意味 | 書き方 |
+|---|---|---|
+| `observation_noise` | モデルの入力 `x` に足す正規分布の雑音の標準偏差（入力の単位。m や rad）。報酬に使う `envs.x` などには入りません | 0 以上の数値 1 個か、入力ごとのリスト |
+| `action_delay` | `envs.act()` で渡した出力が機体に届くまでの遅れ（`envs.act()` の回数）。最初の指令が届くまで、車体とジンバルは止まり、LED は元の色のままです | 0〜50 の整数か `[最小, 最大]` |
+| `friction` | 車輪の滑りにくさの倍率。小さいほど、同じ力を出すのに車輪が多く滑ります | 0 より大きく 10 以下の数値か `[最小, 最大]` |
+| `mass` | 車体の質量と慣性モーメントの倍率 | 同上 |
+| `drive_force` | 車輪 1 個が出せる力（4 N）の倍率 | 同上 |
+
+`[最小, 最大]` は、`envs.reset()` のたびに車体ごとに一様乱数で選びます。乱数は `run.seed` から決まるので、同じ seed なら同じ学習になります。train.py の中で変えることもできます。
+
+| 書き方 | 意味 |
+|---|---|
+| `run.randomize(friction=[0.5, 1.0])` | これから作る環境のばらつきを、training.json の代わりにこの内容にする。引数なしで呼ぶと、ばらつきなし |
+| `run.envs(randomize=False)` | この環境だけ、ばらつきなし（評価などに） |
+| `run.envs(randomize=dict(action_delay=2))` | この環境だけ、この内容 |
+
+| シミュレーター | 雑音と遅れ | 摩擦・質量・駆動力 |
+|---|---|---|
+| 平面 | 使える | 使える。このどれかを書くと、平面シミュレーターは理想の動き（指令した速度にすぐなる）をやめ、Isaac と同じ車輪の力の式（100 ms で指令に近づき、1 輪 4 N まで）で動きます。計算は 0.025 秒刻みになり、学習は数倍遅くなります |
+| MuJoCo | 使える | 使える。車輪の滑りの式（滑り 1 m/s あたり 80 N、1 輪 4 N まで）と、全部の部品の質量に倍率を掛けます |
+| Isaac | 使える | 使える。車輪の力の式に倍率を掛けます |
+
+目標点のサンプル（`--example goal`）の `evaluate()` は、ばらつきのない機体での成績（`successes`）と、乱れのある機体（train.py の `STRESS`。上の training.json と同じ内容）での成績（`stress_successes`）を記録します。ばらつきなしと、上の `randomize` ありで学習し、さらに強い乱れ（雑音 0.05、遅れ 0〜5 回、`friction`・`drive_force` 0.1〜1.0、`mass` 0.8〜2.0）で 64 回ずつ試した成功数です。
+
+| 学習 | 評価の乱れ | ばらつきなしで学習 | ばらつきありで学習 |
+|---|---|---:|---:|
+| 平面、seed 1〜4 | なし | 256 / 256 | 256 / 256 |
+| 平面、seed 1〜4 | 雑音だけ、遅れだけ | 256 / 256 | 256 / 256 |
+| 平面、seed 1〜4 | 摩擦・質量・駆動力だけ | 244 / 256 | 247 / 256 |
+| 平面、seed 1〜4 | 全部 | 247 / 256 | 249 / 256 |
+| MuJoCo、seed 1、2 | なし | 128 / 128 | 128 / 128 |
+| MuJoCo、seed 1、2 | 雑音だけ | 128 / 128 | 127 / 128 |
+| MuJoCo、seed 1、2 | 摩擦・質量・駆動力だけ | 128 / 128 | 128 / 128 |
+| MuJoCo、seed 1、2 | 全部 | 127 / 128 | 124 / 128 |
+
+平面では、ばらつきありで学習したモデルのほうがわずかに多く着きましたが、MuJoCo では逆になり、どちらも試行の数から見て差と言えるほどではありません。このサンプルの課題は時間に余裕があり（16 秒で最長 0.85 m）、ばらつきなしで学習したモデルでも乱れに強いので、差が出にくくなっています。`evaluate()` の `stress_successes`（上の training.json と同じ乱れ）は、どのモデルも 64 / 64 でした。ばらつきありの学習は、平面で約 3 倍（約 8 秒が約 25 秒）、MuJoCo で約 2 倍（約 38 秒が約 81 秒）の時間がかかりました（どちらも 8 本または 4 本を同時に学習したときの時間）。Isaac でのばらつきありの学習と、その成績は測っていません。
 
 ### うまくいかなかった点と直し方
 
@@ -980,6 +1062,16 @@ s1 project info mystop
 
 直したあと、`--seed` を 1〜7 と 43 に変えた 8 回のうち、7 回は成功が 32 台中 32 台、1 回は 30 台でした（ジンバルのずれは 0.012〜0.051 rad）。回数を増やして直らない問題は、学習の量ではなく、モデルに渡している情報が足りないことを疑います。
 
+**9　合格の基準ぎりぎりで学習が止まっていた**
+
+| | |
+|---|---|
+| 結果 | 8 のあと、`--seed` を 1〜7 と 43 に変えた 8 回のうち 1 回（seed 5）は成功が 30 台。落ちた 2 台は、どちらもジンバルのずれの平均が 0.1 rad をわずかに超えていた。さらに seed 8〜15 で試すと 8 回とも 32 台だったが、seed 9 のずれの平均は 0.076 rad で、基準に近かった |
+| 原因 | `look` はずれに比例して減点するだけなので、ずれが 0.1 rad 未満でも 0.1 rad を少し超えても、報酬はほとんど変わらない。学習には、合格の基準を越えないようにする理由がなかった |
+| 直し方 | 学習の目標を合格の基準より厳しくした。ずれが `MARGIN`（0.05 rad。基準の半分）を超えたぶんは 5 倍に減点する（`reward()` の `look`）。合格の基準（`evaluate()` の 0.1 rad）は変えていない |
+
+直したあと、`--seed` を 1〜15 と 43 に変えた 16 回すべてで、成功は 32 台中 32 台になりました（平面シミュレーターでの学習。ジンバルのずれの平均は 0.004〜0.010 rad、LED の色の差 0.018〜0.028、車体の回転 0.015〜0.044 rad）。直す前の同じ 16 回では、15 回が 32 台、1 回が 30 台でした。学習の目標は、合格の基準より厳しくしておきます。基準ちょうどを目標にすると、乱数によっては基準のすぐ外で止まります。
+
 ここまでの直しを、原因の種類で分けると次のようになります。自分の課題でも、この順に疑うと早く見つかります。
 
 | 原因の種類 | この例での直し |
@@ -990,6 +1082,7 @@ s1 project info mystop
 | 報酬が、モデルの入力から予想できない量で決まっている | 6 の原因 2 |
 | モデルに渡している特徴が足りない | 7、8 |
 | 成功の条件が、機体の制約と合っていない | 5 |
+| 学習の目標が、合格の基準と同じで余裕がない | 9 |
 | 平均に隠れて見えていない | 4、7 |
 
 ### 学習したモデルを C++ アプリにする

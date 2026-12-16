@@ -31,6 +31,63 @@ RESULTS = WORK/'s1/results'
 S1 = SDK / 's1'
 PY = [sys.executable, '-B']
 LB = runpy.run_path(str(SDK / 'tools/s1-lichtblick'))
+sys.path.insert(0, str(SDK/'tools'))
+import robot_config  # noqa: E402  the defaults of s1 train and s1 config live there
+DEVICE_DEFAULT, DEVICES = robot_config.OPTIONS['s1']['train.device'][:2]
+
+
+@contextmanager
+def waiting(path, holder, shared=False):
+    """Hold a lock file. When someone else holds it, say so and wait (no error)."""
+    mode = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
+    with path.open('a') as handle:
+        try:
+            fcntl.flock(handle, mode | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(f'{holder} が実行中です。終わるまで待ちます（ロック {path}）。待たずにやめるには Ctrl+C を押します。',
+                  file=sys.stderr, flush=True)
+            fcntl.flock(handle, mode)
+            print('順番が来たので始めます。', file=sys.stderr, flush=True)
+        yield
+
+
+def pass_criteria(text):
+    """The pass section of training.json: {"min": {key: number}, "max": {key: number}}."""
+    try:
+        value = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise argparse.ArgumentTypeError(str(error))
+    problem = check_criteria(value)
+    if problem:
+        raise argparse.ArgumentTypeError(problem)
+    return value
+
+
+def check_criteria(value):
+    """None when value is a valid pass section, else what is wrong (in Japanese)."""
+    if not isinstance(value, dict) or not value or set(value) - {'min', 'max'} or any(
+            not isinstance(group, dict) or not group or any(
+                not isinstance(key, str) or isinstance(bound, bool) or not isinstance(bound, (int, float))
+                or not math.isfinite(bound) for key, bound in group.items()) for group in value.values()):
+        return ('training.json の pass は {"min": {"成績の名前": 下限}, "max": {"成績の名前": 上限}} の形で書きます'
+                '（例 {"min": {"success_rate": 0.9}}。成績の名前は evaluate() が返す dict のキー）')
+    return None
+
+
+def judge(evaluation, criteria):
+    """Failed conditions of the pass criteria, as Japanese lines. Empty when the evaluation passes."""
+    if not isinstance(evaluation, dict):
+        return ['evaluate(model, run) が成績の dict を返していません（train.py の evaluate を書いてください）']
+    failed = []
+    for group, word, ok in (('min', '以上', lambda v, b: v >= b), ('max', '以下', lambda v, b: v <= b)):
+        for key, bound in criteria.get(group, {}).items():
+            value = evaluation.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                failed.append(f'{key}: evaluate() の結果に数値の {key} がありません（ある成績: '
+                              + ('、'.join(evaluation) or 'なし') + '）')
+            elif not ok(value, bound):
+                failed.append(f'{key} = {value:g}（合格は {bound:g} {word}）')
+    return failed
 
 
 def digest(path):
@@ -256,6 +313,17 @@ def execute(args):
                 shutil.rmtree(run)  # not usable for an app. Free the name for the next attempt
                 sys.exit(f'{problem}\nmodel.py を直してから、もう一度 s1 train {args.run} を実行してください。')
             print(f'model.onnx を保存しました。onnx2c で C に変換でき、PyTorch の出力と一致します（最大差 {error:.2g}）')
+            if args.pass_criteria:
+                failed = judge(s1_learning.load(run).get('evaluation'), args.pass_criteria)
+                if failed:
+                    # Keep the result for inspection, under a name s1 project new --from does not accept.
+                    kept = run.with_name(f'{run.name}.failed-{datetime.now():%Y%m%d-%H%M%S}')
+                    run.rename(kept)
+                    sys.exit('評価が training.json の pass（合格基準）を満たしませんでした。\n'
+                             + ''.join(f'  {line}\n' for line in failed)
+                             + f'学習結果は {kept} に移しました（中身を確認できます）。'
+                             f'train.py や training.json を直して、もう一度 s1 train {args.run} を実行してください。')
+                print('評価は training.json の pass（合格基準）を満たしています。')
             if args.mode != 'train':
                 raise ValueError('Use s1 project new APP --from ' + args.run)
             print(f'学習結果: {run}\n次の手順: s1 project new APP --from {args.run}  （APP は新しい名前）')
@@ -311,8 +379,10 @@ def main():
                                help='physics refinement iterations for mujoco and isaac')
             child.add_argument('--parallel', type=int, default=16,
                                help='chassis advanced together in projects with their own train.py')
-            child.add_argument('--device', choices=('cpu', 'gpu'), default='cpu',
+            child.add_argument('--device', choices=DEVICES, default=DEVICE_DEFAULT,
                                help='where Isaac runs its physics, in projects with their own train.py')
+            child.add_argument('--pass', dest='pass_criteria', type=pass_criteria, default=None,
+                               help='JSON {"min": {KEY: VALUE}, "max": {KEY: VALUE}} the evaluation must meet')
         if mode not in ('train','build','sim-build','sim-deploy'):
             child.add_argument('--live',action='store_true',help='show the shared Lichtblick live view')
             child.add_argument('--x',type=float,default=.2)
@@ -324,14 +394,17 @@ def main():
         parser.error('invalid experiment name')
     if hasattr(args,'x') and not .05 < math.hypot(args.x,args.y) <= .30:
         parser.error('choose a relative goal between 5 cm (exclusive) and 30 cm')
+    if args.mode.startswith('sim-'):
+        # One build or test per app at a time. Different apps, and trainings, run side by side.
+        folder = ART/'s1-sim'
+        folder.mkdir(parents=True, exist_ok=True)
+        with waiting(folder/f'.{args.run}.lock', f's1 project build/deploy/run --sim {args.run}'), \
+                waiting(ART/'.s1-sim.lock', 's1 sim reset', shared=True):
+            return project_sim(args)
     base=RESULTS/'training'
     base.mkdir(parents=True,exist_ok=True)
-    with (base/'.lock').open('a') as lock:
-        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        if args.mode.startswith("sim-"):
-            with (ART/'.s1-sim.lock').open('a') as lock:
-                fcntl.flock(lock, fcntl.LOCK_SH)
-                return project_sim(args)
+    # One command per experiment name at a time: the second waits instead of failing.
+    with waiting(base/f'.{args.run}.lock', f'同じ名前 {args.run} の s1 train または s1 policy'):
         execute(args)
 
 

@@ -1,5 +1,5 @@
 """Run the upstream MuJoCo body and robotd in a private simulation namespace."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import json
 import os
 from pathlib import Path
@@ -42,9 +42,12 @@ def ready(proc, address):
 
 
 @contextmanager
-def simulator():
+def simulator(folder=None, before_enable=None):
+    """robotd --sim on FOLDER/robotd.sock, enabled. A given folder lets a client
+    such as duck_bridge be started before the socket exists. before_enable(path)
+    runs once robotd listens, e.g. to wait until that client streams."""
     ort = next(Path(sys.prefix).glob("lib/python*/site-packages/onnxruntime/capi/libonnxruntime.so*"))
-    with TemporaryDirectory(prefix="duck-") as folder, process(
+    with (nullcontext(folder) if folder else TemporaryDirectory(prefix="duck-")) as folder, process(
         [sys.executable, "-m", "mjlab_microduck.sim.body_server", "--headless",
          "--scene", str(SCENE), "--keyframe", "SIT"],
         PYTHONPATH=str(SOURCE / "src")) as body:
@@ -64,6 +67,8 @@ def simulator():
                         reply = json.loads(stream.readline())
                         if "error" in reply or reply["result"].get("accepted") is False:
                             raise RuntimeError(reply)
+                    if before_enable:
+                        before_enable(path)
                     request("robot.enable", on=True)
                     yield path, request
 

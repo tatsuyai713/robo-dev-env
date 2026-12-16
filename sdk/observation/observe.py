@@ -28,7 +28,9 @@ DUCK = """/diagnostics /tf /tf_static /microduck/imu /microduck/clock /microduck
 /microduck/base_pose /microduck/model /microduck/policy_step /microduck/lwrcl_status
 /microduck/robot_state /microduck/ground_truth /microduck/sdk/state
 /microduck/sdk/policy /microduck/sdk/cmd_vel /microduck/control/sample
-/microduck/control/goal /microduck/control/health /microduck/control/trace""".split()
+/microduck/control/goal /microduck/control/health /microduck/control/trace
+/microduck/joint_targets /microduck/odom /microduck/cmd_vel_applied /microduck/status /microduck/battery
+/microduck/cmd_vel /microduck/cmd_head /microduck/cmd_mouth /microduck/cmd_skill /microduck/cmd_enable""".split()
 BAG = ['ros2','bag','record','-s','mcap','--storage-config-file','/robo-dev-env/dev-env/config/mcap.yaml',
        '--disable-keyboard-controls']
 

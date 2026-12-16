@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 case ${1:-} in -h|--help)
-  printf '使い方  %s %s\n%s\n' "$0" 'build|import-microduck|run-microduck [--stream|--desktop]|train-microduck|train-s1 RUN [--seed N] [--physics-generations N] [--parallel N] [--device cpu|gpu]|export-metrics RUN_PATH|shell [ARGS...]' 'Isaac Lab を管理します。実行には NVIDIA の使用条件を確認し、同意する場合に ACCEPT_EULA=Y を指定してください。'
+  printf '使い方  %s %s\n%s\n' "$0" 'build|import-microduck|run-microduck [--stream|--desktop]|train-microduck|train-s1 RUN [--seed N] [--physics-generations N] [--parallel N] [--device cpu|gpu|auto]|export-metrics RUN_PATH|shell [ARGS...]' 'Isaac Lab を管理します。実行には NVIDIA の使用条件を確認し、同意する場合に ACCEPT_EULA=Y を指定してください。'
   exit 0 ;;
 esac
 set -euo pipefail
@@ -77,12 +77,12 @@ case "$action" in
     ;;
   train-s1)
     [[ ${1:-} =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$ ]] || {
-      echo "Usage: $0 train-s1 RUN [--seed N] [--physics-generations N] [--parallel N] [--device cpu|gpu]" >&2; exit 2; }
+      echo "Usage: $0 train-s1 RUN [--seed N] [--physics-generations N] [--parallel N] [--device cpu|gpu|auto]" >&2; exit 2; }
     run=$1; shift
     options=()
     while (( $# )); do
-      [[ ($1 =~ ^--(seed|physics-generations|parallel)$ && ${2:-} =~ ^[0-9]+$) || ($1 == --device && ${2:-} =~ ^(cpu|gpu)$) ]] || {
-        echo "Expected --seed N, --physics-generations N, --parallel N or --device cpu|gpu" >&2; exit 2; }
+      [[ ($1 =~ ^--(seed|physics-generations|parallel)$ && ${2:-} =~ ^[0-9]+$) || ($1 == --device && ${2:-} =~ ^(cpu|gpu|auto)$) ]] || {
+        echo "Expected --seed N, --physics-generations N, --parallel N or --device cpu|gpu|auto" >&2; exit 2; }
       options+=("$1" "$2"); shift 2
     done
     project_mount=()

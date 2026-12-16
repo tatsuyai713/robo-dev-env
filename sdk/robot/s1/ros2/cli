@@ -33,8 +33,27 @@ source "$out/install/local_setup.bash"
 # Container ROS and OpenCV must use the image's NumPy ABI, never host wheels.
 if [[ $sdk != /sdk ]]; then
   pyver=$(python3 -c 'import sys;print("python%d.%d"%sys.version_info[:2])')
-  site="$dev/artifacts/s1-venv/lib/$pyver/site-packages"
-  if [[ -d "$site" ]]; then export PYTHONPATH="$site:$PYTHONPATH"; fi
+  venv="$dev/artifacts/s1-venv"
+  site="$venv/lib/$pyver/site-packages"
+  if [[ -d "$site" ]]; then
+    # This venv precedes the system packages, so its NumPy must match the ABI of ROS and OpenCV.
+    # Reinstall the pinned requirements whenever they change (an unpinned NumPy 2 breaks cv2).
+    want=$(sha256sum "$sdk/robot/s1/ros2/requirements.txt" | cut -d' ' -f1)
+    if [[ "$(cat "$venv/.s1-ros2-requirements" 2>/dev/null)" != "$want" ]]; then
+      (
+        flock 9
+        if [[ "$(cat "$venv/.s1-ros2-requirements" 2>/dev/null)" != "$want" ]]; then
+          echo "S1 用の Python 環境を requirements.txt に合わせて更新します（初回と変更時のみ）。" >&2
+          if "$venv/bin/python" -m pip install -q -r "$sdk/robot/s1/ros2/requirements.txt" >&2; then
+            printf '%s\n' "$want" > "$venv/.s1-ros2-requirements"
+          else
+            echo "更新に失敗しました。ネットワークを確認し、次を実行してください: $venv/bin/python -m pip install -r $sdk/robot/s1/ros2/requirements.txt" >&2
+          fi
+        fi
+      ) 9>"$venv/.s1-ros2-requirements.lock"
+    fi
+    export PYTHONPATH="$site:$PYTHONPATH"
+  fi
 fi
 if [[ "$action" == samples || "$action" == smoke || "$action" == test ]]; then
   export S1_ROS_PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')

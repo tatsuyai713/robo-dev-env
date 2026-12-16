@@ -80,7 +80,7 @@ timers:
 |---|---|---|
 | `io.yaml` | 自分 | 使う信号の選択 |
 | `app.hpp` | 生成＋自分 | タイマーから呼ばれる関数（最初は `App::control()`）。タイマーの関数名の区画と `includes` が自分のコード |
-| `CMakeLists.txt` | 自分 | ソースやライブラリを増やすときだけ編集。実行ターゲット名 `s1_app` は変えない |
+| `CMakeLists.txt` | 自分 | ソースやライブラリを増やすときだけ編集。実行ターゲット名 `s1_app` は変えない。1 行目の `# s1-app-template 番号` は消さない（SDK のひな形が新しくなったら `s1 project migrate NAME` で、自分の変更を残したまま更新できます） |
 | `node.hpp` | 生成＋自分 | クラス `App`。選んだ信号の購読と配信、`timers:` のタイマー。区画 `members`、`init`、`includes` が自分のコード |
 | `signals.cmake` | 生成 | 選んだ信号のメッセージパッケージ名。自分で書く場所はない |
 | `main.cpp` | 生成 | `App` を作って `rclcpp::spin()`。自分で書く場所はない |

@@ -1,4 +1,8 @@
 # Bash completion for the robot SDK. Only local, read-only list commands run.
+# The values a setting accepts, from the last column of `ROBOT config` (one definition: robot_config.py).
+_robot_sdk_choices() {
+    "$1" config 2>/dev/null | sed -n "s/^. $2 .*(\(.*\))\$/\1/p" | tr -d "',"
+}
 _robot_sdk_complete() {
     local cmd=${COMP_WORDS[0]} robot=${COMP_WORDS[0]##*/} n=$COMP_CWORD
     local cur=${COMP_WORDS[n]-} prev=${COMP_WORDS[n-1]} action=${COMP_WORDS[1]-} op=${COMP_WORDS[2]-}
@@ -12,7 +16,7 @@ _robot_sdk_complete() {
                 uart hdvt-audit new build firmware session probe inventory photo
                 snapshot deploy check run router zenoh exec observe test view stop'
         else
-            words+=' bench setup list id info version status services logs monitor wifi-status wifi-scan pad-status policies'
+            words+=' bench setup list id info version status services logs monitor wifi-status wifi-scan pad-status policies stock'
         fi
     elif [[ $action == live || $action == record ]]; then
         words='--sim'
@@ -20,6 +24,43 @@ _robot_sdk_complete() {
         if [[ $prev == --seconds ]]; then words=''
         elif (( n == 2 )); then
             if [[ $robot == s1 ]]; then words+=" $("$cmd" list --ids 2>/dev/null)"; else words+=" $("$cmd" list 2>/dev/null)"; fi
+        fi
+    elif [[ $robot == duck && $action == stock ]]; then
+        if (( n == 2 )); then
+            words='tasks list setup train export check play sim deploy reset push fake-robot --help'
+        else
+            case $prev in
+                --task) words=$("$cmd" stock tasks 2>/dev/null | cut -d' ' -f1) ;;
+                --slot) words='walk stand sitstand ground_pick kick_left kick_right roulade' ;;
+                --device) words='gpu cpu' ;;
+                --mouth) words='robot policy' ;;
+                --onnx|--source) compopt -o filenames 2>/dev/null || :
+                    mapfile -t COMPREPLY < <(compgen -f -- "$cur"); return 0 ;;
+                --envs|--iterations|--seed|--checkpoint|--seconds|--vx|--save-every|--port) words='' ;;
+                *)
+                    case $op in
+                        train) words='--task --envs --iterations --seed --resume --device --save-every --wandb --view' ;;
+                        export) words='--checkpoint --mouth --device' ;;
+                        play) words='--checkpoint --envs' ;;
+                        sim) words='--slot --seconds --vx --onnx --live --no-live' ;;
+                        deploy) words='--slot' ;;
+                        reset) words='--slot' ;;
+                        push) words='--check --docker --dry-run --source' ;;
+                        fake-robot) words='--port --rebuild' ;;
+                        setup) words='--rebuild' ;;
+                    esac
+                    if (( n == 3 )); then
+                        case $op in
+                            export|play|deploy) words+=" $("$cmd" stock list --names 2>/dev/null)" ;;
+                            train) words+=" $("$cmd" stock list --names 2>/dev/null)" ;;
+                            sim|check) words+=" $("$cmd" stock list --names --shipped 2>/dev/null)" ;;
+                            reset|push) words+=" $("$cmd" list 2>/dev/null)" ;;
+                            fake-robot) words='up down logs' ;;
+                        esac
+                    elif (( n == 4 )) && [[ $op == deploy ]]; then
+                        words+=" $("$cmd" list 2>/dev/null)"
+                    fi ;;
+            esac
         fi
     elif [[ $robot == duck && $action == bench ]]; then
         if (( n == 2 )); then groups=app; elif (( n == 3 )); then words="$("$cmd" list) --live"; else words=--live; fi
@@ -55,6 +96,8 @@ _robot_sdk_complete() {
         done < <("$cmd" list --ids 2>/dev/null)
     elif [[ $prev == --engine ]]; then
         words='mujoco isaac'
+    elif [[ $robot == s1 && $prev == --device ]]; then
+        words=$(_robot_sdk_choices "$cmd" train.device)
     elif [[ $prev == --io || $prev == --output ]]; then
         compopt -o filenames 2>/dev/null || :
         mapfile -t COMPREPLY < <(compgen -f -- "$cur")
@@ -74,20 +117,21 @@ _robot_sdk_complete() {
                        sim.live) words='true false' ;;
                        sim.camera) words='robot pinhole' ;;
                        sim.backend) words='robotd mujoco' ;;
+                       train.device) words=$(_robot_sdk_choices "$cmd" train.device) ;;
                    esac
                fi ;;
         esac
     elif [[ $action == project ]]; then
         if (( n == 2 )); then
             words='new list info build'
-            if [[ $robot == s1 ]]; then words+=' generate deploy start stop restart status installed enable disable remove check logs export'; fi
+            if [[ $robot == s1 ]]; then words+=' generate migrate deploy start stop restart status installed enable disable remove check logs export'; fi
             if [[ $robot == duck ]]; then words+=' deploy check start stop restart status installed enable disable remove logs'; fi
         elif (( n == 3 )); then
             case $op in
                 installed) words='--sim' ;;
                 info|generate) groups=all ;;
                 list) words='--app --training' ;;
-                build|deploy|check|start|stop|restart|status|enable|disable|remove|logs) groups=app ;;
+                build|deploy|check|start|stop|restart|status|enable|disable|remove|logs|migrate) groups=app ;;
                 export) groups=training ;;
             esac
         elif [[ $robot == duck && $op != new ]]; then
@@ -114,6 +158,7 @@ _robot_sdk_complete() {
                      fi ;;
                 start|stop|restart|status|remove|build|deploy|check) words='--sim' ;;
                 logs) words='--sim --lines' ;;
+                migrate) words='--dry-run --replace' ;;
                 export) if (( n > 4 )); then words='--io'; fi ;;
             esac
         fi
@@ -129,7 +174,7 @@ _robot_sdk_complete() {
             if [[ $robot == s1 ]]; then words+=' --physics-generations --parallel --device'; else words+=' --io'; fi
         else
             words='--engine --live --no-live'
-            if [[ $robot == s1 ]]; then words+=' --x --y'; fi
+            if [[ $robot == s1 ]]; then words+=' --x --y --seconds'; fi
         fi
     elif [[ $robot == s1 ]]; then
         case $action in

@@ -13,6 +13,7 @@
 - [05　SIL での動作確認](05-sil.md)　PC で本番用の処理を検証
 - [06　実機への配布と観測](06-deploy.md)　実機がある場合だけ実行
 - [07　MCAP の再生と比較](07-review.md)　実機なしでもサンプルで練習可能
+- [08　純正の学習 → ONNX → SIM2SIM → 実機](08-stock.md)　upstream の学習器と robotd をそのまま使う。NVIDIA GPU が必要
 
 ## コマンドの実行場所
 

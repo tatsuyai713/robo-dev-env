@@ -48,9 +48,37 @@ duck project logs myduck --lines 30
 | 自動起動を有効にして今すぐ起動 | `duck project enable myduck --now` |
 | 停止して登録とアプリを撤去 | `duck project remove myduck` |
 
+### duck_bridge で純正 robotd を ROS 2 につなぐ
+
+自作アプリがなくても、duck_bridge を機体に常駐させれば、純正 robotd の状態を表示・記録でき、ROS 2 ノードから歩かせることもできます。純正 Debian 13 と Yocto の両方で同じプログラムが動きます。
+
+```bash
+duck bridge deploy user@robot-host
+duck bridge status
+duck bridge logs -n 50
+duck bridge stop
+duck bridge start
+duck bridge remove
+```
+
+`deploy` はビルド、転送、SHA-256 の照合、機体上での自己診断を行い、systemd のユーザーサービス `microduck-bridge.service` として起動します。機体の glibc は 2.38 以上が必要です。SSH ユーザーが `/run/robotd.sock` を開けない場合は、表示される `usermod -aG` を機体で実行して、ログインし直してください。起動時から動かすには、機体で `sudo loginctl enable-linger ユーザー名` を実行します。
+
+配信と指令の名前は `/duck_機体ID/microduck/…` です。サンプルアプリ（Yocto の lwrcl 版）も `imu`、`joint_states`、`base_pose`、`tf` を配信するので、同時に動かすとこの 4 つは配信元が 2 つになります。表示が揺れる場合は、どちらか一方を止めてください。トピックの一覧は [Technical 03](../../Technical/Microduck/03-robotd-internals.md#05zenoh-に接続する二つの経路) にあります。
+
+### duck_bridge の安全動作
+
+- robotd を自分から有効化しません。歩かせる前に、純正の操作か `microduck/cmd_enable` で有効にします。
+- `microduck/cmd_vel` が 300 ms 届かないと、速度 0 を 1 回送ります。robotd 自身も 500 ms で止めます。
+- 停止、再起動、削除のときは、終了前に速度 0 を送ります。
+- 持ち上げ、転倒、脱力の間は速度を転送せず、`microduck/status` の `motion_blocked` に理由を出します。
+- 速度は vx ±0.4 m/s、vy ±0.3 m/s、旋回 ±1.0 rad/s に制限し、NaN を含む指令は捨てます。
+- 速度の送り元は一度に一つです。`cmd_vel` と `sdk/cmd_vel` が同時に来ると、後から来た方を拒否します。
+
+初めて歩かせるときは、機体を持ち上げられる状態で、低い速度から試してください。
+
 ### 動作中の機体を表示・記録する
 
-常駐アプリを起動したまま、開発コンテナの端末で実行します。
+常駐アプリか duck_bridge を起動したまま、開発コンテナの端末で実行します。
 
 ```bash
 duck live
@@ -60,7 +88,7 @@ duck record --live
 
 `live` は Lichtblick を開きます。`record` は機体の `/duck_` で始まる配信を MCAP に保存し、`--live` を付けると画面も開きます。`--seconds` を省略すると Ctrl+C まで続きます。終了しても機体のアプリは止まりません。別の機体は `duck live user@robot-host` のように指定します。
 
-この PC から `duck project deploy` で登録した全アプリの接続先を使います。別の PC から登録した機体では、この PC からも一度 `deploy` を実行してください。表示やデータの受信ができない場合は失敗として終了します。
+この PC から `duck project deploy` と `duck bridge deploy` で登録した接続先を使います。別の PC から登録した機体では、この PC からも一度 `deploy` を実行してください。表示やデータの受信ができない場合は失敗として終了します。
 
 ### SIM と実機のコマンド対応
 
@@ -74,6 +102,7 @@ duck record --live
 | ログ | `duck project logs 名前 --sim` | `duck project logs 名前` |
 | 表示 | `duck live --sim` | `duck live` |
 | 記録 | `duck record --sim` | `duck record` |
+| ROS 2 ブリッジ | `duck bridge status --sim` | `duck bridge deploy`、`duck bridge status` |
 
 ### 機体とアプリを分けて診断する
 

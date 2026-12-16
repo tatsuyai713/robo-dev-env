@@ -126,7 +126,10 @@ class IsaacBody:
         forces = torch.zeros((isaac.count, 1, 3), device=isaac.origins.device)
         torque = torch.zeros_like(forces)
         target = torch.tensor([self.target[:2]], dtype=forces.dtype, device=forces.device)
-        for _ in range(max(1, round(dt/isaac.dt))):
+        steps = round(dt/isaac.dt)
+        if steps < 1 or abs(steps*isaac.dt - dt) > 1e-9:
+            raise ValueError(f'Isaac の step(dt) の dt は、物理計算の刻み {isaac.dt} 秒の倍数にしてください（dt={dt}）')
+        for _ in range(steps):
             # Same servo and traction limit as Isaac.score. Forces are in the body frame.
             slip = (target-data.root_lin_vel_b[:1, :2]) @ isaac.rollers.T
             traction = (isaac.mass / .4 * slip).clamp(-4., 4.)
@@ -138,13 +141,22 @@ class IsaacBody:
             isaac.robot.write_data_to_sim()
             isaac.sim.step(render=False)
             isaac.robot.update(isaac.dt)
+            # The wall square of the planar simulator: put back on the wall, stopped, command cleared.
+            position = data.root_pos_w[0, :2]-isaac.origins[0]
+            if bool((position.abs() > self.limit).any()):
+                state = data.root_state_w[:1].clone()
+                state[0, :2] = position.clamp(-self.limit, self.limit) + isaac.origins[0]
+                state[0, 7:] = 0.
+                isaac.robot.write_root_state_to_sim(state, env_ids=torch.tensor([0], device=forces.device))
+                self.target = (0., 0., 0.)
+                target = target*0
         self.x, self.y = (float(v) for v in (data.root_pos_w[0, :2]-isaac.origins[0]).cpu())
         w, qx, qy, qz = (float(v) for v in data.root_quat_w[0].cpu())
         self.yaw = math.atan2(2*(w*qz + qx*qy), 1 - 2*(qy*qy + qz*qz))
         if not all(math.isfinite(v) for v in (self.x, self.y, self.yaw)):
             raise ValueError('Non-finite pose in physics')
         self.elapsed += dt
-        self.contact = dict(source='simulation') if max(abs(self.x), abs(self.y)) >= self.limit else None
+        self.contact = dict(source='simulation') if max(abs(self.x), abs(self.y)) >= self.limit - 1e-3 else None
         vx, vy = (float(v) for v in data.root_lin_vel_b[0, :2].cpu())
         wz = float(data.root_ang_vel_b[0, 2])
         c, s = math.cos(self.yaw), math.sin(self.yaw)
@@ -182,8 +194,12 @@ class Isaac:
                              gpu_total_aggregate_pairs_capacity=2**14)
         self.sim = sim.SimulationContext(sim.SimulationCfg(dt=self.dt, render_interval=5,
                                                           physx=physx, device=device))
-        for i in range(self.count):  # 5 m apart, so that the chassis never touch each other
-            prims.create_prim(f"/World/S1_{i}", "Xform", translation=(5.*(i%6), 5.*(i//6), .08))
+        # 5 m apart on a square grid, so that the chassis never touch each other and stay near the origin
+        # (float32 poses: 4096 chassis span 320 m, where a float32 step is 0.03 mm).
+        columns = math.ceil(math.sqrt(self.count))
+        grid = [(5.*(i % columns), 5.*(i // columns)) for i in range(self.count)]
+        for i, (x, y) in enumerate(grid):
+            prims.create_prim(f"/World/S1_{i}", "Xform", translation=(x, y, .08))
         cfg = RigidObjectCfg(
             prim_path="/World/S1_.*/Base",
             spawn=sim.CuboidCfg(
@@ -198,7 +214,7 @@ class Isaac:
         if self.robot.num_instances != self.count:
             raise RuntimeError('Wrong number of S1 chassis in PhysX')
         device = self.sim.device
-        self.origins = torch.tensor([[5.*(i%6), 5.*(i//6)] for i in range(self.count)], device=device)
+        self.origins = torch.tensor(grid, device=device)
         self.rollers = torch.tensor([[1., -1.], [1., 1.], [1., 1.], [1., -1.]], device=device)
 
     def reset(self):

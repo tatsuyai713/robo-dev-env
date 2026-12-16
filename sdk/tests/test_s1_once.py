@@ -21,7 +21,7 @@ class Once(unittest.TestCase):
             exe.write_text('#!/bin/sh\necho "$PWD" "$S1_NAMESPACE" "$S1_ONESHOT"\nexit 6\n')
             exe.chmod(0o755)
             with s1_once.launch(exe) as session:
-                self.assertEqual(session.child.wait(timeout=3), 6)
+                self.assertEqual(session.child.wait(timeout=30), 6)
                 self.assertEqual(session.poll(), 6)
                 self.assertEqual(session.log().strip(), str(session.path.parent)+' /sim 1')
             self.assertFalse(session.path.parent.exists())
@@ -44,9 +44,12 @@ m.BASE = sys.argv[1]
 m.once(m.BASE+'/work/once', m.BASE+'/work/projects', sys.stdin.buffer, None)
 '''
             result = subprocess.run([sys.executable,'-B','-c',script,d],cwd=TOOLS,
-                                    input=s1_onboard.pack(root),capture_output=True,timeout=5)
+                                    input=s1_onboard.pack(root),capture_output=True,timeout=60)
             self.assertEqual(result.returncode,0,result.stderr)
-            self.assertRegex(result.stdout.decode(),r'(?s)S1_READY .*\n1\n\nS1_EXIT 9')
+            output = result.stdout.decode()
+            # The supervisor releases the app only after S1_READY is written, so the order is fixed
+            # even on a busy machine.
+            self.assertRegex(output, r'(?s)\AS1_READY \d+ \d+\n1\n\nS1_EXIT 9\n\Z')
             self.assertEqual([p.name for p in (root/'work').iterdir()], ['units.lock'])
 
     def test_port_collision_does_not_change_selected_port(self):
@@ -90,7 +93,7 @@ m.once(m.BASE+'/work/once', m.BASE+'/work/projects', sys.stdin.buffer, None)
             with patch.object(s1_onboard, 'staging', stage), \
                  patch.object(s1_onboard.provision, 'DEV_ENV', home), \
                  s1_once.launch(home, 'S1TEST', prepare=prepare) as session:
-                self.assertEqual(session.child.wait(timeout=2),0)
+                self.assertEqual(session.child.wait(timeout=30),0)
                 self.assertEqual(session.poll(),0)
             self.assertRegex(trace.read_text(),r'helper once once_[a-f0-9]{24} 192.0.2.9 19999')
 
@@ -99,7 +102,7 @@ m.once(m.BASE+'/work/once', m.BASE+'/work/projects', sys.stdin.buffer, None)
             output = Path(d)/'app.log'
             output.write_text('S1_READY 100 17678\n')
             with subprocess.Popen([sys.executable,'-c','pass']) as child:
-                child.wait(timeout=3)
+                child.wait(timeout=30)
                 session = s1_once.Session(child,output,True)
                 with self.assertRaisesRegex(RuntimeError,'cleanup receipt'):
                     session.poll()

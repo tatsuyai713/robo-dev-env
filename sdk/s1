@@ -14,6 +14,7 @@ s1 demo (MuJoCo simulation, live view and recording)
 s1 project new NAME                    (app: then edit io.yaml and run generate)
 s1 project new NAME --training [--example goal | --from smooth-01]
 s1 project generate NAME               (write code from io.yaml; your own files are kept)
+s1 project migrate NAME [--dry-run | --replace]   (update CMakeLists.txt of an older app; keeps a .bak)
 s1 project new NAME --from TRAINING [--io FILE]   (app with the trained model)
 s1 project list [--training | --app]
 s1 project info NAME
@@ -30,7 +31,7 @@ s1 project enable|disable NAME [--now] [--sim]
 s1 live [ID] [--sim]       (view running apps in Lichtblick until Ctrl+C)
 s1 record [ID] [--sim] [--seconds N] [--live]   (save MCAP from running apps)
 s1 topic list|info|echo [ARGS...] | s1 node list|info [ARGS...] (Wi-Fi peers)
-s1 train NAME [--engine mujoco|isaac] [--seed N] [--physics-generations N]
+s1 train NAME [--engine mujoco|isaac] [--seed N] [--physics-generations N] [--parallel N] [--device auto|cpu|gpu]
 s1 project export TRAINING APP [--io FILE]
 s1 calib board|start|status|save|check|on|off [--help]
 s1 reboot|poweroff [ID] (explicit USB power command)
@@ -172,27 +173,37 @@ case $action in
     exit ;;
   router)
     [[ $# == 1 ]] && ip "$1" || { usage; exit 2; }
+    if docker ps -q --filter name=^/robot-dev-s1-router$ | grep -q .; then
+      echo 's1 router はすでに動いています（ポート 7447 は 1 つしか使えません）。止めるには s1 stop を実行します。' >&2; exit 1
+    fi
     "$ws" up -d --no-build --no-recreate --pull never --wait router
     exec "$ws" run --name robot-dev-s1-router --rm --no-deps -T --pull never \
       -e ZENOH_ROUTER_CONFIG_URI=/robo-dev-env/dev-env/config/s1-router.json5 -p "$1:7447:7447/tcp" router ;;
   stop)
     if docker ps -q --filter name=^/robot-dev-s1-router$ | grep -q .; then docker stop robot-dev-s1-router; fi
     if docker ps -q --filter name=^/robot-dev-s1-observer$ | grep -q .; then docker stop -t 20 robot-dev-s1-observer; fi
+    for test in $(docker ps -q --filter name=^/robot-dev-s1-observer-test-); do docker stop -t 20 "$test"; done
     "$ws" stop s1-adb; exit ;;
   view) view; exit ;;
   test|observe)
     ports=()
+    # s1 test uses no host port, so several can run at once. s1 observe receives on the fixed UDP port.
+    name=robot-dev-s1-observer
     if [[ $action == test ]]; then
       "$sdk/build" "$sdk/../samples/robomaster-s1" --target s1-host
       args=(--test --frames 30)
+      name=robot-dev-s1-observer-test-$$
     else
       [[ $# == 2 || $# == 3 ]] && ip "$1" && ip "$2" && [[ ${3:-0} =~ ^[0-9]+$ ]] || { usage; exit 2; }
       ports=(-p "$1:17651:17651/udp")
       args=(--peer "$2" --frames "${3:-0}")
+      if docker ps -q --filter name=^/robot-dev-s1-observer$ | grep -q .; then
+        echo 's1 observe はすでに動いています（UDP 17651 は 1 つしか使えません）。止めるには s1 stop を実行します。' >&2; exit 1
+      fi
     fi
     "$ws" up -d --no-recreate --no-build --pull never --wait router
     if [[ $action == observe && -n $("$ws" ps -q desktop) ]]; then view; fi
-    exec "$ws" run --name robot-dev-s1-observer --rm --no-deps -T --pull never "${ports[@]}" s1-observer python3 -m tools.s1_observer "${args[@]}" ;;
+    exec "$ws" run --name "$name" --rm --no-deps -T --pull never "${ports[@]}" s1-observer python3 -m tools.s1_observer "${args[@]}" ;;
   devices|usb|connect|disconnect|probe|inventory|snapshot|zenoh|deploy|check|run|exec) ;;
   *) exec python3 -B "$sdk/tools/s1-project" "$action" "$@" ;;
 esac

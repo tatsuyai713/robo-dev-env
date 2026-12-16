@@ -24,6 +24,9 @@ class Physics(Simulation):
             path = Path(get_package_share_directory('s1_ros2'))/'models/s1.xml'
         self.model = mj.MjModel.from_xml_path(str(path))
         self.data = mj.MjData(self.model)
+        # Wheel traction: slip stiffness N per m/s and force limit N per wheel. randomize() scales them.
+        self.traction_gain, self.traction_limit = 80., 4.
+        self._nominal = self.model.body_mass.copy(), self.model.body_inertia.copy()
         self.renderer = None
         self.lock = threading.Lock()  # data, while a camera thread copies it
         self.stepped = time.monotonic()
@@ -34,6 +37,12 @@ class Physics(Simulation):
                 sock.connect(os.environ['ROBOT_ISAAC_SOCKET'])
                 self.physx = sock.makefile('rwb')
         mj.mj_forward(self.model, self.data)
+
+    def randomize(self, friction=1., mass=1., force=1.):
+        """Multipliers for training: wheel slip stiffness, mass and inertia of every body, wheel force limit."""
+        self.traction_gain, self.traction_limit = 80.*friction, 4.*force
+        self.model.body_mass[:] = self._nominal[0]*mass
+        self.model.body_inertia[:] = self._nominal[1]*mass
 
     def snapshot(self, data, moment):
         """Copy the pose into data, moved on from the last step to a monotonic time."""
@@ -88,7 +97,7 @@ class Physics(Simulation):
             # Saturating longitudinal slip force, with reaction torque at each hub.
             u, v = _rotate(*d.qvel[:2], -d.qpos[2])
             slip = _WHEEL_RADIUS*d.qvel[3:7] - _J @ (u, v, d.qvel[2])
-            traction = np.clip(80.*slip, -4., 4.)
+            traction = np.clip(self.traction_gain*slip, -self.traction_limit, self.traction_limit)
             fx, fy, torque = _J.T @ traction
             d.qfrc_applied[:2] = _rotate(fx, fy, d.qpos[2])
             d.qfrc_applied[2] = torque

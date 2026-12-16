@@ -48,6 +48,27 @@ duck record --sim --seconds 30 --live
 
 `check` は配置済みの実行ファイルを SHA-256 で照合します。`live` は Lichtblick を開き、`record` は MCAP を保存します。どちらも Ctrl+C で終わり、アプリと仮想機体は止まりません。`duck sim` の実行中にも使えます。実機では `--sim` を外します。[06 の対応表](06-deploy.md#sim-と実機のコマンド対応) を参照してください。
 
+### ROS 2 ノードから仮想機体を動かす
+
+仮想機体では duck_bridge が常に動き、robotd の状態を `/sim/microduck/…` に配信します。速度は `/sim/microduck/cmd_vel` に Twist を送ると robotd に渡ります。実機と同じ C++ のプログラムなので、ここで試した指令はそのまま実機でも通ります。
+
+```bash
+duck bridge status --sim
+duck bridge logs --sim -n 20
+```
+
+| 送る先（/sim/ 以下） | 型 | robotd での動作 |
+|---|---|---|
+| `microduck/cmd_vel` | geometry_msgs/Twist | 歩行速度。vx ±0.4 m/s、vy ±0.3 m/s、旋回 ±1.0 rad/s に制限 |
+| `microduck/cmd_head` | std_msgs/Float64MultiArray | 首と頭の目標 4 値 |
+| `microduck/cmd_mouth` | std_msgs/Float32 | 口の開き 0〜1 |
+| `microduck/cmd_skill` | std_msgs/String | robotd が持つスキル名。SIM では roulade、kick_left、kick_right |
+| `microduck/cmd_enable` | std_msgs/Bool | 有効化と停止 |
+
+`cmd_vel` が 300 ms 届かないと、duck_bridge が速度 0 を 1 回送ります。持ち上げ、転倒、脱力の間は速度を転送しません。状態と止められた理由は `/sim/microduck/status` の JSON で確認できます。SIL では 0.15 m/s 以下の前進指令ではほとんど進まず、0.20 m/s で歩きます。
+
+`duck bridge stop --sim` で止め、`duck bridge start --sim` で再開します。自分で start した duck_bridge は、アプリがなくても仮想機体を動かし続けます。`duck bridge remove --sim` を実行すると、次に仮想機体を起動しても duck_bridge は起動しません。`duck bridge deploy --sim` で元に戻ります。
+
 今回の登録を片付けるには `duck project remove myduck --sim` を実行します。SIM の全登録を初期化する場合に限り、次の 1 行目で対象を確認してから 2 行目を実行します。削除してよい場合だけ `Yes` と入力してください。
 
 ```bash

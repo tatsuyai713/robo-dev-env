@@ -5,11 +5,11 @@
 ```mermaid
 flowchart LR
  A[MuJoCo または機体] <-->|関節と IMU| B[robotd]
- B <-->|Unix socket| C[状態購読クライアント]
+ B <-->|Unix socket| C[duck_bridge]
  B --> D[観測生成と ONNX 推論]
  D -->|関節目標| B
- C --> E[ROS 2 ブリッジ]
- E --> F[Lichtblick と MCAP]
+ C -->|Zenoh| F[Lichtblick と MCAP]
+ G[ROS 2 ノード] -->|microduck/cmd_vel| C
 ```
 
 ```bash
@@ -21,10 +21,14 @@ flowchart LR
 | ROS 2 出力 | 調べるもの | 解釈 |
 |---|---|---|
 | /microduck/robot_state | 関節目標、指令、制御周期 | SIL 電流は近似値 |
-| /microduck/joint_states | name と position、velocity | rad と rad/s。空配列は欠測 |
+| /microduck/joint_states | name と position、velocity、effort | rad、rad/s、電流 A。空配列は欠測 |
+| /microduck/joint_targets | robotd の目標関節角 | 推論出力を角度にしたもの |
 | /microduck/imu | 姿勢と角速度 | 加速度の共分散先頭 −1 は未提供 |
-| /microduck/base_pose | オドメトリと姿勢 | IMU 欠測時は yaw のみ |
+| /microduck/base_pose、/microduck/odom | オドメトリと姿勢 | IMU 欠測時は yaw のみ。odom の twist は差分 |
+| /microduck/status | policy、limited_by、loop_hz、missed | 指令が効かないときは limited_by と motion_blocked を見る |
 | /sim/microduck/ground_truth | MuJoCo の姿勢と位置 | SIL 限定。取得時差を考慮 |
+
+ROS 2 ノードから歩かせるときは `microduck/cmd_vel` に Twist を送ります。duck_bridge が vx ±0.4 m/s、vy ±0.3 m/s、wz ±1.0 rad/s に制限し、300 ms 途絶えると速度 0 を送ります。SIL では 0.15 m/s 以下の前進指令ではほとんど進まず、0.20 m/s で歩きます。全トピックと安全規則は [03 の 05 節](03-robotd-internals.md#05zenoh-に接続する二つの経路) にあります。
 
 [robotd 通信仕様と関節一覧](03-robotd-internals.md) ｜ [自作 ONNX を使う手順](08-microduck-robotd-workflow.md)
 

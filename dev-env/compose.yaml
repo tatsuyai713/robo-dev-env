@@ -128,6 +128,9 @@ services:
     build:
       context: .
       dockerfile: containers/S1Simulation.Dockerfile
+      args:
+        # PyTorch for s1 train: cpu by default, S1_SIM_TORCH=cu128 for a CUDA build.
+        S1_TORCH: ${S1_SIM_TORCH:-cpu}
     environment:
       HOME: /tmp/s1-home
       ROS_DOMAIN_ID:

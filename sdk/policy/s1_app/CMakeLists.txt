@@ -1,3 +1,4 @@
+# s1-app-template 2  このひな形の版です。s1 project migrate が更新に使うので、この行は消さないでください。
 cmake_minimum_required(VERSION 3.22)
 project(s1_app LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)

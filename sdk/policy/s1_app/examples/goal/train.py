@@ -40,6 +40,9 @@ from model import TOLERANCE
 
 DT = 0.25        # モデルを呼ぶ間隔 s
 DURATION = 16.0  # 1 試行の最長時間 s
+EVALUATION_ENGINE = None  # 評価に使うシミュレーター。None は学習したもの（training.json の engine）、'planar' は平面
+# 評価のもう 1 つの条件: 滑り、力不足、重さ、遅れ、雑音のある機体（training.json の randomize と同じ書き方）
+STRESS = dict(observation_noise=0.02, action_delay=[0, 3], friction=[0.3, 1.0], mass=[0.8, 1.5], drive_force=[0.3, 1.0])
 torch.set_num_threads(1)  # 小さなモデルは 1 スレッドのほうが速い
 
 
@@ -122,13 +125,20 @@ def search(run, model, envs, generations, population, sigma, rng):
         run.log(generation=generation + 1, engine=envs.engine, parallel=envs.count,
                 batch_return=float(score.mean()), best_validation=best)
     torch.nn.utils.vector_to_parameters(torch.from_numpy(champion).to(parameters[0].device), parameters)
+
+
+def trials(model, run, engine, randomize):
+    """評価用の試行を 64 回、64 台で同時に。randomize=False はばらつきのない機体、STRESS は乱れのある機体です。"""
+    envs = run.envs(engine, 64, randomize=randomize)
+    return episodes(model, envs, tasks(np.random.default_rng(20261214), 64), dt=0.1)
 # USER CODE END definitions
 
 
 def train(run):
     """学習して、学習済みの Model を返します。s1 train が呼びます。"""
     # USER CODE BEGIN train
-    model = Model().to(run.torch_device)  # GPU が使える環境では GPU に置く
+    torch.manual_seed(run.seed)  # 同じ seed なら最初の重みも同じ（学習をやり直しても同じ結果）
+    model = Model().to(run.torch_device)  # device が gpu のときは GPU に置く
     search(run, model, run.envs('planar'), generations=20, population=24, sigma=0.65,
            rng=np.random.default_rng(run.seed))
     if run.engine != 'planar':  # 物理シミュレーターで仕上げる
@@ -141,7 +151,11 @@ def train(run):
 def evaluate(model, run):
     """学習後の成績を dict で返します。manifest.json の evaluation に記録されます。"""
     # USER CODE BEGIN evaluate
-    result = episodes(model, run.envs('planar', 64), tasks(np.random.default_rng(20261214), 64), dt=0.1)
-    return dict(episodes=64, successes=int(result['success'].sum()), contacts=int(result['contact'].sum()),
-                mean_distance=float(result['distance'].mean()), mean_seconds=float(result['seconds'].mean()))
+    engine = EVALUATION_ENGINE or run.engine
+    nominal = trials(model, run, engine, randomize=False)  # ばらつきのない機体
+    stress = trials(model, run, engine, randomize=STRESS)   # 滑り、遅れ、雑音のある機体
+    return dict(engine=engine, episodes=64, successes=int(nominal['success'].sum()),
+                contacts=int(nominal['contact'].sum()), mean_distance=float(nominal['distance'].mean()),
+                mean_seconds=float(nominal['seconds'].mean()), stress_successes=int(stress['success'].sum()),
+                stress_contacts=int(stress['contact'].sum()), stress_mean_seconds=float(stress['seconds'].mean()))
     # USER CODE END evaluate

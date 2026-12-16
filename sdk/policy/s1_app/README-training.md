@@ -47,7 +47,7 @@ STM32CubeMX と同じ決まりです。生成されるファイルには、次�
 | `io.yaml` | 自分 | 使う信号と、モデルの入出力 |
 | `model.py` | 生成＋自分 | モデル（PyTorch）。区画 `definitions`、`layers`、`compute` が自分のコード |
 | `train.py` | 生成＋自分 | 課題、報酬、重みの探し方。区画 `definitions`、`train`、`evaluate` が自分のコード |
-| `training.json` | 自分 | `engine`（`mujoco` か `isaac`）、`seed`、`physics_generations`、`parallel`（並列数。同時に進める車体の数、1〜4096）、`device`（Isaac の物理計算をする装置。`cpu` か `gpu`） |
+| `training.json` | 自分 | `engine`（`mujoco` か `isaac`）、`seed`、`physics_generations`、`parallel`（並列数。同時に進める車体の数、1〜4096）、`device`（Isaac の物理計算をする装置。`cpu` か `gpu`）。任意で `pass`（合格基準。下の説明） |
 | `project.json` | SDK | 種類の記録。編集しない |
 
 ## io.yaml の書き方
@@ -113,7 +113,7 @@ class Model(torch.nn.Module):                   # 自動生成
 
 ## train.py の書き方
 
-`s1 train NAME` は `train(run)` を呼び、返された `Model`（学習済みの重みが入ったもの）を `model.onnx` に書き出して保存します。その前に `evaluate(model, run)` を呼び、その戻り値（JSON にできる dict。`None` なら記録なし）を `manifest.json` に記録します。この 2 つの関数の定義は自動生成で、中身を区画 `train` と `evaluate` に、そこから使う関数（課題、報酬、重みの探し方）を区画 `definitions` に書きます。
+`s1 train NAME` は `train(run)` を呼び、返された `Model`（学習済みの重みが入ったもの）を `model.onnx` に書き出して保存します。その前に `evaluate(model, run)` を呼び、その戻り値（JSON にできる dict。`None` なら記録なし）を `manifest.json` に記録します。`training.json` に `"pass": {"min": {"successes": 60}, "max": {"contacts": 0}}` のような合格基準（`evaluate()` が返す dict のキーと、その下限 `min` または上限 `max`）を書くと、満たさないときは `s1 train` がその項目を表示してエラーで終わります。その学習結果は `NAME.failed-日時` に移るので、中身を確かめてから同じ名前で学習し直せます。この 2 つの関数の定義は自動生成で、中身を区画 `train` と `evaluate` に、そこから使う関数（課題、報酬、重みの探し方）を区画 `definitions` に書きます。
 
 学習は、複数の車体を同時に進めて行います。`run.envs()` が返す `envs` は、並列数（`training.json` の `parallel`、または `s1 train NAME --parallel N`）ぶんの車体をまとめて扱う環境で、値はどれも車体ごとに 1 行の numpy の配列です。
 

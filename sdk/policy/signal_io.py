@@ -48,8 +48,10 @@ def template(robot, legacy=False):
     return '\n'.join(lines)+'\n'
 
 
-def read(path, robot):
-    """Split model-specific ports from the optional LWRCL signals."""
+def read(path, robot, extra=False):
+    """Split model-specific ports from the optional LWRCL signals.
+
+    extra=True leaves other top-level keys (timers, model) to the caller, as for S1 projects."""
     try:
         data = yaml.load(path.read_text(), Loader=UniqueLoader)
     except yaml.YAMLError as exc:
@@ -71,7 +73,7 @@ def read(path, robot):
                 selected[key] = (group, topic, kind)
     if len({v[1] for v in selected.values()}) != len(selected):
         raise ValueError(f'{path}: duplicate topic')
-    if robot == 'microduck' and data != {'inputs': {}, 'outputs': {}}:
+    if robot == 'microduck' and not extra and data != {'inputs': {}, 'outputs': {}}:
         raise ValueError(f'{path}: unknown Microduck signal or setting')
     return data, selected
 

@@ -27,7 +27,7 @@ KDE では **Robot Control Center → Development → New C++ App** から機種
 | 学習用の一覧 | `s1 project list --training` | `duck project list --training` |
 | 学習の実行 | `s1 train mytrain` | `duck train mytrain` |
 
-S1 は、作成したあと [io.yaml](signals.md) で信号とモデルの入出力を決め、`s1 project generate mytrain` でファイルを作ってから、`model.py`、`model.hpp`、`train.py` の `USER CODE BEGIN` から `USER CODE END` までの間にモデルと報酬を書きます。動くサンプルから始めるには、作成時に `--example goal` を付けます。学習後に `s1 project new drive --from mytrain` で独立した推論アプリを作り、`s1 project build drive --sim` でビルドします。Microduck は学習前に io.yaml を編集します。Microduck は `duck sim mytrain` で学習結果を検証できます。
+S1 は、作成したあと [io.yaml](signals.md) で信号とモデルの入出力を決め、`s1 project generate mytrain` でファイルを作ってから、`model.py` と `train.py` の `USER CODE BEGIN` から `USER CODE END` までの間にモデルと報酬を書きます。動くサンプルから始めるには、作成時に `--example goal` を付けます。学習後に `s1 project new drive --from mytrain` で独立した推論アプリを作り、`s1 project build drive --sim` でビルドします。Microduck は学習前に io.yaml を編集します。Microduck は `duck sim mytrain` で学習結果を検証できます。
 
 S1 の C++ アプリも同じ順で進めます。`s1 project new myapp` のあと io.yaml で信号を選び、`s1 project generate myapp` で生成された `app.hpp` の `USER CODE BEGIN control` から `USER CODE END control` までの間に自分のコードを書きます。生成し直しても、この間のコードは残ります。手順と制約は、作成したフォルダの README.md にあります。
 
@@ -87,7 +87,9 @@ Microduck は [SSH の接続確認](Microduck/01-drive.md) を済ませてくだ
 ## 困ったとき
 
 - `Already exists` が出たら、一覧で名前を確認し、手順 2 から再開します。S1 のプロジェクトは、作成済みの名前で `s1 project new` を実行しても止まらず、自分のコードを残して自動生成の部分だけを作り直します。
+- S1 のアプリで `s1 project build` などが「CMakeLists.txt は古いひな形」と警告したら、`s1 project migrate myapp` で更新します。自分で書き足した行は残り、元のファイルは `CMakeLists.txt.bak` に残ります。先に変更点だけを見るには `--dry-run` を付けます。詳しくは [02](RoboMaster-S1/02-project.md) の「SDK を更新したあとの CMakeLists.txt」を参照してください。
+- 同じ名前の `s1 train` や、同じアプリの `s1 project build --sim` がすでに動いているときは、エラーにならず「終わるまで待ちます」と表示して順番を待ちます。待たずにやめるには Ctrl+C を押します。
 - S1 の SIM は ROS 2 を導入済みの開発コンテナ内で実行するのが簡単です。
 - SIM が使用中なら、先に起動した端末で Ctrl+C を押して記録の完了を待ちます。ビルドが失敗した場合は最初のエラーとファイル名を確認し、修正して手順 3 を再実行します。
 
-学習や推論は [機種別ガイド](README.md) と [信号の選択](signals.md) に進んでください。通常の C++ アプリでは `io.yaml` は生成されません。
+学習や推論は [機種別ガイド](README.md) と [信号の選択](signals.md) に進んでください。Microduck の通常の C++ アプリでは `io.yaml` は生成されません。S1 の C++ アプリは `io.yaml` で信号を選びます。

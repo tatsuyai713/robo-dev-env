@@ -440,10 +440,20 @@ def once(folder, root, upload, wifi, requested=None):
             env['S1_ONESHOT'] = '1'
             if cancelled[0] or os.path.exists(folder+'/cancel'):
                 raise RuntimeError('Cancelled before launch')
-            with open(os.devnull, 'rb') as null:
-                child = subprocess.Popen([executable(folder)], cwd=folder, env=env,
-                                         stdin=null, start_new_session=True, close_fds=True)
-            print('S1_READY %d %d' % (child.pid, port), flush=True)
+            # The app shares stdout with this supervisor. Hold it behind a pipe until S1_READY is
+            # written, so a partial line of app output can never hide the marker from the host.
+            # exec keeps the PID that S1_READY reports. EOF (supervisor died) exits without starting.
+            shell = '/system/bin/sh' if os.path.exists('/system/bin/sh') else '/bin/sh'
+            gate, release = os.pipe()
+            try:
+                child = subprocess.Popen(
+                    [shell, '-c', 'read -r go || exit 125; exec "$0" </dev/null', executable(folder)],
+                    cwd=folder, env=env, stdin=gate, start_new_session=True, close_fds=True)
+                print('S1_READY %d %d' % (child.pid, port), flush=True)
+                os.write(release, b'go\n')
+            finally:
+                os.close(gate)
+                os.close(release)
         while child.poll() is None:
             if cancelled[0] or os.path.exists(folder+'/cancel'):
                 break

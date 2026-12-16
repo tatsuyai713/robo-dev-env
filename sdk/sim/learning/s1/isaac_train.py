@@ -4,6 +4,19 @@ import os
 import sys
 
 
+def option(options, name, default):
+    return options[options.index(name) + 1] if name in options[:-1] else default
+
+
+def kit_device(options):
+    """Device of Kit and PhysX: the one s1_learning.main will choose, so that both agree (also after a CPU fallback)."""
+    import torch
+    import s1_learning
+    device, _ = s1_learning.choose_device(option(options, '--device', s1_learning.DEVICE_DEFAULT), 'isaac',
+                                          int(option(options, '--parallel', '16')), torch.cuda.is_available())
+    return 'cuda:0' if device == 'gpu' else 'cpu'
+
+
 def main():
     if os.environ.get('S1_PROJECT_DIR'):
         sys.path.insert(0, os.environ['S1_PROJECT_DIR'])
@@ -15,9 +28,11 @@ def main():
 
     options = sys.argv[1:]
     sys.argv[1:] = []  # Avoid forwarding learner flags to Kit.
-    # Kit and PhysX use the same device as the training (--device gpu is the first NVIDIA GPU).
-    gpu = '--device' in options and options[options.index('--device') + 1] == 'gpu'
-    launcher = AppLauncher(headless=True, device='cuda:0' if gpu else 'cpu')
+    if generated:
+        device = kit_device(options)
+    else:  # the fixed goal trainer: --device gpu is the first NVIDIA GPU
+        device = 'cuda:0' if option(options, '--device', 'cpu') == 'gpu' else 'cpu'
+    launcher = AppLauncher(headless=True, device=device)
     try:
         if generated:
             import s1_learning

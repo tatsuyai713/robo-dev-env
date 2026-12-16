@@ -92,7 +92,8 @@ def running_endpoints(target):
     peers = target_endpoints(target)
     if not reachable_endpoints(peers, 2):
         raise RuntimeError(f'No running application reachable on {target} ({", ".join(peers)}). '
-                           'Check duck project installed, then duck project start NAME.')
+                           'Check duck project installed or duck bridge status, then start the app or '
+                           'run duck bridge deploy.')
     return peers
 
 

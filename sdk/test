@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
 """Run the SDK and sample unit tests that need only the host python3 and unittest.
 
-No robot, USB, network or container is used. A suite or test whose optional
+No robot, USB or network is used. The one exception to "no container" is
+tests/test_duck_bridge.py: it builds duck_bridge and runs it against robotd --sim
+in network-less Docker containers (about four minutes), and is reported as SKIP
+when Docker or its images are missing. A suite or test whose optional
 package (mbedtls, zenoh, av, numpy, ...) is not installed is reported as SKIP
 with the missing module, not as a failure. Tests that need a built binary or
-ROS 2 stay with their own entry points (s1 test, s1 ros2 test, CMake).
+ROS 2 stay with their own entry points (s1 test, s1 ros2 test, CMake). The tests of the
+S1 ROS 2 package run when ROS 2 and the S1 overlay are sourced, and are reported as SKIP otherwise:
+  source /opt/ros/jazzy/setup.bash && source dev-env/artifacts/s1-ros2-jazzy/install/local_setup.bash
 """
 import argparse
 import importlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -19,15 +25,23 @@ import unittest
 sys.dont_write_bytecode = True
 sdk = Path(__file__).resolve().parent
 root = sdk.parent
+ROS_TESTS = 'sdk/robot/s1/ros2/s1_ros2/test'
 FOLDERS = ('samples/robomaster-s1/tests', 'sdk/tests', 'sdk/robot/s1', 'sdk/robot/s1/wifi',
            'sdk/robot/s1/capacity', 'sdk/robot/s1/vision', 'sdk/sim/learning/s1',
-           'sdk/sim/microduck/isaac')
+           'sdk/sim/microduck/isaac', ROS_TESTS)
 
 
 OPTIONAL_MODULES = {
     'av', 'gymnasium', 'matplotlib', 'mbedtls', 'mujoco', 'numpy', 'onnx',
     'onnxruntime', 'PIL', 'scipy', 'torch', 'yaml', 'zenoh',
+    # ROS 2 and the S1 overlay (s1 ros2 build), present only when sourced
+    'rclpy', 'ament_index_python', 'builtin_interfaces', 'diagnostic_msgs', 'geometry_msgs', 'nav_msgs',
+    'robomaster_msgs', 'foxglove_msgs', 'sensor_msgs', 'std_msgs', 'tf2_msgs', 'launch', 'launch_ros',
 }
+
+
+# Modules a test file needs in the programs it starts (its own imports are checked when it loads).
+NEEDS = {'test_contract': ('mujoco',)}  # the S1 SIM under test
 
 
 def missing(exc):
@@ -56,6 +70,12 @@ class Result(unittest.TextTestResult):
 
 def run(module):
     sys.path[:0] = [str(Path.cwd()), str(root), str(sdk)]
+    if Path.cwd() == root/ROS_TESTS:
+        sys.path.insert(1, str(Path.cwd().parent))  # the s1_ros2 package of this tree, not an installed copy
+    for name in NEEDS.get(module, ()):  # used by a program the test starts, not by the test module itself
+        if importlib.util.find_spec(name) is None:
+            print(json.dumps(dict(skip='missing module '+name)))
+            return 0
     try:
         loaded = importlib.import_module(module)
     except ModuleNotFoundError as exc:
@@ -70,6 +90,22 @@ def run(module):
                           skipped=sorted({reason for _, reason in result.skipped}),
                           skips=len(result.skipped))))
     return 0 if result.wasSuccessful() else 1
+
+
+def ros_environment(env):
+    """The environment for the S1 ROS 2 tests. A sourced but outdated overlay is hidden, so its tests skip."""
+    probe = 'import rclpy, foxglove_msgs.msg, s1_sensors.package_graph'
+    if subprocess.run([sys.executable, '-c', probe], env=env, capture_output=True).returncode == 0:
+        return env
+    if 'AMENT_PREFIX_PATH' in env:
+        print('NOTE  ROS 2 is sourced, but the S1 overlay is missing or outdated: '
+              'its tests are skipped. Run s1 ros2 build, then source it again.', flush=True)
+    hidden = dict(env)
+    hidden['PYTHONPATH'] = os.pathsep.join(part for part in env.get('PYTHONPATH', '').split(os.pathsep)
+                                           if part and '/opt/ros/' not in part and '/install/' not in part)
+    for key in ('AMENT_PREFIX_PATH', 'CMAKE_PREFIX_PATH', 'COLCON_PREFIX_PATH'):
+        hidden.pop(key, None)
+    return hidden
 
 
 def main():
@@ -90,12 +126,22 @@ def main():
     if not files:
         parser.error('no test file matches')
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
+    # Tests that start their own ROS 2 router need a port nobody else uses, one per run of this script.
+    if 'S1_ROS_PORT' not in env:
+        import socket
+        with socket.socket() as probe:
+            probe.bind(('127.0.0.1', 0))
+            env['S1_ROS_PORT'] = str(probe.getsockname()[1])
+    ros_env = env
+    if any(path.parent == root/ROS_TESTS for path in files):
+        ros_env = ros_environment(env)
     total = dict(ok=0, skip=0, fail=0, tests=0, skipped_tests=0)
     for path in files:
         name = path.relative_to(root)
         try:
             child = subprocess.run([sys.executable, '-B', str(Path(__file__).resolve()), '--run', path.stem],
-                                   cwd=path.parent, env=env, capture_output=True, text=True, timeout=600)
+                                   cwd=path.parent, env=ros_env if path.parent == root/ROS_TESTS else env,
+                                   capture_output=True, text=True, timeout=600)
             detail = child.stderr
             report = {}
             lines = child.stdout.splitlines()

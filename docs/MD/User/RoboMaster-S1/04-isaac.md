@@ -4,7 +4,7 @@
 >
 > 操作ミス、書き込み中の電源断、不具合により、機体が起動せず復旧できない場合があります。実機への SDK 導入、設定変更、操作はご自身の責任で行い、作業前に復旧手順を確認してください。PC 上のシミュレーションも利用できます。
 
-[02](02-project.md) の推論アプリを仮想機体で試すだけなら、既定の MuJoCo のままで進められます。この章では別の実験名を付けて Isaac Sim で学習します。Isaac の起動には NVIDIA GPU が必要です。車体の物理計算（PhysX）と train.py のモデルの計算は、初期設定では NVIDIA GPU で行います。Linux でも WSL2 でも GPU を使えます。CPU で計算したいときは `--device cpu` を付けます。複数の車体を 1 つのシーンに置いて同時に進めるので、並列数（`--parallel`）を増やして学習できます。
+[02](02-project.md) の推論アプリを仮想機体で試すだけなら、既定の MuJoCo のままで進められます。この章では別の実験名を付けて Isaac Sim で学習します。Isaac の起動には NVIDIA GPU が必要です。車体の物理計算（PhysX）と train.py のモデルの計算を行う装置は、初期設定（`device: auto`）では、並列数から速いほうが選ばれます。測った範囲（並列数 4096 まで）では、どの場合も CPU のほうが速かったので、いまは CPU が選ばれます（「GPU と CPU を選ぶ」）。Linux でも WSL2 でも GPU を使えます。複数の車体を 1 つのシーンに置いて同時に進めるので、並列数（`--parallel`）を増やして学習できます。
 
 ホスト PC の端末でリポジトリ直下を開き、`export PATH="$PWD/sdk:$PATH"` を実行してから進めます。開発コンテナの端末（VS Code のターミナル）からも、同じコマンドをそのまま実行できます（その場合 `export` は要りません）。
 
@@ -21,13 +21,15 @@ Isaac のイメージは、[01 のセットアップ](01-drive.md) で作成済�
 | イメージ | 学習に使う Python のパッケージ |
 |---|---|
 | Isaac（robot-dev-isaac） | Isaac Sim 付属の PyTorch 2.7.0（CUDA）、onnx 1.23.2、PyYAML、numpy 1.26 |
-| MuJoCo（robot-dev-s1-sim） | PyTorch 2.9.1（CPU 版）、onnx 1.19.1、PyYAML、numpy 1.26.4、mujoco 3.3.7 |
+| MuJoCo（robot-dev-s1-sim） | PyTorch 2.9.1（NVIDIA GPU を使える PC では CUDA 12.8 版、それ以外は CPU 版）、onnx 1.19.1、PyYAML、numpy 1.26.4、mujoco 3.3.7 |
 
 [NVIDIA の使用条件](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-isaac-sim/) を読み、同意する場合だけ以降のコマンドを実行してください。同意の設定は、コマンドを実行するたびに指定します。
 
 ## 学習するモデル
 
 サンプルが学習するのは、目標との位置の差から、車体の前後と左右の速度を求めるモデルです。サンプルの `train.py` は、まず平面で基礎を学習し、そのあと物理シミュレーションで候補を比べます。Isaac Sim では、PhysX 上で四輪の駆動力と旋回のトルクを加える簡略シャーシ（重力のない剛体 1 個）を使います。自分のモデルでも、MuJoCo のときと同じ train.py がそのまま動き、前後と左右の速度、旋回（`angular.z`）、車輪の角速度（`wheel_rates`）、ジンバルの角速度（`gimbal`）、LED の色（`led_color`）を出力に使えます。ジンバルと LED は、どのシミュレーターでも同じ計算で動きます。カメラ画像は学習に使いません。
+
+Isaac の車体には、平面シミュレーターと同じ壁があります。車体の中心が ±1.75 m（平面シミュレーターの `Simulation.limit`）を越えると、壁の位置に戻されて止まり、指令が消え、`envs.contact` がそのステップだけ `True` になります（以前の版は、`envs.contact` を立てるだけで車体は壁を通り抜けていました）。`envs.step(dt)` の `dt` は、PhysX の刻み 0.05 秒の倍数にします。それ以外の値はエラーになります（以前の版は、近い倍数に丸めて、指定と違う時間を黙って進めていました）。MuJoCo の `dt` は 0.002 秒の倍数、平面シミュレーターは任意です。
 
 ## 学習の実行
 
@@ -78,9 +80,9 @@ s1 sim mystopapp-isaac --live --seconds 16
 
 SIM の仮想機体は、MuJoCo で学習したときと同じように、1.5 m 先で止まり、ジンバルをゴールに向け、LED を緑、青、赤の順に変えます。
 
-### Isaac の車体での成績も記録する
+### Isaac の車体での成績と、平面シミュレーターでの成績
 
-02 の `evaluate()` は、速い平面シミュレーターで成績を数えています。Isaac の車体でも同じ試験をして記録したいときは、mystop-isaac の **train.py** の区画 `evaluate` を、学習の前に次の内容に置き換えます。`run.envs()` が Isaac の車体です。
+02 の `evaluate()` は、学習したシミュレーターの車体 32 台で成績を数えます。`--engine isaac` では Isaac の車体です。Isaac のシーンには、並列数と 64 の大きいほうの台数の車体を置くので、並列数が 16 でも 32 台で試せます。速い平面シミュレーターでも同じ試験をして並べて記録したいときは、mystop-isaac の **train.py** の区画 `evaluate` を、学習の前に次の内容に置き換えます。
 
 ```python
     # USER CODE BEGIN evaluate
@@ -96,14 +98,13 @@ SIM の仮想機体は、MuJoCo で学習したときと同じように、1.5 m 
                     mean_gimbal_error_rad=float(result['look'].mean()),
                     mean_turn_rad=float(result['turn'].mean()))
 
-    result = score(run.envs('planar', 32))  # 平面シミュレーターの車体 32 台
-    if run.engine != 'planar':  # 同じ試験を、選んだ物理シミュレーター（ここでは Isaac）の車体でも行う
-        result.update({'physics_' + name: value for name, value in score(run.envs()).items()})
+    result = score(run.envs(run.engine, 32))  # 学習したシミュレーター（ここでは Isaac）の車体 32 台
+    result.update({'planar_' + name: value for name, value in score(run.envs('planar', 32)).items()})
     return result
     # USER CODE END evaluate
 ```
 
-`manifest.json` の `evaluation` に、`physics_` で始まる項目が加わります。`physics_successes` が `physics_episodes`（並列数。初期値は 16）と同じなら、Isaac の車体でも、すべての試行で 3 つの条件を満たしています。
+`manifest.json` の `evaluation` に、`planar_` で始まる項目が加わります。`successes` と `planar_successes` がどちらも 32 なら、Isaac の車体でも平面シミュレーターの車体でも、すべての試行で 3 つの条件を満たしています。
 
 ### 並列数を増やす
 
@@ -117,52 +118,65 @@ ACCEPT_EULA=Y s1 train mystop-isaac --engine isaac --parallel 256
 
 ### GPU と CPU を選ぶ
 
-計算に使う装置は、training.json の `device` で決まります。初期設定は `gpu` です。
+計算に使う装置は、training.json の `device` で決まります。初期設定は `auto` です。
 
 | device | Isaac の物理計算（PhysX） | train.py のモデルの計算（PyTorch） |
 |---|---|---|
-| gpu（初期設定） | NVIDIA GPU | `run.torch_device` が GPU を指します。`Model().to(run.torch_device)` と書いたモデルは GPU で計算されます |
+| auto（初期設定） | シミュレーターと並列数から、速いほうを選びます。下の測定の範囲では、どの組み合わせでも CPU を選びます | auto が選んだ装置 |
+| gpu | NVIDIA GPU | `run.torch_device` が GPU を指します。`Model().to(run.torch_device)` と書いたモデルは GPU で計算されます |
 | cpu | CPU | CPU |
 
-CPU で計算するときは `--device cpu` を付けます。
+選んだ装置と理由は、学習の最初に表示されます。
 
-```bash
-ACCEPT_EULA=Y s1 train mystop-isaac --engine isaac --device cpu
+```text
+計算に使う装置: cpu（device: auto。isaac で並列数 16 では、測った範囲で CPU のほうが速いので CPU（GPU を使うときは device: gpu））
 ```
 
-毎回 CPU にするときは、training.json の `device` を `"cpu"` に書き換えるか、`s1 config set train.device cpu` を実行します。train.py は変えずにそのまま動きます（`envs` の値は、どちらの場合も numpy の配列です）。
+GPU で計算するときは `--device gpu` を付けます。
 
-`gpu` を選んでいても、GPU が使えない環境では、次の表示が出て自動で CPU に切り替わります。学習結果の `manifest.json` の `device` には、実際に使った装置が記録されます。
+```bash
+ACCEPT_EULA=Y s1 train mystop-isaac --engine isaac --device gpu
+```
+
+毎回 GPU にするときは、training.json の `device` を `"gpu"` に書き換えるか、`s1 config set train.device gpu` を実行します。train.py は変えずにそのまま動きます（`envs` の値は、どの装置でも numpy の配列です）。
+
+`gpu` を選んでいても、GPU が使えない環境では、次の表示が出て自動で CPU に切り替わります。Isaac の物理計算（Kit の起動時の装置）も CPU になります。学習結果の `manifest.json` の `device` には実際に使った装置が、`requested_device` には指定した装置が記録されます。
 
 ```text
 device: gpu ですが、この環境の PyTorch から NVIDIA GPU（CUDA）を使えないので、CPU で計算します。
 ```
 
-MuJoCo で学習するとき（`--engine mujoco`）は、物理計算は常に CPU です。MuJoCo 用のイメージに入っている PyTorch も CPU 版なので、上の表示が出て、モデルの計算も CPU になります。
+MuJoCo で学習するとき（`--engine mujoco`。平面シミュレーターも同じ）は、s1-sim コンテナで動きます。このイメージの PyTorch は、既定では CPU 版です。CUDA 12.8 版にするには、`S1_SIM_TORCH=cu128 ./dev-env/scripts/workspace build s1-sim` を実行します。`./dev-env/scripts/workspace` は、NVIDIA GPU を見つけたとき（Linux の `/dev/nvidiactl`、または WSL2 の `/dev/dxg` と `/usr/lib/wsl/lib/libcuda.so.1`）にコンテナへ GPU を渡します。CUDA 版を既定にしていないのは、イメージが約 10 GB 大きくなり、この章の実測では CPU より速くならなかったためです。CUDA 版のイメージは約 14.8 GB で、CPU 版（約 4.7 GB）より約 10 GB 大きくなります。MuJoCo の物理計算は、どちらでも CPU です。
 
-初期設定を GPU にしているのは、今後、大きなモデルや多い台数で学習することを見込んでいるためです。GPU は、1 回の計算にかかる時間が、モデルの大きさや車体の数によらずほぼ一定です。CPU は、モデルが大きいほど、車体が多いほど時間が延びます。ただし、この S1 の車体は剛体 1 個の軽いモデルで、02 の例題のモデルも重みが約 1,000 個と小さいので、いまの例題では CPU のほうが速く終わります。速さを優先するときは `--device cpu` を付けてください。次の表は、16 コアの CPU と NVIDIA RTX PRO 1000（WSL2）での実測です。
+#### 測った時間
 
-02 の例題（mystop）を Isaac で学習したときの、起動から保存までの時間と成績です。
+NVIDIA RTX A2000 Laptop GPU（8 GB）と Intel Core i7-14700K で、目標点のサンプル（`--example goal`）を学習したときの、学習の開始から結果の保存までの時間です（Isaac の起動、約 7 秒は含みません）。成績は、どの回も 64 / 64 でした。
 
-| 並列数 | device | 学習全体の時間 | 平面での成功数 | Isaac での仕上げで着いた台数 |
-|---:|---|---:|---:|---:|
-| 16 | gpu | 約 207 秒 | 32 / 32 | 16 / 16 |
-| 16 | cpu | 約 82 秒 | 32 / 32 | 16 / 16 |
-| 256 | gpu | 約 239 秒 | 32 / 32 | 256 / 256 |
-| 256 | cpu | 約 81 秒 | 32 / 32 | 256 / 256 |
+| シミュレーター | 並列数 | cpu | gpu |
+|---|---:|---:|---:|
+| 平面 | 16 | 6.9 秒 | 12.1 秒 |
+| 平面 | 256 | 9.6 秒 | 14.8 秒 |
+| 平面 | 4096 | 32.6 秒 | 36.8 秒 |
+| MuJoCo | 16 | 35.8 秒 | 41.6 秒 |
+| MuJoCo | 256 | 289 秒 | 275 秒 |
+| Isaac | 16 | 13.6 秒 | 26.9 秒 |
+| Isaac | 256 | 16.2 秒 | 31.4 秒 |
+| Isaac | 1024 | 27.9 秒 | 40.9 秒 |
+| Isaac | 4096 | 60.4 秒 | 64.3 秒 |
 
-どの回も、PhysX が CPU に切り替わったことを示すログ（`switching to software`）は出ていません。GPU のほうが時間がかかるのは、小さなモデルを GPU で計算すると、1 回ごとにデータを GPU へ送って戻す時間のほうが、計算そのものより長くなるためです。この例題では、平面シミュレーターでの 300 回の学習がその大半を占めます。
+02 の例題（mystop）では、Isaac の 16 台で cpu が約 51 秒、gpu が約 75 秒、256 台で約 51 秒と約 74 秒でした（どれも 32 / 32）。
 
-物理計算だけの時間は次のとおりです（車体を 200 ステップ進める時間。入出力を numpy の配列に直す時間を含みます）。
+MuJoCo の 256 台だけは GPU のほうが 5 % ほど速く出ましたが、サンプルをテンソルで書き換えた版では逆に CPU が 276 秒、GPU が 313 秒で、回ごとのばらつきの範囲です（MuJoCo の物理計算は 256 台ぶん CPU で行うので、時間のほとんどはそちらです）。ほかの組み合わせでは CPU のほうがはっきり速いので、`auto` は CPU を選びます。この S1 の車体は剛体 1 個の軽いモデルで、例題のモデルも重みが約 1,000 個と小さいので、GPU に送って戻す時間のほうが計算そのものより長くなります。台数が増えると差は縮み、Isaac の 4096 台でほぼ並びます。どの回も、PhysX が CPU に切り替わったことを示すログ（`switching to software`）は出ていません。
 
-| 車体の数 | 物理 200 ステップ（CPU） | 物理 200 ステップ（GPU） | シーンの準備（CPU / GPU） |
-|---:|---:|---:|---:|
-| 16 | 0.22 秒 | 1.36 秒 | 0.2 / 0.5 秒 |
-| 256 | 0.28 秒 | 1.36 秒 | 0.6 / 1.6 秒 |
-| 1024 | 0.51 秒 | 1.49 秒 | 3.3 / 7.2 秒 |
-| 4096 | 1.26 秒 | 1.48 秒 | 14 / 25 秒 |
+観測と報酬を GPU の上に置いたまま計算するときは、`tensors=True` で環境を作ります。値は `run.torch_device` の上の PyTorch のテンソルになり、numpy への変換と GPU との転送が減ります。
 
-GPU は車体の数が増えても時間がほぼ変わらず、CPU は車体の数に応じて延びます。並列数の上限（4096）までは CPU のほうが速く、その先で GPU が逆転します。
+```python
+envs = run.envs(tensors=True)       # 値は torch.Tensor（run.torch_device の上）
+x = envs.observe()                  # 形 (N, 入力の数) のテンソル
+envs.act(model(x))                  # テンソルをそのまま渡せる
+```
+
+ただし、この例題の大きさでは、テンソルで書いても速くなりませんでした（目標点のサンプルを書き換えて測った結果、平面の 16 台で cpu 8.6 秒、gpu 32.2 秒。Isaac の 16 台で cpu 16.5 秒、gpu 47.7 秒）。大きなモデルや多い台数で学習するときに試してください。
 
 CPU と GPU では、計算の順序の違いから、結果がわずかに変わります。同じ条件で 200 ステップ進めたときの差は、位置で約 0.0002 m、向きで約 0.0002 rad でした。学習結果の重みも同じにはなりませんが、成績（成功数）は変わりませんでした。
 

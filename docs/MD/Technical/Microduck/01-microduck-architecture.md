@@ -6,7 +6,7 @@
 
 ![機体外の PC、機体内 SDK、純正サービス間の接続](figures/architecture.svg)
 
-PC から観測するときは、SSH で純正ソケットを PC に転送します。こうすると PC の Python ブリッジから robotd を直接購読でき、機体上に自作アプリを置く必要はありません。
+robotd の状態を ROS 2 と Zenoh に出すのは C++ の duck_bridge です。機体上では `duck bridge deploy` で常駐させ、PC の `duck live` と `duck record` が Wi-Fi で受け取ります。ROS 2 ノードからの速度指令も duck_bridge が robotd の安全層に渡します。機体に何も置かずに見るだけなら、SSH で純正ソケットを PC に転送し、PC 上の duck_bridge を読み取り専用で動かします。
 
 機体から配信するのは lwrcl 版で、Zenoh に接続します。stock 版は機体内で処理が完結します。純正 OS の詳細は [02](02-microduck-internals.md)、通信契約は [03](03-robotd-internals.md) で説明します。
 
@@ -174,19 +174,22 @@ duck sil duck_node --backend mujoco
 |---|---|---|
 | `sdk/cmd_vel` | geometry_msgs/Twist | アプリに届く前の速度要求。制限後の出力とは別。 |
 | `sdk/state` | std_msgs/String | アプリが読み、配信した状態 JSON。 |
-| `robot_state` | std_msgs/String | 観測ブリッジが受け取った状態 JSON。 |
-| `joint_states`、`imu` | JointState、Imu | 関節名と角度、姿勢、角速度。加速度はこの経路では未提供。 |
+| `robot_state` | std_msgs/String | duck_bridge が受け取った状態 JSON。 |
+| `joint_states`、`imu` | JointState、Imu | 関節名と角度、姿勢、角速度。effort は電流 A。加速度はこの経路では未提供。 |
+| `joint_targets`、`odom` | JointState、Odometry | robotd の目標関節角とオドメトリ。 |
+| `status`、`cmd_vel_applied` | String、Twist | 姿勢・安全状態の JSON と、robotd が適用した速度。 |
+| `cmd_vel`、`battery` | Twist、BatteryState | duck_bridge への速度指令と、1 Hz の電池状態。 |
 | `base_pose`、`sim/ground_truth` | PoseStamped | 推定姿勢とシミュレーターの姿勢を比較する。 |
 
 ### 観測時刻と記録時刻
 
-ブリッジは、ホストで状態を受け取った時刻を ROS のヘッダーに入れます。元の `t_ns` は状態 JSON に残ります。MCAP の書き込みには rosbag2 と Zstd 圧縮を使います。入力と出力の遅延を調べるときは、それぞれの時刻が何を基準にしているかと、同じフレームどうしを比べているかを確かめてください。
+duck_bridge は、robotd がセンサーを読んだ時刻 `t_ns` を実時間に換算して ROS のヘッダーに入れます。換算できないときは受信時刻を使い、`status` の `bridge.stamp` が `receipt` になります。元の `t_ns` は状態 JSON に残ります。全トピックと安全規則は [03 の 05 節](03-robotd-internals.md#05zenoh-に接続する二つの経路) にあります。MCAP の書き込みには rosbag2 と Zstd 圧縮を使います。入力と出力の遅延を調べるときは、それぞれの時刻が何を基準にしているかと、同じフレームどうしを比べているかを確かめてください。
 
 開発 PC の既定の入口は、HTTPS の 8080 番が Lichtblick、8081 番が Navigator、WSS の 8765 番がライブ接続です。Compose 内の Zenoh ルーターは TCP 7447 番を使い、既定では機体のネットワークに公開しません。
 
 切り分けの例を一つ挙げます。IMU が更新されているのに `sdk/state` が現れない場合、ブリッジから観測経路までは動いています。この場合は、アプリの起動ログ、通信設定、`DUCK_MESSAGING` の値を調べます。なお、local.cpp を選んだビルドは状態を配信しません。
 
-実装は [bridge.py](../../../../sdk/robot/microduck/bridge.py)、[robotd_session.py](../../../../sdk/tools/robotd_session.py)、[MCAP 設定](../../../../dev-env/config/mcap.yaml) にあります。
+実装は [duck_bridge](../../../../sdk/robot/microduck/bridge/bridge.cpp)、[表示用メッシュ bridge.py](../../../../sdk/robot/microduck/bridge.py)、[robotd_session.py](../../../../sdk/tools/robotd_session.py)、[MCAP 設定](../../../../dev-env/config/mcap.yaml) にあります。
 
 ## 08　記録例から速度指令と IMU の関係を読む
 

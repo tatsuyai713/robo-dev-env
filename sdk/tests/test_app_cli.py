@@ -235,6 +235,7 @@ printf '%s ' "${COMPREPLY[@]}"
         self.assertIn('        return torch.stack([cmd_vel_z], dim=1)\n', (train/'model.py').read_text())
         self.assertFalse((train/'model.hpp').exists())  # the C code comes from the trained model
         self.assertIn('def train(run):', (train/'train.py').read_text())
+        self.assertIn('    torch.manual_seed(run.seed)', (train/'train.py').read_text())  # same seed, same weights
         model = train/'model.py'
         model.write_text(model.read_text().replace('# USER CODE BEGIN definitions\n', '# USER CODE BEGIN definitions\nMINE = 7\n'))
         io.write_text(io.read_text().replace('inputs: [pose.pose.pose.orientation.yaw]',
@@ -245,15 +246,16 @@ printf '%s ' "${COMPREPLY[@]}"
         self.assertIn('        pose_x = x[:, 1]\n', model.read_text())         # and so does the signature part
         io.write_text(io.read_text().replace(', pose.pose.pose.position.x]', ']'))
         self.cli('s1', 'project', 'generate', 'mytrain')
-        self.assertIn('"device": "gpu"', (train/'training.json').read_text())  # the GPU is preferred
-        self.assertIn('--parallel 16 --device gpu', self.cli('s1', 'train', 'mytrain'))
+        self.assertIn('"device": "auto"', (train/'training.json').read_text())  # chosen by engine and parallel
+        self.assertIn('--parallel 16 --device auto', self.cli('s1', 'train', 'mytrain'))
+        self.assertIn('--device gpu', self.cli('s1', 'train', 'mytrain', '--device', 'gpu'))
         self.assertIn('--device cpu', self.cli('s1', 'train', 'mytrain', '--device', 'cpu'))
         self.assertIn('--device cpu', self.cli('s1', 'train', 'mytrain', '--device', 'cpu', '--engine', 'isaac'))
         self.cli('s1', 'train', 'mytrain', '--device', 'cuda', ok=False)
         self.cli('s1', 'config', 'set', 'train.device', 'cpu')
         self.assertIn('--device cpu', self.cli('s1', 'train', 'mytrain'))
         self.cli('s1', 'config', 'reset', 'train.device')
-        self.assertIn('--device gpu', self.cli('s1', 'train', 'mytrain'))
+        self.assertIn('--device auto', self.cli('s1', 'train', 'mytrain'))
         self.assertIn('--parallel 64', self.cli('s1', 'train', 'mytrain', '--parallel', '64'))
         settings = train/'training.json'
         saved = settings.read_text()
@@ -268,7 +270,16 @@ printf '%s ' "${COMPREPLY[@]}"
             self.cli('s1', 'config', 'set', 'train.parallel', bad, ok=False)
         settings.write_text('{"parallel": 8, "threads": 2}')
         self.cli('s1', 'train', 'mytrain', ok=False)
+        # An optional pass criterion goes to the training workflow, which checks evaluate() against it.
+        settings.write_text('{"pass": {"min": {"success_rate": 0.9}, "max": {"contacts": 0}}}')
+        self.assertIn('--pass {"min": {"success_rate": 0.9}, "max": {"contacts": 0}}', self.cli('s1', 'train', 'mytrain'))
+        for bad in ('{"pass": {"min": {"success_rate": "high"}}}', '{"pass": {"least": {"a": 1}}}',
+                    '{"pass": {}}', '{"pass": {"min": {"a": true}}}', '{"engine": "mujoco",'):
+            with self.subTest(training_json=bad):
+                settings.write_text(bad)
+                self.cli('s1', 'train', 'mytrain', ok=False)
         settings.write_text(saved)
+        self.assertNotIn('--pass', self.cli('s1', 'train', 'mytrain'))
         self.assertIn('train mytrain', self.cli('s1', 'train', 'mytrain'))
         io.write_text(io.read_text().replace('cmd_vel.angular.z', 'hello.data'))
         self.cli('s1', 'train', 'mytrain', ok=False)
@@ -363,3 +374,121 @@ printf '%s ' "${COMPREPLY[@]}"
             self.assertTrue((self.root/'workspace/s1/training/another'/filename).is_file())
         self.cli('s1', 'train', 'another', '--engine', 'isaac', ok=False)
         self.cli('s1', 'sim', 'another', ok=False)
+
+    def run_s1(self, *args):
+        return subprocess.run([self.root/'sdk/s1', *args], cwd=self.root, capture_output=True, text=True)
+
+    def old_template(self, version):
+        """CMakeLists.txt as s1 project new copied it before the version line, rebuilt from today's template."""
+        import sys
+        sys.path.insert(0, str(self.root/'sdk/policy'))
+        try:
+            import app_io
+        finally:
+            sys.path.pop(0)
+        text = app_io.cmake_template().split('\n', 1)[1]  # without the version line
+        for step in range(app_io.CMAKE_VERSION, version, -1):
+            for old, new, _ in app_io.CMAKE_STEPS.get(step, ()):
+                text = text.replace(new, old)
+        # The same bytes as in git (72d4f16 and b2175a6), checked by the digest the SDK recognises.
+        self.assertEqual(app_io.CMAKE_KNOWN.get(hashlib.sha256(text.encode()).hexdigest()), version)
+        return text
+
+    def test_cmake_migration(self):
+        app = self.root/'workspace/s1/app/myapp'
+        cmake, template = app/'CMakeLists.txt', (self.root/'sdk/policy/s1_app/CMakeLists.txt').read_text()
+        self.cli('s1', 'project', 'new', 'myapp')
+        self.assertEqual(cmake.read_text(), template)
+        self.assertTrue(template.startswith('# s1-app-template 2 '))
+        self.cli('s1', 'project', 'generate', 'myapp')
+        old = self.old_template(1)  # the template before b2175a6: no robomaster_msgs under ROS 2
+        self.assertNotIn('ROBOT_ROS2_PACKAGES', old)
+
+        # Unedited old template: replaced at generate, build and new, with a backup.
+        for command in (('project', 'generate', 'myapp'), ('project', 'build', 'myapp', '--sim'),
+                        ('project', 'new', 'myapp')):
+            with self.subTest(command=command):
+                for backup in app.glob('CMakeLists.txt.bak*'):
+                    backup.unlink()
+                cmake.write_text(old)
+                result = self.run_s1(*command)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('古いひな形（版 1）', result.stderr)
+                self.assertEqual(cmake.read_text(), template)
+                self.assertEqual((app/'CMakeLists.txt.bak').read_text(), old)
+        # The b2175a6 template had today's content without the version line.
+        cmake.write_text(self.old_template(2))
+        self.cli('s1', 'project', 'build', 'myapp', '--sim')
+        self.assertEqual(cmake.read_text(), template)
+
+        # Edited old template: never changed behind the user's back, only reported.
+        for backup in app.glob('CMakeLists.txt.bak*'):
+            backup.unlink()
+        mine = old.replace('add_executable(s1_app main.cpp', 'add_executable(s1_app main.cpp extra.cpp')
+        cmake.write_text(mine)
+        for command in (('project', 'build', 'myapp', '--sim'), ('project', 'generate', 'myapp'),
+                        ('project', 'new', 'myapp'), ('sim', 'myapp')):
+            with self.subTest(command=command):
+                result = self.run_s1(*command)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('s1 project migrate myapp', result.stderr)
+                self.assertIn('robomaster_msgs', result.stderr)
+                self.assertEqual(cmake.read_text(), mine)
+        self.assertFalse(list(app.glob('CMakeLists.txt.bak*')))
+        diff = self.cli('s1', 'project', 'migrate', 'myapp', '--dry-run')
+        self.assertIn('+  foreach(package ${ROBOT_SIGNAL_LIBS} ${ROBOT_ROS2_PACKAGES})', diff)
+        self.assertEqual(cmake.read_text(), mine)
+        self.assertIn('自分で書き足した部分はそのまま', self.cli('s1', 'project', 'migrate', 'myapp'))
+        migrated = cmake.read_text()
+        self.assertIn('main.cpp extra.cpp', migrated)                     # the user's edit stays
+        self.assertIn('${ROBOT_SIGNAL_LIBS} ${ROBOT_ROS2_PACKAGES}', migrated)
+        self.assertTrue(migrated.startswith('# s1-app-template 2'))
+        self.assertEqual(migrated.replace('main.cpp extra.cpp', 'main.cpp'), template)
+        self.assertEqual((app/'CMakeLists.txt.bak').read_text(), mine)
+        self.assertIn('最新', self.cli('s1', 'project', 'migrate', 'myapp'))
+        result = self.run_s1('project', 'build', 'myapp', '--sim')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('migrate', result.stderr)
+
+        # The lines the update changes were rewritten: only an explicit --replace, keeping both backups.
+        manual = old.replace('foreach(package ${ROBOT_SIGNAL_LIBS})', 'foreach(pkg ${ROBOT_SIGNAL_LIBS})')
+        cmake.write_text(manual)
+        result = self.run_s1('project', 'migrate', 'myapp')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('--replace', result.stdout)
+        self.assertEqual(cmake.read_text(), manual)
+        self.cli('s1', 'project', 'migrate', 'myapp', '--replace')
+        self.assertEqual(cmake.read_text(), template)
+        self.assertEqual((app/'CMakeLists.txt.bak').read_text(), mine)
+        self.assertEqual((app/'CMakeLists.txt.bak2').read_text(), manual)
+
+        # A missing file is written again. Training projects have no CMakeLists.txt.
+        cmake.unlink()
+        self.cli('s1', 'project', 'generate', 'myapp')
+        self.assertEqual(cmake.read_text(), template)
+        self.cli('s1', 'project', 'new', 'mytrain', '--training')
+        self.cli('s1', 'project', 'migrate', 'mytrain', ok=False)
+        self.cli('s1', 'project', 'migrate', 'missing', ok=False)
+
+    def test_s1_completion_of_new_options(self):
+        import sys
+        sys.path.insert(0, str(self.root/'sdk/tools'))
+        try:
+            import robot_config
+        finally:
+            sys.path.pop(0)
+        devices = ' '.join(robot_config.OPTIONS['s1']['train.device'][1])  # the one list of devices
+        self.cli('s1', 'project', 'new', 'myapp')
+        script = ('source sdk/tools/robot-completion.bash; COMP_WORDS=(sdk/s1 "$@"); COMP_CWORD=$#; '
+                  '_robot_sdk_complete; printf "%s " "${COMPREPLY[@]}"')
+        for words, expected in [('project mig', 'migrate'), ('project migrate my', 'myapp'),
+                                ('project migrate myapp --d', '--dry-run'), ('project migrate myapp --r', '--replace'),
+                                ('train x --device ', devices), ('config set train.device ', devices),
+                                ('sim myapp --se', '--seconds')]:
+            with self.subTest(words=words):
+                argv = words.split() + ([''] if words.endswith(' ') else [])
+                result = subprocess.check_output(['bash', '-c', script, 'bash', *argv], cwd=self.root, text=True)
+                self.assertEqual(result.strip(), expected)
+        usage = self.cli('s1', 'help')
+        self.assertIn('s1 project migrate NAME', usage)
+        self.assertIn('[--parallel N] [--device auto|cpu|gpu]', usage)

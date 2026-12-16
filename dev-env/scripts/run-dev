@@ -167,12 +167,25 @@ case "${1:-start}" in
     if [[ $mode == robotd && -n ${ROBOT_ISAAC_SOCKET:-} ]]; then
       mounts+=(-e "ROBOT_ISAAC_SOCKET=$ROBOT_ISAAC_SOCKET")
     fi
+    # duck stock sim: a per-trial copy of config/robotd.toml with one policy slot replaced.
+    if [[ $mode == robotd && -n ${ROBOTD_PARAMS:-} ]]; then
+      if [[ ! $ROBOTD_PARAMS =~ ^artifacts/[A-Za-z0-9_./-]+\.toml$ || $ROBOTD_PARAMS == *..* || ! -f $ROBOTD_PARAMS ]]; then
+        echo "ROBOTD_PARAMS must name an existing TOML under dev-env/artifacts/" >&2
+        exit 2
+      fi
+      mounts+=(-v "${ROBOT_HOST_WORKSPACE:-$PWD}/$ROBOTD_PARAMS:/robo-dev-env/dev-env/config/robotd.toml:ro")
+    fi
     if [[ "$mode" == robotd-live ]]; then
       socket=$(realpath -- "${1:?Specify the forwarded robotd socket}")
       [[ -S "$socket" ]] || { echo "Expected a Unix socket: $socket" >&2; exit 2; }
-      mounts=(-v "$socket:/run/duck/robotd.sock:ro")
+      mounts=(-v robot-dev-lwrcl-tools:/tools:ro -v "$socket:/run/duck/robotd.sock:ro")
       options=(--hardware)
       shift
+    fi
+    # duck_bridge relays robotd to ROS 2 here exactly as on the robot. Rebuild it when stale.
+    bridge=artifacts/bin/yocto/x86_64/duck_bridge
+    if [[ ! -x $bridge || -n $(find ../sdk/robot/microduck/bridge ../sdk/robot/microduck/links.inc -newer "$bridge" -print -quit) ]]; then
+      ../sdk/build ../sdk/robot/microduck/bridge --target sil
     fi
     ./scripts/workspace up -d --no-recreate --no-build --pull never --wait router
     if [[ $mode == robotd && ${ROBOTD_NO_VIEW:-0} == 1 ]]; then

@@ -14,6 +14,7 @@ import math
 import shutil
 from pathlib import Path
 import sys
+import time
 import warnings
 from types import SimpleNamespace as NS
 
@@ -25,6 +26,9 @@ sys.path.insert(0, str(SDK/'policy'))
 sys.path.insert(0, str(SDK/'robot/s1/ros2/s1_ros2'))
 import app_io
 import onnx_c
+sys.path.insert(0, str(SDK/'tools'))
+import robot_config  # noqa: E402  the default device of s1 train lives there
+DEVICE_DEFAULT, DEVICES = robot_config.OPTIONS['s1']['train.device'][:2]
 
 VERSION = 3
 SOURCES = ('io.yaml', 'model.py', 'train.py')
@@ -189,12 +193,14 @@ class _Joints(tuple):
         return self
 
 
-def _read_all(message, field, count):
+def _read_all(message, field, count, ops=None):
     """_read for count chassis at once: the leaves of message are arrays of length count (or numbers)."""
+    import batch
+    o = ops or batch.NUMPY
     value = message
     for i, key in enumerate(field.path):
         if field.yaw and i == len(field.path)-1:
-            value = np.arctan2(2*(value.w*value.z + value.x*value.y), 1 - 2*(value.y*value.y + value.z*value.z))
+            value = o.arctan2(2*(value.w*value.z + value.x*value.y), 1 - 2*(value.y*value.y + value.z*value.z))
             break
         if not hasattr(value, key):
             raise ValueError(f'{field.text}: 学習用 SIM の {field.signal} に {key} はありません。'
@@ -208,7 +214,51 @@ def _read_all(message, field, count):
         value = value[field.index]
     if isinstance(value, (NS, list, tuple)):
         raise ValueError(f'{field.text}: 数値のフィールドまで書いてください')
-    return np.broadcast_to(np.asarray(value, dtype=np.float64), (count,))
+    if o is batch.NUMPY:
+        return np.broadcast_to(np.asarray(value, dtype=np.float64), (count,))
+    return o.array(value).expand(count)
+
+
+# Domain randomization of run.envs(): training.json "randomize", run.randomize(...) or run.envs(randomize=...).
+# A range is [low, high] (uniform, drawn per chassis at every envs.reset()), or one number for a fixed value.
+RANDOMIZE = {
+    'observation_noise': 'モデルの入力に足す正規分布の雑音の標準偏差（入力の単位）。数値 1 個か、入力ごとのリスト',
+    'action_delay': '出力が機体に届くまでの遅れ（envs.act() の回数）。整数か [最小, 最大]',
+    'friction': '車輪の滑りにくさ（滑りに対する駆動力の傾き）の倍率',
+    'mass': '質量（と慣性モーメント）の倍率',
+    'drive_force': '車輪 1 個が出せる力（4 N）の倍率',
+}
+DYNAMICS = ('friction', 'mass', 'drive_force')
+
+
+def randomization(settings, inputs=None):
+    """Checked randomization settings: a dict of the RANDOMIZE keys that are used, or None for none."""
+    if settings is None or settings is False or settings == {}:
+        return None
+    if not isinstance(settings, dict) or not settings.keys() <= RANDOMIZE.keys():
+        raise ValueError('randomize に書けるのは ' + '、'.join(RANDOMIZE) + ' です')
+    checked = {}
+    for key, value in settings.items():
+        if value is None:
+            continue
+        if key == 'observation_noise':
+            values = value if isinstance(value, (list, tuple)) else [value]
+            if (not values or any(type(v) not in (int, float) or not math.isfinite(v) or v < 0 for v in values)
+                    or (inputs is not None and len(values) not in (1, inputs))):
+                raise ValueError('randomize.observation_noise は 0 以上の数値 1 個か、入力の数と同じ長さのリストにしてください')
+            checked[key] = [float(v) for v in values] if isinstance(value, (list, tuple)) else float(value)
+            continue
+        low, high = value if isinstance(value, (list, tuple)) and len(value) == 2 else (value, value)
+        if key == 'action_delay':
+            if type(low) is not int or type(high) is not int or not 0 <= low <= high <= 50:
+                raise ValueError('randomize.action_delay は 0〜50 の整数か [最小, 最大] にしてください')
+            checked[key] = [low, high]
+        else:
+            if (type(low) not in (int, float) or type(high) not in (int, float) or not math.isfinite(low)
+                    or not math.isfinite(high) or not 0 < low <= high <= 10):
+                raise ValueError(f'randomize.{key} は 0 より大きく 10 以下の数値か [最小, 最大] にしてください')
+            checked[key] = [float(low), float(high)]
+    return checked or None
 
 
 class Envs:
@@ -216,33 +266,73 @@ class Envs:
 
     Every value has one row per chassis: observe() is (count, inputs), act() takes (count, outputs),
     and x, y, yaw, contact are arrays of length count. Use those for rewards.
+    The arrays are numpy, or with run.envs(tensors=True) PyTorch tensors on run.torch_device (envs.ops says which).
+    randomize (see RANDOMIZE) adds observation noise, action delay and per-chassis dynamics drawn at reset().
     """
-    def __init__(self, bodies, model, engine):
+    def __init__(self, bodies, model, engine, randomize=None, seed=0, tensors=False):
+        import batch
+        if not tensors and bodies.ops.name == 'torch':  # numpy unless asked for tensors
+            bodies = batch.NumpyView(bodies)
         self.bodies, self.model, self.engine, self.count = bodies, model, engine, bodies.count
+        self.ops = bodies.ops
         self.signals = list(dict.fromkeys(f.signal for f in model['inputs']))
         self.drive = _drive(model)
+        self.randomize = randomization(randomize, len(model['inputs']))
+        if self.randomize and set(self.randomize) & set(DYNAMICS) and not hasattr(bodies, 'configure'):
+            raise ValueError(f'{engine} の車体は摩擦・質量・駆動力のばらつきに対応していません')
+        self._rng = np.random.default_rng([seed, 1])
+        self._noise = None
+        if self.randomize and self.ops.name == 'torch':
+            self._noise = self.ops.torch.Generator(device=self.ops.device)
+            self._noise.manual_seed(int(self._rng.integers(2**62)))
         self.state = None
         self.manual = {}
+        self._queue = []
         self._gimbal_reset()
 
     def _gimbal_reset(self):
-        zero = np.zeros(self.count)
-        self.gimbal_yaw, self.gimbal_pitch = zero, zero.copy()   # rad against the chassis: left and down positive
-        self._gimbal_speed = np.zeros((self.count, 2))           # measured, rad/s
-        self._gimbal_rate = np.zeros((self.count, 2))            # commanded, rad/s
+        o = self.ops
+        zero = o.zeros(self.count)
+        self.gimbal_yaw, self.gimbal_pitch = zero, o.copy(zero)  # rad against the chassis: left and down positive
+        self._gimbal_speed = o.zeros((self.count, 2))            # measured, rad/s
+        self._gimbal_rate = o.zeros((self.count, 2))             # commanded, rad/s
         self._gimbal_left = 0.                                   # s the command still lasts
-        self.led = np.tile(LED_START, (self.count, 1))           # r, g, b in 0 to 1
+        self.led = o.tile(LED_START, self.count)                 # r, g, b in 0 to 1
 
     def _rows(self, value, name):
-        value = np.asarray(value, dtype=np.float64)
-        if value.ndim > 1 or (value.ndim == 1 and len(value) != self.count) or not np.isfinite(value).all():
+        o = self.ops
+        if o.name == 'numpy' and hasattr(value, 'detach'):  # a tensor given to numpy envs
+            value = value.detach().cpu().numpy()
+        value = o.array(value)
+        if value.ndim > 1 or (value.ndim == 1 and len(value) != self.count) or not bool(o.all(o.isfinite(value))):
             raise ValueError(f'{name} は数値 1 個か、車体の数（{self.count}）と同じ長さの配列にしてください')
-        return np.broadcast_to(value, (self.count,)).copy()
+        if o.name == 'numpy':
+            return np.broadcast_to(value, (self.count,)).copy()
+        return value.expand(self.count).clone()
+
+    def _draw(self):
+        """Per-chassis dynamics and delays of the next episode."""
+        r, n = self.randomize or {}, self.count
+        if set(r) & set(DYNAMICS):
+            params = np.ones((n, 3))
+            for column, key in enumerate(DYNAMICS):
+                if key in r:
+                    params[:, column] = self._rng.uniform(*r[key], n)
+            self.bodies.configure(params)
+        elif self.bodies.params is not None:  # the bodies are shared: undo what other envs configured
+            self.bodies.configure(None)
+        self._delay = None
+        if 'action_delay' in r:
+            low, high = r['action_delay']
+            self._delay = self.ops.array(self._rng.integers(low, high + 1, n), np.float64)
 
     def reset(self, x=0., y=0., yaw=0.):
         """Start a new episode on every chassis. Each argument is one number or an array of length count."""
-        self.state = self.bodies.place(self._rows(x, 'x'), self._rows(y, 'y'), self._rows(yaw, 'yaw'))
+        x, y, yaw = self._rows(x, 'x'), self._rows(y, 'y'), self._rows(yaw, 'yaw')
+        self._draw()
+        self.state = self.bodies.place(x, y, yaw)
         self.manual = {}
+        self._queue = []
         self._gimbal_reset()
 
     def set(self, name, **fields):
@@ -257,8 +347,8 @@ class Envs:
     def _message(self, name):
         if name in self.manual:
             return self.manual[name]
-        s = self.state
-        orientation = NS(x=0., y=0., z=np.sin(s['yaw']/2), w=np.cos(s['yaw']/2))
+        o, s = self.ops, self.state
+        orientation = NS(x=0., y=0., z=o.sin(s['yaw']/2), w=o.cos(s['yaw']/2))
         if name == 'pose':
             return NS(pose=NS(pose=NS(position=_vector(s['x'], s['y']), orientation=orientation)),
                       twist=NS(twist=NS(linear=_vector(s['vx'], s['vy']), angular=_vector(z=s['wz']))))
@@ -277,69 +367,127 @@ class Envs:
             raise ValueError('先に envs.reset() を呼んでください')
 
     def observe(self):
-        """Model inputs, shape (count, inputs), in the order of model.inputs."""
+        """Model inputs, shape (count, inputs), in the order of model.inputs (float32 numpy, or a tensor)."""
         self._started()
+        o = self.ops
         messages = {name: self._message(name) for name in self.signals}
-        return np.stack([_read_all(messages[f.signal], f, self.count) for f in self.model['inputs']],
-                        axis=1).astype(np.float32)
+        x = o.stack([_read_all(messages[f.signal], f, self.count, o) for f in self.model['inputs']], axis=1)
+        noise = (self.randomize or {}).get('observation_noise')
+        if noise is not None:
+            if o.name == 'torch':
+                x = x + o.array(noise)*o.torch.randn(x.shape, generator=self._noise, dtype=x.dtype, device=o.device)
+            else:
+                x = x + np.asarray(noise)*self._rng.standard_normal(x.shape)
+        return o.array(x, o.float32)
+
+    def _delayed(self, y):
+        """The outputs that reach each chassis now: those of action_delay calls ago (NaN rows before the first)."""
+        o = self.ops
+        self._queue = (self._queue + [y])[-(int(self.randomize['action_delay'][1]) + 1):]
+        queue = o.stack(self._queue, axis=0)                        # (calls, count, outputs)
+        age = len(self._queue) - 1 - self._delay                    # row of the queue for each chassis
+        rows = o.clip(age, 0, len(self._queue) - 1)
+        if o.name == 'torch':
+            picked = queue[rows.long(), o.torch.arange(self.count, device=o.device)]
+        else:
+            picked = queue[rows.astype(int), np.arange(self.count)]
+        return o.where((age >= 0)[:, None], picked, o.inf*0)      # nothing commanded yet: NaN
 
     def act(self, y):
         """Apply the model outputs, shape (count, outputs), in the order of model.outputs."""
         self._started()
-        y = np.asarray(y, dtype=np.float64)
-        if y.shape != (self.count, len(self.model['outputs'])) or not np.isfinite(y).all():
+        o = self.ops
+        if o.name == 'numpy' and hasattr(y, 'detach'):  # a tensor given to numpy envs
+            y = y.detach().cpu().numpy()
+        y = o.array(y)
+        if tuple(y.shape) != (self.count, len(self.model['outputs'])) or not bool(o.all(o.isfinite(y))):
             raise ValueError(f'envs.act(y) には、形 ({self.count}, {len(self.model["outputs"])}) の有限の値を渡してください: '
-                             f'形 {y.shape}')
+                             f'形 {tuple(y.shape)}')
         outputs = list(enumerate(self.model['outputs']))
+        if self.randomize and self._delay is not None:
+            y = self._delayed(y)
+            waiting = ~o.isfinite(y[:, 0])
+            # Before the first command arrives the chassis and gimbal stand still, the LEDs keep their colour.
+            moving = o.where(waiting[:, None], 0., y)
+            y = o.cat([moving[:, i:i+1] if field.signal != 'led_color' else y[:, i:i+1] for i, field in outputs], axis=1)
         if self.drive == 'wheel_rates':
-            rates = np.zeros((self.count, 4))
+            rates = o.zeros((self.count, 4))
             for i, field in outputs:
                 if field.signal == self.drive:
                     rates[:, field.index] = y[:, i]
             self.bodies.wheels(rates)
         elif self.drive:
-            command = np.zeros((self.count, 3))
+            command = o.zeros((self.count, 3))
             for i, field in outputs:
                 if field.signal == self.drive:
                     command[:, 'vx vy wz'.split().index(TWIST['.'.join(field.path)])] = y[:, i]
             self.bodies.drive(command)
         if any(field.signal == 'gimbal' for _, field in outputs):
-            rate = np.zeros((self.count, 2))
+            rate = o.zeros((self.count, 2))
             for i, field in outputs:
                 if field.signal == 'gimbal':
                     rate[:, GIMBAL.index(field.path[0])] = y[:, i]
             # As on the robot: a faster command keeps its direction and is scaled down to the limit.
-            self._gimbal_rate = rate/np.maximum(1., np.abs(rate).max(axis=1, keepdims=True)/GIMBAL_RATE)
+            self._gimbal_rate = rate/o.maximum(1., o.amax(o.abs(rate), axis=1, keepdims=True)/GIMBAL_RATE)
             self._gimbal_left = GIMBAL_TIMEOUT
         if any(field.signal == 'led_color' for _, field in outputs):
-            color = np.concatenate([self.led, np.ones((self.count, 1))], axis=1)
+            color = o.cat([self.led, o.ones((self.count, 1))], axis=1)
             for i, field in outputs:
                 if field.signal == 'led_color':
                     color[:, COLOR.index(field.path[0])] = y[:, i]
             # As on the robot: a colour outside 0 to 1 is ignored and the LEDs keep what they show.
-            valid = ((color >= 0.) & (color <= 1.)).all(axis=1)
-            self.led = np.where(valid[:, None], color[:, :3], self.led)
+            valid = o.all((color >= 0.) & (color <= 1.), axis=1)
+            self.led = o.where(valid[:, None], color[:, :3], self.led)
 
     def stop(self):
         self._started()
         self.bodies.stop()
-        self._gimbal_rate = np.zeros((self.count, 2))
+        self._queue = []
+        self._gimbal_rate = self.ops.zeros((self.count, 2))
 
     def step(self, dt):
         """Advance every chassis by dt seconds."""
         self._started()
+        o = self.ops
         self.state = self.bodies.step(dt)
         active = min(dt, self._gimbal_left)  # the gimbal stops when its command is older than GIMBAL_TIMEOUT
         self._gimbal_left -= active
-        yaw = np.clip(self.gimbal_yaw + self._gimbal_rate[:, 0]*active, -GIMBAL_YAW, GIMBAL_YAW)
-        pitch = np.clip(self.gimbal_pitch + self._gimbal_rate[:, 1]*active, *GIMBAL_PITCH)
-        self._gimbal_speed = np.stack([yaw - self.gimbal_yaw, pitch - self.gimbal_pitch], axis=1)/dt
+        yaw = o.clip(self.gimbal_yaw + self._gimbal_rate[:, 0]*active, -GIMBAL_YAW, GIMBAL_YAW)
+        pitch = o.clip(self.gimbal_pitch + self._gimbal_rate[:, 1]*active, *GIMBAL_PITCH)
+        self._gimbal_speed = o.stack([yaw - self.gimbal_yaw, pitch - self.gimbal_pitch], axis=1)/dt
         self.gimbal_yaw, self.gimbal_pitch = yaw, pitch
 
     x = property(lambda self: self.state['x'], doc='positions m, odom frame')
     y = property(lambda self: self.state['y'])
     yaw = property(lambda self: self.state['yaw'], doc='headings rad, counterclockwise')
     contact = property(lambda self: self.state['contact'], doc='True where the chassis reached a wall in this step')
+    device = property(lambda self: self.ops.device, doc='torch.device of the tensors, None for numpy')
+
+
+# Where `--device auto` computes. Measured with the goal example and the guide's example on an RTX A2000 and 28 CPU
+# threads (docs/MD/Technical/Environment/06-learning.md): the CPU was faster for every engine up to 4096 chassis
+# (Isaac 4096: CPU 60 s, GPU 64-65 s). Isaac's GPU time hardly grows with the chassis, so it wins above some count:
+# lower this when a measurement shows where. Above the limit of parallel (4096), auto now always means the CPU.
+AUTO_ISAAC_GPU = 8192  # Isaac: the GPU from this many chassis on
+
+
+def choose_device(requested, engine, parallel, cuda):
+    """('cpu' or 'gpu', reason) for the requested device ('cpu', 'gpu' or 'auto') and whether CUDA works."""
+    if requested == 'cpu':
+        return 'cpu', 'device: cpu の指定'
+    if requested == 'gpu':
+        if cuda:
+            return 'gpu', 'device: gpu の指定'
+        return 'cpu', 'device: gpu ですが、この環境の PyTorch から NVIDIA GPU（CUDA）を使えないので、CPU で計算します。'
+    if not cuda:
+        return 'cpu', 'device: auto。この環境の PyTorch から NVIDIA GPU（CUDA）を使えないので、CPU で計算します。'
+    if engine == 'isaac' and parallel >= AUTO_ISAAC_GPU:
+        return 'gpu', f'device: auto。Isaac で並列数 {parallel}（{AUTO_ISAAC_GPU} 以上）なので GPU'
+    return 'cpu', (f'device: auto。{engine} で並列数 {parallel} では、測った範囲で CPU のほうが速いので CPU'
+                   '（GPU を使うときは device: gpu）')
+
+
+ISAAC_SCENE = 64  # chassis of the Isaac scene at least, so that evaluate() can use 64 with a smaller parallel
 
 
 class Run:
@@ -350,7 +498,9 @@ class Run:
         self.parallel = args.parallel
         self.device = getattr(args, 'device', 'cpu')  # 'cpu' or 'gpu': where Isaac's PhysX and the user's model run
         self.isaac_device = 'cuda:0' if self.device == 'gpu' else 'cpu'
+        self.randomization = randomization(getattr(args, 'randomize', None), len(model['inputs']))
         self._model, self._metrics, self._backends, self._batches = model, metrics, {}, {}
+        self._made = 0
 
     @property
     def torch_device(self):
@@ -358,24 +508,52 @@ class Run:
         import torch
         return torch.device('cuda:0' if self.device == 'gpu' else 'cpu')
 
-    def envs(self, engine=None, count=None):
+    def randomize(self, **settings):
+        """Randomization of the envs made from now on (training.json's randomize until then). No argument: none.
+
+        run.randomize(observation_noise=0.01, action_delay=[0, 2], friction=[0.5, 1.0], mass=[0.9, 1.2],
+        drive_force=[0.7, 1.0]). A range is drawn per chassis at every envs.reset().
+        """
+        self.randomization = randomization(settings, len(self._model['inputs']))
+        return self.randomization
+
+    def envs(self, engine=None, count=None, tensors=False, randomize=None):
         """count chassis advanced together on the selected engine (default: training.json's parallel).
 
         envs('planar') is the fast kinematic simulator. MuJoCo runs in one process per CPU core,
         Isaac advances all chassis in one physics step.
+        tensors=True: observe(), x, y, yaw, ... are PyTorch tensors on run.torch_device, and act() takes them.
+        With the GPU, the planar simulator then runs in PyTorch on the GPU and Isaac's state stays there.
+        randomize: None for run.randomize()/training.json, False for none, or a dict of RANDOMIZE settings.
         """
         import batch
         engine = engine or self.engine
         count = self.parallel if count is None else count
         if type(count) is not int or count < 1:
             raise ValueError('並列数は 1 以上の整数にしてください')
+        if engine not in ('planar', 'mujoco', 'isaac'):
+            raise ValueError(f'エンジン {engine} はありません。planar、mujoco、isaac のどれかです')
         if engine == 'isaac':
-            self._backend('isaac')  # starts the scene, with `parallel` chassis
-            return Envs(batch.IsaacBodies(self._backends['isaac'][2], count), self._model, engine)
-        if (engine, count) not in self._batches:
-            self._batches[engine, count] = (batch.PlanarBodies(count) if engine == 'planar'
-                                            else batch.Workers(engine, count))
-        return Envs(self._batches[engine, count], self._model, engine)
+            self._backend('isaac')  # starts the scene, with `parallel` chassis (at least ISAAC_SCENE)
+            bodies = batch.IsaacBodies(self._backends['isaac'][2], count)
+        elif tensors and engine == 'planar' and self.device == 'gpu':
+            key = engine, count, 'torch'
+            if key not in self._batches:
+                self._batches[key] = batch.PlanarBodies(count, batch.Torch(self.torch_device))
+            bodies = self._batches[key]
+        else:
+            if (engine, count) not in self._batches:
+                self._batches[engine, count] = (batch.PlanarBodies(count) if engine == 'planar'
+                                                else batch.Workers(engine, count))
+            bodies = self._batches[engine, count]
+        if tensors:
+            if bodies.ops.name == 'torch' and bodies.ops.device != self.torch_device:
+                bodies = batch.NumpyView(bodies)
+            if bodies.ops.name == 'numpy':
+                bodies = batch.TensorView(bodies, batch.Torch(self.torch_device))
+        settings = self.randomization if randomize is None else randomize
+        self._made += 1
+        return Envs(bodies, self._model, engine, randomize=settings, seed=self.seed*1000 + self._made, tensors=tensors)
 
     def env(self, engine=None):
         """Env on the selected engine. env('planar') is the fast kinematic simulator."""
@@ -390,7 +568,8 @@ class Run:
                 self._backends[engine] = (None, Simulation, None)
             else:
                 from engines import make_engine
-                context = make_engine(engine, self.parallel, self.isaac_device) if engine == 'isaac' else make_engine(engine)
+                context = (make_engine(engine, max(self.parallel, ISAAC_SCENE), self.isaac_device) if engine == 'isaac'
+                           else make_engine(engine))
                 backend = context.__enter__()
                 self._backends[engine] = (context, backend.reset, backend)
         return self._backends[engine]
@@ -432,6 +611,11 @@ def _quiet():
         os.dup2(null, 2)
         yield
     finally:
+        try:  # text native code left in the C library's buffers belongs to the silenced part
+            import ctypes
+            ctypes.CDLL(None).fflush(None)
+        except (OSError, AttributeError):
+            pass
         os.dup2(saved[0], 1)
         os.dup2(saved[1], 2)
         for fd in (*saved, null):
@@ -508,9 +692,9 @@ def export_app(run, dest, io=None):
         source = io
     cmake = dest/'CMakeLists.txt'
     if cmake.is_file() and 'ROBOT_MODEL_SOURCES' not in cmake.read_text():
-        (dest/'CMakeLists.txt.bak').write_text(cmake.read_text())
+        saved = app_io.backup(cmake)
         cmake.unlink()
-        print('CMakeLists.txt を、model.c をビルドする形に作り直しました。元の内容は CMakeLists.txt.bak にあります。')
+        print(f'CMakeLists.txt を、model.c をビルドする形に作り直しました。元の内容は {saved.name} にあります。')
     if not cmake.is_file():
         shutil.copyfile(app_io.TEMPLATE/'CMakeLists.txt', cmake)
     if Path(source).resolve() != (dest/'io.yaml').resolve():
@@ -550,8 +734,9 @@ def main(argv=None):
     parser.add_argument('--seed', type=int, default=43)
     parser.add_argument('--physics-generations', type=int, default=3)
     parser.add_argument('--parallel', type=int, default=16, help='chassis advanced together by run.envs()')
-    parser.add_argument('--device', choices=('cpu', 'gpu'), default='gpu',
-                        help="where Isaac's physics and the model run; gpu falls back to cpu when CUDA is not usable")
+    parser.add_argument('--device', choices=DEVICES, default=DEVICE_DEFAULT,
+                        help="where Isaac's physics and the model run; gpu falls back to cpu when CUDA is not usable, "
+                             "auto chooses by engine and parallel (choose_device)")
     args = parser.parse_args(argv)
     project = args.project.resolve()
     missing = [name for name in SOURCES if not (project/name).is_file()]
@@ -562,15 +747,21 @@ def main(argv=None):
         app_io.check_training(selected, model)
     except ValueError as error:
         sys.exit(str(error))
+    try:  # randomize of training.json (the other settings arrive as options)
+        settings = json.loads((project/'training.json').read_text()) if (project/'training.json').is_file() else {}
+        args.randomize = randomization(settings.get('randomize') if isinstance(settings, dict) else None,
+                                       len(model['inputs']))
+    except (ValueError, json.JSONDecodeError) as error:
+        sys.exit(f'training.json: {error}')
     sys.path.insert(0, str(project))
     try:
         import torch
         import onnx  # used by torch.onnx.export
     except ImportError as error:
         sys.exit(f'学習には PyTorch と onnx が必要です（{error}）。コンテナのイメージを作り直してください: dev-env/scripts/setup-s1-sim')
-    if args.device == 'gpu' and not torch.cuda.is_available():
-        print('device: gpu ですが、この環境の PyTorch から NVIDIA GPU（CUDA）を使えないので、CPU で計算します。', flush=True)
-        args.device = 'cpu'
+    requested = args.device
+    args.device, reason = choose_device(requested, args.engine, args.parallel, torch.cuda.is_available())
+    print(reason if requested == 'gpu' and args.device == 'cpu' else f'計算に使う装置: {args.device}（{reason}）', flush=True)
     import model as user_model
     import train as user_train
     if not (isinstance(getattr(user_model, 'Model', None), type) and issubclass(user_model.Model, torch.nn.Module)):
@@ -581,8 +772,10 @@ def main(argv=None):
     try:
         with (out/'metrics.jsonl').open('x') as metrics:
             run = Run(args, model, metrics)
+            started = time.monotonic()
             try:
                 net = user_train.train(run)
+                trained = time.monotonic() - started
                 if not isinstance(net, torch.nn.Module):
                     raise ValueError('train(run) は学習したモデル（model.py の Model）を返してください')
                 evaluation = user_train.evaluate(net, run) if hasattr(user_train, 'evaluate') else None
@@ -592,9 +785,10 @@ def main(argv=None):
         for name in SOURCES:  # what was trained
             (out/name).write_bytes((project/name).read_bytes())
         manifest = dict(version=VERSION, engine=args.engine, seed=args.seed,
-                        physics_generations=args.physics_generations, parallel=args.parallel, device=args.device, **exported,
+                        physics_generations=args.physics_generations, parallel=args.parallel, device=args.device,
+                        requested_device=requested, randomize=args.randomize, train_seconds=round(trained, 1), **exported,
                         io=app_io.describe(model), evaluation=evaluation, numpy=np.__version__,
-                        files={name: _digest(out/name) for name in ('model.onnx', 'reference.npz', 'model.pt', 'io.yaml', 'model.py')})
+                        files={name: _digest(out/name) for name in ('model.onnx', 'reference.npz', 'model.pt', 'io.yaml', 'model.py', 'train.py')})
         (out/'manifest.json').write_text(json.dumps(manifest, indent=2, ensure_ascii=False)+'\n')
         print(json.dumps(manifest, indent=2, ensure_ascii=False))
     except BaseException:
@@ -603,7 +797,10 @@ def main(argv=None):
             shutil.rmtree(out, ignore_errors=True)
         else:
             for path in out.iterdir():
-                path.unlink()
+                if path.is_dir() and not path.is_symlink():
+                    shutil.rmtree(path)
+                else:
+                    path.unlink()
         raise
 
 

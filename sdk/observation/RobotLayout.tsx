@@ -110,7 +110,7 @@ export function RobotLayout({ children, robotd = false, s1 = false, playback = f
     ({ name }) => /^\/sim\/(sim\/state|audio|sdk\/(system|services))$/.test(name)) ?? false);
   const framed = s1 && (prefix.startsWith("/s1_") || (prefix === "/sim" && (!playback || currentSim)));
   const name = (prefix === "/sim" ? (framed ? "SIM • 3D + Camera • " : "SIM • ") : prefix ? prefix.slice(1) + (s1 ? " • 3D + Camera • " : " • ") : "") + "Diagnostics • " + (s1 ? (playback ? "RoboMaster S1 • MCAP" : "RoboMaster S1 • Live")
-    : robotd ? "Microduck • robotd" : "Microduck • Kinematics and IMU");
+    : robotd ? "Microduck • robotd + duck_bridge" : "Microduck • Kinematics and IMU");
   const manager = useLayoutManager();
   const { setSelectedLayoutId } = useCurrentLayoutActions();
   const ready = useCurrentLayoutSelector((s) => s.selectedLayout?.data != undefined);
@@ -120,8 +120,16 @@ export function RobotLayout({ children, robotd = false, s1 = false, playback = f
     started.current = name;
     void (async () => {
       // robot.state has orientation and gyro, but no accelerometer samples.
+      // duck_bridge adds the safety state (status) and robotd odometry.
       const layoutData = s1 ? (prefix.startsWith("/s1_") ? s1DeviceLayout : s1Layout) : robotd ? { ...data, configById: {
         ...data.configById, "Plot!accel": imu("orientation", "quat"),
+        "Tab!duckStatus": { activeTabIdx: 0, tabs: [
+          { title: "Status", layout: "RawMessages!bridgeStatus" },
+          ...data.configById["Tab!duckStatus"].tabs,
+          { title: "Odometry", layout: "RawMessages!odom" },
+        ] },
+        "RawMessages!bridgeStatus": { topicPath: "/microduck/status.data", expansion: "all" },
+        "RawMessages!odom": { topicPath: "/microduck/odom", expansion: "all" },
       } } : data;
       const layouts = await manager.getLayouts();
       const layout = layouts.find((item) => item.name === name) ??

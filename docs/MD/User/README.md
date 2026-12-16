@@ -22,6 +22,7 @@
 | [05　SIL での動作確認](Microduck/05-sil.md) | [PDF](../../PDF/User/Microduck/05-sil.pdf) |
 | [06　実機への配布と観測](Microduck/06-deploy.md) | [PDF](../../PDF/User/Microduck/06-deploy.pdf) |
 | [07　MCAP の再生と比較](Microduck/07-review.md) | [PDF](../../PDF/User/Microduck/07-review.pdf) |
+| [08　純正の学習 → ONNX → SIM2SIM → 実機](Microduck/08-stock.md) | （PDF 未生成） |
 
 ## RoboMaster S1
 

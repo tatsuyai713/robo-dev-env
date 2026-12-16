@@ -21,24 +21,46 @@ class FakeIsaac:
     """
     count, dt = 2, .05
 
-    def __init__(self):
+    def __init__(self, count=2):
         import torch
         from engines import Isaac
+        self.count = count
         self.mass, self.inertia, self.turn = Isaac.mass, Isaac.inertia, Isaac.turn
-        self.origins = torch.tensor([[0., 0.], [5., 0.]])
+        self.origins = torch.tensor([[5.*i, 0.] for i in range(count)])
         self.rollers = torch.tensor([[1., -1.], [1., 1.], [1., 1.], [1., -1.]])
         self.robot = self.sim = self
-        self.data = NS(default_root_state=torch.zeros(self.count, 13), root_pos_w=torch.zeros(self.count, 3),
-                       root_quat_w=torch.zeros(self.count, 4), root_lin_vel_b=torch.zeros(self.count, 3),
-                       root_ang_vel_b=torch.zeros(self.count, 3))
+        fake = self
+
+        class Data(NS):
+            root_state_w = property(lambda data: fake.root_state_w)
+        self.data = Data(default_root_state=torch.zeros(self.count, 13), root_pos_w=torch.zeros(self.count, 3),
+                         root_quat_w=torch.zeros(self.count, 4), root_lin_vel_b=torch.zeros(self.count, 3),
+                         root_ang_vel_b=torch.zeros(self.count, 3))
         self.yaw = torch.zeros(self.count)
 
-    def write_root_state_to_sim(self, state):
+    def write_root_state_to_sim(self, state, env_ids=None):
         import torch
-        self.data.root_pos_w = state[:, :3].clone()
-        self.yaw = 2*torch.atan2(state[:, 6], state[:, 3])
-        self.data.root_lin_vel_b = torch.zeros(self.count, 3)
-        self.data.root_ang_vel_b = torch.zeros(self.count, 3)
+        ids = torch.arange(self.count) if env_ids is None else env_ids
+        data = self.data
+        data.root_pos_w, data.root_lin_vel_b, data.root_ang_vel_b = (
+            data.root_pos_w.clone(), data.root_lin_vel_b.clone(), data.root_ang_vel_b.clone())
+        data.root_pos_w[ids] = state[:, :3]
+        self.yaw = self.yaw.clone()
+        self.yaw[ids] = 2*torch.atan2(state[:, 6], state[:, 3])
+        c, s = torch.cos(self.yaw[ids]), torch.sin(self.yaw[ids])
+        vx, vy = state[:, 7], state[:, 8]  # world frame in, body frame kept
+        data.root_lin_vel_b[ids] = torch.stack([c*vx + s*vy, -s*vx + c*vy, state[:, 9]], dim=1)
+        data.root_ang_vel_b[ids] = state[:, 10:13]
+        self.writes = getattr(self, 'writes', 0) + 1
+
+    @property
+    def root_state_w(self):
+        import torch
+        data = self.data
+        c, s = torch.cos(self.yaw), torch.sin(self.yaw)
+        vx, vy = data.root_lin_vel_b[:, 0], data.root_lin_vel_b[:, 1]
+        world = torch.stack([c*vx - s*vy, s*vx + c*vy, data.root_lin_vel_b[:, 2]], dim=1)
+        return torch.cat([data.root_pos_w, data.root_quat_w, world, data.root_ang_vel_b], dim=1)
 
     def reset(self):
         pass
@@ -213,6 +235,7 @@ class LearningTest(unittest.TestCase):
             run.close()
 
     def test_train_export_and_conversion(self):
+        self.torch_or_skip()  # training needs PyTorch (run it in s1-sim)
         out = self.root/'result'
         train = self.project/'train.py'
         train.write_text(train.read_text().replace('generations=20, population=24', 'generations=2, population=6'))
@@ -263,7 +286,6 @@ class LearningTest(unittest.TestCase):
         self.assertEqual((app/'node.hpp.bak').read_text(), '')
         s1_learning.export_app(out, app)  # same folder again: model refreshed, user code kept
         self.assertIn(mine, hpp.read_text())
-        self.ros2_build(app)
         model_c = app/'model.c'
         model_c.write_text(model_c.read_text() + '\n')
         with self.assertRaises(ValueError):  # the generated model must not be edited
@@ -289,9 +311,11 @@ class LearningTest(unittest.TestCase):
         with self.assertRaises(ValueError):  # train() must return the model
             s1_learning.main([str(self.project), '--output', str(out), '--engine', 'planar'])
         self.assertFalse(out.exists())
+        self.ros2_build(app)  # last: skips the test where ROS 2 is missing
 
     def test_model_must_export(self):
         """A model whose forward() cannot become ONNX, or returns the wrong shape, fails at the end of training."""
+        self.torch_or_skip()
         model = self.project/'model.py'
         train = self.project/'train.py'
         train.write_text(train.read_text().replace('generations=20, population=24', 'generations=1, population=3'))
@@ -312,12 +336,12 @@ class LearningTest(unittest.TestCase):
         import subprocess
         setup = '/opt/ros/jazzy/setup.bash'
         if not os.path.exists(setup) or not shutil.which('cmake'):
-            return
+            self.skipTest('ROS 2 Jazzy or cmake is not installed: the ROS 2 build of the app is not checked')
         if 'set(ROBOT_ROS2_PACKAGES robomaster_msgs)' in (app/'signals.cmake').read_text():
             # robomaster_msgs is not part of ROS 2: use the workspace this repository builds for it
             overlay = Path(__file__).resolve().parents[4]/'dev-env/artifacts/s1-ros2-jazzy/install/local_setup.bash'
             if not overlay.is_file():
-                return
+                self.skipTest(f'{overlay} is missing: the ROS 2 build of the app with robomaster_msgs is not checked')
             setup = f'{setup} && source {overlay}'
         shutil.copyfile(app_io.TEMPLATE/'CMakeLists.txt', app/'CMakeLists.txt')
         build = self.root/'ros2'
@@ -530,7 +554,8 @@ class LearningTest(unittest.TestCase):
                 self.assertEqual(envs.led.tolist(), [[1., 0., 0.]]*2)
                 np.testing.assert_allclose(envs.observe()[:, 1], [1., 1.], atol=1e-6)
                 self.assertEqual(run.envs().count, 2)
-                self.assertEqual(started, [('isaac', 2, 'cpu')])  # one scene for the whole run
+                # one scene for the whole run, with room for an evaluation of 64 chassis
+                self.assertEqual(started, [('isaac', max(2, s1_learning.ISAAC_SCENE), 'cpu')])
                 with self.assertRaisesRegex(ValueError, r'run\.envs\(\)'):
                     run.env()  # one chassis alone has no gimbal or LEDs
             finally:
@@ -574,7 +599,8 @@ class LearningTest(unittest.TestCase):
             self.assertIn(f'set(ROBOT_SIGNAL_LIBS {wanted})', (self.project/'signals.cmake').read_text(), names)
 
     def test_device(self):
-        """The GPU is preferred. Where PyTorch cannot use CUDA the run falls back to the CPU and records that."""
+        """cpu and gpu are used as asked, auto (the default) by choose_device. Where PyTorch cannot use CUDA the run
+        falls back to the CPU and says so."""
         try:
             import torch
         except ImportError:
@@ -608,14 +634,19 @@ class LearningTest(unittest.TestCase):
             with contextlib.redirect_stdout(shown):
                 s1_learning.main([str(self.project), '--output', str(out), '--engine', 'planar', *argv])
             used = s1_learning.load(out)['device']
+            self.assertEqual(s1_learning.load(out)['requested_device'], wanted or 'auto')
             if wanted == 'cpu':
                 self.assertEqual(used, 'cpu')
                 self.assertNotIn('CPU で計算します', shown.getvalue())
-            elif torch.cuda.is_available():
-                self.assertEqual(used, 'gpu')
-            else:  # asked for (or defaulted to) the GPU where there is none
+            elif not torch.cuda.is_available():  # asked for (or by auto) the GPU where there is none
                 self.assertEqual(used, 'cpu')
                 self.assertIn('CPU で計算します', shown.getvalue())
+            elif wanted == 'gpu':
+                self.assertEqual(used, 'gpu')
+            else:  # auto: planar with 16 chassis computes faster on the CPU
+                self.assertEqual(used, s1_learning.choose_device('auto', 'planar', 16, True)[0])
+            self.assertIn(f'計算に使う装置: {used}' if used == 'gpu' or wanted != 'gpu' else 'CPU で計算します',
+                          shown.getvalue())
             self.assertTrue((out/'model.onnx').is_file())
 
     def test_array_fields(self):
@@ -686,9 +717,8 @@ class LearningTest(unittest.TestCase):
                 hpp.write_text(app_io.keep_user_code(hpp.read_text(), block)[0])
         self.assertIn('std::clamp(y[i]', hpp.read_text())
         app_io.generate_app(app, check=True)
-        self.ros2_build(app)
-
         self.isaac_follows()
+        self.ros2_build(app)  # last: skips the test where ROS 2 is missing
 
     def isaac_follows(self):
         """The guide's model, trained on the planar simulator, also stops the Isaac chassis at its goal."""
@@ -750,6 +780,292 @@ class LearningTest(unittest.TestCase):
         for _ in range(8):
             body.step(.25)
         self.assertIsNotNone(body.contact)
+
+
+    def torch_or_skip(self):
+        try:
+            import torch
+        except ImportError:
+            self.skipTest('torch is not installed')
+        return torch
+
+    def test_planar_torch(self):
+        """The planar simulator in PyTorch computes what the numpy one does, walls and curved paths included."""
+        torch = self.torch_or_skip()
+        import batch
+        import numpy as np
+        rng = np.random.default_rng(5)
+        count = 40
+        start = [rng.uniform(-1.74, 1.74, count), rng.uniform(-1.74, 1.74, count), rng.uniform(-3., 3., count)]
+        commands = rng.uniform(-.06, .06, (30, count, 3))*[1., 1., 5.]
+        devices = ['cpu'] + (['cuda:0'] if torch.cuda.is_available() else [])
+        for params in (None, rng.uniform(.3, 1.5, (count, 3))):  # ideal kinematics, then the traction model
+            seen = []
+            for bodies in [batch.PlanarBodies(count)] + [batch.PlanarBodies(count, batch.Torch(d)) for d in devices]:
+                o = bodies.ops
+                bodies.configure(params)
+                states = [bodies.place(*start)]
+                for i, command in enumerate(commands):
+                    if i % 9 == 4:
+                        bodies.stop()
+                    else:
+                        bodies.drive(o.array(command))
+                    states.append(bodies.step(.25 if i % 2 else .1))
+                seen.append([{k: o.numpy(v) for k, v in state.items()} for state in states])
+            for other in seen[1:]:
+                for a, b in zip(seen[0], other):
+                    self.assertEqual(a['contact'].tolist(), b['contact'].tolist())
+                    for key in batch.KEYS[:-1]:
+                        np.testing.assert_allclose(a[key], b[key], atol=1e-9, err_msg=key)
+            self.assertTrue(any(state['contact'].any() for state in seen[0]))  # some reached a wall
+
+    def test_tensor_envs(self):
+        """run.envs(tensors=True): tensors on run.torch_device in and out, the same numbers as numpy envs."""
+        torch = self.torch_or_skip()
+        import numpy as np
+        _, model = app_io.require_model(self.io)
+        run = s1_learning.Run(NS(engine='planar', seed=4, physics_generations=1, parallel=6, device='cpu'), model, None)
+        try:
+            seen = []
+            for tensors in (False, True):
+                envs = run.envs(tensors=tensors)
+                self.assertEqual(envs.device, torch.device('cpu') if tensors else None)
+                envs.reset(np.linspace(.9, 1.7, 6), torch.zeros(6) if tensors else 0., .3)
+                envs.set('target', x=1.7, y=np.linspace(-1., 1., 6))
+                rows, contacts = [], []
+                for i in range(12):
+                    x = envs.observe()
+                    self.assertEqual(type(x), torch.Tensor if tensors else np.ndarray)
+                    self.assertEqual(x.dtype, torch.float32 if tensors else np.float32)
+                    y = 0.08*torch.ones(6, 2) if tensors else np.full((6, 2), .08)
+                    envs.act(y)
+                    envs.step(.25)
+                    rows.append(np.asarray(x.cpu() if tensors else x))
+                    contacts.append(np.asarray(envs.contact.cpu() if tensors else envs.contact).tolist())
+                self.assertEqual(type(envs.x), torch.Tensor if tensors else np.ndarray)
+                self.assertEqual(envs.contact.dtype, torch.bool if tensors else bool)
+                seen.append((np.stack(rows), contacts))
+                with self.assertRaises(ValueError):
+                    envs.act(torch.full((6, 2), float('nan')) if tensors else np.full((6, 2), np.nan))
+            np.testing.assert_allclose(seen[0][0], seen[1][0], atol=1e-6)
+            self.assertEqual(seen[0][1], seen[1][1])
+            self.assertTrue(any(map(any, seen[0][1])))  # driven into the east wall
+        finally:
+            run.close()
+
+    def test_randomization(self):
+        """Opt-in randomization: no setting changes nothing, each setting does what it says."""
+        import batch
+        import numpy as np
+        _, model = app_io.require_model(self.io)
+
+        def drive(settings, steps=8, seed=0, command=(.08, 0.)):
+            envs = s1_learning.Envs(batch.PlanarBodies(4), model, 'planar', randomize=settings, seed=seed)
+            envs.reset(0., np.linspace(-1., 1., 4), 0.)
+            envs.set('target', x=1., y=0.)
+            xs, observed = [], []
+            for _ in range(steps):
+                observed.append(envs.observe())
+                envs.act(np.tile(command, (4, 1)))
+                envs.step(.25)
+                xs.append(envs.x.copy())
+            return np.array(xs), np.array(observed)
+
+        plain = drive(None)
+        for empty in ({}, False, dict(friction=None)):
+            same = drive(empty)
+            self.assertTrue(np.array_equal(plain[0], same[0]) and np.array_equal(plain[1], same[1]), empty)
+        np.testing.assert_allclose(plain[0][-1], .08*2)  # ideal kinematics: 2 s at 0.08 m/s
+        # Observation noise: what the model sees, not the chassis. Reproducible for the same seed.
+        noisy = drive(dict(observation_noise=.05), seed=3)
+        self.assertTrue(np.array_equal(noisy[0], plain[0]))
+        self.assertAlmostEqual(float((noisy[1] - plain[1]).std()), .05, delta=.015)
+        self.assertTrue(np.array_equal(noisy[1], drive(dict(observation_noise=.05), seed=3)[1]))
+        self.assertFalse(np.array_equal(noisy[1], drive(dict(observation_noise=.05), seed=4)[1]))
+        # Action delay: a command reaches the chassis that many calls of act() later.
+        late = drive(dict(action_delay=2))[0]
+        np.testing.assert_allclose(late[:2], 0.)
+        np.testing.assert_allclose(late[-1], .08*(2 - .5))
+        spread = drive(dict(action_delay=[0, 3]), seed=1)[0]
+        self.assertGreater(len({round(v, 6) for v in spread[-1]}), 1)  # one delay per chassis
+        # Dynamics: nominal multipliers are the traction model, slower to start than ideal kinematics.
+        nominal = drive(dict(friction=1.))[0][-1]
+        np.testing.assert_allclose(nominal, .08*2 - .08*.1, atol=2e-3)  # 100 ms response
+        weak = drive(dict(drive_force=.03), steps=8)[0][-1]
+        slippery = drive(dict(friction=.1), steps=8)[0][-1]
+        heavy = drive(dict(mass=4.), steps=8)[0][-1]
+        for slower in (weak, slippery, heavy):
+            self.assertTrue((slower < nominal - 5e-3).all(), slower)
+        for bad in (dict(noise=1.), dict(friction=[1., .5]), dict(friction=0.), dict(action_delay=1.5),
+                    dict(observation_noise=-1.), dict(observation_noise=[.1, .1]), dict(mass='x'), [1.]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                s1_learning.randomization(bad, inputs=5)
+        envs = s1_learning.Envs(batch.Bodies('planar', 2), model, 'planar', randomize=dict(mass=[1., 2.]))
+        with self.assertRaisesRegex(ValueError, 'ばらつきに対応していません'):
+            envs.reset()
+
+    def test_randomize_setting(self):
+        """randomize in training.json reaches the envs and the manifest; run.randomize() replaces it."""
+        self.torch_or_skip()
+        import json
+        train = self.project/'train.py'
+        train.write_text(train.read_text().replace('generations=20, population=24', 'generations=1, population=3')
+                         .replace('    return model\n    # USER CODE END train',
+                                  '    run.log(setting=run.randomization, envs=run.envs(\'planar\', 2).randomize)\n'
+                                  '    run.randomize(action_delay=1)\n'
+                                  '    run.log(changed=run.envs(\'planar\', 2).randomize, off=run.envs(\'planar\', 2, randomize=False).randomize)\n'
+                                  '    return model\n    # USER CODE END train'))
+        settings = dict(observation_noise=.01, action_delay=[0, 2], friction=[.5, 1.], mass=[.9, 1.2], drive_force=1)
+        (self.project/'training.json').write_text(json.dumps(dict(engine='mujoco', randomize=settings)))
+        out = self.root/'randomized'
+        s1_learning.main([str(self.project), '--output', str(out), '--engine', 'planar', '--device', 'cpu'])
+        rows = [json.loads(line) for line in (out/'metrics.jsonl').read_text().splitlines()]
+        wanted = dict(settings, drive_force=[1., 1.])
+        self.assertEqual(s1_learning.load(out)['randomize'], wanted)
+        self.assertIn(dict(setting=wanted, envs=wanted), rows)
+        self.assertIn(dict(changed=dict(action_delay=[1, 1]), off=None), rows)
+        (self.project/'training.json').write_text(json.dumps(dict(randomize=dict(friction=[2., 1.]))))
+        self.forget()
+        with self.assertRaisesRegex(SystemExit, 'training.json: randomize.friction'):
+            s1_learning.main([str(self.project), '--output', str(self.root/'bad'), '--engine', 'planar'])
+        self.assertFalse((self.root/'bad').exists())
+
+    def test_isaac_walls_dt_and_randomization(self):
+        """Isaac chassis stop at the wall square like the planar ones, refuse a dt that is not whole physics steps,
+        and take the per-chassis friction, mass and drive force."""
+        torch = self.torch_or_skip()
+        import batch
+        from s1_ros2.simulation import Simulation
+        bodies = batch.IsaacBodies(FakeIsaac(3), 3)
+        bodies.place(torch.tensor([1.5, 0., 0.]), torch.zeros(3), torch.zeros(3))
+        bodies.drive(torch.tensor([[.3, 0., 0.], [-.3, 0., 0.], [0., .2, 0.]]))
+        contacts = []
+        for _ in range(12):
+            state = bodies.step(.25)
+            contacts.append(state['contact'].tolist())
+        self.assertAlmostEqual(float(state['x'][0]), Simulation.limit, places=5)  # stopped at the east wall
+        self.assertEqual(float(state['vx'][0]), 0.)
+        self.assertEqual([row[0] for row in contacts].count(True), 1)     # reported once
+        self.assertGreater(float(state['x'][1]), -Simulation.limit)       # still driving west
+        self.assertEqual(bodies.target[0].tolist(), [0., 0., 0.])         # the wall clears the command
+        bodies.drive(torch.tensor([[.1, 0., 0.]]*3))
+        state = bodies.step(.25)
+        self.assertFalse(bool(state['contact'][0]))                       # already at that wall
+        self.assertAlmostEqual(float(state['x'][0]), Simulation.limit, places=5)
+        for dt in (.12, .01, 0.):
+            with self.assertRaisesRegex(ValueError, '0.05 秒の倍数'):
+                bodies.step(dt)
+        reached = []
+        for params in (None, [[1., 1., 1.], [.1, 1., 1.], [1., 3., .2]]):
+            bodies.configure(params)
+            bodies.place(torch.zeros(3), torch.zeros(3), torch.zeros(3))
+            bodies.drive(torch.tensor([[.2, 0., 0.]]*3))
+            state = bodies.step(.5)
+            reached.append(state['x'].tolist())
+        self.assertEqual(reached[0][0], reached[1][0])  # multipliers of 1 change nothing
+        self.assertLess(reached[1][1], reached[1][0] - .01)
+        self.assertLess(reached[1][2], reached[1][0] - .01)
+
+    def test_isaac_tensors_stay(self):
+        """Tensor envs on Isaac take IsaacBodies' tensors as they are; numpy envs get numpy arrays."""
+        torch = self.torch_or_skip()
+        import contextlib
+        from unittest import mock
+        import engines
+        import numpy as np
+        _, model = app_io.require_model(self.io)
+
+        @contextlib.contextmanager
+        def fake(name, count=None, device='cpu'):
+            yield FakeIsaac(count)
+
+        run = s1_learning.Run(NS(engine='isaac', seed=1, physics_generations=1, parallel=3, device='cpu'), model, None)
+        with mock.patch.object(engines, 'make_engine', fake):
+            try:
+                seen = []
+                for tensors in (True, False):
+                    envs = run.envs(tensors=tensors)
+                    self.assertEqual(type(envs.bodies).__name__, 'IsaacBodies' if tensors else 'NumpyView')
+                    envs.reset(0., 0., 0.)
+                    envs.set('target', x=1., y=0.)
+                    for _ in range(4):
+                        envs.act(envs.observe()[:, 3:5]*.05)
+                        envs.step(.25)
+                    seen.append(np.asarray(envs.x))
+                    self.assertEqual(type(envs.x), torch.Tensor if tensors else np.ndarray)
+                np.testing.assert_allclose(seen[0], seen[1], atol=1e-6)
+                self.assertGreater(float(seen[0].min()), .03)  # drove towards the target
+            finally:
+                run.close()
+
+    def test_choose_device(self):
+        """cpu and gpu are taken as asked (gpu falls back to the CPU without CUDA); auto follows the measurements."""
+        choose = s1_learning.choose_device
+        self.assertEqual(choose('cpu', 'isaac', 4096, True)[0], 'cpu')
+        self.assertEqual(choose('gpu', 'planar', 16, True)[0], 'gpu')
+        device, reason = choose('gpu', 'mujoco', 16, False)
+        self.assertEqual(device, 'cpu')
+        self.assertIn('CPU で計算します', reason)
+        for engine in ('planar', 'mujoco', 'isaac'):
+            for parallel in (1, 16, 256, 4096):
+                device, reason = choose('auto', engine, parallel, False)
+                self.assertEqual(device, 'cpu')
+                self.assertIn('CPU で計算します', reason)
+                device, reason = choose('auto', engine, parallel, True)
+                wanted = 'gpu' if engine == 'isaac' and parallel >= s1_learning.AUTO_ISAAC_GPU else 'cpu'
+                self.assertEqual(device, wanted, (engine, parallel))
+                self.assertIn(str(parallel), reason)
+
+    def test_kit_device(self):
+        """isaac_train starts Kit on the device s1_learning will use, also after the CPU fallback."""
+        torch = self.torch_or_skip()
+        from unittest import mock
+        import isaac_train
+        for cuda, options, wanted in ((False, ['--device', 'gpu'], 'cpu'), (True, ['--device', 'gpu'], 'cuda:0'),
+                                      (True, ['--device', 'cpu'], 'cpu'), (False, [], 'cpu'),
+                                      (True, ['--parallel', '16', '--device', 'auto'], 'cpu')):
+            with mock.patch.object(torch.cuda, 'is_available', return_value=cuda):
+                self.assertEqual(isaac_train.kit_device(options), wanted, (cuda, options))
+
+    def test_isaac_failure_cleanup(self):
+        """A failed Isaac training empties its result folder (a mount), folders inside included."""
+        self.torch_or_skip()
+        out = self.root/'isaac-result'
+        out.mkdir()
+        train = self.project/'train.py'
+        train.write_text(train.read_text().replace(
+            '    model = Model().to(run.torch_device)',
+            f'    (Path({str(out)!r})/"cache/deep").mkdir(parents=True)\n'
+            f'    (Path({str(out)!r})/"partial.txt").write_text("x")\n'
+            '    raise ValueError("training failed")\n    model = Model().to(run.torch_device)')
+            .replace('import torch\n', 'import torch\nfrom pathlib import Path\n', 1))
+        with self.assertRaisesRegex(ValueError, 'training failed'):
+            s1_learning.main([str(self.project), '--output', str(out), '--engine', 'isaac', '--device', 'cpu'])
+        self.assertTrue(out.is_dir())
+        self.assertEqual(list(out.iterdir()), [])
+
+    def test_mujoco_randomization(self):
+        """MuJoCo workers take the multipliers; nominal ones give exactly the unrandomized result."""
+        try:
+            import mujoco  # noqa: F401
+        except ImportError:
+            self.skipTest('Run in s1-sim to test MuJoCo')
+        import batch
+        import numpy as np
+        workers = batch.Workers('mujoco', 2, processes=2)
+        try:
+            ends = []
+            for params in (None, np.ones((2, 3)), [[.05, 1., 1.], [1., 1., .1]]):
+                workers.configure(params)
+                workers.place(np.zeros(2), np.zeros(2), np.zeros(2))
+                workers.drive(np.tile([.15, 0., 0.], (2, 1)))
+                for _ in range(4):
+                    state = workers.step(.25)
+                ends.append(state['x'])
+            self.assertEqual(ends[0].tolist(), ends[1].tolist())
+            self.assertTrue((ends[2] < ends[0] - .01).all(), ends)
+        finally:
+            workers.close()
 
 
 if __name__ == '__main__':

@@ -1,0 +1,122 @@
+#!/bin/sh
+# Sent by `duck bridge` over SSH and run as the robot's login user. Installs
+# duck_bridge as the systemd user unit microduck-bridge.service. The upload
+# (a tar of bin/, lib/, SHA256SUMS, GLIBC) arrives on stdin and is verified
+# before anything is replaced. robotd itself is never touched.
+set -eu
+umask 077
+action=$1 arg=${2:-} port=${3:-}
+root="$HOME/.microduck/bridge"
+config="$HOME/.config/systemd/user"
+service=microduck-bridge.service
+unit="$config/$service"
+ctl() { systemctl --user --no-pager "$@"; }
+write_peer() {
+    cat > "$1" <<'EOF_DUCK'
+# INSERT_PEER
+EOF_DUCK
+    chmod 700 "$1"
+}
+require_socket() {
+    test -S /run/robotd.sock || { echo 'Missing /run/robotd.sock: is robotd running?' >&2; exit 1; }
+    if ! test -r /run/robotd.sock || ! test -w /run/robotd.sock; then
+        echo "$(id -un) cannot open /run/robotd.sock. Add the user to its group, e.g. sudo usermod -aG $(stat -c %G /run/robotd.sock) $(id -un), then log in again." >&2
+        exit 1
+    fi
+}
+ctl show-environment >/dev/null || { echo 'A running systemd user manager is required.' >&2; exit 1; }
+if [ -L "$unit" ] || { [ -f "$unit" ] && ! grep -qx '# Microduck SDK bridge' "$unit"; }; then
+    echo "Unmanaged unit: $unit" >&2
+    exit 1
+fi
+case "$action" in
+deploy)
+    case "$port" in 2[0-9][0-9][0-9][0-9]) ;; *) exit 2;; esac
+    test "$(uname -m)" = aarch64 || { echo 'Expected aarch64' >&2; exit 1; }
+    require_socket
+    mkdir -p "$root" "$config"
+    stage=$(mktemp -d "$root/.upload-XXXXXXXX")
+    trap 'rm -rf "$stage"' EXIT
+    trap 'exit 130' INT HUP TERM
+    cat > "$stage/upload.tar"
+    echo "$arg  $stage/upload.tar" | sha256sum -c - >/dev/null
+    mkdir "$stage/release"
+    tar -xf "$stage/upload.tar" -C "$stage/release" --no-same-owner
+    rm "$stage/upload.tar"
+    (cd "$stage/release" && sha256sum -c --quiet SHA256SUMS)
+    need=$(cat "$stage/release/GLIBC")
+    have=$(getconf GNU_LIBC_VERSION 2>/dev/null | sed 's/^glibc //')
+    if [ -n "$have" ] && [ "$(printf '%s\n%s\n' "$need" "$have" | sort -V | tail -1)" != "$have" ]; then
+        echo "duck_bridge needs glibc $need, this robot has $have" >&2
+        exit 1
+    fi
+    cat > "$stage/release/bin/run" <<'EOF'
+#!/bin/sh
+# The bundled libraries come first, so every OS image runs the same bytes.
+here=$(dirname "$(readlink -f "$0")")
+export LD_LIBRARY_PATH="$here/../lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$here/duck_bridge" "$@"
+EOF
+    chmod 700 "$stage/release/bin/run" "$stage/release/bin/duck_bridge"
+    # Proves loader, glibc and libraries on this OS before the swap. A start that hangs
+    # exits by the bridge's own watchdog (status 70) and is tried again, as systemd would.
+    tries=0
+    until "$stage/release/bin/run" --self-test; do
+        status=$? tries=$((tries + 1))
+        [ "$status" = 70 ] && [ "$tries" -lt 3 ] || { echo "duck_bridge self-test failed ($status)" >&2; exit 1; }
+        echo "duck_bridge self-test hung, retrying" >&2
+    done
+    write_peer "$stage/release/peer"
+    cat > "$stage/service" <<EOF
+# Microduck SDK bridge
+[Unit]
+Description=Microduck duck_bridge (robotd <-> ROS 2)
+[Service]
+WorkingDirectory=%h/.microduck/bridge/current
+Environment=DUCK_PORT=$port
+ExecStart=%h/.microduck/bridge/current/peer %h/.microduck/bridge/current/bin/run
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=5
+[Install]
+WantedBy=default.target
+EOF
+    active=false fresh=true
+    if [ -f "$unit" ]; then
+        fresh=false
+        if ctl is-active --quiet "$service"; then active=true; fi
+    fi
+    release="$root/release-$(date +%s)-$$"
+    mv "$stage/release" "$release"
+    previous=$(readlink "$root/current" 2>/dev/null || :)
+    ln -sfn "$release" "$root/current.new"
+    mv -T "$root/current.new" "$root/current"
+    mv -f "$stage/service" "$unit"
+    ctl daemon-reload
+    if "$fresh"; then ctl enable --now "$service"
+    elif "$active"; then ctl restart "$service"; fi
+    if [ -n "$previous" ] && [ "$previous" != "$release" ]; then rm -rf "$previous"; fi
+    if ! loginctl show-user "$(id -u)" -p Linger 2>/dev/null | grep -qx 'Linger=yes'; then
+        echo 'Linger is off. The bridge starts at login, not during boot (sudo loginctl enable-linger USER).' >&2
+    fi
+    ;;
+start|stop|restart)
+    test -f "$unit" || { echo 'duck_bridge is not installed' >&2; exit 1; }
+    [ "$action" = stop ] || require_socket
+    ctl "$action" "$service" ;;
+logs)
+    test -f "$unit" || { echo 'duck_bridge is not installed' >&2; exit 1; }
+    exec journalctl --user --no-pager -u "$service" -n "$arg" ;;
+status)
+    test -f "$unit" || { echo 'duck_bridge is not installed'; exit 3; } ;;
+remove)
+    if [ -f "$unit" ]; then ctl disable --now "$service" || :; fi
+    rm -f "$unit"
+    rm -rf "$root"
+    ctl daemon-reload
+    echo 'duck_bridge removed'
+    exit ;;
+*) exit 2 ;;
+esac
+echo duck_bridge
+ctl show "$service" -p ActiveState -p SubState -p UnitFileState -p MainPID -p NRestarts

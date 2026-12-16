@@ -10,6 +10,10 @@ import re
 import signal_io
 
 TEMPLATE = Path(__file__).resolve().parent/'s1_app'
+# What differs between robots in the generated text: the CLI that regenerates and the node namespace.
+# Microduck projects (duck_app_io.py) use the same generator with robot='microduck'.
+ROBOTS = {'s1': dict(cli='s1', namespace='SIM は /sim、実機は /s1_シリアル番号'),
+          'microduck': dict(cli='duck', namespace='SIM は /sim、実機は /duck_機体 ID')}
 GENERATED = ('node.hpp', 'signals.cmake', 'main.cpp', 'app.hpp')
 # message packages whose messages contain messages of other packages (all of them are linked)
 MESSAGE_DEPENDS = {'nav_msgs': ('geometry_msgs', 'std_msgs'), 'sensor_msgs': ('geometry_msgs', 'std_msgs'),
@@ -50,8 +54,12 @@ unsigned using virtual void volatile while xor'''.split())
 
 
 USER = re.compile(r'^[ \t]*(?://|#) USER CODE BEGIN (\w+)[ \t]*\n(.*?)^[ \t]*(?://|#) USER CODE END \1[ \t]*$', re.S | re.M)
-NOTE = ('「USER CODE BEGIN」から「USER CODE END」までの間が、自分で書くコードです。',
-        's1 project generate を実行しても、その間は残ります。それ以外は自動生成で、実行のたびに io.yaml から作り直されます。')
+def note(cli):
+    return ('「USER CODE BEGIN」から「USER CODE END」までの間が、自分で書くコードです。',
+            f'{cli} project generate を実行しても、その間は残ります。それ以外は自動生成で、実行のたびに io.yaml から作り直されます。')
+
+
+NOTE = note('s1')
 
 
 def keep_user_code(new, old):
@@ -62,7 +70,7 @@ def keep_user_code(new, old):
     return text, sorted(set(saved) - kept)
 
 
-def write_generated(folder, files, check):
+def write_generated(folder, files, check, cli='s1'):
     """Write each file and keep its user regions. check=True only tells whether a generate is due."""
     changed = []
     for name, content in files.items():
@@ -71,7 +79,7 @@ def write_generated(folder, files, check):
         if old is not None and USER.search(content) and not USER.search(old):
             # Written before the regions existed, or the markers were deleted.
             if check:
-                raise ValueError(f'{name} に USER CODE の区画がありません。s1 project generate {folder.name} を実行すると、'
+                raise ValueError(f'{name} に USER CODE の区画がありません。{cli} project generate {folder.name} を実行すると、'
                                  f'今の内容を {name}.bak に残して作り直します。')
             (folder/(name + '.bak')).write_text(old)
             print(f'{name} に USER CODE の区画がないため、元の内容を {name}.bak に残して作り直しました。'
@@ -83,7 +91,7 @@ def write_generated(folder, files, check):
         if check:
             raise ValueError((f'{name} がまだありません。io.yaml を編集してから' if old is None else
                               f'{name} の自動生成部分が io.yaml と一致しません。') +
-                             f' s1 project generate {folder.name} を実行してください。')
+                             f' {cli} project generate {folder.name} を実行してください。')
         if lost:
             (folder/(name + '.bak')).write_text(old)
             print(f'{name}: 区画 {"、".join(lost)} はなくなりました。元の内容は {name}.bak にあります。')
@@ -123,16 +131,16 @@ def names(fields):
     return result
 
 
-def parse(path):
+def parse(path, robot='s1'):
     """Return (selected signals, model or None). The model lists Field objects."""
-    return parse_all(path)[:2]
+    return parse_all(path, robot)[:2]
 
 
-def _timers(path, spec, selected):
+def _timers(path, spec, selected, robot='s1'):
     """{function name: period in ms} of the timers section."""
     if spec is None:
         return {}
-    catalog = {name for group in signal_io.CATALOG['s1'].values() for name in group}
+    catalog = {name for group in signal_io.CATALOG[robot].values() for name in group}
     if not isinstance(spec, dict):
         raise ValueError(f'{path}: timers は「関数名: 周期 ms」の行で書いてください')
     for name, period in spec.items():
@@ -152,14 +160,14 @@ def period_cpp(ms):
     return f'std::chrono::microseconds({round(ms*1000)})'
 
 
-def parse_all(path):
+def parse_all(path, robot='s1'):
     """Return (selected signals, model or None, timers)."""
-    data, selected = signal_io.read(path, 's1')
+    data, selected = signal_io.read(path, robot, extra=True)
     data.pop('robot', None)
-    timers = _timers(path, data.pop('timers'), selected) if 'timers' in data else dict(DEFAULT_TIMERS)
+    timers = _timers(path, data.pop('timers'), selected, robot) if 'timers' in data else dict(DEFAULT_TIMERS)
     spec = data.pop('model', None)
     if isinstance(spec, str):
-        raise ValueError(f'{path}: 旧形式の io.yaml です。s1 project new で作り直してください。')
+        raise ValueError(f'{path}: 旧形式の io.yaml です。{ROBOTS[robot]["cli"]} project new で作り直してください。')
     unknown = [key for group in ('inputs', 'outputs') for key in data.pop(group)] + list(data)
     if unknown:
         raise ValueError(f'{path}: 一覧にない信号または設定です: {", ".join(map(str, unknown))}')
@@ -188,8 +196,8 @@ def parse_all(path):
     return selected, model, timers
 
 
-def require_model(path):
-    selected, model = parse(path)
+def require_model(path, robot='s1'):
+    selected, model = parse(path, robot)
     if not model or not model['inputs'] or not model['outputs']:
         raise ValueError(f'{path}: model.inputs と model.outputs に、モデルが使うフィールドを書いてください')
     return selected, model
@@ -201,13 +209,15 @@ def describe(model):
                 timeout_ms=model['timeout_ms'])
 
 
-def io_template(training):
-    text = signal_io.template('s1') + TIMER_HELP
+def io_template(training, robot='s1', model_help=None):
+    text = signal_io.template(robot) + TIMER_HELP
     if training:
         text += '# 学習済みモデルを使うアプリでは、最初のタイマーがモデルを呼びます（学習には使いません）。\n'
     text += 'timers:\n' + ''.join(f'  {name}: {ms}\n' for name, ms in DEFAULT_TIMERS.items())
     if training:
-        text += MODEL_HELP + 'model:\n  inputs: []\n  outputs: []\n  # timeout_ms: {pose: 200}  # これより古い入力では推論せず、出力 0 を送る\n'
+        text += (model_help or MODEL_HELP) + 'model:\n  inputs: []\n  outputs: []\n'
+        text += '  # timeout_ms: {pose: 200}  # これより古い入力では推論せず、出力 0 を送る\n' if robot == 's1' else \
+            '  # timeout_ms: {odom: 200}  # これより古い入力では推論せず、出力 0 を送る\n'
     return text
 
 
@@ -217,10 +227,11 @@ def _ports(selected):
     return {name: signal_io.endpoint(name, *value) for name, value in selected.items()}
 
 
-def node_header(selected, timers):
+def node_header(selected, timers, robot='s1'):
     """The app as an ordinary rclcpp node class. Returns (text, link libraries, SIM adapters)."""
     ports = _ports(selected)
-    notes = signal_io.CATALOG['s1']
+    notes = signal_io.CATALOG[robot]
+    cli, namespace = ROBOTS[robot]['cli'], ROBOTS[robot]['namespace']
     includes = {'chrono', 'cmath', 'cstdint', 'memory', 'string', 'rclcpp/rclcpp.hpp'}
     public, private, setup = [], [], []
     for name, (group, _, kind) in selected.items():
@@ -241,14 +252,14 @@ def node_header(selected, timers):
             public += ['', f'    // 出力 {name}  トピック {topic}  {notes[group][name][2]}', *json,
                        f'    rclcpp::Publisher<{typ}>::SharedPtr {name};  // {name}->publish(msg) で送信']
             setup.append(f'        {name} = create_publisher<{typ}>("{topic}", 1);')
-    lines = ['// io.yaml から自動生成。信号を変えるときは io.yaml を直して s1 project generate を実行します。',
-             *('// ' + line for line in NOTE),
+    lines = [f'// io.yaml から自動生成。信号を変えるときは io.yaml を直して {cli} project generate を実行します。',
+             *('// ' + line for line in note(cli)),
              '//', '// このアプリのノードです。LWRCL（rclcpp 互換の API）の Node を継承した、ふつうの ROS 2 ノードです。',
              '//   コンストラクタ  io.yaml で選んだ信号の購読（create_subscription）と配信（create_publisher）を作り、',
              '//                   io.yaml の timers に書いたタイマー（create_wall_timer）を始めます',
              *(f'//   {name}()  {ms:g} ms ごとに呼ばれます。中身は app.hpp に自分で書きます' for name, ms in timers.items()),
              *([] if timers else ['//   タイマーはありません。io.yaml の timers に「関数名: 周期 ms」を書くと増えます']),
-             '// トピック名は相対名なので、名前空間（SIM は /sim、実機は /s1_シリアル番号）が前に付きます。',
+             f'// トピック名は相対名なので、名前空間（{namespace}）が前に付きます。',
              '#pragma once', *(f'#include <{h}>' for h in sorted(includes)),
              '// USER CODE BEGIN includes', '// USER CODE END includes', '',
              'class App : public rclcpp::Node {', 'public:',
@@ -280,10 +291,10 @@ def node_header(selected, timers):
     return '\n'.join(lines), (libraries, headers), adapters
 
 
-def policy_header(selected, model):
+def policy_header(selected, model, robot='s1'):
     ports = _ports(selected)
     inputs, outputs = model['inputs'], model['outputs']
-    lines = ['// io.yaml の model から自動生成。このファイルに自分で書く場所はありません。s1 project generate のたびに作り直されます。',
+    lines = [f'// io.yaml の model から自動生成。このファイルに自分で書く場所はありません。{ROBOTS[robot]["cli"]} project generate のたびに作り直されます。',
              '//', '// 受信したメッセージと、学習済みモデル（model.hpp の model::forward）をつなぐコードです。',
              '// モデルの計算と重みは model.c にあります（学習結果の model.onnx から onnx2c が生成した C のコード）。',
              '//   observe()  受信した値を配列 x に入れる',
@@ -341,18 +352,19 @@ def policy_header(selected, model):
     return '\n'.join(lines)
 
 
-def app_header(selected, model, timers):
+def app_header(selected, model, timers, robot='s1'):
     """app.hpp. One function per timer of io.yaml. Their bodies and the includes are user regions."""
     ports = _ports(selected)
+    cli = ROBOTS[robot]['cli']
     used = {f.signal for group in ('inputs', 'outputs') for f in model[group]} if model else set()
-    lines = ['// 自分の処理を書くファイルです。', *('// ' + line for line in NOTE),
+    lines = ['// 自分の処理を書くファイルです。', *('// ' + line for line in note(cli)),
              '#pragma once',
              f'#include "{POLICY}"  // モデルの呼び出し。node.hpp（このアプリのノード App）も含みます' if model
              else '#include "node.hpp"  // io.yaml から生成された、このアプリのノード App',
              '// USER CODE BEGIN includes', '// USER CODE END includes', '',
              '// io.yaml で選んだ信号。App のメンバーなので、下の関数の中で名前をそのまま使えます。']
     if not selected:
-        lines.append('//   まだありません。io.yaml で信号を選んで s1 project generate を実行すると、ここに一覧が入ります。')
+        lines.append(f'//   まだありません。io.yaml で信号を選んで {cli} project generate を実行すると、ここに一覧が入ります。')
     for name, (group, _, _) in selected.items():
         typ = ports[name]['type'] + ('（SIM では JSON 文字列）' if ports[name]['adapter'] else '')
         role = '  ※モデルが使用' if name in used else ''
@@ -371,7 +383,7 @@ def app_header(selected, model, timers):
                   '//   policy::publish(*this, policy::command(y));']
         body = ['    policy::step(*this);  // 入力を読む → 学習済みモデル → 出力を送信']
     if not timers:
-        lines += ['', '// タイマーはありません。io.yaml の timers に「関数名: 周期 ms」を書いて s1 project generate を実行すると、',
+        lines += ['', f'// タイマーはありません。io.yaml の timers に「関数名: 周期 ms」を書いて {cli} project generate を実行すると、',
                   '// ここにその関数ができます。']
     for name, ms in timers.items():
         lines += ['', f'// {ms:g} ms ごとに呼ばれます（io.yaml の timers の {name}）。', f'inline void App::{name}() {{',
@@ -380,15 +392,17 @@ def app_header(selected, model, timers):
     return '\n'.join(lines) + '\n'
 
 
-def generate_app(folder, check=False):
-    """Regenerate the code of an app from io.yaml, keeping user regions. check=True only compares."""
-    selected, model, timers = parse_all(folder/'io.yaml')
+def generate_app(folder, check=False, robot='s1', template=TEMPLATE, extra=None):
+    """Regenerate the code of an app from io.yaml, keeping user regions. check=True only compares.
+
+    extra: more generated files {name: text} (Microduck adds its self-test)."""
+    selected, model, timers = parse_all(folder/'io.yaml', robot)
     inference = (folder/'model.hpp').exists()
     if inference and not model:
         raise ValueError(f'{folder/"io.yaml"}: 学習済みモデルの model: がありません')
     if inference and not timers:
         raise ValueError(f'{folder/"io.yaml"}: モデルを呼ぶタイマーがありません。timers に 1 行書いてください（例 control: 50）')
-    node, (libraries, headers), adapters = node_header(selected, timers)
+    node, (libraries, headers), adapters = node_header(selected, timers, robot)
     files = {'node.hpp': node,
              'signals.cmake': '# io.yaml から自動生成。CMakeLists.txt が読み込みます。\n'
                               '# io.yaml で選んだ信号のメッセージパッケージ\n'
@@ -397,14 +411,172 @@ def generate_app(folder, check=False):
                               'set(ROBOT_ROS2_PACKAGES ' + ' '.join(headers) + ')\n'
                               '# 学習済みモデルの C のコード（推論アプリだけ）\n'
                               'set(ROBOT_MODEL_SOURCES ' + ('model.c' if inference else '') + ')\n',
-             'main.cpp': (TEMPLATE/'main.cpp').read_text(),
-             'app.hpp': app_header(selected, model if inference else None, timers)}
+             'main.cpp': (template/'main.cpp').read_text(),
+             'app.hpp': app_header(selected, model if inference else None, timers, robot)}
     if inference:
-        files[POLICY] = policy_header(selected, model)
-    changed = write_generated(folder, files, check)
+        files[POLICY] = policy_header(selected, model, robot)
+    if extra:
+        files.update(extra(selected, model if inference else None, timers))
+    changed = write_generated(folder, files, check, ROBOTS[robot]['cli'])
     return dict(adapters=adapters, model=model if inference else None, changed=changed, timers=timers,
                 signal_topics=[topic for _, topic, _ in selected.values()],
                 topics={name: topic for name, (_, topic, _) in selected.items()})
+
+
+# ------------------------------------------------- CMakeLists.txt of apps
+
+CMAKE = 'CMakeLists.txt'
+CMAKE_VERSION = 2  # the number on the first line of s1_app/CMakeLists.txt
+CMAKE_MARK = re.compile(r'^# s1-app-template (\d+)\b.*$', re.M)
+# Templates copied into projects before the version line existed, by SHA-256 (from git history).
+#   1  72d4f16  the ROS 2 build looked only for ROBOT_SIGNAL_LIBS, not robomaster_msgs (GimbalCommand)
+#   2  b2175a6  same text as version 2, without the version line
+CMAKE_KNOWN = {'32c18fd1cb71ec802c1bd9c8abb0559fdc32284ee3ac41caffaf1a66781a1723': 1,
+               '3450359d8a3a42d5d7464e5786ebec7d1b4cadead35be0a23444df9135be4ee1': 2}
+# Edits that bring a user-edited file from version n-1 to n, as (old text, new text, required).
+# An optional edit (a comment) is skipped when the user changed those lines.
+CMAKE_STEPS = {2: [('#   ROBOT_SIGNAL_LIBS      io.yaml で選んだ信号のメッセージパッケージ\n'
+                    '#   ROBOT_MODEL_SOURCES',
+                    '#   ROBOT_SIGNAL_LIBS      io.yaml で選んだ信号のメッセージパッケージ\n'
+                    '#   ROBOT_ROS2_PACKAGES    そのうち、ROS 2 でビルドするときにだけ探すパッケージ（robomaster_msgs）\n'
+                    '#   ROBOT_MODEL_SOURCES', False),
+                   ('foreach(package ${ROBOT_SIGNAL_LIBS})', 'foreach(package ${ROBOT_SIGNAL_LIBS} ${ROBOT_ROS2_PACKAGES})',
+                    True)]}
+CMAKE_REQUIRED = {2: '${ROBOT_ROS2_PACKAGES}'}  # text a file of that version must contain
+
+
+def cmake_template():
+    return (TEMPLATE/CMAKE).read_text()
+
+
+def _digest(text):
+    import hashlib
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def cmake_version(text):
+    """Template version of a CMakeLists.txt: the version line, else a guess from its content (None: not ours)."""
+    mark = CMAKE_MARK.search(text)
+    if mark:
+        return int(mark[1])
+    if _digest(text) in CMAKE_KNOWN:
+        return CMAKE_KNOWN[_digest(text)]
+    if 'ROBOT_SIGNAL_LIBS' not in text:
+        return None
+    return 2 if CMAKE_REQUIRED[2] in text else 1
+
+
+def cmake_state(folder):
+    """What to do with the CMakeLists.txt of an app. Returns (state, version, new text or None).
+
+    current   up to date (possibly edited by the user): nothing to do
+    missing   no file: write the template
+    template  byte-identical to an older template: replace it, nothing of the user is lost
+    patch     an older template with the user's edits: the version steps apply, the edits stay
+    manual    the steps do not apply (the lines they change were edited): only --replace, with a backup
+    """
+    path = folder/CMAKE
+    if not path.is_file():
+        return 'missing', None, cmake_template()
+    text = path.read_text()
+    version = cmake_version(text)
+    if text == cmake_template() or (CMAKE_MARK.search(text) and version >= CMAKE_VERSION):
+        return 'current', version, None
+    if _digest(text) in CMAKE_KNOWN:
+        return 'template', version, cmake_template()
+    new = text
+    for step in range((version or 1) + 1, CMAKE_VERSION + 1):
+        for old, replacement, required in CMAKE_STEPS.get(step, ()):
+            if replacement in new:
+                continue
+            if new.count(old) == 1:
+                new = new.replace(old, replacement)
+            elif required:
+                return 'manual', version, None
+    if any(required not in new for required in CMAKE_REQUIRED.values()):
+        return 'manual', version, None
+    if CMAKE_MARK.search(new):
+        new = re.sub(r'^(# s1-app-template )\d+', rf'\g<1>{CMAKE_VERSION}', new, count=1, flags=re.M)
+    else:
+        new = CMAKE_MARK.search(cmake_template())[0] + '\n' + new
+    return 'patch', version, new
+
+
+def backup(path):
+    """Copy a file to a .bak name that does not exist yet. Returns the backup path."""
+    target = path.with_name(path.name + '.bak')
+    number = 1
+    while target.exists():
+        number += 1
+        target = path.with_name(f'{path.name}.bak{number}')
+    target.write_bytes(path.read_bytes())
+    return target
+
+
+def describe_version(version):
+    return f'版 {version}' if version else '版が分からない形'
+
+
+def migrate_cmake(folder, replace=False, dry_run=False, out=print):
+    """s1 project migrate: bring CMakeLists.txt to the current template. Returns True when it is current afterwards."""
+    import difflib
+    state, version, new = cmake_state(folder)
+    path = folder/CMAKE
+    current = describe_version(CMAKE_VERSION)
+    if state == 'current':
+        out(f'{path} は最新のひな形（{current}）です。変更はありません。')
+        return True
+    if state == 'manual' and not replace:
+        out(f'{path} は古いひな形（{describe_version(version)}）をもとに編集されていて、更新する行も書き換えられているため、'
+            '自動では直せません。\n'
+            f'  方法 1  ROS 2 用の foreach の行を  foreach(package ${{ROBOT_SIGNAL_LIBS}} ${{ROBOT_ROS2_PACKAGES}})  に直し、'
+            f'1 行目に  # s1-app-template {CMAKE_VERSION}  を書く\n'
+            f'  方法 2  s1 project migrate {folder.name} --replace  （今のファイルを .bak に残して、新しいひな形に置き換える。'
+            '自分の変更は .bak から移す）')
+        return False
+    if state == 'manual':
+        new = cmake_template()
+    old = path.read_text() if path.is_file() else ''
+    diff = ''.join(difflib.unified_diff(old.splitlines(True), new.splitlines(True), f'{CMAKE}（今）', f'{CMAKE}（更新後）'))
+    if dry_run:
+        out(diff.rstrip('\n') or '変更はありません。')
+        out(f'（--dry-run なので書き込んでいません。更新するには s1 project migrate {folder.name}'
+            + (' --replace' if state == 'manual' else '') + '）')
+        return False
+    saved = backup(path) if path.is_file() else None
+    path.write_text(new)
+    reason = {'missing': 'がなかったので、ひな形を書きました',
+              'template': (f'は SDK の古いひな形（{describe_version(version)}）のままだったので、新しいひな形（{current}）に置き換えました'
+                           if version != CMAKE_VERSION else
+                           f'は版の行がない SDK のひな形のままだったので、版の行のあるひな形（{current}）に置き換えました'),
+              'patch': f'を新しいひな形（{current}）に合わせて更新しました。自分で書き足した部分はそのまま残しています',
+              'manual': f'を新しいひな形（{current}）に置き換えました。自分の変更は .bak から移してください'}[state]
+    out(f'{path} {reason}。' + (f'元の内容は {saved.name} にあります。' if saved else ''))
+    if state in ('patch', 'manual'):
+        out(diff.rstrip('\n'))
+    return True
+
+
+def check_cmake(folder, command, out=print):
+    """At build, generate and new --from: update a file nobody edited, tell about an edited one.
+
+    Only a byte-identical older template (or a missing file) is written. An edited file is never changed here."""
+    state, version, _ = cmake_state(folder)
+    if state in ('missing', 'template'):
+        return migrate_cmake(folder, out=out)
+    if state == 'current':
+        return True
+    if version == CMAKE_VERSION:
+        out(f'メモ: {folder/CMAKE} にひな形の版の行がありません（内容は最新の{describe_version(CMAKE_VERSION)}と同じ働きです）。'
+            f's1 project migrate {folder.name} で 1 行目に版を書き込めます。')
+        return True
+    out(f'警告: {folder/CMAKE} は古いひな形（{describe_version(version)}）をもとにしています。'
+        f'{command} はこのまま続けますが、ROS 2（colcon build）では robomaster_msgs を探さないため、'
+        'ジンバル（GimbalCommand）を使うコードがビルドできません。\n'
+        f'  s1 project migrate {folder.name}  で更新してください' +
+        ('（自分の変更は残し、元のファイルは .bak に保存します。先に内容を見るには --dry-run）。' if state == 'patch' else
+         '（更新する行が書き換えられているため、直し方を表示します）。'))
+    return False
 
 
 # ------------------------------------------------------- starters for training
@@ -417,11 +589,13 @@ evaluate(model, run) を書くと、戻り値（dict）が manifest.json の eva
   run.envs()            選んだ物理シミュレーター（training.json の engine）の車体を、並列数ぶん同時に進める環境
   run.envs('planar')    軽い平面シミュレーターの環境。速いので最初の学習に向きます
   run.parallel          並列数（training.json の parallel、または s1 train --parallel N）
-  run.device            'cpu' か 'gpu'。実際に使う装置（training.json の device が gpu でも、GPU が使えない環境では 'cpu'）
+  run.device            'cpu' か 'gpu'。実際に使う装置（device が auto のときは SDK が速いほうを選び、gpu でも GPU が使えない環境では 'cpu'）
   run.torch_device      モデルを置く torch.device。Model().to(run.torch_device) のように使います
   run.seed              乱数の初期値
   run.physics_generations  training.json の値。物理シミュレーターで学習する世代数に使います
   run.log(...)          metrics.jsonl に 1 行記録
+  run.randomize(...)    観測ノイズ、指令の遅れ、摩擦、質量、駆動力のばらつきを与える（既定はなし。training.json の randomize でも指定可）
+  run.envs(tensors=True)  値を numpy の代わりに run.torch_device 上の torch.Tensor で受け渡す環境
 envs の使い方。値はどれも、車体ごとに 1 行の配列です（envs.count 行）
   envs.count            車体の数
   envs.reset(x, y, yaw) 試行を始める位置 m と向き rad。数値 1 個か、長さ envs.count の配列
@@ -438,7 +612,8 @@ envs の使い方。値はどれも、車体ごとに 1 行の配列です（env
 """
 
 
-TRAIN_BODY = """    model = Model().to(run.torch_device)  # GPU が使える環境では GPU に置く
+TRAIN_BODY = """    torch.manual_seed(run.seed)  # 同じ seed なら最初の重みも同じ（学習をやり直しても同じ結果）
+    model = Model().to(run.torch_device)  # GPU が使える環境では GPU に置く
     rng = np.random.default_rng(run.seed)
     search(run, model, run.envs('planar'), generations=20, population=24, sigma=0.6, rng=rng)
     if run.engine != 'planar':  # 物理シミュレーターで仕上げる
@@ -446,13 +621,14 @@ TRAIN_BODY = """    model = Model().to(run.torch_device)  # GPU が使える環�
     return model"""
 
 
-def model_starters(model):
+def model_starters(model, cli='s1', help_text=None, body=None, template=TEMPLATE, robot_word='車体'):
     """model.py and train.py. Names and signatures the SDK relies on are generated, the rest are user regions."""
+    help_text, body, notes = help_text or TRAIN_HELP, body or TRAIN_BODY, note(cli)
     xs, ys = names(model['inputs']), names(model['outputs'])
     listing = [f'x[:, {i}] {f.text}  変数 {name}' for i, (f, name) in enumerate(zip(model['inputs'], xs))]
     listing += [f'y[:, {i}] {f.text}  変数 {name}' for i, (f, name) in enumerate(zip(model['outputs'], ys))]
     quote = '"' * 3
-    py = [quote + 'モデルを書くファイル。PyTorch の torch.nn.Module として書きます。', *NOTE, '',
+    py = [quote + 'モデルを書くファイル。PyTorch の torch.nn.Module として書きます。', *notes, '',
           '入力と出力の並び（io.yaml の model から自動生成）',
           *('  ' + line for line in listing),
           '自分で書く区画',
@@ -461,7 +637,7 @@ def model_starters(model):
           '  compute      入力の変数から、出力の変数を計算する処理。前処理と後処理もここに書きます',
           '',
           'C++ を自分で書く必要はありません。学習が終わると SDK がこのモデルを model.onnx に書き出し、',
-          '推論アプリを作るとき（s1 project new APP --from 学習名）に onnx2c が C のコードへ変換します。',
+          f'推論アプリを作るとき（{cli} project new APP --from 学習名）に onnx2c が C のコードへ変換します。',
           '制約',
           '  ・compute に書いた計算が、そのままロボットで動きます。ONNX と onnx2c が扱える演算だけを使います',
           '    （Linear、tanh、relu、sigmoid、sin、cos、atan2、sqrt、abs、exp、clamp、where、stack、cat など）',
@@ -478,7 +654,7 @@ def model_starters(model):
           '        # TODO 層を作る。例  self.hidden = torch.nn.Linear(2, 8)',
           '        # USER CODE END layers', '',
           '    def forward(self, x):',
-          '        ' + quote + f'入力 x は形 (N, {len(xs)}) のテンソル。形 (N, {len(ys)}) のテンソルを返します。N は同時に計算する車体の数（ロボットでは 1）。' + quote,
+          '        ' + quote + f'入力 x は形 (N, {len(xs)}) のテンソル。形 (N, {len(ys)}) のテンソルを返します。N は同時に計算する{robot_word}の数（ロボットでは 1）。' + quote,
           *(f'        {name} = x[:, {i}]' for i, name in enumerate(xs)),
           *(f'        {name} = torch.zeros_like(x[:, 0])' for name in ys),
           '        # USER CODE BEGIN compute',
@@ -486,18 +662,18 @@ def model_starters(model):
           "        raise NotImplementedError('model.py の区画 compute にモデルを書いてください')",
           '        # USER CODE END compute',
           f'        return torch.stack([{", ".join(ys)}], dim=1)', '']
-    train = [quote + TRAIN_HELP + '\n自分で書く区画\n'
+    train = [quote + help_text + '\n自分で書く区画\n'
              '  definitions  import、課題、報酬、重みの探し方などの関数\n'
              '  train        train(run) の中身。学習した Model を返す\n'
              '  evaluate     evaluate(model, run) の中身。成績の dict を返す（記録しないなら None）\n\n'
-             + '\n'.join(NOTE) + '\n' + quote,
+             + '\n'.join(notes) + '\n' + quote,
              'import numpy as np', 'import torch', '',
              'from model import Model', '',
-             '# USER CODE BEGIN definitions', (TEMPLATE/'train.py').read_text().rstrip('\n'),
+             '# USER CODE BEGIN definitions', (template/'train.py').read_text().rstrip('\n'),
              '# USER CODE END definitions', '', '',
              'def train(run):',
-             '    ' + quote + '学習して、学習済みの Model を返します。s1 train が呼びます。' + quote,
-             '    # USER CODE BEGIN train', TRAIN_BODY, '    # USER CODE END train', '', '',
+             '    ' + quote + f'学習して、学習済みの Model を返します。{cli} train が呼びます。' + quote,
+             '    # USER CODE BEGIN train', body, '    # USER CODE END train', '', '',
              'def evaluate(model, run):',
              '    ' + quote + '学習後の成績を dict で返します。manifest.json の evaluation に記録されます。' + quote,
              '    # USER CODE BEGIN evaluate',
