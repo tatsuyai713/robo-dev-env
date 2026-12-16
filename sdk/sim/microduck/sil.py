@@ -154,7 +154,7 @@ def run(args, node, control=None, digest=None):
 
 @telemetry_session()
 def main():
-    root = Path("/workspace") if Path("/workspace/vendor").is_dir() else Path(__file__).resolve().parents[3]
+    root = Path("/robo-dev-env/dev-env") if Path("/robo-dev-env/dev-env/vendor").is_dir() else Path(__file__).resolve().parents[3]
     if (root / "dev-env").is_dir():
         root = root / "dev-env"
     parser = argparse.ArgumentParser(description=__doc__)

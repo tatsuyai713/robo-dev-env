@@ -14,8 +14,8 @@ case " $* " in
 esac
 fi
 if [[ $sdk == /sdk ]]; then
-  cd /workspace
-  export S1_ROS_WS=${S1_ROS_WS:-/workspace/artifacts/s1-ros2-container-jazzy}
+  cd /robo-dev-env/dev-env
+  export S1_ROS_WS=${S1_ROS_WS:-/robo-dev-env/dev-env/artifacts/s1-ros2-container-jazzy}
 else
   cd "$sdk/.."
 fi

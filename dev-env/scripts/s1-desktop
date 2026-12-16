@@ -8,7 +8,7 @@ set -eo pipefail
 cd "$(dirname "$0")/.."
 ws="$PWD/scripts/workspace"
 sdk="$PWD/../sdk"
-if [[ $PWD == /workspace ]]; then sdk=/sdk; fi
+if [[ $PWD == /robo-dev-env/dev-env ]]; then sdk=/sdk; fi
 export S1_DESKTOP_SDK="$sdk"
 action=${1:-sim}
 case "$action" in
@@ -61,8 +61,8 @@ if [[ $action == record || $action == demo ]]; then
   (( ${#topics[@]} )) || exit 1
   bag="s1-sim-$(date +%Y%m%d-%H%M%S)-$$"
   launch record s1-sim record "$bag" "${topics[@]}"
-  echo "保存先  dev-env/artifacts/$bag"
-  echo "再生    MCAP Navigator → Refresh → bags → recordings → $bag"
+  echo "保存先  workspace/s1/results/recordings/$bag"
+  echo "再生    MCAP Navigator → Refresh → bags → workspace → s1 → results → recordings → $bag"
 fi
 echo 'S1 MuJoCo SIM を起動しました。この端末で Ctrl+C を押すと停止します。'
 "$sdk/s1" lichtblick view

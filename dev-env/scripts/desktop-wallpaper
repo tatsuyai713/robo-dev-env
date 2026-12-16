@@ -4,8 +4,8 @@ case ${1:-} in -h|--help)
   exit 0 ;;
 esac
 set -eu
-/workspace/scripts/desktop-color-scheme &
-/workspace/scripts/desktop-shortcuts
+/robo-dev-env/dev-env/scripts/desktop-color-scheme &
+/robo-dev-env/dev-env/scripts/desktop-shortcuts
 export QT_SELECT=qt5
 for attempt in {1..40}; do
   if result=$(qdbus org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript '
@@ -15,8 +15,8 @@ for attempt in {1..40}; do
       if (d.wallpaperPlugin !== "org.kde.image") continue;
       d.currentConfigGroup = ["Wallpaper", d.wallpaperPlugin, "General"];
       var current = d.readConfig("Image", "");
-      if (!current || current === "file:///workspace/config/desktop/microduck-eclipse.png") {
-        d.writeConfig("Image", "file:///workspace/config/desktop/microduck-s1-eclipse.png");
+      if (!current || current === "file:///robo-dev-env/dev-env/config/desktop/microduck-eclipse.png") {
+        d.writeConfig("Image", "file:///robo-dev-env/dev-env/config/desktop/microduck-s1-eclipse.png");
       }
     }
     print(screens.length);

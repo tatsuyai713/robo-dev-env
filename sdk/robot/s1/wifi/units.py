@@ -11,8 +11,9 @@ import sys
 import tempfile
 
 SDK_ROOT = Path(__file__).resolve().parents[3]
-DEV_ENV = Path('/workspace') if SDK_ROOT == Path('/sdk') else SDK_ROOT.parent / 'dev-env'
-ROOT = DEV_ENV / 'artifacts/s1-pair'
+DEV_ENV = Path('/robo-dev-env/dev-env') if SDK_ROOT == Path('/sdk') else SDK_ROOT.parent / 'dev-env'
+WORK = Path('/robo-dev-env/workspace') if SDK_ROOT == Path('/sdk') else SDK_ROOT.parent / 'workspace'
+ROOT = WORK / 'settings/s1-pair'
 
 
 def namespace(uid):

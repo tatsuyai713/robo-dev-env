@@ -4,7 +4,7 @@ s1_sim_python() {
   local version image cache tmp
   version=$(/usr/bin/python3 -c 'import sys;print("python%d.%d"%sys.version_info[:2])')
   image=$(docker image inspect -f '{{.Id}}' robot-dev-s1-sim:jazzy) || return 1
-  cache="/workspace/artifacts/s1-python/${image#sha256:}-$version"
+  cache="/robo-dev-env/dev-env/artifacts/s1-python/${image#sha256:}-$version"
   if [[ ! -d $cache ]]; then
     mkdir -p "$(dirname "$cache")"
     tmp=$(mktemp -d "$cache.XXXXXXXX")

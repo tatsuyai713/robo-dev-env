@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Projects and Results
-Comment=Open projects, builds, training runs and recordings in /workspace/artifacts
-Comment[ja]=プロジェクト、ビルド結果、学習結果、収録データを開く
-Exec=dolphin /workspace/artifacts
-Icon=folder-documents
+Name=Build Cache
+Comment=Open rebuildable build outputs and caches in /robo-dev-env/dev-env/artifacts
+Comment[ja]=作り直せるビルド結果とキャッシュを開く
+Exec=dolphin /robo-dev-env/dev-env/artifacts
+Icon=folder-temp
 Terminal=false
 Categories=Development;

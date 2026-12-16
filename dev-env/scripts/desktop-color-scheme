@@ -7,7 +7,7 @@ from pathlib import Path
 import time
 
 palette = Path.home()/'.config/kdeglobals'
-output = Path('/workspace/artifacts/s1-lichtblick/model/desktop-theme.txt')
+output = Path('/robo-dev-env/dev-env/artifacts/s1-lichtblick/model/desktop-theme.txt')
 
 
 def scheme():

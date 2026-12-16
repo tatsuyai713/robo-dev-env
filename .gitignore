@@ -4,6 +4,9 @@ __pycache__/
 dev-env/artifacts/*
 !dev-env/artifacts/.gitkeep
 dev-env/vendor/*
+# The user's own apps, results and robot settings
+/workspace/*
+!/workspace/README.md
 .android/
 
 .webtop-password

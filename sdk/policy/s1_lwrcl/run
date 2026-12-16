@@ -17,8 +17,8 @@ if [[ -f /opt/zenoh/lib/libzenohc.so && -f /opt/zenoh-libs/lib/libnav_msgs.so ]]
 fi
 # A separate container has its own /dev/shm.
 export ZENOH_CONFIG_OVERRIDE='mode="client";connect/timeout_ms=4000;connect/exit_on_failure=true'
-if [[ $exe == /workspace/* && -n ${ROBOT_HOST_WORKSPACE:-} ]]; then
-  exe="$ROBOT_HOST_WORKSPACE${exe#/workspace}"
+if [[ $exe == /robo-dev-env/dev-env/* && -n ${ROBOT_HOST_WORKSPACE:-} ]]; then
+  exe="$ROBOT_HOST_WORKSPACE${exe#/robo-dev-env/dev-env}"
 fi
 exec docker run --rm --init --network host --pull never --user "$(id -u):$(id -g)" \
   --mount "type=bind,src=$exe,dst=/s1_app,readonly" \

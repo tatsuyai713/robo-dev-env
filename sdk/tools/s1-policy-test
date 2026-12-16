@@ -3,8 +3,10 @@
 set -euo pipefail
 sdk=$(cd "$(dirname "$0")/.." && pwd)
 workspace="$sdk/../dev-env"
-if [[ $sdk == /sdk ]]; then workspace=/workspace; fi
-base="$workspace/artifacts/s1-training"
+if [[ $sdk == /sdk ]]; then workspace=/robo-dev-env/dev-env; fi
+work="$sdk/../workspace"
+if [[ $sdk == /sdk ]]; then work=/robo-dev-env/workspace; fi
+base="$work/s1/results/training"
 mkdir -p "$base"
 run=$(mktemp -d "$base/policy-test-XXXXXXXX")
 rmdir "$run"

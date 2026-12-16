@@ -23,6 +23,11 @@ export ROBOT_HOST_WORKSPACE="${ROBOT_HOST_WORKSPACE:-$PWD}"
 export ROBOT_HOST_SHARE="${ROBOT_HOST_SHARE:-$HOME/robot-dev-share}"
 export ROBOT_NAVIGATOR_CONFIG="${ROBOT_NAVIGATOR_CONFIG:-$HOME/.config/robot-dev-env/navigator}"
 mkdir -p artifacts/s1-lichtblick/model
+# The user's own files live outside the disposable artifacts.
+if [[ ! -f /sdk/build ]]; then
+  mkdir -p ../workspace/s1 ../workspace/microduck/results/walk ../workspace/settings
+fi
+./scripts/migrate-workspace
 if [[ ! -f /sdk/build && ! -d "$ROBOT_NAVIGATOR_CONFIG" ]]; then
   mkdir -p -m 700 "$ROBOT_NAVIGATOR_CONFIG"
 fi
@@ -136,7 +141,7 @@ if [[ " $* " == *" run "* && -z ${ROBOT_ZENOH_SESSION:-} ]]; then
   router=$(docker ps -q --filter label=com.docker.compose.project=robot-dev-env \
     --filter label=com.docker.compose.service=router --filter label=com.docker.compose.oneoff=False)
   if [[ -n $router ]] && docker inspect -f '{{json .Config.Env}}' $router | grep -q '/config/router.json5"'; then
-    export ROBOT_ZENOH_SESSION=/workspace/config/session.json5
+    export ROBOT_ZENOH_SESSION=/robo-dev-env/dev-env/config/session.json5
   fi
 fi
 exec docker compose "$@"

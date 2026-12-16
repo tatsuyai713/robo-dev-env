@@ -6,7 +6,7 @@ if __name__ == '__main__' and sys.argv[1:2] in (['--help'], ['-h']):
 import fitz
 from pathlib import Path
 from PIL import Image
-docs=Path('dev-env/docs/PDF')
+docs=Path('docs/PDF')
 imgs=[]
 for p in sorted(docs.rglob('*.pdf')):
  doc=fitz.open(p)

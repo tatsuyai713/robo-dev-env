@@ -32,8 +32,8 @@ for pass in 1 2; do
   for tool in commit flatten stop usb; do
     [[ -x "$desktop/Container Tools/container-$tool.desktop" ]]
   done
-  grep -Fxq 'Exec=dolphin /workspace' "$desktop/robot-workspace-folder.desktop"
-  grep -Fxq 'Exec=dolphin /workspace/artifacts' "$desktop/robot-artifacts.desktop"
+  grep -Fxq 'Exec=dolphin /robo-dev-env/workspace' "$desktop/robot-workspace-folder.desktop"
+  grep -Fxq 'Exec=dolphin /robo-dev-env/dev-env/artifacts' "$desktop/robot-artifacts.desktop"
   for robot in Microduck 'RoboMaster S1'; do
     entries=("$desktop/$robot/"*.robot)
     [[ ${#entries[@]} == 5 ]]

@@ -16,7 +16,8 @@ import yaml
 import s1_once
 
 SDK=Path(__file__).resolve().parents[1]
-ART=(Path('/workspace') if SDK==Path('/sdk') else SDK.parent/'dev-env')/'artifacts'
+ART=(Path('/robo-dev-env/dev-env') if SDK==Path('/sdk') else SDK.parent/'dev-env')/'artifacts'
+WORK=Path('/robo-dev-env/workspace') if SDK==Path('/sdk') else SDK.parent/'workspace'
 lb=runpy.run_path(str(SDK/'tools/s1-lichtblick'))
 
 
@@ -47,8 +48,8 @@ def session(args, source, weights=None):
         project_io.verify(source)
         if not bench:
             goal_session.goal(args)
-            return goal_session.simulate(args, source, ART)
-    folder=ART/('s1-training' if weights else 's1-sessions')/args.name
+            return goal_session.simulate(args, source, ART, WORK/'s1/results/sessions')
+    folder=WORK/'s1/results'/('training' if weights else 'sessions')/args.name
     run=folder/datetime.now().strftime(args.mode+'-%Y%m%d-%H%M%S-%f')
     run.mkdir(parents=True)
     result=dict(mode=args.mode,namespace=ns,session=run.name,success=False,legs=[])

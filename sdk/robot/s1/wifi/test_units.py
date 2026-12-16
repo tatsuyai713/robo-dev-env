@@ -66,7 +66,7 @@ class Units(unittest.TestCase):
         binary = root/'s1_wifi'
         binary.write_bytes(bytes.fromhex('7f454c460101'+'00'*12+'2800'))
         self.enterContext(patch.object(provision,'BINARY',binary))
-        self.enterContext(patch.object(provision,'ARTIFACTS',root))
+        self.enterContext(patch.object(provision,'PAIRS',root/'s1-pair'))
         self.enterContext(patch.object(provision.time,'sleep'))
         reg = root/'s1-pair'
         def run(device, action='setup'):
@@ -115,7 +115,7 @@ class Units(unittest.TestCase):
         import test_provision as fixtures
         self.enterContext(patch.multiple(provision, STOCK=fixtures.STOCK, PROFILE=provision.digest(fixtures.PROFILE_STUB)))
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(patch.object(provision,'ARTIFACTS',root))
+        self.enterContext(patch.object(provision,'PAIRS',root/'s1-pair'))
         reg = root/'s1-pair'
         device = Fake(root/'device',False)
         def run(action):

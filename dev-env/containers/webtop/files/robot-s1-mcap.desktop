@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=S1 MCAP Navigator
-Exec=/workspace/scripts/s1-desktop mcap
+Exec=/robo-dev-env/dev-env/scripts/s1-desktop mcap
 Icon=utilities-file-archiver
 Terminal=false
 Categories=Development;

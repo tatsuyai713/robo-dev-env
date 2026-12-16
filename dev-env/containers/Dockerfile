@@ -5,7 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ros-jazzy-foxglove-bridge ros-jazzy-rosgraph-msgs \
     && rm -rf /var/lib/apt/lists/*
 ENV RMW_IMPLEMENTATION=rmw_zenoh_cpp ROS2CLI_NO_DAEMON=1
-WORKDIR /workspace
+WORKDIR /robo-dev-env/dev-env
 COPY scripts/ros-entrypoint /usr/local/bin/robot-entrypoint
 ENTRYPOINT ["/usr/local/bin/robot-entrypoint"]
 CMD ["bash"]
@@ -42,7 +42,7 @@ RUN printf '%s\n' /opt/cyclonedds/lib > /etc/ld.so.conf.d/robot-idlc.conf && ldc
     && cd /opt/src/lwrcl && ./build_libraries.sh zenoh install && ./build_data_types.sh zenoh install \
     && ./build_lwrcl.sh zenoh install \
     && printf '%s\n' /opt/zenoh/lib /opt/zenoh-libs/lib > /etc/ld.so.conf.d/robot-lwrcl.conf && ldconfig
-WORKDIR /workspace
+WORKDIR /robo-dev-env/dev-env
 
 FROM native-tools AS android
 ARG NDK_RELEASE=r28c
@@ -53,5 +53,5 @@ ENV ANDROID_NDK_HOME=/opt/android-ndk ANDROID_ABI=arm64-v8a ANDROID_API=31 JOBS=
 RUN cd /opt/src/lwrcl && ./scripts/install_zenoh_android.sh --jobs "$JOBS"
 COPY --from=idlc /opt/cyclonedds /opt/cyclonedds
 RUN cd /opt/src/lwrcl && ./build_all_android.sh zenoh
-WORKDIR /workspace
+WORKDIR /robo-dev-env/dev-env
 

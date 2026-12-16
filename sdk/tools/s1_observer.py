@@ -40,7 +40,9 @@ def decode(packet):
 def observe(node, args):
     pub = {k: node.create_publisher(t, "/s1/" + k, 10) for k, t in TOPICS.items()}
     prefix = "s1-test-" if args.test else "s1-"
-    bag = Path("artifacts") / datetime.now().strftime(prefix + "%Y%m%d-%H%M%S-%f")
+    folder = Path("/robo-dev-env/workspace/s1/results/recordings")
+    folder.mkdir(parents=True, exist_ok=True)
+    bag = folder / datetime.now().strftime(prefix + "%Y%m%d-%H%M%S-%f")
     count = rejected = 0
     sender = None
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:

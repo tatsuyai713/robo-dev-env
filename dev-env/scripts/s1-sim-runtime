@@ -29,8 +29,9 @@ case "$1" in
     bag=${2:?Specify a recording name}
     [[ $bag =~ ^s1-(sim|observe)-[0-9]+-[0-9]+-[0-9]+$ ]] || exit 2
     shift 2
-    exec ros2 bag record -s mcap --storage-config-file /workspace/config/mcap.yaml \
-      --disable-keyboard-controls --output "/workspace/artifacts/$bag" --topics "$@" ;;
+    mkdir -p /robo-dev-env/workspace/s1/results/recordings
+    exec ros2 bag record -s mcap --storage-config-file /robo-dev-env/dev-env/config/mcap.yaml \
+      --disable-keyboard-controls --output "/robo-dev-env/workspace/s1/results/recordings/$bag" --topics "$@" ;;
   demo) exec /usr/bin/python3 /sdk/policy/sim_demo.py ;;
   topic) shift; exec ros2 topic "$@" ;;
 esac

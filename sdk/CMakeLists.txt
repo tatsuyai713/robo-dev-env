@@ -6,7 +6,7 @@ option(BUILD_LWRCL_DIAGNOSTIC "Build the lwrcl ROS-compatible diagnostic publish
 
 if(BUILD_LWRCL_DIAGNOSTIC)
   set(ROBOT_BACKEND zenoh CACHE STRING "Diagnostic transport")
-  set(LWRCL_SOURCE_DIR /workspace/vendor/lwrcl/lwrcl CACHE PATH "Pinned lwrcl source")
+  set(LWRCL_SOURCE_DIR /robo-dev-env/dev-env/vendor/lwrcl/lwrcl CACHE PATH "Pinned lwrcl source")
   include(cmake/Lwrcl.cmake)
   add_executable(robot_diagnostic robot/ros/diagnostic.cpp)
   target_link_libraries(robot_diagnostic PRIVATE RobotSDK::lwrcl)

@@ -9,7 +9,8 @@ import tempfile
 import time
 
 SDK = Path(__file__).resolve().parents[1]
-DEV = Path('/workspace') if SDK == Path('/sdk') else SDK.parent/'dev-env'
+DEV = Path('/robo-dev-env/dev-env') if SDK == Path('/sdk') else SDK.parent/'dev-env'
+WORK = Path('/robo-dev-env/workspace') if SDK == Path('/sdk') else SDK.parent/'workspace'
 ENGINES = ('mujoco', 'isaac')
 COMMON = {
     'sim.engine': ('mujoco', ENGINES, 'パッケージの物理シミュレーション'),
@@ -26,7 +27,7 @@ OPTIONS = {
 
 
 def path(robot):
-    return DEV/'artifacts/config'/f'{robot}.json'
+    return WORK/'settings'/f'{robot}.json'
 
 
 def parse(robot, key, value):
@@ -111,7 +112,7 @@ def simulate(robot, engine, command):
         folder = Path(tmp)
         name = 'robot-' + folder.name
         mount = host/'artifacts'/folder.name
-        local = Path('/workspace/artifacts')/folder.name if robot == 'duck' else folder
+        local = Path('/robo-dev-env/dev-env/artifacts')/folder.name if robot == 'duck' else folder
         env['ROBOT_ISAAC_SOCKET'] = str(local/'physics.sock')
         cmd = [DEV/'scripts/workspace', 'run', '--rm', '-T', '--name', name, '--no-deps',
                '--pull', 'never', '-v', f'{mount}:/ipc', '-v', f'{host}/vendor/microduck-policies:/policies:ro',

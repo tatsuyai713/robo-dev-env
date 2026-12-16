@@ -7,7 +7,7 @@ from check import files,Path,re
 import os,html,sys,fitz,shutil,urllib.parse
 from playwright.sync_api import sync_playwright
 from markdown_it import MarkdownIt
-docs=Path("dev-env/docs/MD")
+docs=Path("docs/MD")
 output=docs.parent/"PDF"
 extras={Path(k):output/v for k,v in {'sdk/robot/s1/ros2/README.md': 'Technical/RoboMaster-S1/08-s1-ros2.pdf', 'sdk/sim/learning/s1/README.md': 'Technical/RoboMaster-S1/09-s1-learning.pdf', 'sdk/robot/s1/ros2/robomaster_description/NOTICE.md': 'Technical/RoboMaster-S1/10-s1-description-notice.pdf', 'sdk/robot/s1/ros2/robomaster_msgs/NOTICE.md': 'Technical/RoboMaster-S1/11-s1-msgs-notice.pdf', 'README.md': 'Technical/Environment/08-workspace.pdf', 'dev-env/README.md': 'Technical/Environment/09-dev-env.pdf', 'sdk/README.md': 'Technical/Environment/10-sdk.pdf', 'sdk/robot/README.md': 'Technical/Environment/11-sdk-robot.pdf', 'sdk/sim/README.md': 'Technical/Environment/12-sdk-sim.pdf', 'samples/README.md': 'Technical/Environment/13-samples.pdf', 'dev-env/containers/webtop/README.md': 'Technical/Environment/14-dev-env-containers-webtop.pdf'}.items()}
 extras[Path('dev-env/VSCode-WSL.md')] = output/'Technical/Environment/19-vscode-wsl.pdf'

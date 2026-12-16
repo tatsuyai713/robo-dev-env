@@ -6,7 +6,7 @@ esac
 # Update only launchers supplied by this workspace, including older KDE images.
 set -euo pipefail
 desktop="$HOME/Desktop"
-src=${ROBOT_DESKTOP_SOURCE:-/workspace/containers/webtop/files}
+src=${ROBOT_DESKTOP_SOURCE:-/robo-dev-env/dev-env/containers/webtop/files}
 data="$HOME/.local/share"
 if [[ ${1:-} == --launch ]]; then
   # Only known, installed shortcuts can start an action. Never execute file contents.
@@ -24,7 +24,7 @@ for entry in src.glob("robot-*.desktop"):
     folder = "RoboMaster S1" if entry.stem.startswith("robot-s1-") else "Microduck"
     if selected == desktop / folder / (item["Name"] + ".robot") and not selected.is_symlink():
         args = shlex.split(item["Exec"])
-        os.chdir("/workspace")
+        os.chdir("/robo-dev-env/dev-env")
         os.execvp(args[0], args)
 sys.exit("Unknown robot shortcut")
 PYTHON
@@ -96,7 +96,7 @@ if ! cmp -s "$tmp" "$xml" || [[ ! -s $handler || ! -s $data/mime/mime.cache ]]; 
 Type=Application
 Name=Robot Workspace
 NoDisplay=true
-Exec=/workspace/scripts/desktop-shortcuts --launch %f
+Exec=/robo-dev-env/dev-env/scripts/desktop-shortcuts --launch %f
 MimeType=$types
 EOF
   install -m644 "$tmp" "$xml"

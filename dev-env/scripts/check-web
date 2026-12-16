@@ -13,7 +13,7 @@ import json
 import os
 import ssl
 
-context = ssl.create_default_context(cafile="/workspace/artifacts/robot-dev-ca.crt")
+context = ssl.create_default_context(cafile="/robo-dev-env/dev-env/artifacts/robot-dev-ca.crt")
 for port, path in [(6443, "/"), (8080, "/"), (8081, "/api/health"), (8081, "/api/config"), (8080, "/live"), (8765, "/")]:
     conn = http.client.HTTPSConnection("gateway", port, context=context, timeout=8)
     headers = {}

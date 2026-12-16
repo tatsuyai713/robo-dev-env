@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 sdk=$(cd "$(dirname "$0")" && pwd)
-if [[ $sdk == /sdk ]]; then envdir=/workspace; else envdir=$sdk/../dev-env; fi
+if [[ $sdk == /sdk ]]; then envdir=/robo-dev-env/dev-env; else envdir=$sdk/../dev-env; fi
 ws=$envdir/scripts/workspace
+if [[ $sdk == /sdk && ! -d /robo-dev-env/workspace ]]; then
+  echo 'このコンテナには workspace がありません。ホストで ./dev-env/scripts/run-dev gui を実行して作り直してください。' >&2
+  exit 1
+fi
 usage(){
   cat <<'USAGE'
 s1 config [get KEY | set KEY VALUE | reset [KEY]]
@@ -169,7 +173,7 @@ case $action in
     [[ $# == 1 ]] && ip "$1" || { usage; exit 2; }
     "$ws" up -d --no-build --no-recreate --pull never --wait router
     exec "$ws" run --name robot-dev-s1-router --rm --no-deps -T --pull never \
-      -e ZENOH_ROUTER_CONFIG_URI=/workspace/config/s1-router.json5 -p "$1:7447:7447/tcp" router ;;
+      -e ZENOH_ROUTER_CONFIG_URI=/robo-dev-env/dev-env/config/s1-router.json5 -p "$1:7447:7447/tcp" router ;;
   stop)
     if docker ps -q --filter name=^/robot-dev-s1-router$ | grep -q .; then docker stop robot-dev-s1-router; fi
     if docker ps -q --filter name=^/robot-dev-s1-observer$ | grep -q .; then docker stop -t 20 robot-dev-s1-observer; fi

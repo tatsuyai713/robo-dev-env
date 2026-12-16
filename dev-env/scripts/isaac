@@ -86,16 +86,18 @@ case "$action" in
       options+=("$1" "$2"); shift 2
     done
     project_mount=()
+    work=../workspace
+    if [[ $PWD == /robo-dev-env/dev-env ]]; then work=/robo-dev-env/workspace; fi
     if [[ ${S1_TRAIN_PROJECT:-} == "$run" ]]; then
-      base=s1-training-packages
-      [[ -d artifacts/$base/$run ]] || base=s1-projects
-      project_mount=(-v "${ROBOT_HOST_WORKSPACE:-$PWD}/artifacts/$base/$run:/s1-project:ro" -e S1_PROJECT_DIR=/s1-project)
+      base=training
+      [[ -d $work/s1/$base/$run ]] || base=app
+      project_mount=(-v "${ROBOT_HOST_WORKSPACE:-$PWD}/../workspace/s1/$base/$run:/s1-project:ro" -e S1_PROJECT_DIR=/s1-project)
     fi
-    mkdir -p artifacts/s1-training
-    mkdir "artifacts/s1-training/$run"
+    mkdir -p "$work/s1/results/training"
+    mkdir "$work/s1/results/training/$run"
     root=${ROBOT_HOST_WORKSPACE:-$PWD}
     exec "${compose[@]}" run --rm -T --no-deps --pull never \
-      -v "$root/../sdk:/sdk:ro" -v "$root/artifacts/s1-training/$run:/s1-result" \
+      -v "$root/../sdk:/sdk:ro" -v "$root/../workspace/s1/results/training/$run:/s1-result" \
       "${project_mount[@]}" isaac ./isaaclab.sh -p /sdk/sim/learning/s1/isaac_train.py "${options[@]}"
     ;;
   train-microduck)

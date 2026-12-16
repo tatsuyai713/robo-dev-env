@@ -28,9 +28,9 @@ def sil_options(args, receipt, report):
     return options, remap
 
 
-def simulate(args, source, art):
+def simulate(args, source, art, sessions):
     import workflow
-    run = art/'s1-sessions'/args.name
+    run = sessions/args.name
     run.mkdir(parents=True, exist_ok=True)
     with (art/'.s1-sim.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_SH)

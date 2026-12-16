@@ -75,10 +75,10 @@ class Lens:
                     k=self.k.flatten().tolist(), d=self.d.tolist())
 
 
-def mode(dev):
+def mode(work):
     value = os.getenv('S1_SIM_LENS')
     if not value:
-        file = dev/'artifacts/config/s1.json'
+        file = work/'settings/s1.json'
         value = json.loads(file.read_text()).get('sim.camera', 'robot') if file.is_file() else 'robot'
     if value not in ('robot', 'pinhole'):
         raise ValueError(f'S1_SIM_LENS={value!r}: expected robot or pinhole')
@@ -104,7 +104,7 @@ def selected(units):
 def load(width, height, units=None):
     """(Lens or None, one line for the log). None is the ideal pinhole camera."""
     units = units or _load(SDK/'robot/s1/wifi/units.py')
-    if mode(units.DEV_ENV) == 'pinhole':
+    if mode(units.WORK) == 'pinhole':
         return None, 'SIM camera: ideal pinhole (sim.camera=pinhole)'
     uid = selected(units)
     if uid is None:

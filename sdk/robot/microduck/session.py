@@ -9,7 +9,7 @@ def telemetry_session():
     # run-microduck already holds this descriptor before launching rosbag2.
     fd = os.environ.get("MICRODUCK_LOCK_FD")
     with (os.fdopen(int(fd), "a", closefd=False) if fd else
-          open("/workspace/artifacts/.microduck.lock", "a")) as lock:
+          open("/robo-dev-env/dev-env/artifacts/.microduck.lock", "a")) as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:

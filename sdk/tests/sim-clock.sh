@@ -5,7 +5,7 @@ if [[ ! ${1:-} =~ ^[a-z][a-z0-9_-]{0,48}$ || $# != 1 ]]; then
   echo "Usage: /sdk/tests/sim-clock.sh INFERENCE_PACKAGE" >&2
   exit 2
 fi
-app="/workspace/artifacts/s1-sim/$1/deployed/run"
+app="/robo-dev-env/dev-env/artifacts/s1-sim/$1/deployed/run"
 [[ -x $app ]] || { echo "Run s1 sim $1 first" >&2; exit 2; }
 source /opt/ros/jazzy/setup.bash
 S1_ROS_PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')

@@ -71,9 +71,9 @@ class SelectionTests(TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         dev = Path(temp.name)
-        self.root = dev/'artifacts/s1-pair'
-        self.config = dev/'artifacts/config/s1.json'
-        self.units = SimpleNamespace(ROOT=self.root, DEV_ENV=dev, labels=real_units.labels,
+        self.root = dev/'settings/s1-pair'
+        self.config = dev/'settings/s1.json'
+        self.units = SimpleNamespace(ROOT=self.root, WORK=dev, labels=real_units.labels,
                                      unit_id=real_units.unit_id, peer_ids=self.peers)
         for index, uid in enumerate(('TEST1234567A', 'TEST1234567B')):
             (self.root/uid).mkdir(parents=True)
@@ -118,7 +118,7 @@ class SelectionTests(TestCase):
         self.calibrate('TEST1234567A')
         (self.root/'selected').write_text('TEST1234567A')
         self.assertIsNotNone(self.load()[0])
-        self.config.parent.mkdir(parents=True)
+        self.config.parent.mkdir(parents=True, exist_ok=True)
         self.config.write_text('{"sim.camera": "pinhole"}')
         self.assertIsNone(self.load()[0])
         os.environ['S1_SIM_LENS'] = 'robot'

@@ -14,7 +14,9 @@ import time
 import s1_project_device as units
 
 SDK = Path(__file__).resolve().parents[1]
-ART = (Path('/workspace') if SDK == Path('/sdk') else SDK.parent/'dev-env')/'artifacts'
+ART = (Path('/robo-dev-env/dev-env') if SDK == Path('/sdk') else SDK.parent/'dev-env')/'artifacts'
+WORK = Path('/robo-dev-env/workspace') if SDK == Path('/sdk') else SDK.parent/'workspace'
+RESULTS = WORK/'s1/results'
 STATE = ART/'s1-sim-services'
 ROOT = STATE/'projects'
 
@@ -60,7 +62,7 @@ def driver():
 
 def cleanup_targets():
     paths = [STATE, ART/'s1-sim']
-    for path in ART.glob('s1-sim-*'):
+    for path in (RESULTS/'recordings').glob('s1-sim-*'):
         if re.fullmatch(r's1-sim-\d{8}-\d{6}-\d+', path.name):
             paths.append(path)
     cache_root = ART/'cmake'
@@ -75,8 +77,8 @@ def cleanup_targets():
             if re.search(r'^CMAKE_INSTALL_PREFIX:PATH=/artifacts/s1-sim/[a-z][a-z0-9_-]*/host$',
                          cache.read_text(errors='replace'),re.MULTILINE):
                 paths.append(build)
-    for family in ('s1-training','s1-sessions'):
-        parent = ART/family
+    for family in ('training','sessions'):
+        parent = RESULTS/family
         if parent.is_symlink():
             continue
         for project in parent.glob('*'):

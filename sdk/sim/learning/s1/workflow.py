@@ -24,8 +24,10 @@ import goal_session
 
 HERE = Path(__file__).resolve().parent
 SDK = HERE.parents[2]
-DEV = Path('/workspace') if SDK == Path('/sdk') else SDK.parent / 'dev-env'
+DEV = Path('/robo-dev-env/dev-env') if SDK == Path('/sdk') else SDK.parent / 'dev-env'
 ART = DEV / 'artifacts'
+WORK = Path('/robo-dev-env/workspace') if SDK == Path('/sdk') else SDK.parent/'workspace'
+RESULTS = WORK/'s1/results'
 S1 = SDK / 's1'
 PY = [sys.executable, '-B']
 LB = runpy.run_path(str(SDK / 'tools/s1-lichtblick'))
@@ -128,7 +130,7 @@ def session(args, run, binary, receipt, *, temporary=False):
 
 
 def project_sim(args):
-    project = ART/'s1-projects'/args.run
+    project = WORK/'s1/app'/args.run
     run = ART/'s1-sim'/args.run
     run.mkdir(parents=True, exist_ok=True)
     deployed = run/'deployed'
@@ -191,22 +193,22 @@ def project_sim(args):
 
 
 def execute(args):
-    run = ART/'s1-training'/args.run
+    run = RESULTS/'training'/args.run
     if args.mode in ('train','run'):
         if run.exists():
             raise FileExistsError(f'Experiment already exists: {run}')
         options = ['--seed', str(args.seed), '--physics-generations', str(args.physics_generations)]
         entry = '/sdk/sim/learning/s1/train.py'
         if os.environ.get('S1_TRAIN_PROJECT') == args.run:
-            base = 's1-training-packages' if (ART/'s1-training-packages'/args.run).is_dir() else 's1-projects'
-            entry = f'/workspace/artifacts/{base}/{args.run}/train.py'
+            base = 'training' if (WORK/'s1/training'/args.run).is_dir() else 'app'
+            entry = f'/robo-dev-env/workspace/s1/{base}/{args.run}/train.py'
         if args.engine == 'isaac':
             call(DEV/'scripts/isaac', 'train-s1', args.run, *options)
         elif args.engine == 'mujoco':
             call(DEV/'scripts/workspace', 'run', '--rm', '--no-deps', '-T',
                  '--pull', 'never', '--entrypoint', '/opt/sim/bin/python', 's1-sim',
                  '-B', entry, 'train', '--engine', 'mujoco',
-                 '--output', f'/workspace/artifacts/s1-training/{args.run}', *options, stdin=sp.DEVNULL)
+                 '--output', f'/robo-dev-env/workspace/s1/results/training/{args.run}', *options, stdin=sp.DEVNULL)
         else:
             call(*PY,HERE/'train.py','train','--output',run,*options)
         train.load(run)
@@ -239,7 +241,7 @@ def main():
     modes = parser.add_subparsers(dest='mode',required=True)
     for mode in ['sim-build','sim-deploy','sim-run','sim-test','train','build','sil','run']:
         child = modes.add_parser(mode)
-        child.add_argument('run',help='experiment name in dev-env/artifacts/s1-training')
+        child.add_argument('run',help='experiment name in workspace/s1/results/training')
         if mode in ('train','run'):
             child.add_argument('--seed',type=int,default=42)
             child.add_argument('--engine', choices=('planar','mujoco','isaac'), default='planar',
@@ -257,7 +259,7 @@ def main():
         parser.error('invalid experiment name')
     if hasattr(args,'x') and not .05 < math.hypot(args.x,args.y) <= .30:
         parser.error('choose a relative goal between 5 cm (exclusive) and 30 cm')
-    base=ART/'s1-training'
+    base=RESULTS/'training'
     base.mkdir(parents=True,exist_ok=True)
     with (base/'.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)

@@ -4,10 +4,10 @@ x-ros-env: &ros-env
   PYTHONPATH: /sdk
   ROS_DOMAIN_ID:
   ROS2CLI_NO_DAEMON: "1"
-  ZENOH_SESSION_CONFIG_URI: ${ROBOT_ZENOH_SESSION:-/workspace/config/zenoh-session.json5}
+  ZENOH_SESSION_CONFIG_URI: ${ROBOT_ZENOH_SESSION:-/robo-dev-env/dev-env/config/zenoh-session.json5}
   ZENOH_ROUTER: tcp/router:7447
   HOME: /tmp/robot-home
-  ROBOT_BUILD_ROOT: /workspace/artifacts/container-build
+  ROBOT_BUILD_ROOT: /robo-dev-env/dev-env/artifacts/container-build
 # Zenoh locks every shared-memory pool it maps. With the 64 MiB default, a node that hears
 # more than three senders silently loses messages.
 x-ulimits: &ulimits
@@ -15,11 +15,12 @@ x-ulimits: &ulimits
 x-workspace: &workspace
   ulimits: *ulimits
   user: "${ROBOT_UID:-1000}:${ROBOT_GID:-1000}"
-  working_dir: /workspace
+  working_dir: /robo-dev-env/dev-env
   volumes:
-    - ${ROBOT_HOST_WORKSPACE:-.}:/workspace
+    - ${ROBOT_HOST_WORKSPACE:-.}:/robo-dev-env/dev-env
     - ${ROBOT_HOST_WORKSPACE:-.}/../sdk:/sdk
     - ${ROBOT_HOST_WORKSPACE:-.}/../samples:/samples
+    - ${ROBOT_HOST_WORKSPACE:-.}/../workspace:/robo-dev-env/workspace
   environment: *ros-env
 services:
   gateway:
@@ -68,7 +69,7 @@ services:
       target: ros
     environment:
       <<: *ros-env
-      ZENOH_ROUTER_CONFIG_URI: /workspace/config/zenoh-router.json5
+      ZENOH_ROUTER_CONFIG_URI: /robo-dev-env/dev-env/config/zenoh-router.json5
     command: ["ros2", "run", "rmw_zenoh_cpp", "rmw_zenohd"]
     healthcheck:
       test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/7447"]
@@ -133,10 +134,11 @@ services:
       S1_SIM_CAMERA:
       S1_SIM_LENS:
       S1_ID:
+      S1_ROS_WS: /robo-dev-env/dev-env/artifacts/s1-container-jazzy
       PYTHONDONTWRITEBYTECODE: "1"
     init: true
     shm_size: 512m
-    entrypoint: ["/workspace/scripts/s1-sim-runtime"]
+    entrypoint: ["/robo-dev-env/dev-env/scripts/s1-sim-runtime"]
   duck-foxglove:
     <<: *workspace
     profiles: [robotd]
@@ -161,7 +163,7 @@ services:
     profiles: [gui]
     image: robot-dev-desktop:kde
     hostname: ${ROBOT_DESKTOP_HOSTNAME:-robot-desktop}
-    working_dir: /workspace
+    working_dir: /robo-dev-env/dev-env
     environment:
       <<: *ros-env
       HOME: /home/${ROBOT_DESKTOP_USER:-${USER:-robot}}
@@ -190,7 +192,6 @@ services:
     volumes:
       - ${ROBOT_HOST_WORKSPACE:-.}/..:/robo-dev-env
       - ${ROBOT_HOST_WORKSPACE:-.}/../samples:/robo-dev-env/samples:ro
-      - ${ROBOT_HOST_WORKSPACE:-.}:/workspace
       - ${ROBOT_HOST_WORKSPACE:-.}/../sdk:/sdk
       - ${ROBOT_HOST_WORKSPACE:-.}/../samples:/samples:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/config/desktop/robot-wallpaper.desktop:/etc/xdg/autostart/robot-wallpaper.desktop:ro
@@ -247,7 +248,7 @@ services:
     volumes:
       - desktop-x11:/tmp/.X11-unix:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/../sdk:/sdk:ro
-      - ${ROBOT_HOST_WORKSPACE:-.}/artifacts:/workspace/artifacts:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/artifacts:/robo-dev-env/dev-env/artifacts:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/../samples:/samples:ro
       - chrome-profile:/profile
       - ${ROBOT_HOST_SHARE:-${HOME}/robot-dev-share}:/profile/Downloads
@@ -286,7 +287,9 @@ services:
       - ${ROBOT_HOST_WORKSPACE:-.}/artifacts/s1-lichtblick/model:/models/s1:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/../sdk/robot/microduck/microduck.urdf:/models/microduck.urdf:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/vendor/microduck_rl/src/mjlab_microduck/robot/microduck/assets:/models/assets:ro
-      - ${ROBOT_HOST_WORKSPACE:-.}/artifacts:/bags/recordings:ro
+      # Not the whole workspace: settings/ holds the pairing keys.
+      - ${ROBOT_HOST_WORKSPACE:-.}/../workspace/s1:/bags/workspace/s1:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/../workspace/microduck:/bags/workspace/microduck:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/../samples:/bags/samples:ro
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/health').then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1));"]
@@ -297,12 +300,12 @@ services:
     profiles: [yocto]
     image: robot-dev-lwrcl-cross:local
     user: "${ROBOT_UID:-1000}:${ROBOT_GID:-1000}"
-    working_dir: /workspace
+    working_dir: /robo-dev-env/dev-env
     environment:
       HOME: /tmp
       LWRCL_SDK_CONTAINER: "1"
     volumes:
-      - ${ROBOT_HOST_WORKSPACE:-.}:/workspace
+      - ${ROBOT_HOST_WORKSPACE:-.}:/robo-dev-env/dev-env
       - ${ROBOT_HOST_WORKSPACE:-.}/../sdk:/sdk:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/../samples:/samples:ro
     entrypoint: ["/bin/bash", "/sdk/build", "lwrcl"]
@@ -336,7 +339,7 @@ services:
     image: robot-dev-lwrcl:jazzy
     environment:
       <<: *ros-env
-      ROBOT_BUILD_ROOT: /workspace/artifacts/container-build/microduck-observer
+      ROBOT_BUILD_ROOT: /robo-dev-env/dev-env/artifacts/container-build/microduck-observer
     shm_size: 512m
     depends_on:
       router:
@@ -382,15 +385,16 @@ services:
     build:
       context: .
       dockerfile: containers/MicroduckTraining.Dockerfile
-    working_dir: /workspace/vendor/microduck_rl
+    working_dir: /robo-dev-env/dev-env/vendor/microduck_rl
     volumes:
-      - ${ROBOT_HOST_WORKSPACE:-.}:/workspace
+      - ${ROBOT_HOST_WORKSPACE:-.}:/robo-dev-env/dev-env
       - ${ROBOT_HOST_WORKSPACE:-.}/../sdk:/sdk
-      - ${ROBOT_HOST_WORKSPACE:-.}/artifacts/microduck-training:/workspace/vendor/microduck_rl/logs
+      - ${ROBOT_HOST_WORKSPACE:-.}/../workspace:/robo-dev-env/workspace
+      - ${ROBOT_HOST_WORKSPACE:-.}/../workspace/microduck/results/walk:/robo-dev-env/dev-env/vendor/microduck_rl/logs
     environment:
       HOME: /tmp
-      UV_PROJECT_ENVIRONMENT: /workspace/artifacts/microduck-training-env
-      UV_CACHE_DIR: /workspace/artifacts/microduck-training-cache
+      UV_PROJECT_ENVIRONMENT: /robo-dev-env/dev-env/artifacts/microduck-training-env
+      UV_CACHE_DIR: /robo-dev-env/dev-env/artifacts/microduck-training-cache
     command: ["uv", "run", "--locked", "train", "Mjlab-Velocity-Flat-MicroDuck", "--env.scene.num-envs", "128"]
     shm_size: 1gb
     deploy:

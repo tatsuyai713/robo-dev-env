@@ -22,13 +22,13 @@ else:  # The shell CLI also invokes this file directly.
     from video_timing import VideoTiming
 
 SDK_ROOT = Path(__file__).resolve().parents[3]
-DEV_ENV = Path('/workspace') if SDK_ROOT == Path('/sdk') else SDK_ROOT.parent / 'dev-env'
+DEV_ENV = Path('/robo-dev-env/dev-env') if SDK_ROOT == Path('/sdk') else SDK_ROOT.parent / 'dev-env'
 
 
 def pairing(serial):
     if not re.fullmatch('[A-Za-z0-9_-]+', serial):
         raise ValueError('invalid serial')
-    return DEV_ENV/'artifacts/s1-pair'/serial
+    return (Path('/robo-dev-env/workspace') if SDK_ROOT == Path('/sdk') else SDK_ROOT.parent/'workspace')/'settings/s1-pair'/serial
 
 
 class RecordStream:

@@ -8,7 +8,7 @@ desktop_failure() {
     exit 1
 }
 [[ -S "$HOST_DOCKER" ]] || desktop_failure "Host Docker socket unavailable."
-REAL_CONTAINER_NAME=$(/workspace/scripts/workspace ps -q desktop) ||
+REAL_CONTAINER_NAME=$(/robo-dev-env/dev-env/scripts/workspace ps -q desktop) ||
     desktop_failure "Cannot query the Compose desktop."
 [[ "$REAL_CONTAINER_NAME" =~ ^[a-f0-9]{12,64}$ ]] ||
     desktop_failure "Expected one running desktop in this project."

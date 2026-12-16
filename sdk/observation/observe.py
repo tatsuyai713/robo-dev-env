@@ -19,16 +19,17 @@ import webbrowser
 
 SDK = Path(__file__).resolve().parents[1]
 KDE = SDK == Path('/sdk')
-DEV = Path('/workspace') if KDE else SDK.parent / 'dev-env'
+DEV = Path('/robo-dev-env/dev-env') if KDE else SDK.parent / 'dev-env'
 WS = DEV / 'scripts/workspace'
 ART = DEV / 'artifacts'
+WORK = Path('/robo-dev-env/workspace') if KDE else SDK.parent / 'workspace'
 SAMPLES = SDK.parent / 'samples'
 DUCK = """/diagnostics /tf /tf_static /microduck/imu /microduck/clock /microduck/joint_states
 /microduck/base_pose /microduck/model /microduck/policy_step /microduck/lwrcl_status
 /microduck/robot_state /microduck/ground_truth /microduck/sdk/state
 /microduck/sdk/policy /microduck/sdk/cmd_vel /microduck/control/sample
 /microduck/control/goal /microduck/control/health /microduck/control/trace""".split()
-BAG = ['ros2','bag','record','-s','mcap','--storage-config-file','/workspace/config/mcap.yaml',
+BAG = ['ros2','bag','record','-s','mcap','--storage-config-file','/robo-dev-env/dev-env/config/mcap.yaml',
        '--disable-keyboard-controls']
 
 
@@ -90,11 +91,11 @@ def bag(path):
         p = files[0].resolve(strict=True)
     if not p.is_file() or p.suffix != '.mcap':
         raise ValueError(f'MCAP ファイルを指定してください。{p}')
-    for root, target, nav in [(ART, '/workspace/artifacts', 'recordings'), (SAMPLES, '/samples', 'samples')]:
+    for root, target, nav in [(WORK, '/robo-dev-env/workspace', 'workspace'), (SAMPLES, '/samples', 'samples')]:
         if p.is_relative_to(root.resolve()):
             suffix = p.relative_to(root.resolve())
             return (str(Path(target)/suffix), str(Path(nav)/suffix))
-    raise ValueError('ファイルは dev-env/artifacts または samples 配下に置いてください。')
+    raise ValueError('ファイルは workspace または samples 配下に置いてください。')
 
 
 def replay_url(host, nav):
@@ -115,7 +116,7 @@ def has_recording(path):
 
 
 def inside(path):
-    return '/workspace/artifacts/'+str(Path(path).relative_to(ART))
+    return '/robo-dev-env/workspace/'+str(Path(path).relative_to(WORK))
 
 
 def counts(path):
@@ -160,7 +161,9 @@ def recorder(path, command, *, name, env=()):
 
 
 def recording_path(robot):
-    return ART/datetime.now().strftime(robot+'-observe-%Y%m%d-%H%M%S-%f')
+    folder = WORK/robot/'results/recordings'
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder/datetime.now().strftime(robot+'-observe-%Y%m%d-%H%M%S-%f')
 
 
 def follow(seconds, check, running=lambda: True):
@@ -228,7 +231,7 @@ def sim_recorder(robot, path, graph):
     if not (ART/'s1-lichtblick/messages/share').is_dir():
         sp.run([WS,'run','--rm','--no-deps','--pull','never','-T','s1-sim','prepare'],check=True)
     return recorder(path,['dev','bash','-ec',
-        's1=/workspace/artifacts/s1-lichtblick/messages; export AMENT_PREFIX_PATH="$s1:$AMENT_PREFIX_PATH" '
+        's1=/robo-dev-env/dev-env/artifacts/s1-lichtblick/messages; export AMENT_PREFIX_PATH="$s1:$AMENT_PREFIX_PATH" '
         'LD_LIBRARY_PATH="$s1/lib:${LD_LIBRARY_PATH:-}"; exec "$@"','record',
         *BAG,'--output',inside(path),'--topics',*topics],name=path.name,env=['ROS_DOMAIN_ID=0'])
 
@@ -430,7 +433,8 @@ def session(args):
     service('gateway')
     service('lichtblick')
     lb = runpy.run_path(str(SDK/'tools/s1-lichtblick'))
-    path = ART/datetime.now().strftime('s1-session-%Y%m%d-%H%M%S-%f')
+    path = WORK/'s1/results/recordings'/datetime.now().strftime('s1-session-%Y%m%d-%H%M%S-%f')
+    path.parent.mkdir(parents=True, exist_ok=True)
     port = int(os.environ.get('S1_ROS_PORT','7448' if args.sim else '7458'))
     signal.signal(signal.SIGTERM,signal.default_int_handler)
     with lb['live_session'](port,path,show=False) as workers:

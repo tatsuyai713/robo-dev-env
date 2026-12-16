@@ -8,7 +8,7 @@
 
 ## 初回準備
 
-[ユーザーガイド](../../../../dev-env/docs/MD/User/RoboMaster-S1/01-drive.md) の手順で開発デスクトップを起動し、KDE または VS Code の開発コンテナ内で実行します。
+[ユーザーガイド](../../../../docs/MD/User/RoboMaster-S1/01-drive.md) の手順で開発デスクトップを起動し、KDE または VS Code の開発コンテナ内で実行します。
 
 ```bash
 s1 ros2 build
@@ -17,7 +17,7 @@ s1 ros2 smoke
 s1 lichtblick prepare
 ```
 
-ROS 2 Jazzy と colcon、rmw_zenoh_cpp、xacro、ffmpeg_image_transport は開発イメージに含まれます。ビルド結果は標準で `/workspace/artifacts/s1-ros2-container-jazzy/` に保存されます。表示と記録については [Lichtblick と MCAP Navigator](../../../../dev-env/docs/MD/Technical/RoboMaster-S1/05-s1-lichtblick.md) を参照してください。
+ROS 2 Jazzy と colcon、rmw_zenoh_cpp、xacro、ffmpeg_image_transport は開発イメージに含まれます。ビルド結果は標準で `/robo-dev-env/dev-env/artifacts/s1-ros2-container-jazzy/` に保存されます。表示と記録については [Lichtblick と MCAP Navigator](../../../../docs/MD/Technical/RoboMaster-S1/05-s1-lichtblick.md) を参照してください。
 
 ## 3D モデルの材質とテクスチャ
 
@@ -101,7 +101,7 @@ s1 topic list -t
 s1 lichtblick real --seconds 60
 ```
 
-[機体のトピック一覧](../../../../dev-env/docs/MD/Technical/RoboMaster-S1/06-s1-topics.md) と照合し、選択した機体の `sdk/wheels`、`joint_states`、`imu`、`odom` を確認します。SIM と共通のトピックと、一方にしかないトピックも同じページにあります。
+[機体のトピック一覧](../../../../docs/MD/Technical/RoboMaster-S1/06-s1-topics.md) と照合し、選択した機体の `sdk/wheels`、`joint_states`、`imu`、`odom` を確認します。SIM と共通のトピックと、一方にしかないトピックも同じページにあります。
 
 ## 実機と SIM の一致を確認する
 
@@ -115,4 +115,4 @@ bash sdk/robot/s1/ros2/s1_ros2/test/lwrcl_contract.sh
 
 ## 実機と SIM で同じ C++ を試す
 
-[プロジェクト作成手順](../../../../dev-env/docs/MD/User/RoboMaster-S1/02-project.md) に従って `myapp` を作成し、`s1 sim myapp --live` で試します。実機では USB と Wi-Fi の両方を維持し、四輪を浮かせて機体を固定してから `s1 bench myapp --raised --live` で一時転送・実行します。実機側の C++ アプリが終了したら、今回の実行用コピーを撤去します。
+[プロジェクト作成手順](../../../../docs/MD/User/RoboMaster-S1/02-project.md) に従って `myapp` を作成し、`s1 sim myapp --live` で試します。実機では USB と Wi-Fi の両方を維持し、四輪を浮かせて機体を固定してから `s1 bench myapp --raised --live` で一時転送・実行します。実機側の C++ アプリが終了したら、今回の実行用コピーを撤去します。

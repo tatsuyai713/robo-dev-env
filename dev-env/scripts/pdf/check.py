@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 files = [Path(name) for name in ('README.md', 'dev-env/README.md', 'dev-env/VSCode-WSL.md')]
-for folder in ('dev-env/docs/MD', 'samples', 'sdk', 'dev-env/containers'):
+for folder in ('docs/MD', 'samples', 'sdk', 'dev-env/containers'):
     files.extend(sorted(Path(folder).rglob('*.md')))
 
 BLOCK = re.compile(r'^[ \t]*```(?:bash|sh|shell) *\n([\s\S]*?)^[ \t]*```', re.M)

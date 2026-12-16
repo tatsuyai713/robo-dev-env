@@ -37,16 +37,16 @@ class Observe(unittest.TestCase):
             observe.live_url(host,'s1',True)
 
     def test_replay(self):
-        with TemporaryDirectory() as tmp,patch.object(observe,'ART',Path(tmp)/'artifacts'):
-            root = observe.ART/'First run'
+        with TemporaryDirectory() as tmp,patch.object(observe,'WORK',Path(tmp)/'workspace'):
+            root = observe.WORK/'First run'
             root.mkdir(parents=True)
             bag = root/'記録#1.mcap'
             bag.touch()
             src, nav = observe.bag(root)
-            self.assertEqual(src,'/workspace/artifacts/First run/記録#1.mcap')
+            self.assertEqual(src,'/robo-dev-env/workspace/First run/記録#1.mcap')
             self.assertEqual(observe.bag(bag),(src,nav))
             query = parse_qs(urlsplit(observe.replay_url('gateway:8081',nav)).query)
-            self.assertEqual(query['ds.url'],['https://gateway:8081/api/file/recordings/First%20run/%E8%A8%98%E9%8C%B2%231.mcap'])
+            self.assertEqual(query['ds.url'],['https://gateway:8081/api/file/workspace/First%20run/%E8%A8%98%E9%8C%B2%231.mcap'])
             (root/'other.mcap').touch()
             with self.assertRaises(ValueError):
                 observe.bag(root)

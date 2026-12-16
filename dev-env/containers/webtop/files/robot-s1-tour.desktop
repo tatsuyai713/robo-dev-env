@@ -2,7 +2,7 @@
 Type=Application
 Name=S1 Tour
 Comment=Play the recorded S1 simulation in MCAP Navigator
-Exec=/workspace/scripts/s1-desktop tour
+Exec=/robo-dev-env/dev-env/scripts/s1-desktop tour
 Icon=media-playback-start
 Terminal=false
 Categories=Development;

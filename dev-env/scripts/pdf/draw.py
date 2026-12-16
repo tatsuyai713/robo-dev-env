@@ -5,7 +5,7 @@ if __name__ == '__main__' and sys.argv[1:2] in (['--help'], ['-h']):
 
 from pathlib import Path
 import json,html
-root=Path('dev-env/docs/MD/Technical/Microduck/figures')
+root=Path('docs/MD/Technical/Microduck/figures')
 root.mkdir(parents=True,exist_ok=True)
 navy='#173451';teal='#00796e'; blue='#205da3'; orange='#ac4d1a'; gray='#466078'
 def start(h):

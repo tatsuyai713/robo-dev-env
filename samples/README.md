@@ -1,6 +1,6 @@
 # サンプル
 
-[RoboMaster S1 の C++ アプリ開発](../dev-env/docs/MD/Technical/RoboMaster-S1/04-robomaster-s1.md)
+[RoboMaster S1 の C++ アプリ開発](../docs/MD/Technical/RoboMaster-S1/04-robomaster-s1.md)
 
 - [microduck-app](microduck-app) は制御、機体接続、Zenoh 通信、単体テストを分離した CMake プロジェクトです。
 - [lwrcl](lwrcl) は Cyclone DDS、Fast DDS、Zenoh のどれにも共通で使える CMake プロジェクトです。
@@ -10,7 +10,7 @@
 
 ## RoboMaster S1 の MuJoCo 記録
 
-[表示の準備](../dev-env/docs/MD/Technical/RoboMaster-S1/05-s1-lichtblick.md) を済ませてから、MCAP Navigator の **samples → s1** を開きます。最初に tour を選ぶと、3D 表示、カメラ、車輪速度、IMU を一度に見られます。ここにある記録は、すべて PC で生成したシミュレーションのものです。
+[表示の準備](../docs/MD/Technical/RoboMaster-S1/05-s1-lichtblick.md) を済ませてから、MCAP Navigator の **samples → s1** を開きます。最初に tour を選ぶと、3D 表示、カメラ、車輪速度、IMU を一度に見られます。ここにある記録は、すべて PC で生成したシミュレーションのものです。
 
 | 記録 | 確認する動き |
 |---|---|
@@ -25,7 +25,7 @@
 
 ## Microduck のセンサー記録
 
-MCAP Navigator の **samples → microduck** を開いてファイルを選びます。[純正 robotd の歩行記録](microduck/robotd-walk-forward.mcap) には、着座から起立、前進までの 800 周期（約 16 秒）が入っています。[検証方法](../dev-env/docs/MD/Technical/Microduck/04-robotd.md) の手順で、実測位置と推定位置を比べられます。
+MCAP Navigator の **samples → microduck** を開いてファイルを選びます。[純正 robotd の歩行記録](microduck/robotd-walk-forward.mcap) には、着座から起立、前進までの 800 周期（約 16 秒）が入っています。[検証方法](../docs/MD/Technical/Microduck/04-robotd.md) の手順で、実測位置と推定位置を比べられます。
 
 次の表にある SDK の記録は、どれも MuJoCo のシミュレーション 8 秒分で、実機の計測値とは異なります。
 

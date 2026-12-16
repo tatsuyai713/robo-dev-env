@@ -428,7 +428,7 @@ COPY --from=robot_sdk . /opt/robot-sdk/
 COPY --chmod=755 robot-s1 /usr/local/bin/s1
 RUN ln -s /sdk/tools/robot-completion.bash /etc/bash_completion.d/robot-sdk
 RUN if ! command -v duck >/dev/null && [ ! -L /usr/local/bin/duck ]; then ln -s /sdk/duck /usr/local/bin/duck; fi
-WORKDIR /workspace
+WORKDIR /robo-dev-env/dev-env
 COPY --chmod=755 ubuntu-root/usr/local/bin/google-chrome-wrapped /usr/local/bin/google-chrome-wrapped
 # Apply UI locale after installing input methods. Plasma reads its own preferences.
 ARG DESKTOP_LANG=en_US.UTF-8

@@ -2,7 +2,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 sdk=$(cd "$here/../../.." && pwd)
-if [[ $sdk == /sdk ]]; then dev=/workspace; else dev="$sdk/../dev-env"; fi
+if [[ $sdk == /sdk ]]; then dev=/robo-dev-env/dev-env; else dev="$sdk/../dev-env"; fi
 venv="$dev/artifacts/s1-venv"
 python=${S1_PYTHON:-$venv/bin/python}
 if [[ $sdk == /sdk && -z ${S1_PYTHON:-} && ! -x $python && -x /opt/sim/bin/python3 ]]; then

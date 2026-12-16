@@ -31,13 +31,13 @@ case "$target/$backend" in
   yocto/native|yocto/zenoh|yocto/fastdds|yocto/cyclonedds) image=robot-dev-lwrcl-cross:local; out=lwrcl/$backend ;;
   *) echo "Unsupported target/backend: $target/$backend" >&2; exit 2 ;;
 esac
-if [[ -n ${ROBOT_HOST_WORKSPACE:-} && -d /workspace/scripts ]]; then
+if [[ -n ${ROBOT_HOST_WORKSPACE:-} && -d /robo-dev-env/dev-env/scripts ]]; then
   workspace=$ROBOT_HOST_WORKSPACE
-  local_workspace=/workspace
+  local_workspace=/robo-dev-env/dev-env
   case "$project/" in
     /samples/*|/sdk/*) project="$workspace/..${project}" ;;
     /robo-dev-env/*) project="$workspace/..${project#/robo-dev-env}" ;;
-    /workspace/*) project="$workspace${project#/workspace}" ;;
+    /robo-dev-env/dev-env/*) project="$workspace${project#/robo-dev-env/dev-env}" ;;
     "$HOME"/host_home/*) project="$ROBOT_HOST_HOME/${project#"$HOME"/host_home/}" ;;
     /host/shared/*) project="$ROBOT_HOST_SHARE/${project#/host/shared/}" ;;
     *) echo "Choose a host-mounted project directory" >&2; exit 2 ;;

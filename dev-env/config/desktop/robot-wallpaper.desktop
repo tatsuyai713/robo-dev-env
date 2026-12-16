@@ -2,5 +2,5 @@
 Type=Application
 Name=Microduck and RoboMaster S1 Wallpaper
 OnlyShowIn=KDE;
-Exec=/workspace/scripts/desktop-wallpaper
+Exec=/robo-dev-env/dev-env/scripts/desktop-wallpaper
 NoDisplay=true

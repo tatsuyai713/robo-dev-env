@@ -19,7 +19,7 @@ sys.path.insert(0, str(SDK))
 from robot.s1.wifi.units import namespace, direct
 from tools.foxglove_probe import check_websocket
 
-DEV = Path('/workspace') if SDK == Path('/sdk') else SDK.parent / 'dev-env'
+DEV = Path('/robo-dev-env/dev-env') if SDK == Path('/sdk') else SDK.parent / 'dev-env'
 WS = DEV / 'scripts/workspace'
 STAGE = DEV / 'artifacts/s1-lichtblick'
 ROS = [SDK / 's1', 'ros2']
@@ -242,7 +242,9 @@ def run(args):
     if not 1024 <= port <= 65535:
         raise ValueError('Invalid S1_ROS_PORT')
     os.environ['S1_ROS_PORT'] = str(port)
-    bag = DEV / 'artifacts' / (datetime.now().strftime('s1-'+args.mode+'-%Y%m%d-%H%M%S-')+str(os.getpid()))
+    work = Path('/robo-dev-env/workspace') if SDK == Path('/sdk') else SDK.parent/'workspace'
+    bag = work / 's1/results/recordings' / (datetime.now().strftime('s1-'+args.mode+'-%Y%m%d-%H%M%S-')+str(os.getpid()))
+    bag.parent.mkdir(parents=True, exist_ok=True)
     duration = args.seconds if args.seconds is not None else (300 if real else 0)
     with ExitStack() as stack:
         if args.mode == 'record':

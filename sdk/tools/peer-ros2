@@ -5,7 +5,7 @@ if [[ ${3:-} == list || ${3:-} == info ]]; then S1_PEER_SNAPSHOT=--snapshot; fi
 source "$(dirname "$0")/peer-ros2.bash" "${1:-}"
 if [[ $1 == s1 && ${2:-} == topic && ${3:-} == echo && ${4:-} == */camera/image_color ]]; then
   sdk=$(cd "$(dirname "$0")/.." && pwd)
-  if [[ $sdk == /sdk ]]; then dev=/workspace; suffix=container-; else dev=$sdk/../dev-env; suffix=; fi
+  if [[ $sdk == /sdk ]]; then dev=/robo-dev-env/dev-env; suffix=container-; else dev=$sdk/../dev-env; suffix=; fi
   install=${S1_ROS_WS:-$dev/artifacts/s1-ros2-$suffix${ROS_DISTRO:-jazzy}}/install
   if [[ ! -f $install/foxglove_msgs/share/foxglove_msgs/msg/CompressedVideo.msg ]]; then
     "$sdk/robot/s1/ros2/cli" build >&2

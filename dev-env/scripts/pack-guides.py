@@ -1,7 +1,7 @@
 """Bundle the rendered User, Technical and Research trees with PyMuPDF."""
 import sys
 if __name__ == '__main__' and sys.argv[1:2] in (['--help'], ['-h']):
-    print('リポジトリ直下で python3 dev-env/scripts/pack-guides.py  分類別 PDF と配布用 ZIP を output/pdf に出力します。')
+    print('リポジトリ直下で python3 dev-env/scripts/pack-guides.py  分類別 PDF と配布用 ZIP を docs/Bundle に出力します。')
     raise SystemExit(0)
 
 from pathlib import Path
@@ -10,9 +10,9 @@ import re
 import zipfile
 import fitz
 
-docs = Path(__file__).resolve().parents[1]/'docs'
+docs = Path(__file__).resolve().parents[2]/'docs'
 base = docs/'PDF'
-out = docs.parents[1]/'output/pdf'
+out = docs/'Bundle'
 index = base/'README.pdf'
 
 

@@ -15,7 +15,8 @@ import secrets
 import socket
 import tempfile
 
-DEV = Path('/workspace') if Path(__file__).resolve().parents[1] == Path('/sdk') else Path(__file__).resolve().parents[2]/'dev-env'
+DEV = Path('/robo-dev-env/dev-env') if Path(__file__).resolve().parents[1] == Path('/sdk') else Path(__file__).resolve().parents[2]/'dev-env'
+WORK = Path('/robo-dev-env/workspace') if DEV == Path('/robo-dev-env/dev-env') else DEV.parent/'workspace'
 ROOT = DEV/'artifacts/duck-peers'
 TOPICS = '^/duck_[0-9a-f]{12}/'
 
@@ -78,7 +79,7 @@ def endpoints():
 def target_endpoints(target):
     """All saved app ports of one robot, at its current address."""
     ip = robot_ip(target)
-    legacy = {endpoint(target,p.name) for p in (DEV/'artifacts/microduck-projects').glob('*')}
+    legacy = {endpoint(target,p.name) for p in (WORK/'microduck/app').glob('*')}
     ports = {entry[0].rsplit(':',1)[1] for path in ROOT.glob('*') if (entry:=load(path)) and
              (entry[1] == target or path in legacy or entry[0].startswith(f'tcp/{ip}:'))}
     if not ports:
@@ -128,7 +129,7 @@ def received(path, namespace=None):
 def bench(name, address, command, payload, show):
     """Run one SSH bench command while recording. Keep a report even on failure."""
     from observation import observe
-    folder = DEV/'artifacts/microduck-sessions'/name
+    folder = WORK/'microduck/results/sessions'/name
     run = folder/datetime.now().strftime('bench-%Y%m%d-%H%M%S-%f')
     run.mkdir(parents=True)
     log = run/'app.log'
@@ -219,7 +220,7 @@ def live(addresses):
                 if proc.poll() is not None:
                     raise RuntimeError('Microduck viewer exited during startup')
                 try:
-                    if DEV == Path('/workspace'):
+                    if DEV == Path('/robo-dev-env/dev-env'):
                         with socket.create_connection((name,8765),timeout=.25) as sock:
                             check_websocket(sock,name,8765)
                             break

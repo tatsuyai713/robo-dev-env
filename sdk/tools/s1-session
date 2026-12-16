@@ -13,7 +13,7 @@ import sys
 import time
 
 sdk = Path(__file__).resolve().parents[1]
-env = Path('/workspace') if sdk == Path('/sdk') else sdk.parent / 'dev-env'
+env = Path('/robo-dev-env/dev-env') if sdk == Path('/sdk') else sdk.parent / 'dev-env'
 art = env / 'artifacts'
 base = art / 'bin/s1'
 store = base / 'releases'
@@ -57,7 +57,7 @@ def main():
     args.app = args.app or 's1_node'
     require(1 <= args.frames <= 1200, 'expected 1..1200 frames')
     require(re.fullmatch('[A-Za-z0-9._:-]+', args.serial), 'invalid serial')
-    folder = art / 's1-sessions' / hashlib.sha256(args.serial.encode()).hexdigest()[:16]
+    folder = art / 's1-usb-sessions' / hashlib.sha256(args.serial.encode()).hexdigest()[:16]
     folder.mkdir(parents=True, exist_ok=True)
     lock = (folder / 'lock').open('a')
     try:

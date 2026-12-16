@@ -32,7 +32,7 @@ fi
 mode=$1 name=$2
 shift 2
 if [[ $(cd "$(dirname "$0")" && pwd) == /sdk ]]; then
-  workspace=/workspace
+  workspace=/robo-dev-env/dev-env
 else
   workspace="$(cd "$(dirname "$0")/../dev-env" && pwd)"
 fi

@@ -35,7 +35,7 @@ for name in sorted(expected):
         path = desktop / "Container Tools" / path.name
     if folder:
         check(not (desktop / path.name).exists(), f"Duplicate launcher {name}")
-        path = Path("/workspace/containers/webtop/files") / path.name
+        path = Path("/robo-dev-env/dev-env/containers/webtop/files") / path.name
     config = ConfigParser(interpolation=None, strict=True)
     config.read(path)
     if "Desktop Entry" not in config:
@@ -68,15 +68,15 @@ for cmd in ("/sdk/duck", "/sdk/s1", "konsole", "kate", "kdialog", "dolphin", "do
             "/opt/container-tools/bin/docker-squash", "/opt/sim/bin/python"):
     check(shutil.which(cmd), f"Missing {cmd}")
 repo = Path("/robo-dev-env")
-for folder, alias in (("dev-env", "/workspace"), ("sdk", "/sdk"), ("samples", "/samples")):
+for folder, alias in (("dev-env", "/robo-dev-env/dev-env"), ("sdk", "/sdk"), ("samples", "/samples")):
     path = repo / folder
     check(path.is_dir() and path.samefile(alias), f"Incorrect VS Code mount {path}")
 tasks = json.loads((repo / ".vscode/tasks.json").read_text())
 check(tasks.get("tasks"), "Missing VS Code tasks")
-for path in ("/workspace/docs/MD/User/README.md", "/sdk/tools/robot_control.py", "/workspace/scripts/workspace",
-             "/usr/local/lib/docker-flatten-lib.sh", "/workspace/compose.yaml", Path.home() / "host_home", "/host_home"):
+for path in ("/robo-dev-env/docs/MD/User/README.md", "/sdk/tools/robot_control.py", "/robo-dev-env/dev-env/scripts/workspace",
+             "/usr/local/lib/docker-flatten-lib.sh", "/robo-dev-env/dev-env/compose.yaml", Path.home() / "host_home", "/host_home"):
     check(Path(path).exists(), f"Missing {path}")
-check(any(os.access(p, os.X_OK) for p in Path("/workspace/artifacts/bin/microduck").glob("*")),
+check(any(os.access(p, os.X_OK) for p in Path("/robo-dev-env/dev-env/artifacts/bin/microduck").glob("*")),
       "Missing microduck program. Run /sdk/build defaults.")
 if errors:
     raise SystemExit("\n".join(errors))

@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Move the user's files of earlier versions from dev-env/artifacts to workspace/.
+# Nothing is overwritten: an entry that already exists in workspace/ stays in artifacts.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+new=../workspace
+if [[ $PWD == /robo-dev-env/dev-env ]]; then new=/robo-dev-env/workspace; fi
+# Build trees made while the containers mounted dev-env at /workspace hold that path.
+if [[ ! -e artifacts/.container-path && -d artifacts ]]; then
+  rm -rf -- artifacts/container-build artifacts/s1-container-jazzy artifacts/s1-ros2-container-jazzy
+  echo /robo-dev-env/dev-env > artifacts/.container-path
+fi
+[[ -d $new ]] || exit 0
+old=artifacts
+entry() {
+  [[ -e $1 || -L $1 ]] || return 0
+  if [[ -f $1 && -f $2 && ! -L $1 && ! -L $2 ]] && cmp -s -- "$1" "$2"; then rm -f -- "$1"; return 0; fi
+  if [[ -e $2 || -L $2 ]]; then echo "workspace: kept $1 ($2 already exists)" >&2; return 0; fi
+  mkdir -p "$(dirname "$2")"
+  mv -- "$1" "$2"
+  echo "workspace: moved dev-env/$1 to ${2#../}" >&2
+}
+folder() {
+  [[ -d $old/$1 && ! -L $old/$1 ]] || return 0
+  shopt -s nullglob dotglob
+  for item in "$old/$1"/*; do
+    case ${item##*/} in .lock|.learn.lock|.registry.lock) rm -f -- "$item" ;; *) entry "$item" "$new/$2/${item##*/}" ;; esac
+  done
+  shopt -u nullglob dotglob
+  rmdir -- "$old/$1" 2>/dev/null || :
+}
+folder s1-projects s1/app
+folder s1-training-packages s1/training
+folder s1-training s1/results/training
+folder s1-sessions s1/results/sessions
+folder microduck-projects microduck/app
+folder microduck-training-packages microduck/training
+folder microduck-goal microduck/results/training
+folder microduck-sessions microduck/results/sessions
+folder microduck-training microduck/results/walk
+folder s1-pair settings/s1-pair
+folder config settings
+# Outputs of commands that no longer exist.
+entry "$old/s1-shuttle" "$new/archive/s1-shuttle"
+entry "$old/io-examples" "$new/archive/io-examples"
+shopt -s nullglob
+for item in "$old"/s1-{sim,real,record,observe,session,test}-[0-9]* "$old"/s1-[0-9]*; do
+  [[ -d $item ]] && entry "$item" "$new/s1/results/recordings/${item##*/}"
+done
+for item in "$old"/microduck-observe-[0-9]* "$old"/microduck-[0-9]* "$old"/robotd-{sil,hardware}-[0-9]* "$old"/native-sil-*; do
+  [[ -d $item ]] && entry "$item" "$new/microduck/results/recordings/${item##*/}"
+done

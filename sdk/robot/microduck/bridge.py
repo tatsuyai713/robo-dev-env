@@ -15,7 +15,7 @@ from visualization_msgs.msg import MarkerArray
 from .robotd import JOINTS
 from .visual import link_transforms, quaternion, visual_meshes
 
-SOURCE = Path("/workspace/vendor/microduck_rl")
+SOURCE = Path("/robo-dev-env/dev-env/vendor/microduck_rl")
 SCENE = SOURCE / "src/mjlab_microduck/robot/microduck/scene_backlash.xml"
 TOPICS = {
     "/tf": TFMessage, "/microduck/imu": Imu, "/microduck/clock": Clock,

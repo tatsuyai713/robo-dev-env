@@ -2,7 +2,7 @@
 # Read only the media/communications subset of an extracted Android system.
 set -euo pipefail
 sdk=$(cd "$(dirname "$0")/.." && pwd)
-if [[ $sdk == /sdk ]]; then envdir=/workspace; else envdir=$sdk/../dev-env; fi
+if [[ $sdk == /sdk ]]; then envdir=/robo-dev-env/dev-env; else envdir=$sdk/../dev-env; fi
 ws=$envdir/scripts/workspace
 [[ ( $# == 2 || ( $# == 3 && ${3:-} == --runtime ) ) && ( $1 == directory || $1 == device ) ]] || { echo "Usage: $0 {directory ROOT | device SERIAL} [--runtime]" >&2; exit 2; }
 mkdir -p "$envdir/artifacts"

@@ -16,16 +16,16 @@ LAUNCHER = "/usr/local/bin/robot-desktop-launch"
 PROTECTED = {"desktop", "gateway", "s1-sim", "s1-foxglove"}
 JOBS = {"s1-observer", "lwrcl-sdk", "lwrcl-arm64", "microduck-app", "android", "microduck-train"}
 QUICK_OPEN = {
-    "vscode": ["kate", "/workspace/VSCode-WSL.md"],
-    "start": ["kate", "/workspace/docs/MD/User/quickstart.md"],
-    "guide": ["kate", "/workspace/docs/MD/User/README.md"],
-    "signals": ["kate", "/workspace/docs/MD/User/signals.md"],
-    "terminal": ["konsole", "--workdir", "/workspace"],
+    "vscode": ["kate", "/robo-dev-env/dev-env/VSCode-WSL.md"],
+    "start": ["kate", "/robo-dev-env/docs/MD/User/quickstart.md"],
+    "guide": ["kate", "/robo-dev-env/docs/MD/User/README.md"],
+    "signals": ["kate", "/robo-dev-env/docs/MD/User/signals.md"],
+    "terminal": ["konsole", "--workdir", "/robo-dev-env/dev-env"],
     "sdk": ["dolphin", "/sdk"],
     "samples": ["dolphin", "/samples"],
-    "results": ["dolphin", "/workspace/artifacts"],
-    "test": ["konsole", "--hold", "--workdir", "/workspace", "-e", "/sdk/test"],
-    "build-sample": ["konsole", "--hold", "--workdir", "/workspace", "-e",
+    "results": ["dolphin", "/robo-dev-env/workspace"],
+    "test": ["konsole", "--hold", "--workdir", "/robo-dev-env/dev-env", "-e", "/sdk/test"],
+    "build-sample": ["konsole", "--hold", "--workdir", "/robo-dev-env/dev-env", "-e",
                      "/sdk/build", "/samples/microduck-app", "--target", "sil", "--",
                      "-DDUCK_NAME=microduck_sample"],
 }
@@ -288,11 +288,11 @@ class Control(W.QMainWindow):
                 W.QMessageBox.Yes | W.QMessageBox.No, W.QMessageBox.No) == W.QMessageBox.Yes:
             args.append("--sensors")
         prefix = ["env", "S1_LWRCL_BACKEND=native"] if selected.endswith("Native LWRCL") else []
-        QProcess.startDetached("konsole", ["--hold", "--workdir", "/workspace", "-e", *prefix, "/sdk/s1", *args])
+        QProcess.startDetached("konsole", ["--hold", "--workdir", "/robo-dev-env/dev-env", "-e", *prefix, "/sdk/s1", *args])
 
     def project(self, action):
-        robots = {"Microduck": ("duck", "microduck-projects", "src/behavior.cpp"),
-                  "RoboMaster S1": ("s1", "s1-projects", "main.cpp")}
+        robots = {"Microduck": ("duck", "microduck/app", "src/behavior.cpp"),
+                  "RoboMaster S1": ("s1", "s1/app", "main.cpp")}
         robot, ok = W.QInputDialog.getItem(self, "Package", "Robot", list(robots), 0, False)
         if not ok:
             return
@@ -326,9 +326,9 @@ class Control(W.QMainWindow):
                     return
             if action in ("project-run", "project-train"):
                 args = ["sim", key, "--live"] if action == "project-run" else ["train", key]
-                cmd = ["konsole", "--hold", "--workdir", "/workspace", "-e", cli, *args]
+                cmd = ["konsole", "--hold", "--workdir", "/robo-dev-env/dev-env", "-e", cli, *args]
             else:
-                source = Path("/workspace/artifacts") / directory / key / entry
+                source = Path("/robo-dev-env/workspace") / directory / key / entry
                 if tool == "s1" and (source.parent / "control.hpp").is_file():
                     source = source.parent / "control.hpp"
                 if not source.is_file():
@@ -354,7 +354,7 @@ class Control(W.QMainWindow):
             self.s1_dialog()
         elif name in {"s1-tour", "s1-sim", "s1-record", "s1-view"}:
             action = name.removeprefix("s1-")
-            launcher = "/workspace/scripts/s1-desktop"
+            launcher = "/robo-dev-env/dev-env/scripts/s1-desktop"
             if action in {"sim", "record"}:
                 ok = QProcess.startDetached("konsole", ["--hold", "-e", launcher, action])
             else:
@@ -362,7 +362,7 @@ class Control(W.QMainWindow):
             if not ok:
                 self.notice.setText("Could not start " + name)
         elif name == "microduck-app":
-            root = Path("/workspace/artifacts/bin/yocto/x86_64")
+            root = Path("/robo-dev-env/dev-env/artifacts/bin/yocto/x86_64")
             apps = sorted(p.name for p in root.glob("*") if p.is_file() and not p.is_symlink()
                           and os.access(p, os.X_OK))
             if not apps:
@@ -374,7 +374,7 @@ class Control(W.QMainWindow):
             backend, ok = W.QInputDialog.getItem(self, "Microduck App SIL", "Backend",
                                                   ["robotd", "mujoco"], 0, False)
             if ok:
-                QProcess.startDetached("konsole", ["--hold", "--workdir", "/workspace", "-e",
+                QProcess.startDetached("konsole", ["--hold", "--workdir", "/robo-dev-env/dev-env", "-e",
                                        "/sdk/microduck", "sil", app, "--backend", backend])
         elif name in {"lichtblick", "mcap-navigator"}:
             self.submit("launch-" + name, lambda: command([LAUNCHER, name], 260),
@@ -398,9 +398,9 @@ class Control(W.QMainWindow):
             return
         if label == "Start" and name in {"lwrcl-sdk", "lwrcl-arm64"}:
             if name == "lwrcl-sdk":
-                args = ["/workspace/scripts/check-lwrcl-yocto"]
+                args = ["/robo-dev-env/dev-env/scripts/check-lwrcl-yocto"]
             else:
-                root = Path("/workspace/artifacts/bin/lwrcl")
+                root = Path("/robo-dev-env/dev-env/artifacts/bin/lwrcl")
                 apps = sorted(str(p.relative_to(root)) for p in root.glob("*/*")
                               if p.is_file() and not p.is_symlink() and os.access(p, os.X_OK))
                 if not apps:
@@ -409,8 +409,8 @@ class Control(W.QMainWindow):
                 app, ok = W.QInputDialog.getItem(self, "lwrcl Yocto ARM64", "Backend / Application", apps, 0, False)
                 if not ok:
                     return
-                args = ["/workspace/scripts/run-lwrcl-yocto", *app.split("/")]
-            QProcess.startDetached("konsole", ["--hold", "--workdir", "/workspace", "-e", *args])
+                args = ["/robo-dev-env/dev-env/scripts/run-lwrcl-yocto", *app.split("/")]
+            QProcess.startDetached("konsole", ["--hold", "--workdir", "/robo-dev-env/dev-env", "-e", *args])
             return
         if label == "Start" and name in {"isaac", "robotd", "microduck-app"}:
             self.launch(name)
@@ -432,7 +432,7 @@ class Control(W.QMainWindow):
 
 
 if __name__ == "__main__":
-    os.chdir("/workspace")
+    os.chdir("/robo-dev-env/dev-env")
     app = W.QApplication(sys.argv)
     window = Control()
     window.show()

@@ -10,9 +10,11 @@ import sys
 import robot_config as cfg
 
 SDK = Path(__file__).resolve().parents[1]
-ART = (Path('/workspace') if SDK == Path('/sdk') else SDK.parent/'dev-env')/'artifacts'
-ROOT = ART/'s1-projects'
-TRAINING = ART/'s1-training-packages'
+ART = (Path('/robo-dev-env/dev-env') if SDK == Path('/sdk') else SDK.parent/'dev-env')/'artifacts'
+WORK = Path('/robo-dev-env/workspace') if SDK == Path('/sdk') else SDK.parent/'workspace'
+ROOT = WORK/'s1/app'
+TRAINING = WORK/'s1/training'
+RESULTS = WORK/'s1/results/training'
 BUILTINS = SDK/'sim/learning/s1/packages'
 
 
@@ -55,7 +57,7 @@ def create(key, kind, source=None, profile='goal', io=None):
     folder = (TRAINING if kind == 'training' else ROOT)/key
     if (ROOT/key).exists() or (TRAINING/key).exists():
         sys.exit(f'Already exists: {key}. Choose another name.')
-    if kind == 'training' and (ART/'s1-training'/key).exists():
+    if kind == 'training' and (RESULTS/key).exists():
         sys.exit('Training output already exists. Choose a new project name.')
     folder.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -82,7 +84,7 @@ def create(key, kind, source=None, profile='goal', io=None):
             if io is None and default.exists():
                 io = default
             subprocess.run([sys.executable,'-B',SDK/'tools/s1-export-app',
-                            ART/'s1-training'/source, folder, *(['--io', io] if io else [])],check=True)
+                            RESULTS/source, folder, *(['--io', io] if io else [])],check=True)
             spec.update(template='inference',middleware='lwrcl',target='s1_policy', training=source, profile='goal')
         else:
             shutil.copytree(SDK/'robot/s1/template',folder,dirs_exist_ok=True)
@@ -167,7 +169,7 @@ def manage(argv):
         if args.source:
             if load(args.source)['type']!='training' or load(args.source)['profile']!='goal':
                 parser.error('Use s1 project new NAME --from TRAINING')
-            if not (ART/'s1-training'/args.source/'policy.npy').is_file():
+            if not (RESULTS/args.source/'policy.npy').is_file():
                 parser.error(f'Run s1 train {args.source} first')
             return create(args.name,'app',args.source,io=args.io)
         create(args.name, 'app')
@@ -176,14 +178,14 @@ def manage(argv):
         print(project_dir(args.name))
         print(json.dumps(spec,indent=2,ensure_ascii=False))
         if spec['profile'] == 'roundtrip':
-            print(ART/'s1-training'/args.name)
+            print(RESULTS/args.name)
             return
         path=project_dir(args.name)
         if (path/'io.yaml').exists():
             print((path/'io.yaml').read_text())
         if spec['type']=='training':
             print((path/'training.json').read_text())
-            path=ART/'s1-training'/args.name
+            path=RESULTS/args.name
         if (path/'model.json').exists():
             print((path/'model.json').read_text())
     else:
@@ -220,7 +222,7 @@ def export_app(key, args, parser):
     spec = load(key)
     if spec['type'] != 'training' or spec['profile'] != 'goal':
         parser.error('Only goal training packages can be exported')
-    if not (ART/'s1-training'/key/'policy.npy').is_file():
+    if not (RESULTS/key/'policy.npy').is_file():
         parser.error(f'Run s1 train {key} first')
     return create(args.app, 'app', key, io=args.io)
 
@@ -319,7 +321,7 @@ def main(key,*argv):
         if spec['profile'] == 'roundtrip':
             if action == 'train' and any(v is not None for v in (args.engine, args.seed, args.physics_generations)):
                 parser.error('This motion package uses fixed MuJoCo training settings.')
-            if action != 'train' and not (ART/'s1-training'/key/'model.json').is_file():
+            if action != 'train' and not (RESULTS/key/'model.json').is_file():
                 parser.error(f'Run s1 train {key} first')
             entry = project_dir(key)/'main.py'
             if not entry.is_file():

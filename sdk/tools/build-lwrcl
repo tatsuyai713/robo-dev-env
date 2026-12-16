@@ -32,7 +32,7 @@ case $backend in
   *) echo "Use cyclonedds, fastdds, zenoh or native" >&2; exit 2 ;;
 esac
 p=$root$prefix
-out=/workspace/artifacts/bin/lwrcl/$backend
+out=/robo-dev-env/dev-env/artifacts/bin/lwrcl/$backend
 mkdir -p "$out"
 tmp=$(mktemp -d "$out/.build.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT

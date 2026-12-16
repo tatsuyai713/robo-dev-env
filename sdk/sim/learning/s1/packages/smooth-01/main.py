@@ -20,8 +20,8 @@ if not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9_.-]{0,60}',args.name):
     parser.error('invalid run name')
 import os
 sdk=Path(os.environ['ROBOT_SDK_ROOT'])
-dev=Path('/workspace') if sdk == Path('/sdk') else sdk.parent/'dev-env'
-folder=dev/'artifacts/s1-training'/args.name
+work=Path('/robo-dev-env/workspace') if sdk == Path('/sdk') else sdk.parent/'workspace'
+folder=work/'s1/results/training'/args.name
 if args.mode=='train':
     train(folder)
     raise SystemExit

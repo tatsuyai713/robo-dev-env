@@ -2,7 +2,7 @@
 set -euo pipefail
 sdk=$(cd "$(dirname "$0")/../../.." && pwd)
 if [[ $sdk == /sdk ]]; then
-  dev=/workspace
+  dev=/robo-dev-env/dev-env
   host_dev=${ROBOT_HOST_WORKSPACE:?ROBOT_HOST_WORKSPACE is required in the KDE container}
   host_sdk="$host_dev/../sdk"
 else

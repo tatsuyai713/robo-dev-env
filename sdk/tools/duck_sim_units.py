@@ -17,7 +17,7 @@ import time
 import s1_project_device as units
 
 SDK = Path(__file__).resolve().parents[1]
-DEV = Path('/workspace') if SDK == Path('/sdk') else SDK.parent / 'dev-env'
+DEV = Path('/robo-dev-env/dev-env') if SDK == Path('/sdk') else SDK.parent / 'dev-env'
 ART = DEV/'artifacts'
 STATE = ART/'duck-sim-services'
 ROOT = STATE/'projects'

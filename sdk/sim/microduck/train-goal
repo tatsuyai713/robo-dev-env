@@ -3,7 +3,7 @@ set -euo pipefail
 case ${1:-} in
   -h|--help|'')
     echo "Usage: $0 mujoco|isaac RUN [--seed N] [--population N] [--generations N] [--steps N] [--device cpu|cuda:0 (Isaac only)]"
-    echo "Output: dev-env/artifacts/microduck-goal/RUN/{manifest.json,weights.hpp,policy.npy,metrics.jsonl}"
+    echo "Output: workspace/microduck/results/training/RUN/{manifest.json,weights.hpp,policy.npy,metrics.jsonl}"
     echo "Isaac requires NVIDIA license acceptance (ACCEPT_EULA=Y) and scripts/isaac import-microduck."
     exit 0 ;;
   isaac|mujoco) backend=$1 ;;
@@ -13,8 +13,10 @@ run=${2:-}
 [[ $run =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$ ]] || { echo "Provide a new run name" >&2; exit 2; }
 shift 2
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-if [[ "$here" == /sdk/sim/microduck ]]; then cd /workspace; else cd "$here/../../../dev-env"; fi
-out=artifacts/microduck-goal/$run
+if [[ "$here" == /sdk/sim/microduck ]]; then cd /robo-dev-env/dev-env; else cd "$here/../../../dev-env"; fi
+work=../workspace
+if [[ $PWD == /robo-dev-env/dev-env ]]; then work=/robo-dev-env/workspace; fi
+out=$work/microduck/results/training/$run
 [[ ! -e $out ]] || { echo "$out already exists; choose a new run name" >&2; exit 2; }
 if [[ $backend == isaac && ${ACCEPT_EULA:-N} != Y ]]; then
   echo "Review NVIDIA's license before setting ACCEPT_EULA=Y." >&2; exit 2
@@ -25,13 +27,13 @@ fi
 if [[ $backend == isaac ]]; then
   [[ -s artifacts/isaac/microduck/microduck.usd ]] || { echo "Run ./dev-env/scripts/isaac import-microduck first." >&2; exit 2; }
 fi
-mkdir -p artifacts/microduck-goal
+mkdir -p "$work/microduck/results/training"
 run_cmd=(./scripts/workspace run --no-deps --rm -T --pull never)
 if [[ $backend == mujoco ]]; then
-  "${run_cmd[@]}" dev python /sdk/sim/microduck/isaac/goal.py "$@" --backend mujoco --output "$out"
+  "${run_cmd[@]}" dev python /sdk/sim/microduck/isaac/goal.py "$@" --backend mujoco --output "/robo-dev-env/workspace/microduck/results/training/$run"
 else
   host=${ROBOT_HOST_WORKSPACE:-$PWD}
-  "${run_cmd[@]}" -v "$host/artifacts/microduck-goal:/goals" -v "$host/vendor/microduck-policies:/policies:ro" \
+  "${run_cmd[@]}" -v "$host/../workspace/microduck/results/training:/goals" -v "$host/vendor/microduck-policies:/policies:ro" \
     -e OPENBLAS_NUM_THREADS=1 isaac ./isaaclab.sh -p /microduck-isaac/goal.py --headless --device cpu --steps 250 "$@" \
     --backend isaac --output "/goals/$run"
 fi

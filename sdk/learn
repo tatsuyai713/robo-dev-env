@@ -12,8 +12,11 @@ import subprocess as sp
 import sys
 
 sdk = Path(__file__).resolve().parent
-dev = Path('/workspace') if sdk == Path('/sdk') else sdk.parent / 'dev-env'
+dev = Path('/robo-dev-env/dev-env') if sdk == Path('/sdk') else sdk.parent / 'dev-env'
 art = dev / 'artifacts'
+work = Path('/robo-dev-env/workspace') if sdk == Path('/sdk') else sdk.parent / 'workspace'
+if sdk == Path('/sdk') and not Path('/robo-dev-env/workspace').is_dir():
+    sys.exit('このコンテナには workspace がありません。ホストで ./dev-env/scripts/run-dev gui を実行して作り直してください。')
 templates = sdk / 'policy'
 duck = sdk / 'microduck'
 s1 = sdk / 's1'
@@ -88,7 +91,7 @@ def main():
         parser.error('--host, --router and --target yocto are Microduck options')
     if a.router and a.target!='yocto':
         parser.error('--router requires Yocto')
-    base=art/('s1-training' if is_s1 else 'microduck-goal')
+    base=work/('s1' if is_s1 else 'microduck')/'results/training'
     base.mkdir(parents=True,exist_ok=True)
     lock=(base/'.learn.lock').open('a')
     try:
@@ -96,7 +99,9 @@ def main():
     except BlockingIOError:
         parser.error(f'Another {a.robot} training or policy operation is running. Retry after it finishes.')
     run=base/a.run
-    user=run/'control.hpp'
+    # Results stay in run. The files the user edits live with the training settings.
+    edit=run if is_s1 else work/'microduck/training'/a.run
+    user=edit/'control.hpp'
     if a.mode=='train':
         if run.exists(): parser.error('Experiment exists. Pick another name or use init.')
         if is_s1:
@@ -106,8 +111,12 @@ def main():
     weights=run/'weights.hpp'
     if not weights.is_file() or not (run/'manifest.json').is_file():
         parser.error('No trained model. Start with train.')
-    io = run/'io.yaml'
-    hook = run/'signal_control.hpp'
+    io = edit/'io.yaml'
+    hook = edit/'signal_control.hpp'
+    edit.mkdir(parents=True,exist_ok=True)
+    for name in ('control.hpp','io.yaml','signal_control.hpp'):  # runs of earlier versions
+        if edit!=run and (run/name).is_file() and not (edit/name).exists():
+            shutil.move(run/name,edit/name)
     if a.mode in ('init','train'):
         if not io.exists():
             import signal_io
@@ -136,7 +145,7 @@ def main():
                        sdk/'robot/diagnostics.hpp', sdk/'robot/sim_clock.hpp'])
     def snapshot():
         return {str(Path('sdk') / p.relative_to(sdk) if p.is_relative_to(sdk)
-                    else Path('dev-env') / p.relative_to(dev)): digest(p) for p in inputs}
+                    else Path('workspace') / p.relative_to(work)): digest(p) for p in inputs}
     hashes=snapshot()
     proof=run/'verified.json'
     project=run/'project'

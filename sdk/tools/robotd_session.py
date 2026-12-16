@@ -59,7 +59,9 @@ def run(node, args, graph):
         topic = "microduck/ground_truth"
         bridge.pub[topic] = node.create_publisher(PoseStamped, topic, 10)
     mode = "hardware" if args.hardware else "sil"
-    bag = f"artifacts/{args.backend}-{mode}-{datetime.now():%Y%m%d-%H%M%S-%f}"
+    folder = Path("/robo-dev-env/workspace/microduck/results/recordings")
+    folder.mkdir(parents=True, exist_ok=True)
+    bag = f"{folder}/{args.backend}-{mode}-{datetime.now():%Y%m%d-%H%M%S-%f}"
     extras = ["/diagnostics", "/microduck/sdk/state", "/microduck/sdk/policy", "/microduck/sdk/cmd_vel"]
     topics = [pub.topic_name for pub in bridge.pub.values()]
     extras = [node.resolve_topic_name(topic.lstrip("/")) for topic in extras]

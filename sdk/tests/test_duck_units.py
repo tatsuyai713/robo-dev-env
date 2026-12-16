@@ -113,13 +113,13 @@ class DuckServices(unittest.TestCase):
                 path.mkdir()
                 yield lambda: None
             out = io.StringIO()
-            with patch.object(duck_peers,'DEV',self.root), patch.object(duck_peers,'recorder',recorder), \
+            with patch.object(duck_peers,'DEV',self.root), patch.object(duck_peers,'WORK',self.root/'workspace'), patch.object(duck_peers,'recorder',recorder), \
                     patch.object(observe,'counts',return_value=counts), \
                     contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
                 try:
                     duck_peers.bench('app','tcp/192.168.2.3:21001',['sh','-c',script+str(code)],b'app',False)
                 finally:
-                    folder = self.root/'artifacts/microduck-sessions/app'
+                    folder = self.root/'workspace/microduck/results/sessions/app'
                     latest = max(folder.glob('bench-*'))
                     self.report = json.loads((latest/'report.json').read_text())
                     self.assertIn('Namespace',(latest/'app.log').read_text())

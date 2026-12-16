@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 sdk=$(cd "$(dirname "$0")/.." && pwd)
-if [[ $sdk == /sdk ]]; then root=/workspace; else root=$sdk/../dev-env; fi
+if [[ $sdk == /sdk ]]; then root=/robo-dev-env/dev-env; else root=$sdk/../dev-env; fi
 project=$sdk/robot/microduck/nodes
 action=${1:-help}
 shift || :
@@ -10,9 +10,9 @@ case $action in
   sil)
     "$sdk/build" "$project" --target sil --backend native
     exec docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp -e PYTHONPATH=/sdk \
-      -v "${ROBOT_HOST_WORKSPACE:-$root}:/workspace" -v "${ROBOT_HOST_WORKSPACE:-$root}/../sdk:/sdk:ro" \
+      -v "${ROBOT_HOST_WORKSPACE:-$root}:/robo-dev-env/dev-env" -v "${ROBOT_HOST_WORKSPACE:-$root}/../sdk:/sdk:ro" \
       --pull never robot-dev-lwrcl-native:local python3 /sdk/robot/microduck/nodes/sil.py "$@" ;;
   *) echo "duck nodes build --target sil|yocto [--backend native|zenoh]"
-     echo "duck nodes sil [--steps N] [--model /workspace/artifacts/model.onnx]"
+     echo "duck nodes sil [--steps N] [--model /robo-dev-env/dev-env/artifacts/model.onnx]"
      [[ $action == help ]] ;;
 esac

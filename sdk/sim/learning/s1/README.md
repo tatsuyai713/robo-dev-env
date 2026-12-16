@@ -6,7 +6,7 @@
 
 ## 実機なしでプロジェクトを作る
 
-[02 の手順](../../../../dev-env/docs/MD/User/RoboMaster-S1/02-project.md) に従い、desktop コンテナの VS Code の統合ターミナルで実行します。
+[02 の手順](../../../../docs/MD/User/RoboMaster-S1/02-project.md) に従い、desktop コンテナの VS Code の統合ターミナルで実行します。
 
 ```bash
 s1 project new mytraining --training
@@ -16,7 +16,7 @@ s1 project build mycontroller --sim
 s1 sim mycontroller --live
 ```
 
-`project build --sim` でコンパイルを確認し、`s1 sim` で PC 用に一時配置して実行します。終了すると一時コピーを撤去します。結果は /workspace/artifacts/s1-sessions/mycontroller/ に保存されます。
+`project build --sim` でコンパイルを確認し、`s1 sim` で PC 用に一時配置して実行します。終了すると一時コピーを撤去します。結果は /robo-dev-env/workspace/s1/results/sessions/mycontroller/ に保存されます。
 
 ## 学習結果から推論プロジェクトを作る
 
@@ -28,7 +28,7 @@ s1 sim mycontroller
 s1 project build mycontroller
 ```
 
-[機体への配布と停止](../../../../dev-env/docs/MD/User/RoboMaster-S1/02-project.md) と [Zenoh の接続設定](../../../robot/s1/ros2/README.md) を参照してください。
+[機体への配布と停止](../../../../docs/MD/User/RoboMaster-S1/02-project.md) と [Zenoh の接続設定](../../../robot/s1/ros2/README.md) を参照してください。
 
 ## 学習の仕組み
 

@@ -34,12 +34,16 @@ class AppCommands(unittest.TestCase):
 
     def test_sim_reset_is_scoped(self):
         art = self.root/'dev-env/artifacts'
+        work = '../../workspace/'
+        results = work+'s1/results/'
         removed = ['s1-sim/demo/host/app','s1-sim-services/driver.log',
-                   's1-sessions/demo/sim-20261215-022345-567890/test.mcap',
-                   's1-training/demo/sim-20261215-022345-567890/test.mcap']
-        preserved = ['s1-training/demo/model.json','s1-projects/demo/main.cpp','s1-pair/demo/key',
-                     's1-sessions/demo/bench-20261215-022345-567890/test.mcap',
-                     's1-training/demo/policy.npy','s1-training/demo/bench-20261215-022345-567890/test.mcap']
+                   results+'recordings/s1-sim-20261215-022345-1234/test.mcap',
+                   results+'sessions/demo/sim-20261215-022345-567890/test.mcap',
+                   results+'training/demo/sim-20261215-022345-567890/test.mcap']
+        preserved = [results+'training/demo/model.json',work+'s1/app/demo/main.cpp',work+'settings/s1-pair/demo/key',
+                     results+'recordings/s1-real-20261215-022345-1234/test.mcap',
+                     results+'sessions/demo/bench-20261215-022345-567890/test.mcap',
+                     results+'training/demo/policy.npy',results+'training/demo/bench-20261215-022345-567890/test.mcap']
         for item in removed + preserved:
             path = art/item
             path.parent.mkdir(parents=True,exist_ok=True)
@@ -124,11 +128,11 @@ class AppCommands(unittest.TestCase):
                 self.assertEqual(cmd[cmd.index('-p') + 1], '2202')
 
     def test_project_cycle(self):
-        for tool, folder, entry in [('duck', 'microduck-projects', 'src/behavior.cpp'),
-                                     ('s1', 's1-projects', 'main.cpp')]:
+        for tool, folder, entry in [('duck', 'microduck/app', 'src/behavior.cpp'),
+                                     ('s1', 's1/app', 'main.cpp')]:
             with self.subTest(tool=tool):
                 self.cli(tool, 'project', 'new', 'myapp')
-                path = self.root/'dev-env/artifacts'/folder/'myapp'/entry
+                path = self.root/'workspace'/folder/'myapp'/entry
                 self.assertTrue(path.is_file())
                 path.write_text('my edits')
                 self.cli(tool, 'project', 'new', 'app', 'myapp', ok=False)
@@ -139,7 +143,7 @@ class AppCommands(unittest.TestCase):
                     self.assertIn('--target sil -- -DDUCK_NAME=simapp_myapp', output)
                     self.assertIn('robotd --program simapp_myapp --backend robotd', output)
                 else:
-                    self.assertIn('s1-projects/myapp --live --sim', output)
+                    self.assertIn('workspace/s1/app/myapp --live --sim', output)
                 self.assertNotIn('--hardware', output)
 
     def test_s1_tab_completion(self):
@@ -194,7 +198,7 @@ printf '%s ' "${COMPREPLY[@]}"
         self.cli('s1', 'bench', 'myapp', ok=False)
         self.cli('s1', 'bench', 'myapp','--raised','--x','0.1',ok=False)
         self.cli('s1', 'sim', 'myapp','--x','0.1',ok=False)
-        self.assertIn('s1-projects/myapp --live --raised', self.cli('s1','bench','myapp','--raised','--live'))
+        self.assertIn('workspace/s1/app/myapp --live --raised', self.cli('s1','bench','myapp','--raised','--live'))
         self.assertIn('sim-build myapp', self.cli('s1', 'myapp', 'build', '--sim'))
         self.cli('s1', 'project', 'build', 'smooth-01', ok=False)
         self.cli('s1', 'project', 'run', 'myapp', '--engine', 'isaac', ok=False)
@@ -212,7 +216,7 @@ printf '%s ' "${COMPREPLY[@]}"
 
     def test_config_precedence(self):
         self.cli('duck', 'project', 'new', 'training', 'gait')
-        io = self.root/'dev-env/artifacts/microduck-training-packages/gait/io.yaml'
+        io = self.root/'workspace/microduck/training/gait/io.yaml'
         self.assertTrue(io.is_file())
         self.assertIn('--io ' + str(io), self.cli('duck', 'train', 'gait'))
         self.cli('duck', 'config', 'set', 'train.seed', '88')
@@ -240,6 +244,6 @@ printf '%s ' "${COMPREPLY[@]}"
         self.cli('s1', 'project', 'new', 'another', '--training', '--from', 'smooth-01')
         self.assertIn('train another', self.cli('s1', 'train', 'another'))
         for filename in ('main.cpp','CMakeLists.txt'):
-            self.assertTrue((self.root/'dev-env/artifacts/s1-training-packages/another'/filename).is_file())
+            self.assertTrue((self.root/'workspace/s1/training/another'/filename).is_file())
         self.cli('s1', 'train', 'another', '--engine', 'isaac', ok=False)
         self.cli('s1', 'sim', 'another', ok=False)

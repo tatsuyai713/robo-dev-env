@@ -60,7 +60,7 @@ NVIDIA の browser サービスに Linux の `/dev/nvidiactl` または WSL2 の
 手元の 8 ビット H.264 ファイルをホストの `dev-env/artifacts/video.h264` に置き、GUI 起動後にホストのリポジトリ直下で次を実行します。機体との接続は不要です。
 
 ```bash
-./dev-env/scripts/check-browser-gpu /workspace/artifacts/video.h264
+./dev-env/scripts/check-browser-gpu /robo-dev-env/dev-env/artifacts/video.h264
 ```
 
 `NVDEC frames=` の後に正の枚数が出れば、コンテナ内で VA-API を介して NVIDIA の復号器を使えています。引数なしの場合は Chrome の描画デバイスを確認します。

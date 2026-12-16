@@ -8,7 +8,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 group="${1:-core}"
 destination="${2:-$root/vendor}"
 case "$group" in core|tools|mcap|lichtblick|submodules|isaac|imitation|microduck|all) ;; *) echo "Usage: $0 [core|tools|mcap|lichtblick|submodules|isaac|imitation|microduck|all] [DEST]" >&2; exit 2 ;; esac
-# The host checkout owns the gitlinks. Containers may only have /workspace,
+# The host checkout owns the gitlinks. Containers may only have /robo-dev-env/dev-env,
 # so they check the mounted files without trying to rewrite the host checkout.
 ensure_module() {
   local module=$1 marker=$2 dir="$root/vendor/$1"

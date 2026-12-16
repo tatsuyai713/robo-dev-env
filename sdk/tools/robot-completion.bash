@@ -201,16 +201,16 @@ complete -F _robot_sdk_complete s1 duck
 
 # Zenoh 1.10.1 corrupts payloads when only one side can open the other's shared memory, as with
 # root and the desktop user. Root therefore stays a plain TCP client of the router.
-if [[ $EUID == 0 && ${ZENOH_SESSION_CONFIG_URI:-} == /workspace/config/zenoh-session.json5 ]]; then
-    export ZENOH_SESSION_CONFIG_URI=/workspace/config/session.json5
+if [[ $EUID == 0 && ${ZENOH_SESSION_CONFIG_URI:-} == /robo-dev-env/dev-env/config/zenoh-session.json5 ]]; then
+    export ZENOH_SESSION_CONFIG_URI=/robo-dev-env/dev-env/config/session.json5
 fi
 
 # Resolve paired S1 endpoints on each invocation, including after setup/restore.
 # Keep the desktop's SIM endpoint and leave explicitly sourced sessions alone.
-if [[ -r /sdk/robot/s1/wifi/units.py && ${ZENOH_SESSION_CONFIG_URI:-} =~ ^/workspace/config/(zenoh-)?session\.json5$ ]]; then
+if [[ -r /sdk/robot/s1/wifi/units.py && ${ZENOH_SESSION_CONFIG_URI:-} =~ ^/robo-dev-env/dev-env/config/(zenoh-)?session\.json5$ ]]; then
     unset ROS_DOMAIN_ID
     ros2() (
-        if [[ ${ZENOH_SESSION_CONFIG_URI:-} =~ ^/workspace/config/(zenoh-)?session\.json5$ &&
+        if [[ ${ZENOH_SESSION_CONFIG_URI:-} =~ ^/robo-dev-env/dev-env/config/(zenoh-)?session\.json5$ &&
               -z ${ZENOH_CONFIG_OVERRIDE:-} && -z ${S1_ROS_PORT:-} ]]; then
             local peers mode=--watch
             if [[ ${2:-} == list || ${2:-} == info ]]; then mode=--snapshot; fi

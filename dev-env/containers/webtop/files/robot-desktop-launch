@@ -6,7 +6,7 @@ fail() {
   kdialog --title "Robot Desktop" --error "$1" || true
   exit 1
 }
-workspace=/workspace/scripts/workspace
+workspace=/robo-dev-env/dev-env/scripts/workspace
 start_services() {
   local output
   if ! output=$("$workspace" up -d --no-recreate --no-build --pull never --wait --wait-timeout 240 "$@" 2>&1); then
@@ -16,7 +16,7 @@ start_services() {
 case "$action" in
   chrome|lichtblick|mcap-navigator)
     shift
-    cd /workspace
+    cd /robo-dev-env/dev-env
     if [[ "$action" == chrome ]]; then
       start_services browser
       if (( $# == 0 )); then set -- --new-window about:blank; fi
@@ -36,32 +36,32 @@ case "$action" in
     fi
     "$workspace" exec -T -d browser /usr/bin/google-chrome "$@" || fail "Could not launch Chrome in the browser container."
     ;;
-  terminal) exec konsole --workdir /workspace ;;
+  terminal) exec konsole --workdir /robo-dev-env/dev-env ;;
   robotd)
     if [[ -n "$("$workspace" ps -a --status running -q robotd)" ]]; then
       exec "$0" lichtblick --microduck --robotd
     fi
     choices=(0 "Stand" 0.2 "Walk forward")
-    for app in /workspace/artifacts/bin/yocto/x86_64/*; do
+    for app in /robo-dev-env/dev-env/artifacts/bin/yocto/x86_64/*; do
       [[ -f $app && -x $app && ! -L $app ]] && choices+=("app:${app##*/}" "Application • ${app##*/}")
     done
     speed=$(kdialog --title "Microduck robotd SIL" --menu "MuJoCo motion or x86_64 application" "${choices[@]}") || exit 0
     if [[ $speed == app:* ]]; then
-      exec konsole --hold --workdir /workspace -e /workspace/scripts/run-dev robotd --program "${speed#app:}"
+      exec konsole --hold --workdir /robo-dev-env/dev-env -e /robo-dev-env/dev-env/scripts/run-dev robotd --program "${speed#app:}"
     fi
-    exec konsole --hold --workdir /workspace -e /workspace/scripts/run-dev robotd --vx "$speed"
+    exec konsole --hold --workdir /robo-dev-env/dev-env -e /robo-dev-env/dev-env/scripts/run-dev robotd --vx "$speed"
     ;;
   microduck|program)
-    if [[ "$action" == microduck ]] && ! flock -n /workspace/artifacts/.microduck.lock true; then
+    if [[ "$action" == microduck ]] && ! flock -n /robo-dev-env/dev-env/artifacts/.microduck.lock true; then
       kdialog --title "Microduck SIL" --sorry "A Microduck session is running. Stop it in Robot Control Center or its terminal before switching controllers."
       exit 0
     fi
     case "$1" in
-      microduck) target=microduck; command=(/workspace/scripts/run-microduck --gui) ;;
+      microduck) target=microduck; command=(/robo-dev-env/dev-env/scripts/run-microduck --gui) ;;
       program) target=app ;;
     esac
     options=()
-    for binary in /workspace/artifacts/bin/"$target"/*; do
+    for binary in /robo-dev-env/dev-env/artifacts/bin/"$target"/*; do
       [[ -f "$binary" && -x "$binary" ]] || continue
       options+=("$binary" "${binary##*/}")
     done
@@ -71,14 +71,14 @@ case "$action" in
     fi
     worker=$(kdialog --title "Select executable" --menu "$target" "${options[@]}") || exit 0
     if [[ "$target" == app ]]; then
-      exec konsole --hold --workdir /workspace -e "$worker"
+      exec konsole --hold --workdir /robo-dev-env/dev-env -e "$worker"
     fi
     start_services router
-    exec konsole --hold --workdir /workspace -e "${command[@]}" --worker "$worker"
+    exec konsole --hold --workdir /robo-dev-env/dev-env -e "${command[@]}" --worker "$worker"
     ;;
   containers) exec /usr/bin/python3 /sdk/tools/robot_control.py ;;
   isaac)
-    cd /workspace
+    cd /robo-dev-env/dev-env
     if ! docker image inspect robot-dev-isaac:2.3.1 >/dev/null; then
       echo 'Build the Isaac image with ./scripts/isaac build on the host.'
       exit 1

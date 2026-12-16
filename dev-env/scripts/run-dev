@@ -155,7 +155,7 @@ case "${1:-start}" in
     else
       mode=gui
       ./scripts/workspace gui
-      ./scripts/workspace exec -T --user "$(id -un)" desktop /workspace/scripts/desktop-shortcuts
+      ./scripts/workspace exec -T --user "$(id -un)" desktop /robo-dev-env/dev-env/scripts/desktop-shortcuts
     fi
     ./scripts/access-guide "$mode"
     ;;

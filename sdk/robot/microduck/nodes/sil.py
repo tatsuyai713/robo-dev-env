@@ -17,20 +17,21 @@ from robot.microduck.runtime import Microduck
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model", type=Path, default=Path("/workspace/vendor/microduck-policies/velstand.onnx"))
+    parser.add_argument("--model", type=Path, default=Path("/robo-dev-env/dev-env/vendor/microduck-policies/velstand.onnx"))
     parser.add_argument("--steps", type=int, default=200)
-    parser.add_argument("--bin", type=Path, default=Path("/workspace/artifacts/bin/yocto/x86_64"))
+    parser.add_argument("--bin", type=Path, default=Path("/robo-dev-env/dev-env/artifacts/bin/yocto/x86_64"))
     args = parser.parse_args()
     if args.steps < 10:
         parser.error("use at least 10 frames")
     # Use the existing physical model and actuator delay, but never invoke its actor.
-    robot = Microduck(Path("/workspace/vendor/microduck_rl"), args.model, (0., 0., 0.))
+    robot = Microduck(Path("/robo-dev-env/dev-env/vendor/microduck_rl"), args.model, (0., 0., 0.))
     if set(robot.actuator_names) != set(JOINTS):
         raise ValueError(f"Unexpected actuator order: {robot.actuator_names}")
     order = [JOINTS.index(name) for name in robot.actuator_names]
     pos = [robot.model.joint(name).qposadr.item() for name in JOINTS]
     vel = [robot.model.joint(name).dofadr.item() for name in JOINTS]
-    root = Path("/workspace/artifacts")
+    root = Path("/robo-dev-env/workspace/microduck/results/recordings")
+    root.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="native-sil-", dir=root))
     print("Recording", folder, flush=True)
     binary = args.bin / "duck_nodes"

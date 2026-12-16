@@ -3,7 +3,7 @@ import math
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-SOURCE = Path("/workspace/vendor/microduck_rl/src/mjlab_microduck/robot/microduck")
+SOURCE = Path("/robo-dev-env/dev-env/vendor/microduck_rl/src/mjlab_microduck/robot/microduck")
 
 
 def origin(element, source):

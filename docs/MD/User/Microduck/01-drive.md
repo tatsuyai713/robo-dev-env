@@ -1,0 +1,94 @@
+# 01　セットアップとデモ（Microduck）
+
+最初は PC 上のシミュレーター（SIM）で動かしてみます。1～3 は、実機がなくても最後まで進められます。実機を初めてつなぐのは 4 です。
+
+## 1　PC をセットアップしてログインする
+
+PC は Ubuntu 24.04（x86_64）で、Docker Engine と Compose v2 を入れておきます。初回だけはネット接続が必要です。準備ができたら、ファイル管理画面でダウンロード済みのプロジェクトを開き、`sdk` と `dev-env` が並ぶ場所の余白を右クリックして **端末で開く** を選びます。以後、この場所を「リポジトリ直下」と呼びます。
+
+初回だけ、次の行を端末に貼り付けて Enter を押します。途中で名前が出てくる KDE は、ブラウザで開く開発用デスクトップのことです。
+
+```bash
+./dev-env/scripts/run-dev setup
+```
+
+「KDE 用パスワード」と表示されたら、自分で決めたパスワードを入力して Enter を押し、確認のためにもう一度入力します。入力した文字は画面に出ませんが、そのまま打って構いません。このセットアップでは Isaac のイメージも一緒に作るので、エラーが出ずに入力待ちへ戻るまで待ってください。
+
+セットアップが済んだら、起動するときは毎回、同じ端末で次を実行します。
+
+```bash
+./dev-env/scripts/run-dev gui
+```
+
+1. 端末に表示された KDE の URL を、同じ PC のブラウザで開きます。標準の URL は [KDE を開く](https://127.0.0.1:6443/) です。
+2. 表示されたユーザー名と、先ほど決めたパスワードでログインします。デスクトップが見えたら、ブラウザは開いたままにしておきます。
+3. 画面が出ないときは、PC で `./dev-env/scripts/run-dev urls` を実行して接続先を確かめます。起動そのものに失敗した場合は、`./dev-env/scripts/run-dev doctor` でどの項目が失敗したかを調べます。
+
+## 2　Microduck を動かす
+
+PC の端末を、リポジトリ直下でもう一つ開きます。同じ機種の SIM を先に起動していた場合は、Ctrl+C で終了させてから次を実行します。
+
+```bash
+duck demo
+```
+
+実行すると、KDE に Lichtblick が開きます。機体が着座した状態から立ち上がり、前進を始めるまで待ってください。最初の 7 秒は前進指令がゼロなので、すぐには歩き出しません。歩き始めたら、左右の膝が交互に動き、IMU の角速度が歩行に合わせて変化しているかを見ます。デモは 800 回計測したところで記録を確定します。
+
+記録の保存先は、端末に `Recording /robo-dev-env/workspace/microduck/results/recordings/robotd-sil-…` の形で表示されます。PC 上では、リポジトリ直下の `workspace/microduck/results/recordings/` です。
+
+## 3　もう一度見る
+
+保存した記録は、[MCAP Navigator](https://127.0.0.1:8081/) で再生します。**Refresh → bags → workspace → microduck → results → recordings** を展開し、先ほどのフォルダの `_0.mcap` を開いて、下部の ▶ を押してください。最初に動いた時刻で一時停止し、グラフを見比べます。
+
+開けないときは、`./dev-env/scripts/run-dev urls` を実行して実際の URL を確かめてください。それでも接続できなければ、`./dev-env/scripts/run-dev doctor` で失敗した項目を調べます。
+
+## 4　実機を使う場合だけ、Microduck の接続を確認する
+
+Microduck では、PC と機体を USB ケーブルでつなぐ作業はありません。PC 上のデモ、学習、記録の再生には、機体への接続そのものが要りません。実機の接続確認から配布、観測までも、PC と機体が同じ LAN に参加していれば Wi-Fi だけで進められます。
+
+PC だけで進める場合は、この節を飛ばしてください。初めての実機試験では、純正 OS の robotd を使います。robotd は、機体の状態をアプリに受け渡すサービスです。
+
+1. PC と機体を同じネットワークに接続します。あわせて、機体に設定したユーザー名、ホスト名または IP アドレス、登録済みの SSH 公開鍵に対応する秘密鍵を用意します。
+2. 下の `user` と `robot-host` を実際の値に置き換えて、PC の端末で実行します。初回の接続でホスト鍵が表示されたら、機体の管理者から受け取った指紋と照合してから承認します。
+
+```bash
+target=user@robot-host
+ssh "$target" 'test -S /run/robotd.sock && echo ROBOTD_OK'
+```
+
+ホスト鍵を確認した後、コンテナの端末で次のように接続できます。接続先は実際のユーザー名とホスト名に置き換えます。
+
+```bash
+duck setup user@robot-host
+duck list
+duck id
+duck status
+duck shell
+```
+
+`duck setup` は SSH で CPU の種類と robotd ソケットの存在を確認し、成功したときだけ接続先を PC に保存します。機体へのインストールは行いません。`duck list` は保存済みの候補、`duck id` は現在の接続先です。`duck select user@robot-host` は接続テストを省いて既定の配布先とシェル接続先を切り替えます。
+
+`duck status` は機体の健康状態を表示します。`robotctl: not found` と出た場合は、`duck shell` で機体に入り、`command -v robotctl` と `robotctl --help` で導入状況と対応コマンドを確認してください。
+
+`duck shell user@other-host` は今回だけ別の機体に接続します。終了は `exit` です。既定では WSL の `~/.ssh/id_ed25519` と `~/.ssh/known_hosts`、ポート 22 を使います。変更する場合は `MICRODUCK_KEY`、`MICRODUCK_KNOWN_HOSTS`、`MICRODUCK_PORT` を設定してください。
+
+
+3. `ROBOTD_OK` と表示されたら、この接続先を 06 で使うので控えておきます。ここで調べたのはソケットがあるかどうかだけで、アプリから接続する権限は 06 の配布時に確かめます。認証に失敗した場合は、ユーザー名と登録済みの鍵を見直してください。接続できても何も表示されない場合は、robotd が動いているかを調べます。
+
+## 5　Yocto 実機のアプリをリアルタイムで確認する（任意）
+
+この手順には ARM64 Yocto 機と LWRCL ランタイムが必要です。[06 の要件](06-deploy.md) を確認してください。純正 OS の場合は 02 に進みます。
+
+KDE のターミナルで、次を 1 行ずつ実行します。1 行目は初回だけです。既に `myduck` を作った場合は内容を確認してください。**編集したアプリでは機体が動く可能性があります。** 機体を固定し、周囲を空けてから実行します。
+
+```bash
+duck project new myduck
+duck sim myduck --live
+duck bench myduck --live
+```
+
+`sim` は PC で同じ C++ ソースを試します。終了後の `bench` は実機用にビルドし、Wi-Fi 経由で一時転送して機体内で実行します。USB は不要です。標準テンプレートは robotd へ速度指令を送りません。Lichtblick の **Topics** で `/duck_` から始まる名前空間を探し、`microduck/sdk/state` の受信を確認します。試験終了時に一時ファイルが撤去されます。自動起動の登録が必要な場合は [06](06-deploy.md) に進みます。
+
+---
+
+初めての方は [02　MuJoCo での学習](02-mujoco.md) に進み、終わったら 04 を開きます。NVIDIA GPU で Isaac Sim を使う場合は [03　Isaac Sim での学習](03-isaac.md) を選びます。

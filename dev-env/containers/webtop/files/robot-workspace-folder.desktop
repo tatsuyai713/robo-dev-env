@@ -1,8 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Workspace
-Comment=Open /workspace
-Exec=dolphin /workspace
+Comment=Open your apps, training settings, results and robot settings
+Comment[ja]=自分のアプリ、学習設定、結果、機体の設定を開く
+Exec=dolphin /robo-dev-env/workspace
 Icon=folder-development
 Terminal=false
 Categories=FileManager;

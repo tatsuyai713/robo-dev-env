@@ -1,6 +1,6 @@
 # robo-dev-env
 
-[duck config と s1 config で SIM・学習を設定する](dev-env/docs/MD/User/config.md)
+[duck config と s1 config で SIM・学習を設定する](docs/MD/User/config.md)
 
 Microduck と RoboMaster S1 向けの開発環境と SDK です。Docker で開発用デスクトップを起動し、シミュレーション、学習、C++ アプリのビルド、実機への配布を行えます。動作の観測には Lichtblick、記録には MCAP を使います。
 
@@ -65,7 +65,19 @@ git submodule update --init --recursive --depth 1 -- dev-env/vendor/lwrcl
 git submodule status
 ```
 
-[各リポジトリの配置と更新手順](dev-env/docs/MD/Technical/Environment/02-components.md) に、参照コミットの変更方法とビルド対象をまとめています。
+[各リポジトリの配置と更新手順](docs/MD/Technical/Environment/02-components.md) に、参照コミットの変更方法とビルド対象をまとめています。
+
+## フォルダ構成
+
+| フォルダ | 中身 | 利用者が編集するか |
+|---|---|---|
+| [workspace/](workspace/README.md) | 自分のアプリ、学習設定、学習結果、記録、機体の登録情報 | **する。バックアップもここだけ** |
+| [docs/](docs/MD/README.md) | 文書。`MD` が原稿、`PDF` が 1 文書ごとの PDF、`Bundle` がまとめ版の PDF と ZIP | しない |
+| [samples/](samples/README.md) | 同梱のサンプルコードと記録 | しない（読み取り専用） |
+| [sdk/](sdk/README.md) | `s1`、`duck` のコマンドと、機体・シミュレーション用のライブラリ | 通常はしない |
+| [dev-env/](dev-env/README.md) | 開発環境のコンテナ、設定、スクリプト。`artifacts/` は作り直せるビルド結果とキャッシュ、`vendor/` は取得した外部ソース | 通常はしない |
+
+`s1 project new` や `duck project new` で作ったものは、必ず `workspace/` に入ります。`dev-env/artifacts/` は消しても、セットアップとビルドをやり直せば元に戻ります。
 
 ## SDK コマンドの実行場所
 
@@ -78,21 +90,21 @@ s1 --help
 
 ## 最初の C++ アプリ
 
-[作成・編集・SIM 実行の手順](dev-env/docs/MD/User/quickstart.md) を開き、KDE または Dev Container のターミナルで、使う機種の行を実行します。作成は初回のみです。
+[作成・編集・SIM 実行の手順](docs/MD/User/quickstart.md) を開き、KDE または Dev Container のターミナルで、使う機種の行を実行します。作成は初回のみです。
 
 | 機種 | 新規作成 | 編集後のビルドと SIM 実行 |
 |---|---|---|
 | Microduck | `duck project new myduck` | `duck sim myduck` |
 | RoboMaster S1 | `s1 project new myapp` | `s1 sim myapp` |
 
-ビルドは `s1 project build myapp --sim` です。学習用は `s1 project new mytrain --training` で作成し、`s1 train mytrain` で学習します。コンテナの Bash では `s1` と `duck` の操作名や登録済みの名前を Tab で補完できます。[作成と補完の手順](dev-env/docs/MD/User/quickstart.md)
+ビルドは `s1 project build myapp --sim` です。学習用は `s1 project new mytrain --training` で作成し、`s1 train mytrain` で学習します。コンテナの Bash では `s1` と `duck` の操作名や登録済みの名前を Tab で補完できます。[作成と補完の手順](docs/MD/User/quickstart.md)
 
 ## デモ
 
 | 機種 | デモ | ガイド |
 |---|---|---|
-| Microduck | [立ち上がりと歩行](dev-env/docs/MD/User/Microduck/01-drive.md) | [Microduck](dev-env/docs/MD/User/Microduck/00-start.md) |
-| RoboMaster S1 | [走行とカメラ映像](dev-env/docs/MD/User/RoboMaster-S1/01-drive.md) | [RoboMaster S1](dev-env/docs/MD/User/RoboMaster-S1/00-start.md) |
+| Microduck | [立ち上がりと歩行](docs/MD/User/Microduck/01-drive.md) | [Microduck](docs/MD/User/Microduck/00-start.md) |
+| RoboMaster S1 | [走行とカメラ映像](docs/MD/User/RoboMaster-S1/01-drive.md) | [RoboMaster S1](docs/MD/User/RoboMaster-S1/00-start.md) |
 
 デモは PC のシミュレーターで動きます。S1 のデモは KDE の Konsole からも起動できます。
 
@@ -110,6 +122,6 @@ URL の再表示は `./dev-env/scripts/run-dev urls`、診断は `./dev-env/scri
 
 ## ドキュメント
 
-- [ユーザーガイド](dev-env/docs/MD/User/README.md)・[S1 の C++ アプリと学習プロジェクト](dev-env/docs/MD/User/RoboMaster-S1/02-project.md)
-- [技術資料](dev-env/docs/MD/Technical/README.md)・[共通の推論 API](dev-env/docs/MD/Technical/Environment/17-policy-api.md)
-- [試験・調査記録](dev-env/docs/MD/Research/README.md)・[ライセンス一覧](dev-env/docs/MD/LICENSES.md)
+- [ユーザーガイド](docs/MD/User/README.md)・[S1 の C++ アプリと学習プロジェクト](docs/MD/User/RoboMaster-S1/02-project.md)
+- [技術資料](docs/MD/Technical/README.md)・[共通の推論 API](docs/MD/Technical/Environment/17-policy-api.md)
+- [試験・調査記録](docs/MD/Research/README.md)・[ライセンス一覧](docs/MD/LICENSES.md)

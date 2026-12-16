@@ -23,10 +23,11 @@ else:
 
 
 SDK_ROOT = Path(__file__).resolve().parents[3]
-DEV_ENV = Path('/workspace') if SDK_ROOT == Path('/sdk') else SDK_ROOT.parent / 'dev-env'
+DEV_ENV = Path('/robo-dev-env/dev-env') if SDK_ROOT == Path('/sdk') else SDK_ROOT.parent / 'dev-env'
 ARTIFACTS = DEV_ENV / 'artifacts'
 SDK = SDK_ROOT / 'robot/s1'
 BINARY = ARTIFACTS / 'cmake/s1wifi/s1_wifi'
+PAIRS = (Path('/robo-dev-env/workspace') if SDK_ROOT == Path('/sdk') else SDK_ROOT.parent / 'workspace') / 'settings/s1-pair'
 STOCK = '4d3dc175f1b50bfb3f3a64ce0e053cd67f702c97c96c1f2f1f8c220335ee16bb'
 PROFILE = '0285b9620fcbf37a63dfa7382d937449fb67ca0390f2e8739e40cd11529f87cb'
 SCRIPT = 'cdf0b7b2f0f09f63efdd25a17a5dcb8eeab3c10b7631d7804b00be079586c2c3'
@@ -539,7 +540,7 @@ def main():
     args = parser.parse_args()
     require(re.fullmatch(r'[A-Za-z0-9_-]+', args.serial), 'Specify USB serial')
     os.umask(0o077)
-    root = ARTIFACTS/'s1-pair'
+    root = PAIRS
     root.mkdir(parents=True,exist_ok=True)
     with (root/'.registry.lock').open('a') as registry:
         fcntl.flock(registry,fcntl.LOCK_EX)
