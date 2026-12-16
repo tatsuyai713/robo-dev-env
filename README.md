@@ -28,11 +28,17 @@ VS Code で `robo-dev-env` を開いたまま、F1 → **Dev Containers: Reopen 
 
 ホストの端末で `./dev-env/scripts/run-dev gui` を実行すると、起動前に拡張機能の自動導入を確認します。
 
-- **Yes（y）** を選ぶと、ホストの `code --list-extensions` で取得した ID を Git 管理外の `.devcontainer/host-extensions.txt` に保存します。ホストの一覧を更新するには再度 Yes を選びます。
+- **Yes（y）** を選ぶと、ホストで取得した拡張機能の ID を Git 管理外の `.devcontainer/host-extensions.txt` に保存します。ホストの一覧を更新するには再度 Yes を選びます。
 - **No（n または Enter）** を選ぶと保存した一覧を削除します。導入済みの拡張機能は残ります。
 - 非対話実行時と `run-dev start` では設定を変更しません。ホストの CLI が失敗した場合も前回の設定を維持します。
 
-VS Code で **Dev Containers: Reopen in Container** を実行すると、接続時に未導入の拡張機能を追加します。GUI だけの起動ではインストールは行いません。Remote Development 関連のホスト用拡張機能は除外します。バージョンや個人設定は同期しません。WSL ではその端末の `code --list-extensions` が返す一覧を使います。
+VS Code で **Dev Containers: Reopen in Container** を実行すると、接続時に未導入の拡張機能を追加します。GUI だけの起動ではインストールは行いません。Remote Development 関連のホスト用拡張機能は除外します。バージョンや個人設定は同期しません。
+
+WSL では端末の `code`、WSL 内の VS Code Server、Windows の標準インストール先にある VS Code ランチャーの順に `--list-extensions` を試し、最初に取得できた一覧を使います。端末によって取得元が異なる場合があります。取得できなかった場合は Windows の VS Code で **WSL: Connect to WSL** を選び、リポジトリ直下を開いて統合ターミナルで次を実行し、`y` を選びます。GUI の再起動は不要です。
+
+```bash
+bash .devcontainer/extensions.sh configure
+```
 
 [プロジェクト設定](.devcontainer/devcontainer.json) の C/C++、Python、CMake Tools は選択にかかわらず自動で導入されます。
 
