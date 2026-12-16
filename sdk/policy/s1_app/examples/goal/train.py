@@ -55,7 +55,8 @@ def tasks(rng, count):
 def infer(model, x):
     """入力 x（形 (車体の数, 入力数) の numpy）をモデルに通し、出力 y（形 (車体の数, 出力数) の numpy）を返します。"""
     with torch.no_grad():
-        return model(torch.from_numpy(x)).numpy()
+        device = next(model.parameters()).device  # モデルが置かれている装置（CPU か GPU）
+        return model(torch.from_numpy(x).to(device)).cpu().numpy()
 
 
 def episodes(model, envs, task, dt=DT):
@@ -96,11 +97,11 @@ def search(run, model, envs, generations, population, sigma, rng):
     def scores(candidates, conditions):
         result = []
         for candidate in candidates:
-            torch.nn.utils.vector_to_parameters(torch.from_numpy(candidate), parameters)  # 候補の重みをモデルに入れる
+            torch.nn.utils.vector_to_parameters(torch.from_numpy(candidate).to(parameters[0].device), parameters)  # 候補の重みをモデルに入れる
             result.append(episodes(model, envs, conditions)['score'].mean())
         return np.array(result)
 
-    champion = torch.nn.utils.parameters_to_vector(parameters).detach().numpy().copy()
+    champion = torch.nn.utils.parameters_to_vector(parameters).detach().cpu().numpy().copy()
     mean = champion.astype(np.float64)
     sigma = np.full(len(mean), sigma)
     validation = tasks(np.random.default_rng(run.seed + 1), envs.count)
@@ -120,14 +121,14 @@ def search(run, model, envs, generations, population, sigma, rng):
                 best, champion = float(value), candidate.copy()
         run.log(generation=generation + 1, engine=envs.engine, parallel=envs.count,
                 batch_return=float(score.mean()), best_validation=best)
-    torch.nn.utils.vector_to_parameters(torch.from_numpy(champion), parameters)
+    torch.nn.utils.vector_to_parameters(torch.from_numpy(champion).to(parameters[0].device), parameters)
 # USER CODE END definitions
 
 
 def train(run):
     """学習して、学習済みの Model を返します。s1 train が呼びます。"""
     # USER CODE BEGIN train
-    model = Model()
+    model = Model().to(run.torch_device)  # GPU が使える環境では GPU に置く
     search(run, model, run.envs('planar'), generations=20, population=24, sigma=0.65,
            rng=np.random.default_rng(run.seed))
     if run.engine != 'planar':  # 物理シミュレーターで仕上げる

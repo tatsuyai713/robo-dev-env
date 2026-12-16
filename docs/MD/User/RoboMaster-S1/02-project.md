@@ -285,7 +285,7 @@ s1 project start myapp
   model.onnx   学習したモデル（計算と重みを 1 つにまとめた ONNX 形式のファイル）
 
 アプリ（SIM と実機）
-  s1 project new myturnapp --from myturn
+  s1 project new mystopapp --from mystop
     ↓ model.onnx を onnx2c で C のコードに変換し、PyTorch と出力が一致するか検査してから生成
   node.hpp     io.yaml の信号を購読・配信するノード
   policy.hpp   受信した値 → x → model::forward() → y → 送信
@@ -295,40 +295,43 @@ s1 project start myapp
 
 S1 の上では Python も PyTorch も動きません。そこで、学習したモデルを ONNX（モデルの計算と重みを 1 つのファイルにまとめる標準形式）に書き出し、PC の上で OSS の [onnx2c](https://github.com/kraiskil/onnx2c) を使って C のコードに変換します。変換後のコードが使うのは C の数学関数だけなので、ロボットに追加のライブラリは要りません。
 
-この手順では、空のひな形から始めて、次のモデルを自分で書き、学習し、C++ アプリにして SIM で動かすところまでを通します。書くコードはすべてこの手順に載せてあるので、そのまま写せば最後まで進めます。
+この手順では、空のひな形から始めて、次のモデルを自分で書き、学習し、C++ アプリにして SIM で動かすところまでを通します。車輪、ジンバル、LED の 3 つを 1 つのモデルで同時に動かす例です。書くコードはすべてこの手順に載せてあるので、そのまま写せば最後まで進めます。途中でうまくいかなかった点と、その直し方も「うまくいかなかった点と直し方」にまとめてあります。
 
 | 項目 | この手順で作るもの |
 |---|---|
-| 課題 | 車体をその場で回し、左 90 度（ヨー角 π/2 rad）の向きで止める |
-| モデルの入力 | 車体の向き（`/odom` のヨー角 rad）、旋回の角速度（`/imu` の z 軸 rad/s） |
-| モデルの出力 | 旋回速度の指令（`/cmd_vel` の `angular.z` rad/s） |
-| モデルの形 | 入力 2 → 隠れ層 4（tanh）→ 出力 1 の全結合、バイアスなし。重みは 12 個 |
-| 名前 | 学習用プロジェクト `myturn`、C++ アプリ `myturnapp` |
+| 課題 | 出発点の 1.5 m 前まで走って止まる。その間、ジンバルは止まる位置（ゴール）の床に向け続ける。LED は、動き出しは緑、走っている間は青、止まったら赤にする |
+| モデルの入力（5 個） | 車体の位置 x、y と向き（`/odom`）、ジンバルのヨー角とピッチ角（`/joint_states` の 5 番目と 6 番目） |
+| モデルの出力（9 個） | 車輪 4 個の角速度（`/sdk/cmd_wheels`）、ジンバルのヨーとピッチの角速度（`/cmd_gimbal`）、LED の赤・緑・青（`/leds/color`） |
+| モデルの形 | 特徴 8 → 隠れ層 24（tanh）→ 隠れ層 24（tanh）→ 車輪 4、ジンバル 2、LED 3 の 3 つの出力層。重みは 1,041 個 |
+| 学習の方法 | PPO（勾配を使う強化学習の方法）。平面シミュレーターで 300 回、続けて物理シミュレーターで仕上げ |
+| 名前 | 学習用プロジェクト `mystop`、C++ アプリ `mystopapp` |
+
+LED の規則は、ゴールまでの距離で決めています。出発点はゴールから 1.5 m なので、1.3 m より遠い間（最初の 0.2 m）が「動き出し」、0.05 m 以内が「止まった」です。
 
 自分の課題に取り組むときは、同じ順で、入出力、モデル、報酬を自分のものに置き換えます。
 
 ### ひな形を作る
 
 ```bash
-s1 project new myturn --training
+s1 project new mystop --training
 ```
 
 ```text
-/robo-dev-env/workspace/s1/training/myturn/
+/robo-dev-env/workspace/s1/training/mystop/
 ├── README.md        このフォルダの使い方と制約
 ├── io.yaml          使う信号と、モデルの入出力
 ├── training.json    学習の設定
 └── project.json     種類の記録
 ```
 
-この時点では、モデルや学習のコードはまだありません。動くサンプル一式から始めたい場合は、`s1 project new 名前 --training --example goal` で作ると、目標点へ向かうモデルの io.yaml、model.py、train.py が入っていて、そのまま `s1 train` できます。
+この時点では、モデルや学習のコードはまだありません。動くサンプル一式から始めたい場合は、`s1 project new 名前 --training --example goal` で作ると、目標点へ向かう小さなモデルの io.yaml、model.py、train.py が入っていて、そのまま `s1 train` できます。
 
 ### モデルの入出力を決める
 
-VS Code で **workspace → s1 → training → myturn → io.yaml** を開き、3 か所を編集して保存します。
+VS Code で **workspace → s1 → training → mystop → io.yaml** を開き、3 か所を編集して保存します。
 
-1. `inputs:` の下の `pose` と `imu` の行から、行頭の `# ` を外します（字下げの空白 2 個は残します）。
-2. `outputs:` の下の `cmd_vel` の行から、行頭の `# ` を外します。
+1. `inputs:` の下の `pose` と `joints` の行から、行頭の `# ` を外します（字下げの空白 2 個は残します）。
+2. `outputs:` の下の `wheel_rates`、`gimbal`、`led_color` の行から、行頭の `# ` を外します。
 3. 末尾の `model:` を、下のとおりに書き換えます。
 
 編集後は、`# ` で始まらない行が次のようになります（行の右側の説明は省いています）。
@@ -338,40 +341,76 @@ robot: s1
 
 inputs:
   pose: /odom
-  imu: /imu
+  joints: /joint_states
 
 outputs:
-  cmd_vel: /cmd_vel
+  wheel_rates: /sdk/cmd_wheels
+  gimbal: /cmd_gimbal
+  led_color: /leds/color
 
 timers:
   control: 50
 
 model:
-  inputs: [pose.pose.pose.orientation.yaw, imu.angular_velocity.z]
-  outputs: [cmd_vel.angular.z]
-  timeout_ms: {pose: 200, imu: 200}
+  inputs:
+    - pose.pose.pose.position.x
+    - pose.pose.pose.position.y
+    - pose.pose.pose.orientation.yaw
+    - joints.position.4
+    - joints.position.5
+  outputs:
+    - wheel_rates.data.0
+    - wheel_rates.data.1
+    - wheel_rates.data.2
+    - wheel_rates.data.3
+    - gimbal.yaw_speed
+    - gimbal.pitch_speed
+    - led_color.r
+    - led_color.g
+    - led_color.b
+  timeout_ms: {pose: 200, joints: 200}
 ```
 
 | 項目 | 書き方 |
 |---|---|
-| `model.inputs`、`model.outputs` | 「信号名.メッセージのフィールド」。ここに書いた順が、モデルの入力 `x` と出力 `y` の並びになります |
+| `model.inputs`、`model.outputs` | 「信号名.メッセージのフィールド」。ここに書いた順が、モデルの入力 `x` と出力 `y` の並びになります。1 行に `[a, b]` と並べても、この例のように 1 個ずつ `- ` で書いても同じです |
 | 配列 | 最後に `.番号` を付けます（例 `wheel_rates.data.0`） |
 | `orientation.yaw` | 四元数からヨー角 rad を SDK が計算して渡します（入力だけ） |
 | `timeout_ms` | 書いた入力がこの時間より古いと、アプリは推論をやめて出力 0 を送ります |
 | `timers` | アプリのタイマー。「関数名: 周期 ms」。学習済みモデルを使うアプリでは、最初の行の周期でモデルが呼ばれます（ここでは 50 ms）。学習には使いません。変更は不要です |
 
-学習用のシミュレーターが値を作る入力は `pose` と `imu` です。そのほかの入力（たとえば目標点 `target`）は、train.py から `envs.set()` で与えます。学習用のシミュレーターを動かせる出力は `velocity`、`cmd_vel`、`wheel_rates` です。
+学習用のシミュレーターで使える信号は、次のとおりです。それ以外の入力（たとえば目標点 `target`）は、train.py から `envs.set()` で与えます。
+
+| 向き | 信号 | 学習用のシミュレーターでの扱い |
+|---|---|---|
+| 入力 | `pose` | 車体の位置 m、向き、速度 |
+| 入力 | `imu` | 角速度 rad/s、加速度 |
+| 入力 | `joints` | `position.4` がジンバルのヨー角 rad（左が正）、`position.5` がピッチ角 rad（下が正）。`velocity.4`、`velocity.5` はその角速度。0〜3 番（車輪）は使えません |
+| 出力 | `velocity`、`cmd_vel`、`wheel_rates` | 車体を動かします。使えるのはどれか 1 つです |
+| 出力 | `gimbal` | `yaw_speed`、`pitch_speed`（rad/s）。実機と同じく、合成した速さは 180 度/s まで、ヨーは ±250 度、ピッチは上 35 度から下 20 度までで止まり、指令が 0.3 秒届かないと止まります |
+| 出力 | `led_color` | `r`、`g`、`b`（0〜1）。最後に指令した色を `envs.led` で読めます。実機と同じく、0〜1 の外の値を含む指令は無視されます |
 
 ### コードを生成する
 
 ```bash
-s1 project generate myturn
+s1 project generate mystop
 ```
 
 ```text
-  x[0] pose.pose.pose.orientation.yaw
-  x[1] imu.angular_velocity.z
-  y[0] cmd_vel.angular.z
+  x[0] pose.pose.pose.position.x
+  x[1] pose.pose.pose.position.y
+  x[2] pose.pose.pose.orientation.yaw
+  x[3] joints.position.4
+  x[4] joints.position.5
+  y[0] wheel_rates.data.0
+  y[1] wheel_rates.data.1
+  y[2] wheel_rates.data.2
+  y[3] wheel_rates.data.3
+  y[4] gimbal.yaw_speed
+  y[5] gimbal.pitch_speed
+  y[6] led_color.r
+  y[7] led_color.g
+  y[8] led_color.b
 更新: model.py train.py
 ```
 
@@ -382,7 +421,7 @@ io.yaml を検査して `x` と `y` の並びを表示し、model.py と train.p
 | model.py | `class Model(torch.nn.Module)` と `forward(self, x)` の定義、`x` を変数に取り出す行、出力の変数をまとめて返す行 | `definitions`（import、定数）、`layers`（層を作る）、`compute`（計算の中身） |
 | train.py | `train(run)` と `evaluate(model, run)` の定義 | `definitions`（課題、報酬、重みの探し方）、`train`、`evaluate`（それぞれの中身） |
 
-入力と出力の変数名は、io.yaml の書き方から決まります。この例では、入力が `pose_yaw` と `imu_z`、出力が `cmd_vel_z` です。各ファイルの先頭に一覧が入ります。あとで io.yaml を変えて実行し直すと、自動生成の部分だけが作り直され、区画の中は残ります。
+入力と出力の変数名は、io.yaml の書き方から決まります。この例では、入力が `pose_x`、`pose_y`、`pose_yaw`、`joints_position_4`、`joints_position_5`、出力が `wheel_rates_data_0`〜`wheel_rates_data_3`、`gimbal_yaw_speed`、`gimbal_pitch_speed`、`led_color_r`、`led_color_g`、`led_color_b` です。各ファイルの先頭に一覧が入ります。あとで io.yaml を変えて実行し直すと、自動生成の部分だけが作り直され、区画の中は残ります。
 
 ### モデルを書く
 
@@ -394,28 +433,57 @@ io.yaml を検査して `x` と `y` の並びを表示し、model.py と train.p
 # USER CODE BEGIN definitions
 import math
 
-HIDDEN = 4
-TARGET = math.pi/2  # 向けたい向き rad。左 90 度
-MAX_RATE = 0.35     # 旋回速度の上限 rad/s
+HIDDEN = 24                 # 隠れ層の大きさ
+GOAL_X, GOAL_Y = 1.5, 0.0   # 止まる位置 m。odom 座標（出発点の 1.5 m 前）
+START = 1.3                 # ゴールまでの距離がこれより遠い間を「動き出し」とする m
+STOP = 0.05                 # ゴールからこの距離 m 以内に入ったら車輪を止める
+CAMERA = 0.25               # ジンバルの高さ m。床のゴールを見下ろす角度に使う
+PITCH_MAX = math.radians(20)  # ジンバルを下に向けられる限界 rad
+WHEEL_RATE = 4.0            # 車輪の角速度の上限 rad/s
+GIMBAL_RATE = 1.0           # ジンバルの角速度の上限 rad/s
 # USER CODE END definitions
 ```
 
 ```python
         # USER CODE BEGIN layers
-        self.hidden = torch.nn.Linear(2, HIDDEN, bias=False)  # 入力 2 → 隠れ層 4
-        self.out = torch.nn.Linear(HIDDEN, 1, bias=False)     # 隠れ層 4 → 出力 1
+        self.hidden1 = torch.nn.Linear(8, HIDDEN)       # 特徴 8 → 隠れ層
+        self.hidden2 = torch.nn.Linear(HIDDEN, HIDDEN)  # 隠れ層 → 隠れ層
+        self.wheels = torch.nn.Linear(HIDDEN, 4)        # 車輪 4 個の角速度
+        self.gimbal = torch.nn.Linear(HIDDEN, 2)        # ジンバルのヨーとピッチの角速度
+        self.led = torch.nn.Linear(HIDDEN, 3)           # LED の赤・緑・青
         # USER CODE END layers
 ```
 
 ```python
         # USER CODE BEGIN compute
-        # 前処理。目標の向きとの差を -π〜π にする
-        error = torch.atan2(torch.sin(TARGET - pose_yaw), torch.cos(TARGET - pose_yaw))
-        feature = torch.stack([error, imu_z], dim=1)  # 形 (N, 2)
-        # ネットワーク
-        out = torch.tanh(self.out(torch.tanh(self.hidden(feature))))  # 形 (N, 1)
-        # 後処理。出力を ±MAX_RATE に収める
-        cmd_vel_z = MAX_RATE*out[:, 0]
+        gimbal_yaw, gimbal_pitch = joints_position_4, joints_position_5
+        # 前処理。ゴールを車体から見た位置（前が bx、左が by）と距離にする
+        dx, dy = GOAL_X - pose_x, GOAL_Y - pose_y
+        c, s = torch.cos(pose_yaw), torch.sin(pose_yaw)
+        bx, by = c*dx + s*dy, c*dy - s*dx
+        distance = torch.sqrt(bx*bx + by*by + 1e-12)
+        scale = torch.clamp(distance, min=0.2)
+        look = torch.atan2(by, bx) - gimbal_yaw  # ジンバルから見たゴールの方向 rad（ヨー）
+        zero = torch.zeros_like(distance)
+        down = torch.clamp(torch.atan2(zero + CAMERA, distance), max=PITCH_MAX)  # 床のゴールを見下ろす角度 rad
+        aim = down - gimbal_pitch                # ジンバルのピッチをあとどれだけ下げるか rad
+        starting = distance > START  # 動き出し。LED の緑と青の境目
+        moving = distance > STOP     # ゴールに着いたら車輪を止める。LED の青と赤の境目
+        feature = torch.stack([bx/scale, by/scale, distance/1.5, torch.sin(look), torch.cos(look), aim/PITCH_MAX,
+                               torch.where(starting, zero + 1., zero), torch.where(moving, zero + 1., zero)],
+                              dim=1)  # 形 (N, 8)
+        # ネットワーク。隠れ層 2 段を 3 つの出力の層が共有する
+        h = torch.tanh(self.hidden2(torch.tanh(self.hidden1(feature))))
+        # 後処理。出力を使える範囲に収める
+        wheels = WHEEL_RATE*torch.tanh(self.wheels(h))    # 形 (N, 4)。±4 rad/s
+        gimbal = GIMBAL_RATE*torch.tanh(self.gimbal(h))   # 形 (N, 2)。±1 rad/s
+        led = torch.sigmoid(self.led(h))                  # 形 (N, 3)。0〜1
+        wheel_rates_data_0 = torch.where(moving, wheels[:, 0], zero)
+        wheel_rates_data_1 = torch.where(moving, wheels[:, 1], zero)
+        wheel_rates_data_2 = torch.where(moving, wheels[:, 2], zero)
+        wheel_rates_data_3 = torch.where(moving, wheels[:, 3], zero)
+        gimbal_yaw_speed, gimbal_pitch_speed = gimbal[:, 0], gimbal[:, 1]
+        led_color_r, led_color_g, led_color_b = led[:, 0], led[:, 1], led[:, 2]
         # USER CODE END compute
 ```
 
@@ -429,128 +497,246 @@ class Model(torch.nn.Module):
         （自分の層）
         # USER CODE END layers
 
-    def forward(self, x):                       ← x は形 (N, 2) のテンソル
-        pose_yaw = x[:, 0]                      ← 自動生成。入力を変数に取り出す。形 (N,)
-        imu_z = x[:, 1]
-        cmd_vel_z = torch.zeros_like(x[:, 0])   ← 自動生成。出力の変数
+    def forward(self, x):                           ← x は形 (N, 5) のテンソル
+        pose_x = x[:, 0]                            ← 自動生成。入力を変数に取り出す。形 (N,)
+        （残りの入力 4 個も同じ）
+        wheel_rates_data_0 = torch.zeros_like(x[:, 0])   ← 自動生成。出力の変数
+        （残りの出力 8 個も同じ）
         # USER CODE BEGIN compute
-        （自分の計算。cmd_vel_z に結果を入れる）
+        （自分の計算。出力の変数に結果を入れる）
         # USER CODE END compute
-        return torch.stack([cmd_vel_z], dim=1)  ← 自動生成。出力をまとめて返す。形 (N, 1)
+        return torch.stack([wheel_rates_data_0, ...], dim=1)   ← 自動生成。出力をまとめて返す。形 (N, 9)
 ```
 
 - N は、同時に計算する車体の数です（学習中は並列数、ロボットでは 1）。入力の変数と出力の変数は、形 `(N,)` のテンソルです。層に渡すときは `torch.stack([...], dim=1)` で形 `(N, 個数)` にまとめ、層の出力からは `[:, 番号]` で取り出します。
-- 向きの差を先に計算してからネットワークに入れています。こうした前処理や、出力の上限を決める後処理も、モデルの一部として区画 `compute` に書きます。
-- 学習する重みは、区画 `layers` で作った層が持っています（この例では 4×2 と 1×4 の 12 個）。
+- 学習する重みは、区画 `layers` で作った層が持っています。この例では 8×24+24、24×24+24、24×4+4、24×2+2、24×3+3 の合計 1,041 個です。隠れ層 2 段は 3 つの出力層が共有しているので、「ゴールまでの距離」のような途中の計算を、車輪、ジンバル、LED のどれもが使えます。
+
+この例のモデルで工夫している点は、次の 3 つです。どれも、ネットワークが学ぶことを減らすためのものです。
+
+| 工夫 | 内容と理由 |
+|---|---|
+| 前処理で、課題に合った特徴にする | 位置と向きをそのまま入れず、「車体から見たゴールの方向と距離」「ジンバルから見たゴールの方向」に直してから入れています。座標の変換はネットワークに学ばせるより、式で書くほうが確実です。角度は `sin` と `cos` にして、-π と π の境目で値が飛ばないようにしています |
+| 規則の境目を特徴に入れる | LED の色は「動き出しの間」「止まったら」という条件で変わります。動き出しかどうか（`starting`）と、止まったかどうか（`moving`）を 0 か 1 の特徴として入れておくと、ネットワークは距離の細かい値から境目を探さなくて済みます |
+| 目標との差を特徴に入れる | ジンバルは、ヨーは `look`（ゴールの方向との差）、ピッチは `aim`（見下ろす角度との差）を特徴にしています。差が入力にあれば、ネットワークは「差に応じた速さで動かす」ことだけを学べば済みます |
+| 確実に守らせたいことは後処理に書く | 「ゴールに着いたら車輪を止める」は、`torch.where(moving, ..., zero)` で後処理に書いています。学習に任せると、止まる位置の近くで小さく動き続けることがあります。必ず守らせたい決まりは式で書き、学習には「どう近づくか」だけを任せます。出力の範囲（車輪 ±4 rad/s、ジンバル ±1 rad/s、LED 0〜1）も、`tanh` と `sigmoid` で後処理として収めています |
 
 ロボットで動く C のコードは、このファイルから自動で作られます。そのために、区画 `compute` には次の決まりがあります。
 
 | 決まり | 理由と書き方 |
 |---|---|
-| テンソルの値による `if` を書かない | ONNX への書き出しは `forward()` を 1 回実行して、通った計算だけを記録します。`if error > 0.1:` と書くと、その 1 回で通った側だけがロボットで動きます。値による分岐は `torch.where(条件, 真のときの値, 偽のときの値)` で書きます |
+| テンソルの値による `if` を書かない | ONNX への書き出しは `forward()` を 1 回実行して、通った計算だけを記録します。`if distance > 0.05:` と書くと、その 1 回で通った側だけがロボットで動きます。値による分岐は `torch.where(条件, 真のときの値, 偽のときの値)` で書きます |
 | 計算は `torch` の関数で書く | テンソルを `float()` や numpy に直すと、その値が定数として記録されます。`math.pi` のような定数は使えます |
-| 前回の値を覚えない | 入力だけから出力が決まる計算にします（RNN などは使えません）。覚えたい値は入力に加えます |
+| 前回の値を覚えない | 入力だけから出力が決まる計算にします（RNN などは使えません）。覚えたい値は入力に加えます。この例の LED の規則を「時間」ではなく「ゴールまでの距離」で決めているのは、このためです |
 | ONNX と onnx2c が扱える演算を使う | `Linear`、`tanh`、`relu`、`sigmoid`、`sin`、`cos`、`atan2`、`sqrt`、`abs`、`exp`、`clamp`、`where`、四則演算、`stack`、`cat` などは使えます。確認済みの一覧はプロジェクトの README.md にあります。使えない演算があると、`s1 train` の最後にエラーで知らされます |
 
 ### 学習の方法を書く
 
 **train.py** に、課題（試行の条件）、報酬、重みの探し方を書きます。`s1 train` は `train(run)` を呼び、返された学習済みの `Model` を保存します。その前に `evaluate(model, run)` を呼び、返された成績を記録します。この 2 つの関数の定義は自動生成されていて、自分で書くのは中身と、そこから使う関数です。
 
-**train.py** を開き、3 つの区画を次の内容に置き換えて保存します。生成されたままの内容との違いは、区画 `definitions` の先頭の import、`DURATION`、`heading_error()`、`reward()` と、区画 `evaluate` です。
+学習は、複数の車体を同時に進めて行います。`run.envs()` が返す `envs` は、並列数（training.json の `parallel`。初期値は 16）ぶんの車体をまとめて扱う環境で、値はどれも「車体ごとに 1 行」の numpy の配列です。たとえば `envs.observe()` は形 (16, 5)、`envs.x` は長さ 16 の配列、`envs.led` は形 (16, 3) になります。報酬も、車体ごとの値を配列で計算します。
 
-学習は、複数の車体を同時に進めて行います。`run.envs()` が返す `envs` は、並列数（training.json の `parallel`。初期値は 16）ぶんの車体をまとめて扱う環境で、値はどれも「車体ごとに 1 行」の numpy の配列です。たとえば `envs.observe()` は形 (16, 2)、`envs.yaw` は長さ 16 の配列になります。報酬も、車体ごとの値を配列で計算します。区画 `train` は生成されたままで、変更は要りません（確認のために載せています）。
+生成された train.py には、重みの数が少ないモデル向けの探し方（交差エントロピー法）が入っています。この例のモデルは重みが約 1,000 個あり、その方法では学習しきれなかったので、勾配を使う PPO に書き換えます（経緯は「うまくいかなかった点と直し方」にあります）。**train.py** を開き、3 つの区画を、生成された内容ごと次の内容に置き換えて保存します。
 
 ```python
 # USER CODE BEGIN definitions
-from model import TARGET
+from model import GOAL_X, GOAL_Y, START, STOP, CAMERA, PITCH_MAX, WHEEL_RATE, GIMBAL_RATE
 
-DT = 0.25        # モデルを呼ぶ間隔 s
-DURATION = 12.0  # 1 試行の最長時間 s
-torch.set_num_threads(1)  # 小さなモデルは 1 スレッドのほうが速い
+DT = 0.2         # モデルを呼ぶ間隔 s
+DURATION = 14.0  # 1 試行の最長時間 s
+STEPS = round(DURATION/DT)
+TURN = 2.0       # 車体が 1 rad 回るごとの減点
+AIM = 2.0        # 評価では、出発からこの時間まではジンバルを向ける時間として誤差を数えない s
+GREEN, BLUE, RED = np.array([0., 1., 0.]), np.array([0., 0., 1.]), np.array([1., 0., 0.])
+# 出力 9 個（車輪 4、ジンバル 2、LED 3）の大きさを ±1 程度にそろえる係数と、機体に渡せる範囲
+SCALE = np.array([WHEEL_RATE]*4 + [GIMBAL_RATE]*2 + [1.]*3, dtype=np.float32)
+LOW = np.array([-WHEEL_RATE]*4 + [-GIMBAL_RATE]*2 + [0.]*3, dtype=np.float32)
+HIGH = np.array([WHEEL_RATE]*4 + [GIMBAL_RATE]*2 + [1.]*3, dtype=np.float32)
+torch.set_num_threads(1)  # CPU で計算するとき、小さなモデルは 1 スレッドのほうが速い
 
 
 def tasks(rng, count):
-    """count 台ぶんの試行の条件を作ります。置く場所と、最初の向きを車体ごとに変えます。"""
-    return dict(x=rng.uniform(-0.8, 0.8, count), y=rng.uniform(-0.8, 0.8, count),
-                yaw=rng.uniform(-np.pi, np.pi, count))
+    """count 台ぶんの試行の条件。出発点を少しずらし、車体の向きも変える。
+    半分の車体は道の途中から始めて、ゴールの近くと止まったあとの場面を増やす。"""
+    x = np.where(rng.random(count) < 0.5, rng.uniform(-0.1, 0.1, count), rng.uniform(0.1, 1.4, count))
+    return dict(x=x, y=rng.uniform(-0.1, 0.1, count), yaw=rng.uniform(-0.6, 0.6, count))
 
 
-def heading_error(envs):
-    """目標の向きとの差 rad。-π〜π。車体ごとの値（長さ envs.count の配列）"""
-    return np.arctan2(np.sin(TARGET - envs.yaw), np.cos(TARGET - envs.yaw))
+def distance(envs):
+    """ゴールまでの距離 m。"""
+    return np.hypot(GOAL_X - envs.x, GOAL_Y - envs.y)
 
 
-def reward(envs, conditions):
-    """1 ステップの報酬。向きの差が小さいほど高くなります。車体ごとの値（長さ envs.count の配列）を返します。"""
-    return -np.abs(heading_error(envs))*DT
+def led_target(d):
+    """LED の規則。動き出しは緑、走っている間は青、止まったら赤。形 (車体の数, 3)。"""
+    d = d[:, None]
+    return np.where(d > START, GREEN, np.where(d > STOP, BLUE, RED))
 
 
-def infer(model, x):
-    """入力 x（形 (車体の数, 入力数) の numpy）をモデルに通し、出力 y（形 (車体の数, 出力数) の numpy）を返します。"""
-    with torch.no_grad():
-        return model(torch.from_numpy(x)).numpy()
+def gimbal_error(envs):
+    """ジンバルがゴールを向く角度からのずれ rad（ヨーとピッチの合計）。"""
+    d = distance(envs)
+    bearing = np.arctan2(GOAL_Y - envs.y, GOAL_X - envs.x) - envs.yaw   # 車体から見たゴールの方向
+    yaw = bearing - envs.gimbal_yaw
+    yaw = np.abs(np.arctan2(np.sin(yaw), np.cos(yaw)))*(d > 0.1)        # ゴールの上では方向が決まらない
+    pitch = np.minimum(np.arctan2(CAMERA, d), PITCH_MAX)          # 床のゴールを見下ろす角度（下が正）
+    return yaw + np.abs(pitch - envs.gimbal_pitch)
 
 
-def episodes(model, envs, conditions):
-    """全部の車体で同時に 1 試行ずつ走らせ、車体ごとの報酬の合計（長さ envs.count の配列）を返します。"""
+def turned(envs, conditions):
+    """車体の向きが、出発のときからどれだけ変わったか rad。"""
+    turn = envs.yaw - conditions['yaw']
+    return np.abs(np.arctan2(np.sin(turn), np.cos(turn)))
+
+
+def reward(envs, previous, previous_yaw):
+    """1 ステップの報酬。previous は 1 ステップ前のゴールまでの距離、previous_yaw は 1 ステップ前の車体の向き。"""
+    d = distance(envs)
+    step = DT/DURATION
+    move = (previous - d)/1.5 - step*np.minimum(d/1.5, 1.)          # 近づいたぶん。遠いままなら減点
+    look = -2.*step*gimbal_error(envs)                               # ジンバルがゴールを向いていないと減点
+    light = -4.*step*np.abs(envs.led - led_target(d)).mean(axis=1)  # LED の色が規則と違うと減点
+    turn = envs.yaw - previous_yaw
+    turn = -TURN*np.abs(np.arctan2(np.sin(turn), np.cos(turn)))        # このステップで車体が回ったぶんを減点
+    return move + look + light + turn
+
+
+class Critic(torch.nn.Module):
+    """学習のときだけ使う。いまの状態から、このあと得られる報酬の合計を予想する（ロボットには載らない）。"""
+    def __init__(self):
+        super().__init__()
+        self.net = torch.nn.Sequential(torch.nn.Linear(7, 64), torch.nn.Tanh(), torch.nn.Linear(64, 64),
+                                       torch.nn.Tanh(), torch.nn.Linear(64, 1))
+
+    def forward(self, x, time):
+        # モデルの入力 5 個（位置は m、角度は rad）に、sin と cos に直した向きと経過時間を足す
+        feature = torch.stack([x[:, 0], x[:, 1], torch.sin(x[:, 2]), torch.cos(x[:, 2]), x[:, 3], x[:, 4], time], dim=1)
+        return self.net(feature)[:, 0]
+
+
+def rollout(model, envs, conditions, noise=None, rng=None):
+    """全部の車体で同時に 1 試行ずつ走らせ、記録を返します。
+    noise（出力ごとの標準偏差）を渡すと、モデルの出力にばらつきを足して、いろいろな動きを試します。"""
     envs.reset(conditions['x'], conditions['y'], conditions['yaw'])
-    total = np.zeros(envs.count)
-    active = np.ones(envs.count, dtype=bool)  # まだ試行が続いている車体
-    for _ in range(round(DURATION/DT)):
-        # envs.set('target', x=..., y=...)  # 学習用 SIM が作らない入力はここで与える
-        y = infer(model, envs.observe())
-        y[~active] = 0.  # 試行が終わった車体は止めておく
-        envs.act(y)
+    count = envs.count
+    device = next(model.parameters()).device   # モデルが置かれている装置（CPU か GPU）
+    active = np.ones(count, dtype=bool)    # 壁に当たっていない車体
+    arrived = np.zeros(count, dtype=bool)
+    xs, actions, rewards, alive = [], [], [], []
+    light, look = np.zeros(count), np.zeros(count)
+    first, first_steps = 0., 0   # 動き出しの間だけの LED の色の差
+    previous, previous_yaw = distance(envs), envs.yaw.copy()
+    for index in range(STEPS):
+        x = envs.observe()
+        with torch.no_grad():
+            action = model(torch.from_numpy(x).to(device)).cpu().numpy()/SCALE   # ±1 程度にそろえた出力
+        if noise is not None:
+            action = action + noise*rng.standard_normal(action.shape).astype(np.float32)
+            action[:, :4] *= (previous > STOP)[:, None]         # 止まったあとの車輪は揺らさない
+        command = np.clip(action*SCALE, LOW, HIGH)              # 機体に渡せる範囲に収める
+        command[~active] = 0.
+        envs.act(command)
         envs.step(DT)
-        total += reward(envs, conditions)*active
-        active &= ~envs.contact  # 壁に当たった車体は、そこで試行を終える
-        if not active.any():
-            break
+        d = distance(envs)
+        r = reward(envs, previous, previous_yaw)
+        r += 1.*(~arrived & (d <= STOP))   # 到着の加点（1 回だけ）
+        r -= 2.*envs.contact               # 壁に当たったら減点して、その車体の試行を終える
+        xs.append(x); actions.append(action); rewards.append(r*active); alive.append(active.copy())
+        arrived |= active & (d <= STOP)
+        active &= ~envs.contact
+        wrong = np.abs(envs.led - led_target(d)).mean(axis=1)
+        light += wrong
+        first, first_steps = first + wrong[d > START].sum(), first_steps + int((d > START).sum())
+        if index*DT >= AIM:
+            look += gimbal_error(envs)
+        previous, previous_yaw = d, envs.yaw.copy()
     envs.stop()
-    return total
+    return dict(x=np.stack(xs), action=np.stack(actions), reward=np.stack(rewards).astype(np.float32),
+                alive=np.stack(alive), arrived=arrived & active, distance=distance(envs),
+                light=light/STEPS, look=look/(STEPS - round(AIM/DT)),
+                turn=turned(envs, conditions), first=first/max(1, first_steps))
 
 
-def search(run, model, envs, generations, population, sigma, rng):
-    """交差エントロピー法。重みを少しずつ変えた候補を試し、成績が上位の候補の平均とばらつきから次の世代を作ります。
-    候補 1 つにつき、envs.count 台の車体で、条件の違う試行を同時に走らせて平均を取ります。
-    終わると、model の重みは見つけた平均になっています。勾配を使う方法（PPO など）に書き換えてもかまいません。"""
-    parameters = list(model.parameters())
-    mean = torch.nn.utils.parameters_to_vector(parameters).detach().numpy().astype(np.float64)
-    sigma = np.full(len(mean), sigma)
-    for generation in range(generations):
-        conditions = tasks(rng, envs.count)  # どの候補も同じ条件で比べる
-        candidates = rng.normal(mean, sigma, (population, len(mean))).astype(np.float32)
-        candidates[0] = mean
-        scores = []
-        for candidate in candidates:
-            torch.nn.utils.vector_to_parameters(torch.from_numpy(candidate), parameters)  # 候補の重みをモデルに入れる
-            scores.append(episodes(model, envs, conditions).mean())
-        scores = np.array(scores)
-        elite = candidates[scores.argsort()[-max(2, population//5):]]
-        mean, sigma = elite.mean(axis=0), np.maximum(0.02, elite.std(axis=0))
-        run.log(generation=generation+1, engine=envs.engine, parallel=envs.count, mean_score=float(scores.mean()),
-                best_score=float(scores.max()))
-    torch.nn.utils.vector_to_parameters(torch.from_numpy(mean.astype(np.float32)), parameters)
+def improve(model, critic, optimizer, data, noise, rng, epochs=8, batch=512, gamma=0.99, lam=0.95, clip=0.2, limit=0.02):
+    """PPO。rollout の記録から、よかった動きの確率を上げる向きにモデルの重みを少し動かします。"""
+    steps, count = data['reward'].shape
+    device = next(model.parameters()).device                # 記録を、モデルと同じ装置（CPU か GPU）に置く
+    x = torch.from_numpy(data['x']).to(device)              # 形 (ステップ数, 車体の数, 入力数)
+    action = torch.from_numpy(data['action']).to(device)
+    alive = torch.from_numpy(data['alive']).to(device)
+    time = (torch.arange(steps, dtype=torch.float32, device=device)/steps)[:, None].expand(steps, count)
+    scale = torch.from_numpy(SCALE).to(device)
+    with torch.no_grad():
+        value = critic(x.reshape(-1, x.shape[-1]), time.reshape(-1)).reshape(steps, count)
+        old = torch.distributions.Normal(model(x.reshape(-1, x.shape[-1]))/scale, noise)
+        old_logp = old.log_prob(action.reshape(-1, action.shape[-1])).sum(dim=1)
+    # 実際に得た報酬が critic の予想よりどれだけよかったか（advantage）を、後ろのステップから求める（GAE）
+    reward = torch.from_numpy(data['reward']).to(device)
+    advantage = torch.zeros(steps, count, device=device)
+    following, next_value = torch.zeros(count, device=device), torch.zeros(count, device=device)
+    for t in reversed(range(steps)):
+        delta = reward[t] + gamma*next_value - value[t]
+        following = delta + gamma*lam*following
+        following, next_value = following*alive[t], value[t]*alive[t]   # 試行が終わった車体は 0
+        advantage[t] = following
+    target = (advantage + value).reshape(-1)
+    keep = alive.reshape(-1).nonzero()[:, 0]                # 試行が続いていたステップだけを使う
+    flat_x, flat_time, flat_action = x.reshape(-1, x.shape[-1]), time.reshape(-1), action.reshape(-1, action.shape[-1])
+    advantage = advantage.reshape(-1)
+    advantage = (advantage - advantage[keep].mean())/(advantage[keep].std() + 1e-8)
+    for _ in range(epochs):
+        order = keep[torch.from_numpy(rng.permutation(len(keep))).to(device)]
+        for start in range(0, len(order), batch):
+            rows = order[start:start+batch]
+            now = torch.distributions.Normal(model(flat_x[rows])/scale, noise)
+            # モデルの出力が、ばらつきの幅に比べて大きく変わったら、この回の更新を終える（変えすぎを防ぐ）
+            if ((now.mean - old.mean[rows])**2).sum(dim=1).mean()/(2*noise**2) > limit:
+                return
+            ratio = (now.log_prob(flat_action[rows]).sum(dim=1) - old_logp[rows]).exp()
+            gain = torch.minimum(ratio*advantage[rows], ratio.clamp(1-clip, 1+clip)*advantage[rows]).mean()
+            error = (critic(flat_x[rows], flat_time[rows]) - target[rows]).pow(2).mean()
+            optimizer.zero_grad()
+            (-gain + 0.5*error).backward()
+            optimizer.step()
+
+
+def learn(run, model, critic, envs, iterations, rate, noise, rng):
+    """rollout と improve をくり返します。1 回ごとに、条件の違う試行を envs.count 台で同時に走らせます。
+    noise は出力に足すばらつきの大きさ（最初, 最後）。はじめは大きく試し、だんだん小さくします。"""
+    optimizer = torch.optim.Adam([*model.parameters(), *critic.parameters()], lr=rate)
+    for iteration in range(iterations):
+        spread = noise[0] + (noise[1] - noise[0])*iteration/max(1, iterations - 1)
+        for group in optimizer.param_groups:
+            group['lr'] = rate*spread/noise[0]  # ばらつきを小さくするのに合わせて、重みを動かす幅も小さくする
+        data = rollout(model, envs, tasks(rng, envs.count), noise=spread, rng=rng)
+        improve(model, critic, optimizer, data, spread, rng)
+        run.log(iteration=iteration+1, engine=envs.engine, parallel=envs.count,
+                mean_return=float(data['reward'].sum(axis=0).mean()), arrived=int(data['arrived'].sum()),
+                noise=round(spread, 3), led_error=float(data['light'].mean()), gimbal_error=float(data['look'].mean()))
 # USER CODE END definitions
 ```
 
 ```python
     # USER CODE BEGIN train
-    model = Model()
+    torch.manual_seed(run.seed)
     rng = np.random.default_rng(run.seed)
-    search(run, model, run.envs('planar'), generations=20, population=24, sigma=0.6, rng=rng)
+    model, critic = Model().to(run.torch_device), Critic().to(run.torch_device)  # GPU が使える環境では GPU に置く
+    learn(run, model, critic, run.envs('planar', 64), iterations=300, rate=1e-3, noise=(0.3, 0.05), rng=rng)
     if run.engine != 'planar':  # 物理シミュレーターで仕上げる
-        search(run, model, run.envs(), run.physics_generations, population=8, sigma=0.1, rng=rng)
+        learn(run, model, critic, run.envs(), run.physics_generations, rate=2e-4, noise=(0.05, 0.05), rng=rng)
     return model
     # USER CODE END train
 ```
 
 ```python
     # USER CODE BEGIN evaluate
-    envs = run.envs('planar', 32)  # 平面シミュレーターの車体 32 台
-    episodes(model, envs, tasks(np.random.default_rng(20261216), envs.count))
-    errors = np.abs(heading_error(envs))  # 試行が終わったときの向きの差
-    return dict(episodes=envs.count, successes=int((errors < 0.1).sum()), mean_error_rad=float(errors.mean()))
+    envs = run.envs('planar', 32)
+    result = rollout(model, envs, tasks(np.random.default_rng(20261216), envs.count))
+    good = result['arrived'] & (result['light'] < 0.1) & (result['look'] < 0.1)
+    return dict(episodes=envs.count, successes=int(good.sum()), arrived=int(result['arrived'].sum()),
+                mean_distance_m=float(result['distance'].mean()), mean_led_error=float(result['light'].mean()),
+                start_led_error=float(result['first']),
+                mean_gimbal_error_rad=float(result['look'].mean()),
+                mean_turn_rad=float(result['turn'].mean()))
     # USER CODE END evaluate
 ```
 
@@ -558,81 +744,99 @@ def search(run, model, envs, generations, population, sigma, rng):
 
 | 関数 | 内容 |
 |---|---|
-| `tasks()` | 車体の台数ぶんの試行の条件。ここでは、車体を置く場所と最初の向きを乱数で決めます |
-| `reward()` | 1 ステップごとの報酬（車体ごとの配列）。目標の向きとの差に時間を掛けて引くので、速く向いて止まるほど合計が高くなります |
-| `infer()` | 全部の車体の入力（numpy の配列）を PyTorch のテンソルにして、まとめてモデルに通し、出力を numpy に戻します |
-| `episodes()` | 全部の車体で同時に 1 試行ずつ。入力を読み、モデルの出力を機体に与え、`DT` 秒進めることを繰り返します。壁に当たった車体は、そこで試行を終えます |
-| `search()` | 重みの探し方。交差エントロピー法（勾配を使わず、重みを変えた候補を試して良いものを残す方法）です。候補 1 つにつき、全部の車体で条件の違う試行を同時に走らせて平均を取ります。モデルは PyTorch なので、勾配を使う方法に書き換えることもできます |
-| `train()` | `Model` を作り、まず軽い平面シミュレーターで 20 世代探し、続けて物理シミュレーターで仕上げて、その `Model` を返します |
-| `evaluate()` | 平面シミュレーターの車体 32 台で 1 回ずつ試して、最後の向きの差が 0.1 rad 未満だった台数を数えます |
+| `tasks()` | 車体の台数ぶんの試行の条件。出発点と最初の向きを乱数で決めます。半分の車体は道の途中から始めます |
+| `led_target()`、`gimbal_error()`、`turned()` | 報酬と評価に使う量。LED の規則どおりの色、ジンバルの向きのずれ、車体の向きの変化 |
+| `reward()` | 1 ステップごとの報酬（車体ごとの配列）。決め方は次の「報酬を設計する」で説明します |
+| `Critic` | 学習のときだけ使う、もう 1 つの小さなネットワーク。いまの状態から、このあと得られる報酬の合計を予想します。ロボットには載りません |
+| `rollout()` | 全部の車体で同時に 1 試行ずつ走らせて、入力、出力、報酬を記録します。`noise` を渡すと、モデルの出力にばらつきを足して、少しずつ違う動きを試します |
+| `improve()` | PPO の計算。`rollout()` の記録から、モデルと `Critic` の重みを少し動かします |
+| `learn()` | `rollout()` と `improve()` を決めた回数くり返します |
+| `train()` | `Model` と `Critic` を作って `run.torch_device`（GPU が使える環境では GPU）に置き、まず軽い平面シミュレーターの 64 台で 300 回、続けて物理シミュレーターで `physics_generations` 回学習して、その `Model` を返します |
+| `evaluate()` | 平面シミュレーターの車体 32 台で、ばらつきを足さずに 1 回ずつ試し、成功の条件を満たした台数を数えます |
 
-報酬の決め方は、次の「報酬を設計する」で説明します。
+PPO は、次の考え方で重みを動かします。
+
+1. モデルの出力にばらつき（正規分布の乱数）を足して走らせます。同じ状態でも、少しずつ違う動きが試されます。
+2. `Critic` の予想より報酬が多かった動きは「よかった動き」、少なかった動きは「悪かった動き」です。この差を advantage と呼びます。
+3. よかった動きが出やすく、悪かった動きが出にくくなる向きに、モデルの重みを勾配で動かします。同時に、`Critic` の予想を実際の報酬に近づけます。
+4. 1 回の更新でモデルを変えすぎると、せっかく覚えた動きが壊れます。PPO は、更新の前後で動きの出やすさの比が 0.8〜1.2 倍を超えるぶんを、得として数えません（`clip=0.2`）。この例ではさらに、モデルの出力がばらつきの幅に比べて大きく変わったら、その回の更新を打ち切ります（`limit=0.02`）。
+
+ばらつきの大きさ（`noise`）は、学習の初めは 0.3、終わりは 0.05 と、回を追って小さくしています。初めは大きく試して良い動きを探し、終わりは小さくして動きを仕上げます。重みを動かす幅（学習率）も、ばらつきに合わせて小さくしています。値は、出力を ±1 の範囲にそろえた単位（`SCALE` で割った値）です。車輪なら 0.3 は 1.2 rad/s に当たります。
 
 train.py から使えるものは次のとおりです。`envs` の値は、どれも車体ごとに 1 行の配列です。
 
 | 使えるもの | 内容 |
 |---|---|
-| `run.envs()`、`run.envs('planar')` | 選んだ物理シミュレーターの車体を並列数ぶん同時に進める環境、軽い平面シミュレーターの環境。`run.envs('planar', 32)` のように台数を指定することもできます |
+| `run.envs()`、`run.envs('planar')` | 選んだ物理シミュレーターの車体を並列数ぶん同時に進める環境、軽い平面シミュレーターの環境。`run.envs('planar', 64)` のように台数を指定することもできます |
 | `run.parallel` | 並列数（training.json の `parallel`） |
 | `envs.count` | 車体の数 |
-| `envs.reset(x, y, yaw)` | 試行の開始位置 m と向き rad。数値 1 個か、長さ `envs.count` の配列 |
+| `envs.reset(x, y, yaw)` | 試行の開始位置 m と向き rad。数値 1 個か、長さ `envs.count` の配列。ジンバルは正面に戻り、LED は起動時の色に戻ります |
 | `envs.set('target', x=..., y=...)` | 学習用のシミュレーターが作らない入力を与える（この例では使いません） |
 | `envs.observe()`、`envs.act(y)`、`envs.step(dt)` | モデルの入力 `x`（形 (車体の数, 入力数)）を得る、出力 `y`（形 (車体の数, 出力数)）を機体に与える、全部の車体を `dt` 秒進める |
 | `envs.x`、`envs.y`、`envs.yaw` | 車体の位置 m と向き rad（長さ `envs.count` の配列）。報酬に使えます |
+| `envs.gimbal_yaw`、`envs.gimbal_pitch` | ジンバルのヨー角（左が正）とピッチ角（下が正）rad |
+| `envs.led` | 最後に指令した LED の色。形 (車体の数, 3)。赤・緑・青の順で 0〜1 |
 | `envs.contact` | このステップで壁に当たった車体が `True` の配列 |
+| `run.torch_device` | モデルを置く装置（`torch.device`）。`Model().to(run.torch_device)` のように使います。GPU が使える環境では GPU、それ以外は CPU です |
 | `run.seed`、`run.physics_generations` | 乱数の初期値、training.json の値 |
 | `run.log(...)` | metrics.jsonl に 1 行記録 |
 
-車体を 1 台だけ動かす `run.env()` もあります（`env.reset()`、`env.observe()`、`env.act()`、`env.step()`、`env.sim.x` など。値は 1 台ぶん）。動きを 1 台で確かめたいときに使えます。
+ジンバルと LED は、どのシミュレーターでも同じ計算（指令された角速度を足していく、指令された色を覚える）で動きます。車体を 1 台だけ動かす `run.env()` もありますが、ジンバルと LED を使うモデルは `run.envs()` で学習します。
 
 ### 報酬を設計する
 
-報酬は、「どの重みが良いか」を比べるための点数です。`search()` は、試行の報酬の合計が高い重みを残して次の世代を作るだけなので、モデルは報酬に書いたことしか学びません。次の順で決めます。
+報酬は、「どの動きが良いか」を比べるための点数です。PPO は、報酬の合計が増える向きにモデルを変えるだけなので、モデルは報酬に書いたことしか学びません。次の順で決めます。
 
-**1　成功の条件を先に数値で決める**　報酬より先に、「できた」と言える条件を決めて `evaluate()` に書きます。この例では「12 秒の試行が終わったときの向きの差が 0.1 rad 未満」です。報酬の合計は目安でしかないので、学習がうまくいったかどうかは、この成功数で判断します。
+**1　成功の条件を先に数値で決める**　報酬より先に、「できた」と言える条件を決めて `evaluate()` に書きます。この例では、次の 3 つをすべて満たすことです。報酬の合計は目安でしかないので、学習がうまくいったかどうかは、この成功数で判断します。
+
+| 条件 | 数値 |
+|---|---|
+| ゴールに着いて止まる | 壁に当たらず、ゴールから 0.05 m 以内に入る |
+| LED が規則どおり | 規則の色との差（赤・緑・青の差の平均）の、1 試行の平均が 0.1 未満。動き出しの間だけの差（`start_led_error`）も別に記録します |
+| ジンバルがゴールを向く | 向きのずれ（ヨーとピッチの合計）の平均が 0.1 rad 未満。出発から 2 秒は、ジンバルを向ける時間として数えません |
 
 **2　報酬に使える量を確かめる**　報酬は、モデルの入力に限らず、シミュレーターが知っている値を使って構いません。
 
 | 量 | 書き方 |
 |---|---|
 | 車体の位置 m、向き rad | `envs.x`、`envs.y`、`envs.yaw` |
+| ジンバルの角度 rad | `envs.gimbal_yaw`、`envs.gimbal_pitch` |
+| LED の色 | `envs.led` |
 | このステップで壁に当たったか | `envs.contact` |
 | モデルが見ている入力 | `envs.observe()`（列は io.yaml の `model.inputs` の順） |
-| モデルが出した指令 | `episodes()` の中の `y` |
-| 経過時間 | `episodes()` のループの回数 × `DT` |
+| モデルが出した指令 | `rollout()` の中の `command` |
+| 経過時間 | `rollout()` のループの回数 × `DT` |
 
 どれも車体ごとの配列なので、`if` の代わりに `np.where(条件, 真のときの値, 偽のときの値)` を使います。
 
-**3　毎ステップ、目的までの「遠さ」を引く**　成功したときだけ加点する報酬（疎な報酬）にすると、学習の初めはどの重みも 0 点で差が付かず、探索が進みません。目的にどれだけ近いかを毎ステップ点数にします（密な報酬）。この例の `-np.abs(heading_error(envs))*DT` がそれで、向きの差が残っている間ずっと減点されるので、速く向いて、そのまま止まっている重みほど合計が高くなります。`DT` を掛けておくと、あとで `DT` を変えても合計の大きさが変わりません。
+**3　主目的は、毎ステップの「近づいたぶん」で与える**　成功したときだけ加点する報酬（疎な報酬）にすると、学習の初めはどの動きも 0 点で差が付かず、学習が進みません。目的にどれだけ近づいたかを毎ステップ点数にします（密な報酬）。この例の `move` がそれで、1 ステップでゴールに近づいた距離を 1.5 m で割って足します。出発点からゴールまで進むと、合計がちょうど 1 になります。さらに、ゴールから遠い間は毎ステップ少し減点しているので、速く着くほど合計が高くなります。
 
-**4　してほしくないことは、小さな係数で減点する**　主目的の項だけで学習してから、動きを見て気になった点を 1 つずつ足します。係数は、主目的の項より 1 桁小さい値から始めます。大きすぎると、「動かないのが一番得」という重みが選ばれます。次は、目標の向きの近くで回り続けることを減点する例です。
+**4　ほかの目的は、同じ物差しにそろえて足す**　この例の報酬は、4 つの項の合計です。どの項も、係数を掛ける前の 1 試行の合計が ±1 程度になるようにしてあります。毎ステップ引く項には `step = DT/DURATION` を掛けて、「1 試行のあいだずっと最悪だったら −1」にしています。物差しがそろっていると、係数がそのまま「どれを重く見るか」になります。
 
-```python
-def reward(envs, conditions):
-    error = np.abs(heading_error(envs))
-    spin = np.where(error < 0.2, np.abs(envs.observe()[:, 1]), 0.)  # 目標の近くでの角速度 rad/s
-    return -(error + 0.1*spin)*DT
-```
+| 項 | 式 | 1 試行の合計の目安 | 係数と理由 |
+|---|---|---|---|
+| `move` | 近づいた距離 / 1.5 − `step` × 残りの距離 / 1.5 | ゴールまで進むと +1 | 1。主目的 |
+| `look` | −`step` × ジンバルの向きのずれ rad | ずっと 1 rad ずれていると −1 | 2。1 では、乱数によってジンバルの精度が揃わなかったため |
+| `light` | −`step` × LED の色の差（0〜1） | ずっと違う色だと −1 | 4。色の差は、灰色のような中間の色でも 0.5 程度にしかならず、他の項より小さくなりやすいため |
+| `turn` | −このステップで車体が回った角度 rad | 合計 1 rad 回ると −1 | 2（`TURN`）。回ったぶんだけ、その場で減点します |
 
-**5　途中で打ち切るときは、得にならないようにする**　ひな形の `episodes()` は、壁に接触した車体の試行を、そこで打ち切ります。毎ステップの報酬が負のときは、早く打ち切られたほうが合計が高くなるので、「わざと壁に当たる」重みが選ばれてしまいます。車体が移動する課題では、打ち切るときに、残り時間ぶんより大きい減点を入れます（この例は、その場で回るだけなので接触しません）。
+**5　報酬は、そのステップの状態と動きだけで決まる量にする**　`turn` は「出発のときの向きからの変化」ではなく、「このステップで回った角度」で減点しています。モデルも `Critic` も、入力に出発のときの向きを持っていません。出発のときの向きで報酬を決めると、同じ入力でも車体によって報酬が違うことになり、`Critic` が予想を立てられず、学習が不安定になります（「うまくいかなかった点と直し方」の 6）。1 ステップ前の値との差は、`rollout()` で覚えておいて `reward()` に渡します。
 
-```python
-        total += reward(envs, conditions)*active
-        total -= 2*np.pi*DURATION*(envs.contact & active)  # 最後まで走った場合の最悪の合計より大きい減点
-        active &= ~envs.contact  # 壁に当たった車体は、そこで試行を終える
-```
+**6　1 回きりの出来事は、その場で加点・減点する**　ゴールに初めて入ったステップで +1、壁に当たったステップで −2 を足し、壁に当たった車体の試行はそこで打ち切ります。毎ステップの報酬が負のときは、早く打ち切られたほうが合計が高くなるので、打ち切りに減点がないと「わざと壁に当たる」動きを覚えてしまいます。減点は、進まずに最後まで過ごした場合の `move` の合計（−1）より大きくします。
 
-**6　試行の条件を広く取る**　`tasks()` が作る条件の範囲でしか、モデルは試されません。この例では、最初の向きを -π〜π の全周から選んでいます。範囲を狭くすると学習は速く進みますが、範囲の外では動きが保証されません。1 世代の中では、すべての候補を同じ条件（`conditions`）で比べているので、条件の運で順位が変わることはありません。
+**7　試行の条件を広く取る**　`tasks()` が作る条件の範囲でしか、モデルは試されません。この例では、出発点を ±0.1 m、最初の向きを ±0.6 rad の範囲でずらしています。また、半分の車体は道の途中（ゴールの 0.1〜1.4 m 手前）から始めます。出発点からだけ始めると、ゴールの近くや止まったあとの場面は 1 試行の最後にしか現れず、そこでの動き（LED を赤にする、ジンバルを真下近くに向ける）を学ぶ機会が少なくなるためです。
 
-**7　結果を見て直す**　学習のあと、次の 3 つを見ます。
+**8　報酬に書いていないことは、守られないと考える**　学習のあとは、成功数だけでなく、実際の動きを見ます。この例では、最初は `turn` の項がなく、成功数は 32 台すべてでしたが、車体が走りながら平均 1.8 rad（約 100 度）回っていました。ゴールに着くこと、ジンバルを向けること、LED の色は報酬にあっても、「まっすぐ走る」はどこにも書いていなかったからです。気になった点は、1 つずつ項を足して直します。
+
+学習のあと、次の 3 つを見ます。
 
 | 見るもの | 場所 | 読み方 |
 |---|---|---|
-| 報酬の推移 | `metrics.jsonl` の `best_score` | 世代が進んでも上がらなければ、報酬に差が付いていません。3 の密な報酬になっているか、`search()` の `sigma`（探索の幅）が狭すぎないかを確かめます |
-| 成功数 | `manifest.json` の `evaluation` | 報酬は上がるのに成功数が増えないときは、報酬が目的とずれています。1 の条件に直結する項を主にします |
-| 実際の動き | `s1 sim アプリ名 --live` | 振動する、遠回りする、といった点数に表れない問題を見つけて、4 の減点を足します |
+| 学習の推移 | `metrics.jsonl` の `mean_return`、`arrived`、`led_error`、`gimbal_error` | `mean_return`（報酬の合計の平均）が回を追って上がり、`arrived`（着いた台数）が車体の数に近づけば進んでいます。途中で `arrived` が大きく減るときは、ばらつき（`noise`）が大きすぎます |
+| 成功数 | `manifest.json` の `evaluation` | 報酬は上がるのに成功数が増えないときは、報酬が目的とずれています。どの条件で落ちているかを `mean_led_error` などで確かめ、その項の係数を上げます |
+| 実際の動き | `s1 sim アプリ名 --live` | 回る、振動する、遠回りする、といった成功数に表れない問題を見つけて、項を足します |
 
-学習は乱数を使うので、`--seed` を変えて 2〜3 回試し、どの回でも成功数が揃うことも確かめてください。報酬を変えたら、新しい名前のプロジェクトにファイルをコピーして学習し直します。
+学習は乱数を使うので、`--seed` を変えて 3 回以上試し、どの回でも成功数が揃うことを必ず確かめてください。この例も、最初に試した乱数ではすべて成功していたのに、乱数を変えると成功数が 8 台まで落ちました。報酬を変えたら、新しい名前のプロジェクトにファイルをコピーして学習し直します。
 
 ### 学習する
 
@@ -642,17 +846,17 @@ def reward(envs, conditions):
 |---|---|---|
 | engine | 物理シミュレーター。mujoco または isaac | `--engine mujoco` |
 | seed | 乱数の初期値。0 以上の整数 | `--seed 43` |
-| physics_generations | train.py に `run.physics_generations` として渡る整数。この例では物理シミュレーターで学習する世代数 | `--physics-generations 3` |
+| physics_generations | train.py に `run.physics_generations` として渡る整数。この例では物理シミュレーターで学習する回数 | `--physics-generations 3` |
 | parallel | 並列数。`run.envs()` が同時に進める車体の数。1〜4096 の整数 | `--parallel 16` |
-| device | Isaac の物理計算をする装置。cpu または gpu（NVIDIA GPU）。MuJoCo は常に CPU で計算します。使い分けは [04](04-isaac.md) にあります | `--device cpu` |
+| device | 計算に使う装置。gpu（NVIDIA GPU。初期値）または cpu。gpu のときは、Isaac の物理計算と、`run.torch_device` に置いたモデルの計算を GPU で行います。GPU が使えない環境では自動で CPU に切り替わり、その旨が表示されます。MuJoCo の物理計算は常に CPU です。詳しくは [04](04-isaac.md) にあります | `--device cpu` |
 
 ```bash
-s1 train myturn
+s1 train mystop
 ```
 
 優先順位はコマンドのオプション、[s1 config の保存値](../config.md)、training.json の順です。選んだシミュレーターのコンテナの中で、このプロジェクトの train.py が実行されます。Isaac でも同じ train.py がそのまま動きます。Isaac を使う場合は、先に [04 の GPU と利用条件](04-isaac.md) を読んでください。この例を Isaac で学習する手順も 04 にあります。
 
-並列数を増やすと、1 世代で試す条件が増えて成績のばらつきが減り、そのぶん計算は増えます。同時に進める方法は、シミュレーターごとに違います。
+並列数を増やすと、1 回の更新に使う試行が増えて学習が安定し、そのぶん計算は増えます。同時に進める方法は、シミュレーターごとに違います。
 
 | シミュレーター | 同時に進める方法 | 並列数の目安 |
 |---|---|---|
@@ -660,33 +864,143 @@ s1 train myturn
 | MuJoCo | CPU のコアごとに別のプロセスで車体を進める | CPU のコア数まではほぼ台数に比例して速くなる。それより多いと、台数に比例して時間が延びる |
 | Isaac | 1 つのシーンに全部の車体を置き、1 回の物理計算でまとめて進める（CPU または GPU） | 数百〜数千台 |
 
-16 コアの PC で、サンプル（`--example goal`）を学習したときの所要時間は、MuJoCo の 16 台で約 35 秒、64 台で約 100 秒、Isaac（CPU）の 16 台で約 24 秒、256 台で約 28 秒、4096 台で約 87 秒でした（Isaac は起動の約 20 秒を含みます）。
-
-学習は 30 秒ほどで終わり、最後に結果の内容と保存先が表示されます。`evaluation` の `successes` が `episodes` と同じ 32 になっていれば、すべての試行で目標の向きに止まれています。
+16 コアの PC では、この例の学習は約 60 秒で終わりました（平面シミュレーターの 300 回が約 50 秒、MuJoCo の 16 台での仕上げと保存が残り）。MuJoCo で学習するイメージの PyTorch は CPU 版なので、最初に「CPU で計算します」と表示されます。最後に結果の内容と保存先が表示されます。`evaluation` の `successes` が `episodes` と同じ 32 になっていれば、すべての試行で 3 つの条件を満たしています。
 
 ```text
+  "evaluation": {
+    "episodes": 32,
+    "successes": 32,
+    "arrived": 32,
+    "mean_distance_m": 0.039,
+    "mean_led_error": 0.020,
+    "start_led_error": 0.058,
+    "mean_gimbal_error_rad": 0.011,
+    "mean_turn_rad": 0.036
+  },
+  ...
 model.onnx を保存しました。onnx2c で C に変換でき、PyTorch の出力と一致します（最大差 ...）
-学習結果: /robo-dev-env/workspace/s1/results/training/myturn
+学習結果: /robo-dev-env/workspace/s1/results/training/mystop
 ```
 
-最後の 2 行は、学習したモデルを ONNX に書き出し、C のコードに変換できることまで確かめた、という表示です。初めて実行したときは、onnx2c のビルドに 1〜2 分かかります（インターネット接続が必要です）。model.py に ONNX や onnx2c が扱えない演算があると、ここでエラーになります。その場合は、表示に従って model.py を直し、もう一度 `s1 train myturn` を実行してください。
+数値は実行のたびに少し変わります。最後の 2 行は、学習したモデルを ONNX に書き出し、C のコードに変換できることまで確かめた、という表示です。初めて実行したときは、onnx2c のビルドに 1〜2 分かかります（インターネット接続が必要です）。model.py に ONNX や onnx2c が扱えない演算があると、ここでエラーになります。その場合は、表示に従って model.py を直し、もう一度 `s1 train mystop` を実行してください。
 
 ```bash
-ls /robo-dev-env/workspace/s1/results/training/myturn
-s1 project info myturn
+ls /robo-dev-env/workspace/s1/results/training/mystop
+s1 project info mystop
 ```
 
 `metrics.jsonl` に進捗、`manifest.json` に学習条件と成績が残ります。学習したモデルは `model.onnx`（アプリを作るときに使う ONNX 形式）と `model.pt`（PyTorch の重み。Python で読み直すときに使えます）に保存されます。`reference.npz` は検査用の入力 64 組と、そのときの PyTorch の出力です。学習時の io.yaml、model.py、train.py の写しも一緒に保存されます。同じ名前では学習し直せないので、やり直すときは新しい名前でプロジェクトを作り、ファイルをコピーします。コードの誤りなどで学習が途中で失敗した場合は、直してから同じ名前でもう一度実行できます。
 
+### うまくいかなかった点と直し方
+
+上のコードは、一度で出来たものではありません。この例を作ったときに実際に起きた問題と、原因の調べ方、直し方を、起きた順に記録します。自分の課題で同じ症状が出たときの手がかりにしてください。数値は、16 コアの PC で測った値です。
+
+**1　交差エントロピー法では、LED の規則を学習しきれなかった**
+
+| | |
+|---|---|
+| やったこと | 生成された train.py の `search()`（交差エントロピー法）のまま、候補 48 個、60 世代で学習 |
+| 結果 | 125 秒。到着は 32 台すべて、ジンバルのずれは 0.06 rad。LED の色の差が 0.155 で、成功は 32 台中 10 台 |
+| 調べたこと | 世代を増やしても、止まったかどうかの特徴を入力に足しても、LED の色の差は下がらなかった（0.176） |
+| 原因 | 交差エントロピー法は、重みを乱数で変えた候補を試して良いものを残す方法で、重みが数十個までのモデルに向いています。約 1,000 個の重みを同時に良くするには、試す候補が足りません |
+| 直し方 | 勾配を使う PPO に書き換えた。1 回の `rollout()` の記録から、すべての重みについて「どちらへ動かせばよいか」が分かるので、重みが多くても進みます |
+
+**2　ばらつきの大きさを学習させたら、途中で崩れた**
+
+| | |
+|---|---|
+| やったこと | PPO の一般的な書き方に従って、出力に足すばらつきの大きさも、学習する値にした |
+| 結果 | 80 回（18 秒）で到着は 32 台すべてになったが、LED の色の差は 0.276（止まったあとが赤にならない）。200 回に延ばすと、学習中に着く車体が 7 割ほどに減った。条件を変えて試すと、64 台中 5 台前後まで落ち、報酬の合計も下がり続けた |
+| 調べたこと | ばらつきの大きさを毎回 `run.log()` で記録すると、回を追って大きくなっていた |
+| 原因 | ばらつきが学習中に大きくなっていました。この課題は、ゴールから壁まで 0.25 m しかなく、ばらつきが大きいと壁に当たって −2 点になります。当たる車体が増えると、「進まないほうが得」という向きに学習が進みます |
+| 直し方 | ばらつきは学習させず、0.3 から 0.05 まで回を追って下げる予定表にした（`learn()` の `noise`）。学習中も 64 台すべてが着くようになった |
+
+**3　止まったあとの LED が、赤になりきらなかった**
+
+| | |
+|---|---|
+| 結果 | 2 の直しのあと、200 回の学習で LED の色の差は 0.13。止まったあとの色が (0.78, 0.02, 0.31) で、赤に青が混ざっていた |
+| 原因 | 学習の終わりまでばらつきが大きく、色を仕上げる時間が足りなかった。また、止まったあとの場面は 1 試行の最後にしか現れず、学ぶ機会が少なかった |
+| 直し方 | 学習を 300 回にした（色の差 0.13 → 0.03）。さらに、半分の車体を道の途中から出発させ、`light` の係数を 2 から 4 にした（0.034 → 0.026） |
+
+**4　成功数は満点なのに、車体が回りながら走っていた**
+
+| | |
+|---|---|
+| 結果 | 成功は 32 台すべて。ところが、車体の向きの変化を数えると、平均 1.8 rad（約 100 度）、最大 2.4 rad 回っていた |
+| 調べたこと | 学習結果を読み込み、1 試行ぶん走らせて、出発のときと終わりの `envs.yaw` の差を出した |
+| 原因 | メカナムホイールの車体は、回りながらでもゴールへ進めます。「まっすぐ走る」は、成功の条件にも報酬にも書いていませんでした |
+| 直し方 | 報酬に、車体の向きが出発のときから変わったぶんを毎ステップ減点する項を足した。係数 1 では平均 0.49 rad 残り、3 で 0.03 rad になった。評価にも `mean_turn_rad` を足して、数字で見えるようにした（この項は 6 で書き直します） |
+
+**5　車体が回らなくなったら、ジンバルの条件で落ちる車体が出た**
+
+| | |
+|---|---|
+| 結果 | 4 の直しのあと、成功が 32 台中 27 台に減った。落ちた理由は、どれもジンバルのずれ（平均 0.1 rad 以上） |
+| 調べたこと | 落ちた車体は、すべて出発のときの向きが 0.4 rad 以上ずれていた。ずれを時間ごとに見ると、最初の 1〜2 秒に集中していた |
+| 原因 | 車体が回らなくなったぶん、ジンバルが自分で回す角度が増えました。ジンバルの速さには上限（このモデルでは 1 rad/s）があるので、向き終わるまでのずれは、どう学習しても残ります |
+| 直し方 | 報酬ではなく、成功の条件のほうを直した。「出発から 2 秒は、ジンバルを向ける時間として数えない」とした（`AIM`）。成功は 32 台すべてに戻った |
+
+5 のように成功の条件をゆるめる直しは、「機体の制約で、どう動いても満たせない」と説明できるときに限ります。学習が足りないだけのときに条件をゆるめると、できていないことを見逃します。
+
+**6　乱数を変えたら、成功数が揃わなかった**
+
+ここまでは、乱数の初期値を training.json の初期値（43）のまま試していました。`--seed` を 1、2、3 に変えて学習し直すと、成功は 32 台中 8 台、13 台、28 台でした。うまくいっていたのは、たまたまでした。原因は 3 つ重なっていて、1 つずつ直しました。
+
+| | |
+|---|---|
+| 調べたこと | 成功 8 台だった回の `metrics.jsonl` を見ると、`mean_return` は 100 回目あたりの 0.31 が最高で、そのあと −0.68 まで下がり続けていた。`arrived` は 64 台のままで、`gimbal_error` が 0.07 から 0.19 に増え、車体の回転も 0.63 rad に戻っていた。学習が進むほど悪くなっている |
+| 原因 1 | 学習の終わりは、ばらつきが小さい。ばらつきが小さいと、重みを同じ幅だけ動かしても、動きの出やすさは大きく変わる。終盤の更新が、PPO が想定している範囲を超えて大きくなっていた |
+| 直し方 1 | 学習率をばらつきに合わせて下げた。これだけでは足りず（成功 4、26、8、32 台）、モデルの出力がばらつきの幅に比べて大きく変わったら更新を打ち切る処理を足した（`improve()` の `limit`）。成功は 13、32、32、32 台 |
+| 原因 2 | 残った 1 回は、まだ `mean_return` が下がり続け、車体が 1.0 rad 回っていた。4 で足した項は「出発のときの向きからの変化」で減点していたが、モデルも `Critic` も、出発のときの向きを入力に持っていない。同じ入力なのに報酬が違うので、`Critic` の予想が当たらず、どの動きがよかったのかを正しく判断できなかった |
+| 直し方 2 | 「このステップで回った角度」を減点する式に書き直した（`reward()` の `turn`）。どの乱数でも、車体の回転は 0.02〜0.06 rad になり、`mean_return` は最後まで上がり続けるようになった |
+| 原因 3 | それでも成功は 3〜32 台とばらついた。落ちた理由は、どれもジンバルのずれ（0.04〜0.25 rad）。300 回の時点で `mean_return` はまだ上がっている途中で、ジンバルの学習が終わっていなかった |
+| 直し方 3 | `look` の係数を 1 から 2 にした |
+
+直したあと、`--seed` を 1、2、3、4、5、43 に変えた 6 回すべてで、成功は 32 台中 32 台になりました（平面シミュレーターでの学習。LED の色の差 0.031〜0.039、ジンバルのずれ 0.013〜0.030 rad、車体の回転 0.02〜0.05 rad）。
+
+**7　SIM で動かしたら、動き出しの LED が緑ではなく水色だった**
+
+| | |
+|---|---|
+| 結果 | 6 のモデルをアプリにして `s1 sim` で動かし、記録を見ると、動き出しの LED が (0.00, 0.76, 0.68) だった。緑と青が混ざっている |
+| 原因 | 動き出しの区間は最初の 0.2 m だけで、1 試行の 1 割にも満たない。色の差を 1 試行で平均した `mean_led_error` には、ほとんど表れていなかった。また、緑と青の境目（ゴールまで 1.3 m）を、ネットワークが距離の値から探す必要があった |
+| 直し方 | モデルの特徴に、動き出しかどうか（`starting`）を足した。評価に、動き出しの間だけの色の差（`start_led_error`）を足した。直したあとは 0.015〜0.034 で、SIM でも (0.00, 0.98, 0.10) になった |
+
+平均の成績に表れない短い場面は、その場面だけの成績を別に記録します。
+
+**8　回数を増やしても、ときどきジンバルの条件で落ちた**
+
+| | |
+|---|---|
+| 結果 | 7 のあと、6 回のうち 1 回は成功が 30 台だった。学習を 400 回に増やすと、その回は 32 台になったが、別の回が 21 台に落ちた |
+| 調べたこと | 落ちた回のジンバルのずれを、ヨーとピッチに分け、時間ごとに見た。止まったあともピッチが約 0.1 rad ずれたままだった |
+| 原因 | 見下ろす角度は、ゴールまでの距離から `atan2` で決まり、近づくと下向きの限界（20 度）で頭打ちになる。ネットワークは、この式を距離の値から自分で作る必要があった |
+| 直し方 | 見下ろす角度との差（`aim`）を前処理で計算し、特徴として入れた。ヨーで `look` を入れているのと同じ考え方 |
+
+直したあと、`--seed` を 1〜7 と 43 に変えた 8 回のうち、7 回は成功が 32 台中 32 台、1 回は 30 台でした（ジンバルのずれは 0.012〜0.051 rad）。回数を増やして直らない問題は、学習の量ではなく、モデルに渡している情報が足りないことを疑います。
+
+ここまでの直しを、原因の種類で分けると次のようになります。自分の課題でも、この順に疑うと早く見つかります。
+
+| 原因の種類 | この例での直し |
+|---|---|
+| 探し方がモデルの大きさに合っていない | 1（交差エントロピー法から PPO へ） |
+| 更新が大きすぎる、ばらつきが大きすぎる | 2、6 の原因 1 |
+| 報酬に書いていない、係数が足りない | 3、4、6 の原因 3 |
+| 報酬が、モデルの入力から予想できない量で決まっている | 6 の原因 2 |
+| モデルに渡している特徴が足りない | 7、8 |
+| 成功の条件が、機体の制約と合っていない | 5 |
+| 平均に隠れて見えていない | 4、7 |
+
 ### 学習したモデルを C++ アプリにする
 
 ```bash
-s1 project new myturnapp --from myturn
+s1 project new mystopapp --from mystop
 ```
 
 ```text
 model.onnx を onnx2c で model.c に変換しました。学習時の PyTorch の出力と一致しています（最大差 ...）
-/robo-dev-env/workspace/s1/app/myturnapp
+/robo-dev-env/workspace/s1/app/mystopapp
 ```
 
 SDK は、学習結果の `model.onnx` を onnx2c で C のコード `model.c` に変換します。次に、それを PC でコンパイルして、学習時に保存した入力 64 組を与え、PyTorch の出力との差が 1e-4 以内であることを確かめます。一致したら、学習時の io.yaml に合わせた C++ アプリを作ります。入出力は io.yaml で決まっているので、通信とモデル呼び出しのコードは生成済みで、何も書かなくても動きます。
@@ -698,19 +1012,34 @@ SDK は、学習結果の `model.onnx` を onnx2c で C のコード `model.c` �
 | policy.hpp | 受信した値を `x` に入れ、`model::forward()` を呼び、`y` を送信する。自動生成 |
 | app.hpp | 自分の処理を書くファイル |
 
+アプリは 50 ms ごと（io.yaml の `timers`）にモデルを呼び、`/sdk/cmd_wheels`、`/cmd_gimbal`、`/leds/color` の 3 つを毎回送信します。学習のときは 0.2 秒ごとに呼んでいましたが、このモデルは前回の値を覚えず、いまの入力だけから出力を決めるので、呼ぶ間隔が変わっても同じように動きます。
+
 ### SIM で動かす
 
 ブラウザで KDE を開いてから実行します。
 
 ```bash
-s1 sim myturnapp --live
+s1 sim mystopapp --live --seconds 16
 ```
 
-仮想機体は前を向いた状態（ヨー角 0）から始まり、左に 90 度回って止まります。アプリは 10 秒（`--seconds` で変更）動いたところで `s1` コマンドに止められ、記録が `workspace/s1/results/sessions/myturnapp/sim-日時/` に残ります。記録の見方は [08](08-review.md) にあります。
+仮想機体は原点から前へ走り、1.5 m 先で止まります。ジンバルはゴールの床を見下ろし続け、LED は緑、青、赤の順に変わります。アプリは 16 秒動いたところで `s1` コマンドに止められ、記録が `workspace/s1/results/sessions/mystopapp/sim-日時/` に残ります。記録の見方は [08](08-review.md) にあります。
+
+この例を MuJoCo の SIM で動かしたときの記録は、次のとおりでした。時刻は、アプリが最初の指令を送ってからの秒数です。
+
+| 時刻 s | 車体の位置 x m | ジンバルのピッチ rad | LED（赤, 緑, 青） | 状態 |
+|---|---|---|---|---|
+| 1.0 | 0.00 | 0.05 | (0.00, 0.98, 0.10) | 動き出し。緑 |
+| 2.0 | 0.17 | 0.19 | (0.00, 0.99, 0.15) | 動き出し。緑（ゴールまで 1.33 m） |
+| 3.0 | 0.37 | 0.25 | (0.00, 0.00, 1.00) | 走行中。青 |
+| 6.0 | 0.96 | 0.35 | (0.00, 0.00, 1.00) | 走行中。ジンバルは下向きの限界（20 度） |
+| 8.0 | 1.36 | 0.35 | (0.00, 0.01, 0.99) | ゴールの手前 |
+| 9.0 以降 | 1.47 | 0.35 | (1.00, 0.00, 0.00) | 停止。赤。ゴールとの差は 0.03 m |
+
+最初の 0.7 秒ほどは、アプリが `/odom` と `/joint_states` を受信するまで出力 0 を送るので、機体は動かず、LED も変わりません。
 
 ### アプリに自分の処理を足す
 
-モデルの出力をそのまま送る代わりに、アプリの側で加工できます。**workspace → s1 → app → myturnapp → app.hpp** を開き、2 つの区画を次のように書いて保存します。旋回速度を ±0.2 rad/s に制限する例です。
+モデルの出力をそのまま送る代わりに、アプリの側で加工できます。**workspace → s1 → app → mystopapp → app.hpp** を開き、2 つの区画を次のように書いて保存します。車輪の角速度を ±2 rad/s に制限して、半分の速さで走らせる例です。
 
 ```cpp
 // USER CODE BEGIN includes
@@ -722,16 +1051,17 @@ s1 sim myturnapp --live
     // USER CODE BEGIN control
     float x[policy::inputs], y[policy::outputs] = {};
     if (policy::observe(*this, x)) model::forward(x, y);  // 入力が揃わなければ y は 0 のまま
-    y[0] = std::clamp(y[0], -0.2f, 0.2f);                 // 旋回速度を制限
+    for (int i = 0; i < 4; ++i)
+        y[i] = std::clamp(y[i], -2.0f, 2.0f);             // y[0]〜y[3] は車輪の角速度 rad/s
     policy::publish(*this, policy::command(y));
     // USER CODE END control
 ```
 
 ```bash
-s1 sim myturnapp --live --seconds 12
+s1 sim mystopapp --live --seconds 30
 ```
 
-今度は、ゆっくり回って同じ向きで止まります（回り終えるまで 8 秒ほどかかるので、動かす時間を 12 秒にしています）。ここまでで、入出力の設定、コードの生成、モデルと学習の実装、学習、アプリへの組み込み、SIM での実行が一通り済みました。実機で動かすときは、手順 3 の myapp を myturnapp に置き換えます。この例の出力 `cmd_vel` は車体を直接動かすので、先に四輪を浮かせて `s1 bench myturnapp --raised` で試してください。
+車輪が半分の速さになり、約 16 秒かけて同じ位置に止まります（MuJoCo の SIM での記録では、ゴールとの差は 0.04 m）。モデルは毎回、いまの位置から出力を決めるので、速さを変えても止まる位置は変わりません。LED とジンバルの動きも同じです。ここまでで、入出力の設定、コードの生成、モデルと学習の実装、学習、アプリへの組み込み、SIM での実行が一通り済みました。実機で動かすときは、手順 3 の myapp を mystopapp に置き換えます。この例の出力 `wheel_rates` は車輪を直接動かすので、先に四輪を浮かせて `s1 bench mystopapp --raised` で試してください。床で走らせるときは、前方に 2 m 以上の空きを取ります。
 
 手順 5〜7 では、冒頭の「実機なしで一度通して試す」で作ったサンプル（mytraining と mycontroller）を例に、アプリの中身と目標到達試験を説明します。
 

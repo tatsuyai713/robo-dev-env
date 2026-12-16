@@ -17,7 +17,8 @@ def reward(envs, conditions):
 def infer(model, x):
     """入力 x（形 (車体の数, 入力数) の numpy）をモデルに通し、出力 y（形 (車体の数, 出力数) の numpy）を返します。"""
     with torch.no_grad():
-        return model(torch.from_numpy(x)).numpy()
+        device = next(model.parameters()).device  # モデルが置かれている装置（CPU か GPU）
+        return model(torch.from_numpy(x).to(device)).cpu().numpy()
 
 
 def episodes(model, envs, conditions):
@@ -44,7 +45,7 @@ def search(run, model, envs, generations, population, sigma, rng):
     候補 1 つにつき、envs.count 台の車体で、条件の違う試行を同時に走らせて平均を取ります。
     終わると、model の重みは見つけた平均になっています。勾配を使う方法（PPO など）に書き換えてもかまいません。"""
     parameters = list(model.parameters())
-    mean = torch.nn.utils.parameters_to_vector(parameters).detach().numpy().astype(np.float64)
+    mean = torch.nn.utils.parameters_to_vector(parameters).detach().cpu().numpy().astype(np.float64)
     sigma = np.full(len(mean), sigma)
     for generation in range(generations):
         conditions = tasks(rng, envs.count)  # どの候補も同じ条件で比べる
@@ -52,11 +53,11 @@ def search(run, model, envs, generations, population, sigma, rng):
         candidates[0] = mean
         scores = []
         for candidate in candidates:
-            torch.nn.utils.vector_to_parameters(torch.from_numpy(candidate), parameters)  # 候補の重みをモデルに入れる
+            torch.nn.utils.vector_to_parameters(torch.from_numpy(candidate).to(parameters[0].device), parameters)  # 候補の重みをモデルに入れる
             scores.append(episodes(model, envs, conditions).mean())
         scores = np.array(scores)
         elite = candidates[scores.argsort()[-max(2, population//5):]]
         mean, sigma = elite.mean(axis=0), np.maximum(0.02, elite.std(axis=0))
         run.log(generation=generation+1, engine=envs.engine, parallel=envs.count, mean_score=float(scores.mean()),
                 best_score=float(scores.max()))
-    torch.nn.utils.vector_to_parameters(torch.from_numpy(mean.astype(np.float32)), parameters)
+    torch.nn.utils.vector_to_parameters(torch.from_numpy(mean.astype(np.float32)).to(parameters[0].device), parameters)

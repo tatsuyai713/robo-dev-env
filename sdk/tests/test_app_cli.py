@@ -245,15 +245,15 @@ printf '%s ' "${COMPREPLY[@]}"
         self.assertIn('        pose_x = x[:, 1]\n', model.read_text())         # and so does the signature part
         io.write_text(io.read_text().replace(', pose.pose.pose.position.x]', ']'))
         self.cli('s1', 'project', 'generate', 'mytrain')
-        self.assertIn('--parallel 16 --device cpu', self.cli('s1', 'train', 'mytrain'))
-        out = self.cli('s1', 'train', 'mytrain', '--device', 'gpu')  # MuJoCo computes on the CPU and says so
-        self.assertIn('--device gpu', out)
-        self.assertIn('MuJoCo は CPU', out)
-        self.assertNotIn('MuJoCo は CPU', self.cli('s1', 'train', 'mytrain', '--device', 'gpu', '--engine', 'isaac'))
+        self.assertIn('"device": "gpu"', (train/'training.json').read_text())  # the GPU is preferred
+        self.assertIn('--parallel 16 --device gpu', self.cli('s1', 'train', 'mytrain'))
+        self.assertIn('--device cpu', self.cli('s1', 'train', 'mytrain', '--device', 'cpu'))
+        self.assertIn('--device cpu', self.cli('s1', 'train', 'mytrain', '--device', 'cpu', '--engine', 'isaac'))
         self.cli('s1', 'train', 'mytrain', '--device', 'cuda', ok=False)
-        self.cli('s1', 'config', 'set', 'train.device', 'gpu')
-        self.assertIn('--device gpu', self.cli('s1', 'train', 'mytrain'))
+        self.cli('s1', 'config', 'set', 'train.device', 'cpu')
+        self.assertIn('--device cpu', self.cli('s1', 'train', 'mytrain'))
         self.cli('s1', 'config', 'reset', 'train.device')
+        self.assertIn('--device gpu', self.cli('s1', 'train', 'mytrain'))
         self.assertIn('--parallel 64', self.cli('s1', 'train', 'mytrain', '--parallel', '64'))
         settings = train/'training.json'
         saved = settings.read_text()

@@ -123,7 +123,8 @@ class Model(torch.nn.Module):                   # 自動生成
 | `run.envs('planar')` | 軽い平面シミュレーターの環境。物理シミュレーターの前の下準備に向く |
 | `run.envs(engine, count)` | 車体の数を指定する（例 `run.envs('planar', 32)`）。Isaac では並列数まで |
 | `run.parallel` | 並列数 |
-| `run.device` | `'cpu'` か `'gpu'`。Isaac の物理計算をする装置（`training.json` の `device`、または `s1 train NAME --device gpu`） |
+| `run.device` | `'gpu'` か `'cpu'`。実際に計算に使う装置。`training.json` の `device`（既定 `gpu`）、または `s1 train NAME --device cpu` で選ぶ。`gpu` を選んでも、GPU が使えない環境では `'cpu'` になる |
+| `run.torch_device` | モデルを置く `torch.device`。`Model().to(run.torch_device)` のように使う。`run.device` が `'gpu'` なら GPU |
 | `run.seed`、`run.engine`、`run.physics_generations` | 学習の設定 |
 | `run.log(key=value, ...)` | `metrics.jsonl` に 1 行記録 |
 | `envs.count` | 車体の数 |
@@ -134,11 +135,13 @@ class Model(torch.nn.Module):                   # 自動生成
 | `envs.step(dt)` | 全部の車体を `dt` 秒進める |
 | `envs.stop()` | 停止指令 |
 | `envs.x`、`envs.y`、`envs.yaw` | 車体の位置 m と向き rad（長さ `envs.count` の配列）。報酬の計算に使える |
+| `envs.gimbal_yaw`、`envs.gimbal_pitch` | ジンバルのヨー角（左が正）とピッチ角（下が正）rad。長さ `envs.count` の配列 |
+| `envs.led` | 最後に指令した LED の色。形 `(envs.count, 3)`。赤・緑・青の順で 0〜1 |
 | `envs.contact` | このステップで壁に当たった車体が `True` の配列 |
 
-モデルは形 `(車体の数, 入力数)` の入力をそのまま受け取れるので、`model(torch.from_numpy(envs.observe()))` の 1 回で全部の車体の出力が得られる。
+モデルは形 `(車体の数, 入力数)` の入力をそのまま受け取れるので、モデルの呼び出し 1 回で全部の車体の出力が得られる。`envs` の値は numpy の配列なので、モデルを GPU に置いたときは、入力を `torch.from_numpy(x).to(device)` でモデルと同じ装置に移し、出力を `.cpu().numpy()` で戻す（ひな形の `infer()` がその形になっている）。
 
-同時に進める方法はシミュレーターごとに違う。平面は numpy の配列でまとめて計算する。MuJoCo は CPU のコアごとに別のプロセスで車体を進めるので、コア数までは台数にほぼ比例して速くなる。Isaac は 1 つのシーンに全部の車体を置き、1 回の物理計算でまとめて進めるので、数百〜1000 台に向く。物理計算は `device` で CPU と NVIDIA GPU を選べる。この車体は軽いので 4096 台までは CPU のほうが速く、既定は `cpu`。MuJoCo は常に CPU。
+同時に進める方法はシミュレーターごとに違う。平面は numpy の配列でまとめて計算する。MuJoCo は CPU のコアごとに別のプロセスで車体を進めるので、コア数までは台数にほぼ比例して速くなる。Isaac は 1 つのシーンに全部の車体を置き、1 回の物理計算でまとめて進めるので、数百〜1000 台に向く。計算に使う装置は `device` で NVIDIA GPU と CPU を選べる。既定は `gpu` で、Isaac の物理計算と、`run.torch_device` に置いたモデルの計算を GPU で行う。GPU が使えない環境では、その旨が表示されて自動で CPU になる。MuJoCo の物理計算は常に CPU で、MuJoCo 用のコンテナの PyTorch も CPU 版なので、MuJoCo での学習は CPU になる。この車体は軽く、小さなモデルでは CPU のほうが速いので、速さを優先するときは `--device cpu` を付ける。
 
 車体を 1 台だけ動かす `run.env()` もある（`env.reset(x, y, yaw)`、`env.set()`、`env.observe()`、`env.act(y)`、`env.step(dt)`、`env.stop()`、`env.sim.x`、`env.sim.y`、`env.sim.yaw`、`env.sim.contact`。値は 1 台ぶん）。
 
@@ -158,8 +161,9 @@ class Model(torch.nn.Module):                   # 自動生成
 
 ## 制約
 
-- 学習用 SIM が値を作る入力は `pose`（位置、向き、速度）と `imu`（向き、ヨー角速度、前後左右の加速度）だけ。ほかの入力をモデルに使うときは、毎試行 `envs.set()` で値を与える。カメラ画像は学習に使えない。
-- 学習用 SIM を動かせる出力は `velocity`、`cmd_vel`（どちらも `linear.x`、`linear.y`、`angular.z`）と `wheel_rates`（`data.0`〜`data.3`、左前・右前・左後・右後の rad/s）。モデルの出力は、このうち 1 つの信号にまとめる。
+- 学習用 SIM が値を作る入力は `pose`（位置、向き、速度）、`imu`（向き、ヨー角速度、前後左右の加速度）、`joints`（`position.4` と `position.5` がジンバルのヨー角とピッチ角 rad、`velocity.4` と `velocity.5` がその角速度。車輪の 0〜3 番は使えない）。ほかの入力をモデルに使うときは、毎試行 `envs.set()` で値を与える。カメラ画像は学習に使えない。
+- 車体を動かせる出力は `velocity`、`cmd_vel`（どちらも `linear.x`、`linear.y`、`angular.z`）と `wheel_rates`（`data.0`〜`data.3`、左前・右前・左後・右後の rad/s）。車体を動かす出力は、このうち 1 つの信号にまとめる。
+- 車体のほかに、`gimbal`（`yaw_speed`、`pitch_speed`。rad/s、ヨーは左、ピッチは下が正）と `led_color`（`r`、`g`、`b`。0〜1）を出力に使える。ジンバルは実機と同じく、合成した速さは 180 度/s まで、ヨーは ±250 度、ピッチは上 35 度から下 20 度までで止まり、指令が 0.3 秒届かないと止まる。LED は、0〜1 の外の値を含む指令を無視する。ジンバルと LED を使うモデルは `run.envs()` で学習する（`run.env()` は対応していない）。
 - 部屋は 4 m 四方で、機体の中心が動けるのは各軸 ±1.75 m。座標は前が +x、左が +y、反時計回りが正。
 - `engine` が `isaac` のときも、同じ `train.py` がそのまま動く。車体は重力のない剛体 1 個の簡略モデルで、前後・左右の速度、旋回（`angular.z`）、`wheel_rates` を使える。壁との接触は `sim.contact` で分かるが、車体は壁で止まらない。実行には NVIDIA GPU と使用条件への同意（`ACCEPT_EULA=Y s1 train NAME --engine isaac`）が要る。
 - `s1 train`（MuJoCo）は専用のコンテナで動く。そこで使えるのは PyTorch、numpy、Python 標準ライブラリ。

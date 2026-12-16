@@ -29,7 +29,7 @@ def project_dir(key):
 
 S1 = SDK/'s1'
 DEVICE = ('start','stop','restart','status','remove','enable','disable','check','logs')
-DEFAULTS = dict(engine='mujoco', seed=43, physics_generations=3, parallel=16, device='cpu')
+DEFAULTS = dict(engine='mujoco', seed=43, physics_generations=3, parallel=16, device='gpu')
 PARALLEL = 4096  # most chassis run.envs() may advance together
 
 
@@ -326,7 +326,7 @@ def train_options(parser):
     parser.add_argument('--physics-generations', type=int)
     parser.add_argument('--seed', type=int)
     parser.add_argument('--parallel', type=int, help='同時に進める車体の数（run.envs()）')
-    parser.add_argument('--device', choices=['cpu', 'gpu'], help='Isaac の物理計算をする装置')
+    parser.add_argument('--device', choices=['cpu', 'gpu'], help='計算に使う装置。gpu は NVIDIA GPU（使えない環境では自動で CPU）')
 
 
 def training(key, argv):
@@ -367,8 +367,6 @@ def train_goal(key, args, parser):
             or config['physics_generations']<1 or type(config['parallel']) is not int
             or not 1 <= config['parallel'] <= PARALLEL or config['device'] not in ('cpu', 'gpu')):
         parser.error(f'engine は mujoco か isaac、seed は 0 以上、physics_generations は 1 以上、parallel は 1〜{PARALLEL} の整数、device は cpu か gpu にしてください')
-    if config['device'] == 'gpu' and config['engine'] != 'isaac':
-        print('device: gpu は Isaac の物理計算だけに効きます。MuJoCo は CPU で計算します。', flush=True)
     opts=[v for k in DEFAULTS for v in ('--'+k.replace('_','-'),str(config[k]))]
     if load(key).get('version') == 2:
         folder = project_dir(key)

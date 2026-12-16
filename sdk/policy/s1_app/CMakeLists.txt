@@ -5,6 +5,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # s1 project generate が生成します。
 #   ROBOT_SIGNAL_LIBS      io.yaml で選んだ信号のメッセージパッケージ
+#   ROBOT_ROS2_PACKAGES    そのうち、ROS 2 でビルドするときにだけ探すパッケージ（robomaster_msgs）
 #   ROBOT_MODEL_SOURCES    学習済みモデルの C のコード（推論アプリは model.c、それ以外は空）
 include(signals.cmake)
 
@@ -20,7 +21,7 @@ else()
   # ROS 2（colcon build または cmake）。本物の rclcpp をリンクします。
   find_package(rclcpp REQUIRED)
   target_link_libraries(s1_app PRIVATE rclcpp::rclcpp)
-  foreach(package ${ROBOT_SIGNAL_LIBS})
+  foreach(package ${ROBOT_SIGNAL_LIBS} ${ROBOT_ROS2_PACKAGES})
     find_package(${package} REQUIRED)
     target_link_libraries(s1_app PRIVATE ${${package}_TARGETS})
   endforeach()

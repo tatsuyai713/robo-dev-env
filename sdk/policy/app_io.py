@@ -11,12 +11,16 @@ import signal_io
 
 TEMPLATE = Path(__file__).resolve().parent/'s1_app'
 GENERATED = ('node.hpp', 'signals.cmake', 'main.cpp', 'app.hpp')
+# message packages whose messages contain messages of other packages (all of them are linked)
+MESSAGE_DEPENDS = {'nav_msgs': ('geometry_msgs', 'std_msgs'), 'sensor_msgs': ('geometry_msgs', 'std_msgs'),
+                   'geometry_msgs': ('std_msgs',)}
 POLICY = 'policy.hpp'
 TOKEN = r'[a-z_][a-z0-9_]*'
 FIELD = re.compile(rf'({TOKEN})((?:\.{TOKEN})+)(?:\.(\d+))?')
 # Signals whose values the training simulator computes. Other inputs come from env.set().
-SIMULATED = ('pose', 'imu')
-DRIVES = ('velocity', 'cmd_vel', 'wheel_rates')
+SIMULATED = ('pose', 'imu', 'joints')
+DRIVES = ('velocity', 'cmd_vel', 'wheel_rates')  # move the chassis of the training simulator
+TRAIN_OUTPUTS = ('gimbal', 'led_color')          # also simulated in training: gimbal angle and LED colour
 
 MODEL_HELP = '''
 # モデル（NN）の入出力。モデルの入力 x と出力 y は、ここに書いた順に並びます。
@@ -26,8 +30,9 @@ MODEL_HELP = '''
 #       target.x                       /rl/goal の x
 #       velocity.linear.x              /rl/cmd_vel の前後速度
 #       wheel_rates.data.0             配列は最後に .番号（0 から）
-# 学習用 SIM が値を作る入力は pose と imu です。ほかの入力は train.py から env.set() で与えます。
-# 学習用 SIM を動かせる出力は velocity、cmd_vel、wheel_rates です。
+# 学習用 SIM が値を作る入力は pose、imu と joints（ジンバルの 4 と 5）です。ほかの入力は train.py から env.set() で与えます。
+#       joints.position.4              /joint_states のジンバルのヨー角 rad（5 はピッチ角）
+# 学習用 SIM を動かせる出力は velocity、cmd_vel、wheel_rates（車体。どれか 1 つ）、gimbal、led_color です。
 '''
 
 
@@ -264,9 +269,15 @@ def node_header(selected, timers):
              *(f'    rclcpp::TimerBase::SharedPtr {name}_timer_;  // {ms:g} ms ごとに {name}() を呼ぶタイマー'
                for name, ms in timers.items()),
              '};', '']
-    libraries = sorted({port['library'] for port in ports.values() if port['library']})
+    libraries = {port['library'] for port in ports.values() if port['library']}
+    # a message package also needs the packages of the messages it contains
+    for package in tuple(libraries):
+        libraries.update(MESSAGE_DEPENDS.get(package, ()))
+    libraries = sorted(libraries)
+    # packages LWRCL has as headers only: nothing to link there, but ROS 2 has to find them
+    headers = sorted({port['type'].split('::')[0] for port in ports.values() if not port['library']})
     adapters = {name: port['adapter'] for name, port in ports.items() if port['adapter']}
-    return '\n'.join(lines), libraries, adapters
+    return '\n'.join(lines), (libraries, headers), adapters
 
 
 def policy_header(selected, model):
@@ -377,11 +388,13 @@ def generate_app(folder, check=False):
         raise ValueError(f'{folder/"io.yaml"}: 学習済みモデルの model: がありません')
     if inference and not timers:
         raise ValueError(f'{folder/"io.yaml"}: モデルを呼ぶタイマーがありません。timers に 1 行書いてください（例 control: 50）')
-    node, libraries, adapters = node_header(selected, timers)
+    node, (libraries, headers), adapters = node_header(selected, timers)
     files = {'node.hpp': node,
              'signals.cmake': '# io.yaml から自動生成。CMakeLists.txt が読み込みます。\n'
                               '# io.yaml で選んだ信号のメッセージパッケージ\n'
                               'set(ROBOT_SIGNAL_LIBS ' + ' '.join(libraries) + ')\n'
+                              '# ROS 2 でビルドするときにだけ探すパッケージ（LWRCL では SDK のヘッダーだけで足ります）\n'
+                              'set(ROBOT_ROS2_PACKAGES ' + ' '.join(headers) + ')\n'
                               '# 学習済みモデルの C のコード（推論アプリだけ）\n'
                               'set(ROBOT_MODEL_SOURCES ' + ('model.c' if inference else '') + ')\n',
              'main.cpp': (TEMPLATE/'main.cpp').read_text(),
@@ -404,25 +417,28 @@ evaluate(model, run) を書くと、戻り値（dict）が manifest.json の eva
   run.envs()            選んだ物理シミュレーター（training.json の engine）の車体を、並列数ぶん同時に進める環境
   run.envs('planar')    軽い平面シミュレーターの環境。速いので最初の学習に向きます
   run.parallel          並列数（training.json の parallel、または s1 train --parallel N）
-  run.device            'cpu' か 'gpu'（training.json の device）。Isaac の物理計算をする装置
+  run.device            'cpu' か 'gpu'。実際に使う装置（training.json の device が gpu でも、GPU が使えない環境では 'cpu'）
+  run.torch_device      モデルを置く torch.device。Model().to(run.torch_device) のように使います
   run.seed              乱数の初期値
   run.physics_generations  training.json の値。物理シミュレーターで学習する世代数に使います
   run.log(...)          metrics.jsonl に 1 行記録
 envs の使い方。値はどれも、車体ごとに 1 行の配列です（envs.count 行）
   envs.count            車体の数
   envs.reset(x, y, yaw) 試行を始める位置 m と向き rad。数値 1 個か、長さ envs.count の配列
-  envs.set('target', x=..., y=...)  学習用 SIM が作らない入力（pose と imu 以外）を与える
+  envs.set('target', x=..., y=...)  学習用 SIM が作らない入力（pose、imu、joints 以外）を与える
   envs.observe()        モデルの入力 x。形 (envs.count, 入力数)（numpy の float32。io.yaml の model.inputs の順）
   envs.act(y)           モデルの出力 y（形 (envs.count, 出力数)）を機体に与える
   envs.step(dt)         全部の車体を dt 秒進める
   envs.stop()           停止指令
   envs.x、envs.y、envs.yaw  車体の位置 m と向き rad（長さ envs.count の配列）。報酬に使えます
   envs.contact          このステップで壁に当たった車体が True の配列
+  envs.gimbal_yaw、envs.gimbal_pitch  ジンバルの角度 rad（車体に対して。左と下が正）。出力に gimbal があるとき動きます
+  envs.led              LED の色。形 (envs.count, 3) の r、g、b（0〜1）。出力に led_color があるとき変わります
 車体を 1 台だけ動かす run.env() もあります（env.reset、env.observe、env.act、env.step、env.sim.x など。値は 1 台ぶん）。
 """
 
 
-TRAIN_BODY = """    model = Model()
+TRAIN_BODY = """    model = Model().to(run.torch_device)  # GPU が使える環境では GPU に置く
     rng = np.random.default_rng(run.seed)
     search(run, model, run.envs('planar'), generations=20, population=24, sigma=0.6, rng=rng)
     if run.engine != 'planar':  # 物理シミュレーターで仕上げる
@@ -499,6 +515,9 @@ def generate_training(folder):
 
 def check_training(selected, model):
     outputs = {f.signal for f in model['outputs']}
-    if not outputs <= set(DRIVES):
-        raise ValueError('学習用 SIM を動かせる出力は ' + '、'.join(DRIVES) + ' です: '
-                         + '、'.join(sorted(outputs - set(DRIVES))))
+    usable = DRIVES + TRAIN_OUTPUTS
+    if not outputs <= set(usable):
+        raise ValueError('学習用 SIM が扱える出力は ' + '、'.join(usable) + ' です: '
+                         + '、'.join(sorted(outputs - set(usable))))
+    if len(outputs & set(DRIVES)) > 1:
+        raise ValueError('車体を動かす出力（' + '、'.join(DRIVES) + '）は 1 つの信号にまとめてください')

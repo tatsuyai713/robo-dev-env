@@ -194,9 +194,16 @@ class LearningTest(unittest.TestCase):
         run = s1_learning.Run(NS(engine='planar', seed=43, physics_generations=3, parallel=5), model, None)
         try:
             self.assertEqual(run.parallel, 5)
-            self.assertEqual((run.device, run.isaac_device), ('cpu', 'cpu'))  # the default
+            self.assertEqual((run.device, run.isaac_device), ('cpu', 'cpu'))  # without a device argument
             gpu = s1_learning.Run(NS(engine='isaac', seed=1, physics_generations=1, parallel=2, device='gpu'), model, None)
             self.assertEqual((gpu.device, gpu.isaac_device), ('gpu', 'cuda:0'))
+            try:
+                import torch
+            except ImportError:
+                torch = None
+            if torch:  # where the user's model goes: Model().to(run.torch_device)
+                self.assertEqual(run.torch_device, torch.device('cpu'))
+                self.assertEqual(gpu.torch_device, torch.device('cuda:0'))
             self.assertEqual(run.envs().count, 5)
             self.assertEqual(run.envs('planar', 3).count, 3)
             for bad in (0, 2.5, True):
@@ -306,6 +313,12 @@ class LearningTest(unittest.TestCase):
         setup = '/opt/ros/jazzy/setup.bash'
         if not os.path.exists(setup) or not shutil.which('cmake'):
             return
+        if 'set(ROBOT_ROS2_PACKAGES robomaster_msgs)' in (app/'signals.cmake').read_text():
+            # robomaster_msgs is not part of ROS 2: use the workspace this repository builds for it
+            overlay = Path(__file__).resolve().parents[4]/'dev-env/artifacts/s1-ros2-jazzy/install/local_setup.bash'
+            if not overlay.is_file():
+                return
+            setup = f'{setup} && source {overlay}'
         shutil.copyfile(app_io.TEMPLATE/'CMakeLists.txt', app/'CMakeLists.txt')
         build = self.root/'ros2'
         result = subprocess.run(['bash', '-c', f'source {setup} && cmake -S "{app}" -B "{build}" && cmake --build "{build}"'],
@@ -356,6 +369,255 @@ class LearningTest(unittest.TestCase):
         self.assertEqual(app_io.generate_app(self.project)['timers'], {})  # no timer is allowed in a plain app
         self.assertNotIn('create_wall_timer(std', (self.project/'node.hpp').read_text())
 
+    def all_io(self, inputs, outputs):
+        """io.yaml with the chassis pose, the gimbal joints, the wheels, the gimbal and the LEDs selected."""
+        text = app_io.io_template(True)
+        for name in ('pose', 'joints', 'wheel_rates', 'gimbal', 'led_color', 'cmd_vel'):
+            self.assertIn(f'  # {name}:', text)
+            text = text.replace(f'  # {name}:', f'  {name}:')
+        self.io.write_text(text.replace('inputs: []', f'inputs: [{", ".join(inputs)}]')
+                               .replace('outputs: []', f'outputs: [{", ".join(outputs)}]'))
+        return app_io.require_model(self.io)
+
+    def test_gimbal(self):
+        """Envs turns the gimbal at the commanded rate, with the limits and the watchdog of the robot."""
+        import batch
+        import numpy as np
+        selected, model = self.all_io(
+            ['joints.position.4', 'joints.position.5', 'joints.velocity.4', 'joints.velocity.5'],
+            ['wheel_rates.data.0', 'gimbal.yaw_speed', 'gimbal.pitch_speed'])
+        app_io.check_training(selected, model)
+        envs = s1_learning.Envs(batch.PlanarBodies(3), model, 'planar')
+        envs.reset()
+        self.assertEqual(envs.observe().tolist(), [[0.]*4]*3)
+        envs.act([[0., .5, .2], [0., -1., -.4], [0., 0., 0.]])
+        envs.step(.2)
+        np.testing.assert_allclose(envs.gimbal_yaw, [.1, -.2, 0.], atol=1e-9)    # left is positive
+        np.testing.assert_allclose(envs.gimbal_pitch, [.04, -.08, 0.], atol=1e-9)  # down is positive
+        np.testing.assert_allclose(envs.observe(), [[.1, .04, .5, .2], [-.2, -.08, -1., -.4], [0.]*4], atol=1e-6)
+        # A command lasts 0.3 s: 0.1 s of this step still turn, then the gimbal stands.
+        envs.step(.2)
+        np.testing.assert_allclose(envs.gimbal_yaw, [.15, -.3, 0.], atol=1e-9)
+        np.testing.assert_allclose(envs.observe()[:, 2], [.25, -.5, 0.], atol=1e-6)  # measured speed of this step
+        envs.step(.2)
+        np.testing.assert_allclose(envs.gimbal_yaw, [.15, -.3, 0.], atol=1e-9)
+        self.assertEqual(envs.observe()[:, 2:].tolist(), [[0., 0.]]*3)
+        # A faster command keeps its direction and is scaled to 180 deg/s.
+        envs.reset()
+        fast = s1_learning.GIMBAL_RATE
+        envs.act([[0., 4*fast, 2*fast], [0., -fast/2, 3*fast], [0., fast, 0.]])
+        np.testing.assert_allclose(envs._gimbal_rate, [[fast, fast/2], [-fast/6, fast], [fast, 0.]], atol=1e-9)
+        # The joints stop at their limits: yaw 250 deg either side, pitch 35 deg up and 20 deg down.
+        envs.reset()
+        for _ in range(12):
+            envs.act([[0., 3., 1.], [0., -3., -1.], [0., 0., 1.]])
+            envs.step(.2)
+        np.testing.assert_allclose(envs.gimbal_yaw, np.radians([250., -250., 0.]), atol=1e-9)
+        np.testing.assert_allclose(envs.gimbal_pitch, np.radians([20., -35., 20.]), atol=1e-9)
+        self.assertEqual(envs.observe()[:, 2:].tolist(), [[0., 0.]]*3)  # no speed at the limit
+        envs.act([[0., -1., -1.]]*3)
+        envs.stop()  # stop() also stops the gimbal
+        envs.step(.2)
+        np.testing.assert_allclose(envs.gimbal_pitch, np.radians([20., -35., 20.]), atol=1e-9)
+        envs.reset()  # a new episode starts with the gimbal ahead
+        self.assertEqual(envs.gimbal_yaw.tolist() + envs.gimbal_pitch.tolist(), [0.]*6)
+        # The wheel joints are not simulated, and say so.
+        for field in ('joints.position.0', 'joints.velocity.3'):
+            _, bad = self.all_io([field], ['wheel_rates.data.0'])
+            envs = s1_learning.Envs(batch.PlanarBodies(2), bad, 'planar')
+            envs.reset()
+            with self.assertRaisesRegex(ValueError, '4（gimbal_joint）'):
+                envs.observe()
+        _, bad = self.all_io(['joints.position.6'], ['wheel_rates.data.0'])
+        envs = s1_learning.Envs(batch.PlanarBodies(2), bad, 'planar')
+        envs.reset()
+        with self.assertRaisesRegex(ValueError, '番号 6'):
+            envs.observe()
+
+    def test_led(self):
+        """Envs keeps the colour the model commanded. A colour outside 0 to 1 is ignored, as on the robot."""
+        import batch
+        import numpy as np
+        _, model = self.all_io(['pose.pose.pose.position.x'],
+                               ['led_color.r', 'led_color.g', 'led_color.b', 'wheel_rates.data.0'])
+        envs = s1_learning.Envs(batch.PlanarBodies(3), model, 'planar')
+        envs.reset()
+        start = list(s1_learning.LED_START)
+        self.assertEqual(envs.led.tolist(), [start]*3)
+        envs.act([[1., 0., .25, 0.], [0., 1.5, 0., 0.], [-.1, 0., 0., 0.]])
+        self.assertEqual(envs.led.tolist(), [[1., 0., .25], start, start])
+        envs.act([[0., 0., 1., 2.], [0., 1., 0., 2.], [0., 0., 2., 2.]])
+        self.assertEqual(envs.led.tolist(), [[0., 0., 1.], [0., 1., 0.], start])
+        envs.step(.2)
+        self.assertGreater(float(envs.x.min()), 0.)  # the wheels turned as well
+        self.assertEqual(envs.led.tolist(), [[0., 0., 1.], [0., 1., 0.], start])  # the colour stays without a command
+        envs.reset()
+        self.assertEqual(envs.led.tolist(), [start]*3)
+        # Alpha is a field too: an invalid alpha makes the whole command invalid.
+        _, model = self.all_io(['pose.pose.pose.position.x'], ['led_color.r', 'led_color.a', 'wheel_rates.data.0'])
+        envs = s1_learning.Envs(batch.PlanarBodies(2), model, 'planar')
+        envs.reset()
+        envs.act([[1., 1., 0.], [1., 3., 0.]])
+        np.testing.assert_allclose(envs.led, [[1., start[1], start[2]], start])
+
+    def test_training_outputs(self):
+        """What a model may command in training, and where a single Env is not enough."""
+        import batch
+        from s1_ros2.simulation import Simulation
+        cases = ((['gimbal.yaw'], 'gimbal で使えるのは'),
+                 (['gimbal.yaw_speed.0'], 'gimbal で使えるのは'),
+                 (['led_color.w'], 'led_color で使えるのは'),
+                 (['wheel_rates.data.0', 'cmd_vel.linear.x'], '1 つの信号にまとめてください'),
+                 (['wheel_rates.data.4'], 'data.0〜data.3'),
+                 (['cmd_vel.linear.z'], 'linear.x、linear.y、angular.z'))
+        for outputs, message in cases:
+            with self.subTest(outputs=outputs):
+                selected, model = self.all_io(['pose.pose.pose.position.x'], outputs)
+                with self.assertRaisesRegex(ValueError, message):
+                    app_io.check_training(selected, model)
+                    s1_learning.Envs(batch.PlanarBodies(1), model, 'planar')
+        text = self.io.read_text()  # an output the training simulator cannot take
+        self.io.write_text(text.replace('  # sound:', '  sound:').replace('outputs: [cmd_vel.linear.z]', 'outputs: [sound.id]'))
+        selected, model = app_io.require_model(self.io)
+        with self.assertRaisesRegex(ValueError, '学習用 SIM が扱える出力は .*gimbal、led_color'):
+            app_io.check_training(selected, model)
+        # Without an output that moves the chassis, or with gimbal, LEDs or joints: Envs works, Env says what to use.
+        for inputs, outputs in ((['pose.pose.pose.position.x'], ['gimbal.yaw_speed', 'led_color.g']),
+                                (['pose.pose.pose.position.x'], ['wheel_rates.data.0', 'led_color.g']),
+                                (['joints.position.4'], ['wheel_rates.data.0'])):
+            with self.subTest(inputs=inputs, outputs=outputs):
+                selected, model = self.all_io(inputs, outputs)
+                app_io.check_training(selected, model)
+                envs = s1_learning.Envs(batch.PlanarBodies(2), model, 'planar')
+                envs.reset()
+                envs.act([[.5]*len(outputs)]*2)
+                envs.step(.1)
+                self.assertEqual(envs.observe().shape, (2, 1))
+                with self.assertRaisesRegex(ValueError, r'run\.env\(\) ではなく run\.envs\(\)'):
+                    s1_learning.Env(Simulation, model, 'planar')
+
+    def test_isaac_envs_with_gimbal_and_led(self):
+        """run.envs() on Isaac takes a model with gimbal and LED outputs: it must not build a single Env first."""
+        try:
+            import torch  # noqa: F401
+        except ImportError:
+            self.skipTest('torch is not installed')
+        import contextlib
+        from unittest import mock
+        import engines
+        import numpy as np
+        _, model = self.all_io(['pose.pose.pose.position.x', 'joints.position.4'],
+                               ['wheel_rates.data.0', 'wheel_rates.data.1', 'wheel_rates.data.2', 'wheel_rates.data.3',
+                                'gimbal.yaw_speed', 'led_color.r', 'led_color.g', 'led_color.b'])
+        started = []
+
+        @contextlib.contextmanager
+        def fake(name, count=None, device='cpu'):
+            started.append((name, count, device))
+            yield FakeIsaac()
+
+        run = s1_learning.Run(NS(engine='isaac', seed=1, physics_generations=1, parallel=2, device='cpu'), model, None)
+        with mock.patch.object(engines, 'make_engine', fake):
+            try:
+                envs = run.envs()
+                self.assertEqual((envs.count, envs.engine), (2, 'isaac'))
+                envs.reset([0., .3], 0., 0.)
+                for _ in range(10):
+                    envs.act([[2., 2., 2., 2., .5, 1., 0., 0.]]*2)
+                    envs.step(.2)
+                self.assertGreater(float(envs.x.min()), .1)  # the Isaac chassis drove forward
+                np.testing.assert_allclose(envs.gimbal_yaw, [1., 1.], atol=1e-6)
+                self.assertEqual(envs.led.tolist(), [[1., 0., 0.]]*2)
+                np.testing.assert_allclose(envs.observe()[:, 1], [1., 1.], atol=1e-6)
+                self.assertEqual(run.envs().count, 2)
+                self.assertEqual(started, [('isaac', 2, 'cpu')])  # one scene for the whole run
+                with self.assertRaisesRegex(ValueError, r'run\.envs\(\)'):
+                    run.env()  # one chassis alone has no gimbal or LEDs
+            finally:
+                run.close()
+
+    def test_gimbal_and_led_app(self):
+        """The app of a model with gimbal, LED and joint signals: messages, array input and link libraries."""
+        selected, model = self.all_io(
+            ['pose.pose.pose.position.x', 'joints.position.4', 'joints.position.5'],
+            ['wheel_rates.data.0', 'gimbal.yaw_speed', 'gimbal.pitch_speed', 'led_color.r', 'led_color.g', 'led_color.b'])
+        policy = app_io.policy_header(selected, model)
+        self.assertIn('x[1] = app.joints->position.size() > 4 ? float(app.joints->position[4]) : NAN;', policy)
+        self.assertIn('x[2] = app.joints->position.size() > 5 ? float(app.joints->position[5]) : NAN;', policy)
+        self.assertIn('out.gimbal.yaw_speed = y[1];', policy)
+        self.assertIn('out.gimbal.pitch_speed = y[2];', policy)
+        self.assertIn('out.led_color.r = y[3];', policy)
+        self.assertIn('out.led_color.b = y[5];', policy)
+        self.assertIn('app.gimbal->publish(out.gimbal);', policy)
+        self.assertIn('app.led_color->publish(out.led_color);', policy)
+        app_io.generate_app(self.project)
+        node = (self.project/'node.hpp').read_text()
+        self.assertIn('create_publisher<robomaster_msgs::msg::GimbalCommand>("cmd_gimbal", 1);', node)
+        self.assertIn('create_publisher<std_msgs::msg::ColorRGBA>("leds/color", 1);', node)
+        self.assertIn('create_subscription<sensor_msgs::msg::JointState>("joint_states", 1,', node)
+        # nav_msgs and sensor_msgs messages contain geometry_msgs and std_msgs messages: those are linked too.
+        cmake = (self.project/'signals.cmake').read_text()
+        self.assertIn('set(ROBOT_SIGNAL_LIBS geometry_msgs nav_msgs sensor_msgs std_msgs)', cmake)
+
+    def test_message_packages(self):
+        """A message package brings the packages of the messages it contains."""
+        text = app_io.io_template(False)
+        for names, wanted in ((('pose',), 'geometry_msgs nav_msgs std_msgs'),
+                              (('imu',), 'geometry_msgs sensor_msgs std_msgs'),
+                              (('connected',), 'std_msgs')):
+            chosen = text
+            for name in names:
+                self.assertIn(f'  # {name}:', chosen)
+                chosen = chosen.replace(f'  # {name}:', f'  {name}:')
+            self.io.write_text(chosen)
+            app_io.generate_app(self.project)
+            self.assertIn(f'set(ROBOT_SIGNAL_LIBS {wanted})', (self.project/'signals.cmake').read_text(), names)
+
+    def test_device(self):
+        """The GPU is preferred. Where PyTorch cannot use CUDA the run falls back to the CPU and records that."""
+        try:
+            import torch
+        except ImportError:
+            self.skipTest('torch is not installed')
+        import contextlib
+        import io
+        # The starter of a new project puts its model on run.torch_device and trains as it is.
+        shutil.rmtree(self.project)
+        self.project.mkdir()
+        text = app_io.io_template(True).replace('  # pose:', '  pose:').replace('  # cmd_vel:', '  cmd_vel:')
+        self.io.write_text(text.replace('inputs: []', 'inputs: [pose.pose.pose.orientation.yaw]')
+                               .replace('outputs: []', 'outputs: [cmd_vel.angular.z]'))
+        app_io.generate_training(self.project)
+        train = self.project/'train.py'
+        self.assertIn('    model = Model().to(run.torch_device)', train.read_text())
+        self.assertIn("run.torch_device", app_io.TRAIN_HELP)
+        train.write_text(train.read_text().replace('generations=20, population=24', 'generations=1, population=3')
+                         .replace("    raise NotImplementedError('train.py の reward() に報酬を書いてください')", '    return -np.abs(envs.yaw)*DT'))
+        self.assertIn('return -np.abs(envs.yaw)*DT', train.read_text())
+        model = self.project/'model.py'
+        model.write_text(model.read_text()
+                         .replace('        # TODO 層を作る。例  self.hidden = torch.nn.Linear(2, 8)', '        self.out = torch.nn.Linear(1, 1)')
+                         .replace("        raise NotImplementedError('model.py の区画 compute にモデルを書いてください')",
+                                  '        cmd_vel_z = 0.3*torch.tanh(self.out(torch.stack([pose_yaw], dim=1))[:, 0])'))
+        self.assertIn('self.out = torch.nn.Linear(1, 1)', model.read_text())
+        self.assertIn('cmd_vel_z = 0.3*torch.tanh(self.out(', model.read_text())
+        for wanted, argv in ((None, []), ('cpu', ['--device', 'cpu']), ('gpu', ['--device', 'gpu'])):
+            out = self.root/f'result-{wanted}'
+            self.forget()
+            shown = io.StringIO()
+            with contextlib.redirect_stdout(shown):
+                s1_learning.main([str(self.project), '--output', str(out), '--engine', 'planar', *argv])
+            used = s1_learning.load(out)['device']
+            if wanted == 'cpu':
+                self.assertEqual(used, 'cpu')
+                self.assertNotIn('CPU で計算します', shown.getvalue())
+            elif torch.cuda.is_available():
+                self.assertEqual(used, 'gpu')
+            else:  # asked for (or defaulted to) the GPU where there is none
+                self.assertEqual(used, 'cpu')
+                self.assertIn('CPU で計算します', shown.getvalue())
+            self.assertTrue((out/'model.onnx').is_file())
+
     def test_array_fields(self):
         text = app_io.io_template(True).replace('  # joints:', '  joints:').replace('  # wheel_rates:', '  wheel_rates:')
         self.io.write_text(text.replace('inputs: []', 'inputs: [joints.velocity.1]')
@@ -370,13 +632,18 @@ class LearningTest(unittest.TestCase):
     @unittest.skipUnless(GUIDE.is_file(), 'the user guide is not part of this tree')
     def test_guide_example(self):
         """The worked example of the user guide, typed in as a reader would, trains and becomes an app."""
+        try:
+            import torch  # noqa: F401
+        except ImportError:
+            self.skipTest('torch is not installed')
         guide = GUIDE.read_text()
         guide = guide[guide.index('## 4　'):guide.index('## 5　')]
         code = lambda language: re.findall(rf'```{language}\n(.*?)```', guide, re.S)
         shutil.rmtree(self.project)
         self.project.mkdir()
         text = app_io.io_template(True)
-        for name in ('pose', 'imu', 'cmd_vel'):
+        for name in ('pose', 'joints', 'wheel_rates', 'gimbal', 'led_color'):
+            self.assertIn(f'  # {name}:', text)
             text = text.replace(f'  # {name}:', f'  {name}:')
         wanted = next(block for block in code('yaml') if 'model:' in block)
         model = wanted[wanted.index('model:'):]
@@ -396,32 +663,37 @@ class LearningTest(unittest.TestCase):
                 text = app_io.keep_user_code(text, block)[0]
             self.assertFalse(wanted, name)  # the guide fills every region
             path.write_text(text)
-        train = self.project/'train.py'
-        train.write_text(train.read_text().replace('generations=20, population=24', 'generations=8, population=16'))
+        self.assertIn('iterations=300', (self.project/'train.py').read_text())  # trained as the guide says, about a minute
         out = self.root/'result'
-        s1_learning.main([str(self.project), '--output', str(out), '--engine', 'planar', '--seed', '43'])
-        evaluation = s1_learning.load(out)['evaluation']
-        self.assertEqual(evaluation['successes'], evaluation['episodes'])
+        s1_learning.main([str(self.project), '--output', str(out), '--engine', 'planar', '--seed', '43', '--device', 'cpu'])
+        manifest = s1_learning.load(out)
+        evaluation = manifest['evaluation']
+        self.assertEqual(manifest['io']['outputs'][4:], ['gimbal.yaw_speed', 'gimbal.pitch_speed',
+                                                         'led_color.r', 'led_color.g', 'led_color.b'])
+        # Every chassis stops at the goal. A seed can leave one or two of 32 outside the LED or gimbal limit.
+        self.assertEqual(evaluation['arrived'], evaluation['episodes'])
+        self.assertGreaterEqual(evaluation['successes'], .9*evaluation['episodes'])
         app = self.root/'app'
         app.mkdir()
         s1_learning.export_app(out, app)
+        policy = (app/'policy.hpp').read_text()
+        self.assertIn('x[3] = app.joints->position.size() > 4 ? float(app.joints->position[4]) : NAN;', policy)
+        self.assertIn('out.gimbal.yaw_speed = y[4];', policy)
+        self.assertIn('out.led_color.b = y[8];', policy)
         hpp = app/'app.hpp'
         for block in code('cpp'):  # the app-side change of the guide
             if {m[1] for m in app_io.USER.finditer(block)} & {'includes', 'control'}:
                 hpp.write_text(app_io.keep_user_code(hpp.read_text(), block)[0])
-        self.assertIn('std::clamp(y[0]', hpp.read_text())
+        self.assertIn('std::clamp(y[i]', hpp.read_text())
         app_io.generate_app(app, check=True)
         self.ros2_build(app)
 
-        self.isaac_follows(evaluation)
+        self.isaac_follows()
 
-    def isaac_follows(self, evaluation):
-        """The guide's model, trained on the planar simulator, also turns the Isaac chassis to its target."""
-        try:
-            import torch
-        except ImportError:
-            return
-        import engines
+    def isaac_follows(self):
+        """The guide's model, trained on the planar simulator, also stops the Isaac chassis at its goal."""
+        import engines  # noqa: F401
+        import torch
         import train
         from model import Model
         _, model = app_io.require_model(self.io)
@@ -430,10 +702,13 @@ class LearningTest(unittest.TestCase):
         import batch
         import numpy as np
         envs = s1_learning.Envs(batch.IsaacBodies(FakeIsaac(), 2), model, 'isaac')
-        for yaw in ([0., 3.], [-2., 1.]):
-            train.episodes(theta, envs, dict(x=np.array([.2, -.4]), y=np.array([-.3, .5]), yaw=np.array(yaw)))
-            self.assertLess(np.abs(train.heading_error(envs)).max(), .1, yaw)
-            self.assertLess(np.abs(envs.x - [.2, -.4]).max() + np.abs(envs.y - [-.3, .5]).max(), .02)  # turn on the spot
+        for yaw in ([0., .5], [-.5, .2]):
+            conditions = dict(x=np.array([0., .4]), y=np.array([.05, -.05]), yaw=np.array(yaw))
+            result = train.rollout(theta, envs, conditions)
+            self.assertTrue(result['arrived'].all(), (yaw, result['distance']))
+            self.assertLess(result['distance'].max(), .08)             # stopped at the goal
+            self.assertLess(np.abs(envs.led - [1., 0., 0.]).max(), .2)  # red once it stands
+            self.assertLess(np.abs(envs.gimbal_pitch - np.radians(20.)).max(), .1)  # looking down at the goal
 
     def test_isaac_body(self):
         try:

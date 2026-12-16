@@ -30,7 +30,9 @@ s1 sim mycontroller --live
 | MuJoCo | CPU のコアごとの別プロセスに車体を分ける | CPU のコア数の数倍まで |
 | Isaac | 1 つの PhysX シーンに全部の車体を置く | 数百〜数千 |
 
-Isaac の物理計算は、training.json の `device`（`--device cpu|gpu`、既定 cpu）で CPU と NVIDIA GPU を選べます。WSL2 でも GPU を使えます。この車体は軽いので、4096 台までは CPU のほうが速く終わります。実測は [04](../../../../docs/MD/User/RoboMaster-S1/04-isaac.md) にあります。
+計算に使う装置は、training.json の `device`（`--device gpu|cpu`、既定 gpu）で NVIDIA GPU と CPU を選べます。gpu のときは、Isaac の物理計算（PhysX）を GPU で行い、train.py の `run.torch_device` が GPU を指すので、`Model().to(run.torch_device)` と書いたモデルの計算も GPU になります。WSL2 でも GPU を使えます。GPU が使えない環境（NVIDIA GPU がない、PyTorch が CPU 版）では、その旨を表示して自動で CPU に切り替わります。MuJoCo の物理計算は常に CPU で、MuJoCo 用のイメージの PyTorch も CPU 版なので、MuJoCo での学習は CPU になります。既定を gpu にしているのは、大きなモデルや多い台数に備えるためです。この車体は軽く、サンプルのモデルも小さいので、いまのサンプルでは `--device cpu` のほうが速く終わります。実測は [04](../../../../docs/MD/User/RoboMaster-S1/04-isaac.md) にあります。
+
+学習用のシミュレーターが扱う信号は、入力が `pose`、`imu`、`joints`（`position.4` と `position.5` がジンバルのヨー角とピッチ角）、出力が車体を動かす `velocity`、`cmd_vel`、`wheel_rates`（どれか 1 つ）と、`gimbal`（ジンバルの角速度）、`led_color`（LED の色）です。ジンバルと LED は、どのシミュレーターでも同じ計算で動き、train.py から `envs.gimbal_yaw`、`envs.gimbal_pitch`、`envs.led` で読めます。
 
 ## 学習結果から推論プロジェクトを作る
 

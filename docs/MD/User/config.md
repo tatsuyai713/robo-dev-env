@@ -25,7 +25,7 @@ duck config reset
 | train.seed | 43 | 目標追従の乱数シード。0 から 4294967295 |
 | train.physics_generations | 3 | S1 の目標追従で物理モデルを使う世代数。1 から 10000 |
 | train.parallel | 16 | S1 の学習で同時に進める車体の数（`run.envs()`）。1 から 4096 |
-| train.device | cpu | S1 の Isaac での学習で、物理計算をする装置。cpu または gpu（NVIDIA GPU） |
+| train.device | gpu | S1 の学習で計算に使う装置。gpu（NVIDIA GPU）または cpu。gpu のときは、Isaac の物理計算と train.py のモデルの計算を GPU で行います。GPU が使えない環境では自動で CPU に切り替わります。MuJoCo の物理計算は常に CPU です |
 | sim.backend | robotd | Microduck の MuJoCo 接続。robotd または直接接続の mujoco |
 
 優先順位は **その回のオプション → 保存した設定 → パッケージの training.json → 初期値** です。たとえば `s1 sim smooth-01 --engine mujoco --no-live` は設定を変えずに実行できます。設定は次回の `train` と `sim` から有効です。デモや旧形式の個別コマンド、実機の設定には影響しません。SIM は /sim 名前空間を使います。
@@ -63,8 +63,9 @@ s1 config reset sim.engine
 学習のみ切り替える例は `duck config set train.engine isaac` です。次の学習時にも同意が必要です。Isaac の起動に失敗すると処理は停止します。
 
 - Microduck は USD の関節と接地を PhysX で計算し、歩行用 ONNX と接続します。MCAP は artifacts/isaac-sil-日時 に保存されます。
-- S1 は PhysX で車体の平面並進を計算し、車輪、旋回、壁との接触、センサーと映像には MuJoCo を併用します。MuJoCo の依存パッケージも必要です。
+- S1 の SIM（`s1 sim --engine isaac`）は PhysX で車体の平面並進を計算し、車輪、旋回、壁との接触、センサーと映像には MuJoCo を併用します。MuJoCo の依存パッケージも必要です。
 - この SIM は両機種とも Isaac Lab をヘッドレスで起動し、PhysX を CPU で実行します。Isaac の起動には対応する NVIDIA 環境が必要です。映像や信号の確認には `--live` を使います。
+- S1 の学習（`s1 train --engine isaac`）は、上の SIM とは別の仕組みです。MuJoCo は併用せず、並列数ぶんの車体を 1 つの PhysX シーンで計算します。計算に使う装置は train.device で選び、既定は GPU です。詳しくは [S1 の Isaac での学習](RoboMaster-S1/04-isaac.md) にあります。
 
 ## SIM 時刻で推論する
 

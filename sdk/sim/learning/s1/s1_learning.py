@@ -33,6 +33,16 @@ OPSET = 17        # ONNX operator set of model.onnx
 SAMPLES = 64      # reference inputs stored with the result
 TOLERANCE = 1e-4  # allowed difference between PyTorch and the generated C
 TWIST = {'linear.x': 'vx', 'linear.y': 'vy', 'angular.z': 'wz'}
+DRIVES = ('velocity', 'cmd_vel', 'wheel_rates')  # outputs that move the chassis
+# Outputs that do not move the chassis. Envs keeps their state itself, the same way for every engine:
+# the gimbal turns at the commanded rate (as in s1_ros2.simulation), the LEDs show the commanded colour.
+GIMBAL = ('yaw_speed', 'pitch_speed')  # /cmd_gimbal, rad/s: yaw left and pitch down are positive
+COLOR = ('r', 'g', 'b', 'a')           # /leds/color, 0 to 1
+GIMBAL_RATE = math.radians(180.)       # the robot scales faster commands down to this (onboard/controls.hpp)
+GIMBAL_YAW = math.radians(250.)        # limit either side (simulation._GIMBAL_YAW)
+GIMBAL_PITCH = (math.radians(-35.), math.radians(20.))  # up and down (simulation._GIMBAL_PITCH, pitch down positive)
+GIMBAL_TIMEOUT = .3                    # s a gimbal command lasts, as the onboard watchdog
+LED_START = (0., 198/255, 198/255)     # colour after power-on
 
 
 def _vector(x=0., y=0., z=0.):
@@ -71,6 +81,9 @@ class Env:
         self.simulator, self.model, self.engine = simulator, model, engine
         self.signals = list(dict.fromkeys(f.signal for f in model['inputs']))
         self.drive = _drive(model)
+        if not self.drive or any(f.signal != self.drive for f in model['outputs']) or 'joints' in self.signals:
+            raise ValueError('gimbal、led_color、joints を使うモデルや、車体を動かす出力のないモデルは、'
+                             'run.env() ではなく run.envs() で学習してください')
         self.sim = None
         self.manual = {}
 
@@ -145,19 +158,35 @@ class Env:
 
 
 def _drive(model):
-    """The one output signal that moves the chassis, after checking its fields."""
-    drives = {f.signal for f in model['outputs']}
-    if len(drives) != 1:
-        raise ValueError('学習用 SIM を動かす出力は 1 つの信号にまとめてください: ' + '、'.join(sorted(drives)))
-    drive = drives.pop()
+    """The output signal that moves the chassis (None without one), after checking the fields of all outputs."""
+    drives = {f.signal for f in model['outputs']} & set(DRIVES)
+    if len(drives) > 1:
+        raise ValueError('車体を動かす出力は 1 つの信号にまとめてください: ' + '、'.join(sorted(drives)))
+    drive = drives.pop() if drives else None
     for field in model['outputs']:
         path = '.'.join(field.path)
-        if drive == 'wheel_rates':
+        if field.signal == 'gimbal':
+            if path not in GIMBAL or field.index is not None:
+                raise ValueError(f'{field.text}: gimbal で使えるのは ' + '、'.join(GIMBAL) + ' です')
+        elif field.signal == 'led_color':
+            if path not in COLOR or field.index is not None:
+                raise ValueError(f'{field.text}: led_color で使えるのは ' + '、'.join(COLOR) + ' です')
+        elif field.signal != drive:
+            raise ValueError(f'{field.text}: 学習用 SIM が扱える出力は ' + '、'.join(DRIVES + ('gimbal', 'led_color')) + ' です')
+        elif drive == 'wheel_rates':
             if path != 'data' or field.index is None or field.index > 3:
                 raise ValueError(f'{field.text}: wheel_rates.data.0〜data.3 を使ってください')
         elif path not in TWIST or field.index is not None:
             raise ValueError(f'{field.text}: 学習用 SIM で使えるのは linear.x、linear.y、angular.z です')
     return drive
+
+
+class _Joints(tuple):
+    """position or velocity of /joint_states where only the gimbal joints (4 and 5) exist."""
+    def __new__(cls, wheel, yaw, pitch):
+        self = super().__new__(cls, (None, None, None, None, yaw, pitch))
+        self.wheel = wheel
+        return self
 
 
 def _read_all(message, field, count):
@@ -174,6 +203,8 @@ def _read_all(message, field, count):
     if field.index is not None:
         if not isinstance(value, (list, tuple)) or field.index >= len(value):
             raise ValueError(f'{field.text}: 番号 {field.index} の要素がありません')
+        if isinstance(value, _Joints) and field.index < 4:
+            raise ValueError(f'{field.text}: {value.wheel}')
         value = value[field.index]
     if isinstance(value, (NS, list, tuple)):
         raise ValueError(f'{field.text}: 数値のフィールドまで書いてください')
@@ -192,6 +223,15 @@ class Envs:
         self.drive = _drive(model)
         self.state = None
         self.manual = {}
+        self._gimbal_reset()
+
+    def _gimbal_reset(self):
+        zero = np.zeros(self.count)
+        self.gimbal_yaw, self.gimbal_pitch = zero, zero.copy()   # rad against the chassis: left and down positive
+        self._gimbal_speed = np.zeros((self.count, 2))           # measured, rad/s
+        self._gimbal_rate = np.zeros((self.count, 2))            # commanded, rad/s
+        self._gimbal_left = 0.                                   # s the command still lasts
+        self.led = np.tile(LED_START, (self.count, 1))           # r, g, b in 0 to 1
 
     def _rows(self, value, name):
         value = np.asarray(value, dtype=np.float64)
@@ -203,6 +243,7 @@ class Envs:
         """Start a new episode on every chassis. Each argument is one number or an array of length count."""
         self.state = self.bodies.place(self._rows(x, 'x'), self._rows(y, 'y'), self._rows(yaw, 'yaw'))
         self.manual = {}
+        self._gimbal_reset()
 
     def set(self, name, **fields):
         """Supply an input the simulator does not produce, e.g. set('target', x=xs, y=ys)."""
@@ -224,6 +265,11 @@ class Envs:
         if name == 'imu':
             return NS(orientation=orientation, angular_velocity=_vector(z=s['wz']),
                       linear_acceleration=_vector(s['ax'], s['ay'], 9.81))
+        if name == 'joints':
+            # /joint_states: four wheels, then gimbal_joint and blaster_joint. Only the gimbal is simulated here.
+            wheel = 'joints の 0〜3（車輪）は学習用 SIM が作りません。4（gimbal_joint）と 5（blaster_joint）を使ってください'
+            return NS(position=_Joints(wheel, self.gimbal_yaw, self.gimbal_pitch),
+                      velocity=_Joints(wheel, self._gimbal_speed[:, 0], self._gimbal_speed[:, 1]))
         raise ValueError(f'入力 {name} は学習用 SIM が作りません。train.py で envs.set({name!r}, ...) を呼んでください')
 
     def _started(self):
@@ -244,25 +290,51 @@ class Envs:
         if y.shape != (self.count, len(self.model['outputs'])) or not np.isfinite(y).all():
             raise ValueError(f'envs.act(y) には、形 ({self.count}, {len(self.model["outputs"])}) の有限の値を渡してください: '
                              f'形 {y.shape}')
+        outputs = list(enumerate(self.model['outputs']))
         if self.drive == 'wheel_rates':
             rates = np.zeros((self.count, 4))
-            for i, field in enumerate(self.model['outputs']):
-                rates[:, field.index] = y[:, i]
+            for i, field in outputs:
+                if field.signal == self.drive:
+                    rates[:, field.index] = y[:, i]
             self.bodies.wheels(rates)
-        else:
+        elif self.drive:
             command = np.zeros((self.count, 3))
-            for i, field in enumerate(self.model['outputs']):
-                command[:, 'vx vy wz'.split().index(TWIST['.'.join(field.path)])] = y[:, i]
+            for i, field in outputs:
+                if field.signal == self.drive:
+                    command[:, 'vx vy wz'.split().index(TWIST['.'.join(field.path)])] = y[:, i]
             self.bodies.drive(command)
+        if any(field.signal == 'gimbal' for _, field in outputs):
+            rate = np.zeros((self.count, 2))
+            for i, field in outputs:
+                if field.signal == 'gimbal':
+                    rate[:, GIMBAL.index(field.path[0])] = y[:, i]
+            # As on the robot: a faster command keeps its direction and is scaled down to the limit.
+            self._gimbal_rate = rate/np.maximum(1., np.abs(rate).max(axis=1, keepdims=True)/GIMBAL_RATE)
+            self._gimbal_left = GIMBAL_TIMEOUT
+        if any(field.signal == 'led_color' for _, field in outputs):
+            color = np.concatenate([self.led, np.ones((self.count, 1))], axis=1)
+            for i, field in outputs:
+                if field.signal == 'led_color':
+                    color[:, COLOR.index(field.path[0])] = y[:, i]
+            # As on the robot: a colour outside 0 to 1 is ignored and the LEDs keep what they show.
+            valid = ((color >= 0.) & (color <= 1.)).all(axis=1)
+            self.led = np.where(valid[:, None], color[:, :3], self.led)
 
     def stop(self):
         self._started()
         self.bodies.stop()
+        self._gimbal_rate = np.zeros((self.count, 2))
 
     def step(self, dt):
         """Advance every chassis by dt seconds."""
         self._started()
         self.state = self.bodies.step(dt)
+        active = min(dt, self._gimbal_left)  # the gimbal stops when its command is older than GIMBAL_TIMEOUT
+        self._gimbal_left -= active
+        yaw = np.clip(self.gimbal_yaw + self._gimbal_rate[:, 0]*active, -GIMBAL_YAW, GIMBAL_YAW)
+        pitch = np.clip(self.gimbal_pitch + self._gimbal_rate[:, 1]*active, *GIMBAL_PITCH)
+        self._gimbal_speed = np.stack([yaw - self.gimbal_yaw, pitch - self.gimbal_pitch], axis=1)/dt
+        self.gimbal_yaw, self.gimbal_pitch = yaw, pitch
 
     x = property(lambda self: self.state['x'], doc='positions m, odom frame')
     y = property(lambda self: self.state['y'])
@@ -276,9 +348,15 @@ class Run:
         self.engine, self.seed = args.engine, args.seed
         self.physics_generations = args.physics_generations
         self.parallel = args.parallel
-        self.device = getattr(args, 'device', 'cpu')  # 'cpu' or 'gpu': where Isaac's PhysX runs
+        self.device = getattr(args, 'device', 'cpu')  # 'cpu' or 'gpu': where Isaac's PhysX and the user's model run
         self.isaac_device = 'cuda:0' if self.device == 'gpu' else 'cpu'
         self._model, self._metrics, self._backends, self._batches = model, metrics, {}, {}
+
+    @property
+    def torch_device(self):
+        """torch.device for the user's model: the GPU when device is 'gpu', else the CPU."""
+        import torch
+        return torch.device('cuda:0' if self.device == 'gpu' else 'cpu')
 
     def envs(self, engine=None, count=None):
         """count chassis advanced together on the selected engine (default: training.json's parallel).
@@ -292,7 +370,7 @@ class Run:
         if type(count) is not int or count < 1:
             raise ValueError('並列数は 1 以上の整数にしてください')
         if engine == 'isaac':
-            self.env('isaac')  # starts the scene, with `parallel` chassis
+            self._backend('isaac')  # starts the scene, with `parallel` chassis
             return Envs(batch.IsaacBodies(self._backends['isaac'][2], count), self._model, engine)
         if (engine, count) not in self._batches:
             self._batches[engine, count] = (batch.PlanarBodies(count) if engine == 'planar'
@@ -302,6 +380,10 @@ class Run:
     def env(self, engine=None):
         """Env on the selected engine. env('planar') is the fast kinematic simulator."""
         engine = engine or self.engine
+        return Env(self._backend(engine)[1], self._model, engine)
+
+    def _backend(self, engine):
+        """Start the simulator of an engine once."""
         if engine not in self._backends:
             if engine == 'planar':
                 from s1_ros2.simulation import Simulation
@@ -311,7 +393,7 @@ class Run:
                 context = make_engine(engine, self.parallel, self.isaac_device) if engine == 'isaac' else make_engine(engine)
                 backend = context.__enter__()
                 self._backends[engine] = (context, backend.reset, backend)
-        return Env(self._backends[engine][1], self._model, engine)
+        return self._backends[engine]
 
     def log(self, **row):
         """Append one line to metrics.jsonl and print it."""
@@ -468,7 +550,8 @@ def main(argv=None):
     parser.add_argument('--seed', type=int, default=43)
     parser.add_argument('--physics-generations', type=int, default=3)
     parser.add_argument('--parallel', type=int, default=16, help='chassis advanced together by run.envs()')
-    parser.add_argument('--device', choices=('cpu', 'gpu'), default='cpu', help='where Isaac runs its physics')
+    parser.add_argument('--device', choices=('cpu', 'gpu'), default='gpu',
+                        help="where Isaac's physics and the model run; gpu falls back to cpu when CUDA is not usable")
     args = parser.parse_args(argv)
     project = args.project.resolve()
     missing = [name for name in SOURCES if not (project/name).is_file()]
@@ -485,6 +568,9 @@ def main(argv=None):
         import onnx  # used by torch.onnx.export
     except ImportError as error:
         sys.exit(f'学習には PyTorch と onnx が必要です（{error}）。コンテナのイメージを作り直してください: dev-env/scripts/setup-s1-sim')
+    if args.device == 'gpu' and not torch.cuda.is_available():
+        print('device: gpu ですが、この環境の PyTorch から NVIDIA GPU（CUDA）を使えないので、CPU で計算します。', flush=True)
+        args.device = 'cpu'
     import model as user_model
     import train as user_train
     if not (isinstance(getattr(user_model, 'Model', None), type) and issubclass(user_model.Model, torch.nn.Module)):
