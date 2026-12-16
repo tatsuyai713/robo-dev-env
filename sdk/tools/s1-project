@@ -170,7 +170,8 @@ def create(key, kind, source=None, profile='goal', io=None, example=None):
             if example:
                 spec['example'] = example
                 for path in (template/'examples'/example).iterdir():
-                    shutil.copyfile(path, folder/path.name)
+                    if path.is_file():  # not a __pycache__ left by running the example in place
+                        shutil.copyfile(path, folder/path.name)
                 steps = ['サンプル一式を作成しました。そのまま学習できます。',
                          f'モデルは model.py（PyTorch）、報酬は train.py にあります。',
                          f's1 train {key}']

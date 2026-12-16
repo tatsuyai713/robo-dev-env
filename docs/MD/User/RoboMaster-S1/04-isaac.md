@@ -4,7 +4,7 @@
 >
 > 操作ミス、書き込み中の電源断、不具合により、機体が起動せず復旧できない場合があります。実機への SDK 導入、設定変更、操作はご自身の責任で行い、作業前に復旧手順を確認してください。PC 上のシミュレーションも利用できます。
 
-[02](02-project.md) の推論アプリを仮想機体で試すだけなら、既定の MuJoCo のままで進められます。この章では別の実験名を付けて Isaac Sim で学習します。Isaac の起動には NVIDIA GPU が必要です。WSL でも動作するように、車体の物理計算には PhysX の CPU 実行を使います。複数の車体を 1 つのシーンに置いて同時に進めるので、並列数（`--parallel`）を増やして学習できます。
+[02](02-project.md) の推論アプリを仮想機体で試すだけなら、既定の MuJoCo のままで進められます。この章では別の実験名を付けて Isaac Sim で学習します。Isaac の起動には NVIDIA GPU が必要です。車体の物理計算（PhysX）と train.py のモデルの計算は、初期設定では NVIDIA GPU で行います。Linux でも WSL2 でも GPU を使えます。CPU で計算したいときは `--device cpu` を付けます。複数の車体を 1 つのシーンに置いて同時に進めるので、並列数（`--parallel`）を増やして学習できます。
 
 ホスト PC の端末でリポジトリ直下を開き、`export PATH="$PWD/sdk:$PATH"` を実行してから進めます。開発コンテナの端末（VS Code のターミナル）からも、同じコマンドをそのまま実行できます（その場合 `export` は要りません）。
 
@@ -27,7 +27,7 @@ Isaac のイメージは、[01 のセットアップ](01-drive.md) で作成済�
 
 ## 学習するモデル
 
-サンプルが学習するのは、目標との位置の差から、車体の前後と左右の速度を求めるモデルです。サンプルの `train.py` は、まず平面で基礎を学習し、そのあと物理シミュレーションで候補を比べます。Isaac Sim では、PhysX 上で四輪の駆動力と旋回のトルクを加える簡略シャーシ（重力のない剛体 1 個）を使います。自分のモデルでも、MuJoCo のときと同じ train.py がそのまま動き、前後と左右の速度、旋回（`angular.z`）、車輪の角速度（`wheel_rates`）を出力に使えます。カメラ画像は学習に使いません。
+サンプルが学習するのは、目標との位置の差から、車体の前後と左右の速度を求めるモデルです。サンプルの `train.py` は、まず平面で基礎を学習し、そのあと物理シミュレーションで候補を比べます。Isaac Sim では、PhysX 上で四輪の駆動力と旋回のトルクを加える簡略シャーシ（重力のない剛体 1 個）を使います。自分のモデルでも、MuJoCo のときと同じ train.py がそのまま動き、前後と左右の速度、旋回（`angular.z`）、車輪の角速度（`wheel_rates`）、ジンバルの角速度（`gimbal`）、LED の色（`led_color`）を出力に使えます。ジンバルと LED は、どのシミュレーターでも同じ計算で動きます。カメラ画像は学習に使いません。
 
 ## 学習の実行
 
@@ -48,7 +48,7 @@ cat "$dir/manifest.json"
 tail -n 3 "$dir/metrics.jsonl"
 ```
 
-学習は、Isaac の起動を含めて 1 分ほどで終わります。起動の途中に Isaac Sim の `[Warning]` の行がいくつか表示されますが、最後に次の 2 行が出ていれば成功です。
+学習は、Isaac の起動を含めて 1 分半ほどで終わります（初期設定の GPU での実測は 86 秒）。起動の途中に Isaac Sim の `[Warning]` の行がいくつか表示されますが、最後に次の 2 行が出ていれば成功です。
 
 ```text
 model.onnx を保存しました。onnx2c で C に変換でき、PyTorch の出力と一致します（最大差 ...）
@@ -59,75 +59,112 @@ model.onnx を保存しました。onnx2c で C に変換でき、PyTorch の出
 
 ## 自分で書いたモデルを Isaac で学習する
 
-[02 の手順 4](02-project.md) で書いた旋回のモデル（myturn）を、Isaac でも学習できます。同じ名前では学習し直せないので、新しい名前のプロジェクトを作り、自分で書いた 3 つのファイルをコピーします。USER CODE の区画ごとコピーされるので、`s1 project generate` は要りません。
+[02 の手順 4](02-project.md) で書いたモデル（mystop。車輪、ジンバル、LED を動かして 1.5 m 先で止まる）を、Isaac でも学習できます。同じ名前では学習し直せないので、新しい名前のプロジェクトを作り、自分で書いた 3 つのファイルをコピーします。USER CODE の区画ごとコピーされるので、`s1 project generate` は要りません。
 
 ```bash
-s1 project new myturn-isaac --training
-cp workspace/s1/training/myturn/io.yaml workspace/s1/training/myturn/model.py workspace/s1/training/myturn/train.py workspace/s1/training/myturn-isaac/
-ACCEPT_EULA=Y s1 train myturn-isaac --engine isaac
+s1 project new mystop-isaac --training
+cp workspace/s1/training/mystop/io.yaml workspace/s1/training/mystop/model.py workspace/s1/training/mystop/train.py workspace/s1/training/mystop-isaac/
+ACCEPT_EULA=Y s1 train mystop-isaac --engine isaac
 ```
 
-train.py の `train()` は、まず平面シミュレーターで探し、続けて `run.envs()` の物理シミュレーターで仕上げます。`--engine isaac` を付けると、この `run.envs()` が Isaac の車体（並列数ぶん）になります。`envs.reset()`、`envs.observe()`、`envs.act()`、`envs.step()`、`envs.yaw` などの使い方は変わりません。学習後の手順も同じです。
+train.py の `train()` は、まず平面シミュレーターで 300 回学習し、続けて `run.envs()` の物理シミュレーターで仕上げます。`--engine isaac` を付けると、この `run.envs()` が Isaac の車体（並列数ぶん）になります。`envs.reset()`、`envs.observe()`、`envs.act()`、`envs.step()`、`envs.x`、`envs.gimbal_yaw`、`envs.led` などの使い方は変わりません。ジンバルと LED は、Isaac でも平面や MuJoCo と同じ計算（指令された角速度を足していく、指令された色を覚える）で動きます。
+
+`metrics.jsonl` の最後の 3 行は `"engine": "isaac"` で、Isaac の車体での仕上げです。`arrived` が並列数（初期値は 16）と同じなら、Isaac の車体でもすべてゴールに着いています。学習後の手順も同じです。
 
 ```bash
-s1 project new myturnapp-isaac --from myturn-isaac
-s1 sim myturnapp-isaac --live
+s1 project new mystopapp-isaac --from mystop-isaac
+s1 sim mystopapp-isaac --live --seconds 16
 ```
 
-SIM の仮想機体は、MuJoCo で学習したときと同じように、左に 90 度回って止まります。
+SIM の仮想機体は、MuJoCo で学習したときと同じように、1.5 m 先で止まり、ジンバルをゴールに向け、LED を緑、青、赤の順に変えます。
 
 ### Isaac の車体での成績も記録する
 
-02 の `evaluate()` は、速い平面シミュレーターで成績を数えています。Isaac の車体でも同じ試験をして記録したいときは、myturn-isaac の **train.py** の区画 `evaluate` を、学習の前に次の内容に置き換えます。`run.envs()` が Isaac の車体です。
+02 の `evaluate()` は、速い平面シミュレーターで成績を数えています。Isaac の車体でも同じ試験をして記録したいときは、mystop-isaac の **train.py** の区画 `evaluate` を、学習の前に次の内容に置き換えます。`run.envs()` が Isaac の車体です。
 
 ```python
     # USER CODE BEGIN evaluate
     rng = np.random.default_rng(20261216)
-    envs = run.envs('planar', 32)  # 平面シミュレーターの車体 32 台
-    episodes(model, envs, tasks(rng, envs.count))
-    errors = np.abs(heading_error(envs))
-    result = dict(episodes=envs.count, successes=int((errors < 0.1).sum()), mean_error_rad=float(errors.mean()))
+
+    def score(envs):
+        """envs の車体で 1 回ずつ試して、成功の条件を満たした台数などを返す。"""
+        result = rollout(model, envs, tasks(rng, envs.count))
+        good = result['arrived'] & (result['light'] < 0.1) & (result['look'] < 0.1)
+        return dict(episodes=envs.count, successes=int(good.sum()), arrived=int(result['arrived'].sum()),
+                    mean_distance_m=float(result['distance'].mean()), mean_led_error=float(result['light'].mean()),
+                    start_led_error=float(result['first']),
+                    mean_gimbal_error_rad=float(result['look'].mean()),
+                    mean_turn_rad=float(result['turn'].mean()))
+
+    result = score(run.envs('planar', 32))  # 平面シミュレーターの車体 32 台
     if run.engine != 'planar':  # 同じ試験を、選んだ物理シミュレーター（ここでは Isaac）の車体でも行う
-        envs = run.envs()  # 並列数ぶんの Isaac の車体
-        episodes(model, envs, tasks(rng, envs.count))
-        errors = np.abs(heading_error(envs))
-        result.update(physics_episodes=envs.count, physics_successes=int((errors < 0.1).sum()),
-                      physics_mean_error_rad=float(errors.mean()))
+        result.update({'physics_' + name: value for name, value in score(run.envs()).items()})
     return result
     # USER CODE END evaluate
 ```
 
-`manifest.json` の `evaluation` に `physics_successes` が加わります。`physics_episodes`（並列数。初期値は 16）と同じなら、Isaac の車体でも、すべての試行で目標の向きに止まれています。
+`manifest.json` の `evaluation` に、`physics_` で始まる項目が加わります。`physics_successes` が `physics_episodes`（並列数。初期値は 16）と同じなら、Isaac の車体でも、すべての試行で 3 つの条件を満たしています。
 
 ### 並列数を増やす
 
 Isaac は、1 つのシーンに並列数ぶんの車体を置き、1 回の物理計算でまとめて進めます。台数を増やしても時間はあまり延びないので、MuJoCo より大きい並列数が向いています。
 
 ```bash
-ACCEPT_EULA=Y s1 train myturn-isaac --engine isaac --parallel 256
+ACCEPT_EULA=Y s1 train mystop-isaac --engine isaac --parallel 256
 ```
 
 毎回この台数にするときは、training.json の `parallel` を書き換えます。
 
-### 物理計算を GPU で行う
+### GPU と CPU を選ぶ
 
-車体の物理計算（PhysX）は、初期設定では CPU で行います。NVIDIA GPU で行うときは `--device gpu` を付けます。Linux でも WSL2 でも使えます。
+計算に使う装置は、training.json の `device` で決まります。初期設定は `gpu` です。
+
+| device | Isaac の物理計算（PhysX） | train.py のモデルの計算（PyTorch） |
+|---|---|---|
+| gpu（初期設定） | NVIDIA GPU | `run.torch_device` が GPU を指します。`Model().to(run.torch_device)` と書いたモデルは GPU で計算されます |
+| cpu | CPU | CPU |
+
+CPU で計算するときは `--device cpu` を付けます。
 
 ```bash
-ACCEPT_EULA=Y s1 train myturn-isaac --engine isaac --device gpu --parallel 4096
+ACCEPT_EULA=Y s1 train mystop-isaac --engine isaac --device cpu
 ```
 
-毎回 GPU にするときは、training.json の `device` を `"gpu"` に書き換えるか、`s1 config set train.device gpu` を実行します。train.py は変えずにそのまま動きます（`envs` の値は、どちらの場合も numpy の配列です）。学習結果の `manifest.json` の `device` に、使った装置が記録されます。
+毎回 CPU にするときは、training.json の `device` を `"cpu"` に書き換えるか、`s1 config set train.device cpu` を実行します。train.py は変えずにそのまま動きます（`envs` の値は、どちらの場合も numpy の配列です）。
 
-どちらが速いかは、車体の数で決まります。GPU は 1 ステップの時間が車体の数によらずほぼ一定で、CPU は車体の数に応じて延びます。この S1 の車体は剛体 1 個の軽いモデルなので、並列数の上限（4096）までは CPU のほうが速く、初期設定を CPU にしています。次の表は、16 コアの CPU と NVIDIA RTX PRO 1000（WSL2）での実測です。
+`gpu` を選んでいても、GPU が使えない環境では、次の表示が出て自動で CPU に切り替わります。学習結果の `manifest.json` の `device` には、実際に使った装置が記録されます。
 
-| 車体の数 | 物理 200 ステップ（CPU） | 物理 200 ステップ（GPU） | サンプルの学習全体（CPU） | サンプルの学習全体（GPU） |
-|---:|---:|---:|---:|---:|
-| 16 | — | — | 約 24 秒 | 約 56 秒 |
-| 256 | 0.22 秒 | 1.22 秒 | 約 28 秒 | 約 64 秒 |
-| 4096 | 0.74 秒 | 1.18 秒 | 約 87 秒 | 約 115 秒 |
+```text
+device: gpu ですが、この環境の PyTorch から NVIDIA GPU（CUDA）を使えないので、CPU で計算します。
+```
 
-学習全体の時間は、サンプル（`--example goal`）のもので、Isaac の起動とシーンの準備を含みます。GPU では、起動とシーンの準備にも CPU より長くかかります（4096 台のシーンの準備は CPU で約 10 秒、GPU で約 22 秒）。計算結果は CPU と GPU で一致します。
+MuJoCo で学習するとき（`--engine mujoco`）は、物理計算は常に CPU です。MuJoCo 用のイメージに入っている PyTorch も CPU 版なので、上の表示が出て、モデルの計算も CPU になります。
+
+初期設定を GPU にしているのは、今後、大きなモデルや多い台数で学習することを見込んでいるためです。GPU は、1 回の計算にかかる時間が、モデルの大きさや車体の数によらずほぼ一定です。CPU は、モデルが大きいほど、車体が多いほど時間が延びます。ただし、この S1 の車体は剛体 1 個の軽いモデルで、02 の例題のモデルも重みが約 1,000 個と小さいので、いまの例題では CPU のほうが速く終わります。速さを優先するときは `--device cpu` を付けてください。次の表は、16 コアの CPU と NVIDIA RTX PRO 1000（WSL2）での実測です。
+
+02 の例題（mystop）を Isaac で学習したときの、起動から保存までの時間と成績です。
+
+| 並列数 | device | 学習全体の時間 | 平面での成功数 | Isaac での仕上げで着いた台数 |
+|---:|---|---:|---:|---:|
+| 16 | gpu | 約 207 秒 | 32 / 32 | 16 / 16 |
+| 16 | cpu | 約 82 秒 | 32 / 32 | 16 / 16 |
+| 256 | gpu | 約 239 秒 | 32 / 32 | 256 / 256 |
+| 256 | cpu | 約 81 秒 | 32 / 32 | 256 / 256 |
+
+どの回も、PhysX が CPU に切り替わったことを示すログ（`switching to software`）は出ていません。GPU のほうが時間がかかるのは、小さなモデルを GPU で計算すると、1 回ごとにデータを GPU へ送って戻す時間のほうが、計算そのものより長くなるためです。この例題では、平面シミュレーターでの 300 回の学習がその大半を占めます。
+
+物理計算だけの時間は次のとおりです（車体を 200 ステップ進める時間。入出力を numpy の配列に直す時間を含みます）。
+
+| 車体の数 | 物理 200 ステップ（CPU） | 物理 200 ステップ（GPU） | シーンの準備（CPU / GPU） |
+|---:|---:|---:|---:|
+| 16 | 0.22 秒 | 1.36 秒 | 0.2 / 0.5 秒 |
+| 256 | 0.28 秒 | 1.36 秒 | 0.6 / 1.6 秒 |
+| 1024 | 0.51 秒 | 1.49 秒 | 3.3 / 7.2 秒 |
+| 4096 | 1.26 秒 | 1.48 秒 | 14 / 25 秒 |
+
+GPU は車体の数が増えても時間がほぼ変わらず、CPU は車体の数に応じて延びます。並列数の上限（4096）までは CPU のほうが速く、その先で GPU が逆転します。
+
+CPU と GPU では、計算の順序の違いから、結果がわずかに変わります。同じ条件で 200 ステップ進めたときの差は、位置で約 0.0002 m、向きで約 0.0002 rad でした。学習結果の重みも同じにはなりませんが、成績（成功数）は変わりませんでした。
 
 WSL2 では、NVIDIA のドライバーが `libcuda.so.1` だけを提供し、PhysX が開く `libcuda.so` がありません。そのままでは PhysX が GPU を使えず、CPU に切り替わります（ログに `GPU solver pipeline failed, switching to software` と出ます）。この SDK は、Isaac のコンテナを起動するときに `libcuda.so` のリンクを自動で作るので、追加の作業は要りません。
 
