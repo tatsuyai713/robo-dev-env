@@ -1,57 +1,85 @@
-// Only intercept Lichtblick's H.264 player inside the KDE browser.
-// Keep WebCodecs intact for other codecs, external browsers and fallback.
+// Only intercept Lichtblick H.264 in the KDE browser.
 import { VideoPlayer } from "@lichtblick/den/video";
 
-async function decodeNvidia(id: string, data: Uint8Array, timestamp: number, cold: boolean): Promise<VideoFrame> {
-  const response = await fetch(`http://127.0.0.1:19574/${id}`, {
-    method: "POST",
-    body: new Uint8Array(data),
-    // CUDA context creation can exceed two seconds on the first request.
-    signal: AbortSignal.timeout(cold ? 10000 : 2000),
-    credentials: "omit",
-    referrerPolicy: "no-referrer",
-  });
-  if (!response.ok) throw new Error(`NVDEC HTTP ${response.status}`);
-  const result = await response.arrayBuffer();
-  const header = new DataView(result);
-  return new VideoFrame(new Uint8Array(result, 8), {
-    format: "NV12", codedWidth: header.getUint32(0), codedHeight: header.getUint32(4), timestamp,
-  });
+type Job = {
+  resolve: (frame: VideoFrame | undefined) => void;
+  reject: (error: unknown) => void;
+  fallback: () => Promise<VideoFrame | undefined>;
+  key: boolean;
+  start: number;
+};
+
+class Stream {
+  worker?: Worker;
+  queue: Job[] = [];
+  failed = false;
+  waitKey = true;
+  idle?: ReturnType<typeof setTimeout>;
+  count = 0;
+
+  fallback(job: Job) {
+    if (this.waitKey && !job.key) return job.resolve(undefined);
+    this.waitKey = false;
+    job.fallback().then(job.resolve, job.reject);
+  }
+
+  stop() {
+    this.worker?.terminate();
+    this.worker = undefined;
+    this.waitKey = true;
+  }
+
+  fail(error: string) {
+    console.warn("NVDEC unavailable, switching to WebCodecs", error);
+    this.failed = true;
+    this.stop();
+    for (const job of this.queue.splice(0)) this.fallback(job);
+  }
+
+  submit(packet: Uint8Array, timestamp: number, job: Job) {
+    if (this.failed) return this.fallback(job);
+    if (!this.worker && !job.key) return job.resolve(undefined);
+    clearTimeout(this.idle);
+    this.queue.push(job);
+    try {
+      if (!this.worker) {
+        const worker = new Worker(new URL("./nvdec.worker.ts", import.meta.url));
+        this.worker = worker;
+        worker.onerror = (err) => this.fail(err.message);
+        worker.onmessageerror = () => this.fail("Invalid decoder response");
+        worker.onmessage = ({ data: { frame, error } }) => {
+          if (!frame) return this.fail(error);
+          const next = this.queue.shift();
+          if (!next) return frame.close();
+          this.count++;
+          if (next.key) console.debug("Lichtblick NVDEC", frame.codedWidth, frame.codedHeight,
+            "frames", this.count, "queue", this.queue.length, "ms", Math.round(performance.now() - next.start));
+          next.resolve(frame);
+          if (!this.queue.length) this.idle = setTimeout(() => this.stop(), 25000);
+        };
+      }
+      // Keep the original packet available for WebCodecs if NVDEC fails.
+      this.worker.postMessage({ packet, timestamp });
+    } catch (err) {
+      this.fail(String(err));
+    }
+  }
 }
 
 if (location.hostname === "gateway" && !new URLSearchParams(location.search).has("noNvdec")) {
   const original = VideoPlayer.prototype.decode;
-  const streams = new WeakMap<VideoPlayer, { id: string; pending: Promise<void>; ready: boolean; failed: boolean; waitKey: boolean }>();
-  VideoPlayer.prototype.decode = async function (data, timestamp, type) {
-    if (!this.decoderConfig()?.codec.startsWith("avc1")) {
-      return await original.call(this, data, timestamp, type);
-    }
+  const streams = new WeakMap<VideoPlayer, Stream>();
+  VideoPlayer.prototype.decode = function (data, timestamp, type) {
+    const fallback = () => original.call(this, data, timestamp, type);
+    if (!this.decoderConfig()?.codec.startsWith("avc1")) return fallback();
     let stream = streams.get(this);
     if (!stream) {
-      if (type !== "key") return undefined;
-      stream = { id: crypto.randomUUID(), pending: Promise.resolve(), ready: false, failed: false, waitKey: false };
+      stream = new Stream();
       streams.set(this, stream);
     }
-    const state = stream;
-    const task = state.pending.then(async () => {
-      if (!state.failed) {
-        try {
-          const frame = await decodeNvidia(state.id, data, timestamp, !state.ready);
-          if (!state.ready) console.info("Lichtblick NVDEC active", frame.codedWidth, frame.codedHeight);
-          state.ready = true;
-          if (type === "key") console.debug("Lichtblick NVDEC", frame.codedWidth, frame.codedHeight);
-          return frame;
-        } catch (err) {
-          state.failed = true;
-          console.warn("NVDEC unavailable, switching to WebCodecs", String(err));
-          state.waitKey = true;
-        }
-      }
-      if (state.waitKey && type !== "key") return undefined;
-      state.waitKey = false;
-      return await original.call(this, data, timestamp, type);
+    const current = stream;
+    return new Promise<VideoFrame | undefined>((resolve, reject) => {
+      current.submit(data, timestamp, { resolve, reject, fallback, key: type === "key", start: performance.now() });
     });
-    state.pending = task.then(() => {}, () => {});
-    return await task;
   };
 }
