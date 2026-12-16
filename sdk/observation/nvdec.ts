@@ -2,11 +2,12 @@
 // Keep WebCodecs intact for other codecs, external browsers and fallback.
 import { VideoPlayer } from "@lichtblick/den/video";
 
-async function decodeNvidia(id: string, data: Uint8Array, timestamp: number): Promise<VideoFrame> {
+async function decodeNvidia(id: string, data: Uint8Array, timestamp: number, cold: boolean): Promise<VideoFrame> {
   const response = await fetch(`http://127.0.0.1:19574/${id}`, {
     method: "POST",
     body: new Uint8Array(data),
-    signal: AbortSignal.timeout(2000),
+    // CUDA context creation can exceed two seconds on the first request.
+    signal: AbortSignal.timeout(cold ? 10000 : 2000),
     credentials: "omit",
     referrerPolicy: "no-referrer",
   });
@@ -20,7 +21,7 @@ async function decodeNvidia(id: string, data: Uint8Array, timestamp: number): Pr
 
 if (location.hostname === "gateway" && !new URLSearchParams(location.search).has("noNvdec")) {
   const original = VideoPlayer.prototype.decode;
-  const streams = new WeakMap<VideoPlayer, { id: string; pending: Promise<void>; failed: boolean; waitKey: boolean }>();
+  const streams = new WeakMap<VideoPlayer, { id: string; pending: Promise<void>; ready: boolean; failed: boolean; waitKey: boolean }>();
   VideoPlayer.prototype.decode = async function (data, timestamp, type) {
     if (!this.decoderConfig()?.codec.startsWith("avc1")) {
       return await original.call(this, data, timestamp, type);
@@ -28,19 +29,21 @@ if (location.hostname === "gateway" && !new URLSearchParams(location.search).has
     let stream = streams.get(this);
     if (!stream) {
       if (type !== "key") return undefined;
-      stream = { id: crypto.randomUUID(), pending: Promise.resolve(), failed: false, waitKey: false };
+      stream = { id: crypto.randomUUID(), pending: Promise.resolve(), ready: false, failed: false, waitKey: false };
       streams.set(this, stream);
     }
     const state = stream;
     const task = state.pending.then(async () => {
       if (!state.failed) {
         try {
-          const frame = await decodeNvidia(state.id, data, timestamp);
+          const frame = await decodeNvidia(state.id, data, timestamp, !state.ready);
+          if (!state.ready) console.info("Lichtblick NVDEC active", frame.codedWidth, frame.codedHeight);
+          state.ready = true;
           if (type === "key") console.debug("Lichtblick NVDEC", frame.codedWidth, frame.codedHeight);
           return frame;
         } catch (err) {
           state.failed = true;
-          console.warn("NVDEC unavailable, switching to WebCodecs", err);
+          console.warn("NVDEC unavailable, switching to WebCodecs", String(err));
           state.waitKey = true;
         }
       }

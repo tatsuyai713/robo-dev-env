@@ -45,9 +45,9 @@ Chrome は独立した browser サービスで動かし、KDE の X11 に表示�
 
 Linux amd64 の NVIDIA 環境では、セットアップ時にブラウザ用の `robot-dev-browser:nvidia` を作成します。既存の共通 KDE イメージを使う場合も、[上流 Webtop の NVDEC ビルド](https://github.com/tatsuyai713/kde-selkies-webtop-devcontainer/commit/8e5ebede69051f1c697d6c843303c38e8374240e) からドライバーを取り込みます。初回の取得にはネット接続が必要です。ソフトウェア描画を選んだ場合はこのビルドを省略します。
 
-### WSL2 の NVIDIA と Lichtblick
+### Linux・WSL2 の NVIDIA と Lichtblick
 
-WSL2 で NVIDIA の browser サービスに `/dev/dxg` がある場合、コンテナ内の `127.0.0.1:19574` で NVDEC を起動します。KDE の Chrome で開いた Lichtblick と MCAP Navigator が、低遅延 H.264（Annex B、8 bit、1 メッセージ 1 フレーム）の復号に使用します。映像はコンテナ内で NV12 に変換して Chrome に返します。フレームの並べ替えが必要な場合や復号に失敗した場合は、次のキーフレームから WebCodecs を使います。
+NVIDIA の browser サービスに Linux の `/dev/nvidiactl` または WSL2 の `/dev/dxg` がある場合、コンテナ内の `127.0.0.1:19574` で NVDEC を起動します。KDE の Chrome で開いた Lichtblick と MCAP Navigator が、低遅延 H.264（Annex B、8 bit、1 メッセージ 1 フレーム）の復号に使用します。映像はコンテナ内で NV12 に変換して Chrome に返します。フレームの並べ替えが必要な場合や復号に失敗した場合は、次のキーフレームから WebCodecs を使います。
 
 ```bash
 ./dev-env/scripts/check-browser-gpu --lichtblick
@@ -65,4 +65,4 @@ WSL2 で NVIDIA の browser サービスに `/dev/dxg` がある場合、コン�
 
 `NVDEC frames=` の後に正の枚数が出れば、コンテナ内で VA-API を介して NVIDIA の復号器を使えています。引数なしの場合は Chrome の描画デバイスを確認します。
 
-Lichtblick の動画再生中は Chrome の別タブで `chrome://media-internals` を開き、対象の `WebCodecs::VideoDecoder` の `kIsPlatformVideoDecoder` と `kVideoDecoderName` を確認します。DRI3 のない Xvfb では Chrome がハードウェア復号を選べず、`false` と `FFmpegVideoDecoder` が表示される場合があります。このときは CPU で復号しています。
+WebCodecs への切り替え後、または `noNvdec=1` での動画再生中は Chrome の別タブで `chrome://media-internals` を開き、対象の `WebCodecs::VideoDecoder` の `kIsPlatformVideoDecoder` と `kVideoDecoderName` を確認します。DRI3 のない Xvfb では Chrome がハードウェア復号を選べず、`false` と `FFmpegVideoDecoder` が表示される場合があります。このときは CPU で復号しています。
