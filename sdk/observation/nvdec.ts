@@ -67,19 +67,33 @@ class Stream {
 }
 
 if (location.hostname === "gateway" && !new URLSearchParams(location.search).has("noNvdec")) {
-  const original = VideoPlayer.prototype.decode;
+  // decode() delegates to decodeFrames(), which also replays a whole GOP after a seek.
+  const original = VideoPlayer.prototype.decodeFrames;
   const streams = new WeakMap<VideoPlayer, Stream>();
-  VideoPlayer.prototype.decode = function (data, timestamp, type) {
-    const fallback = () => original.call(this, data, timestamp, type);
-    if (!this.decoderConfig()?.codec.startsWith("avc1")) return fallback();
+  VideoPlayer.prototype.decodeFrames = async function (frames) {
+    if (!frames.length || !this.decoderConfig()?.codec.startsWith("avc1")) {
+      return await original.call(this, frames);
+    }
     let stream = streams.get(this);
     if (!stream) {
       stream = new Stream();
       streams.set(this, stream);
     }
     const current = stream;
-    return new Promise<VideoFrame | undefined>((resolve, reject) => {
-      current.submit(data, timestamp, { resolve, reject, fallback, key: type === "key", start: performance.now() });
-    });
+    const fallback = async (chunk: (typeof frames)[number]) => {
+      const result = await original.call(this, [chunk]);
+      return "frame" in result ? result.frame : undefined;
+    };
+    // Submit synchronously so concurrent calls keep their order.
+    const decoded = await Promise.allSettled(frames.map(async (chunk) =>
+      await new Promise<VideoFrame | undefined>((resolve, reject) => {
+        current.submit(chunk.data, chunk.timestampMicros, { resolve, reject, fallback: async () => await fallback(chunk), key: chunk.type === "key", start: performance.now() });
+      })));
+    const target = decoded.pop();
+    for (const reference of decoded) {
+      if (reference.status === "fulfilled") reference.value?.close();
+    }
+    if (target?.status === "rejected") throw target.reason;
+    return target?.value ? { type: "target", frame: target.value } : { type: "timeout" };
   };
 }

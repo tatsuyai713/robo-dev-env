@@ -19,7 +19,7 @@ async function decode(data: Uint8Array, timestamp: number) {
   const frame = new VideoFrame(new Uint8Array(result, 8), {
     format: "NV12", codedWidth: header.getUint32(0), codedHeight: header.getUint32(4), timestamp,
     transfer: [result],
-  });
+  } as VideoFrameBufferInit & { transfer: ArrayBuffer[] }); // Missing from lib.dom.d.ts.
   try {
     self.postMessage({ frame }, { transfer: [frame] });
     ready = true;
