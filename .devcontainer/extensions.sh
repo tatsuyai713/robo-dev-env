@@ -13,6 +13,31 @@ find_server() {
   printf '%s\n' "$latest"
 }
 
+# Print "id: dependency..." for every extension unpacked below the given directories.
+dependencies() {
+  python3 - "$@" <<'PY'
+import json, pathlib, sys
+found = {}
+for root in sys.argv[1:]:
+    for path in pathlib.Path(root).glob("*/package.json"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+            name = f"{data['publisher']}.{data['name']}".lower()
+            found.setdefault(name, set()).update(d.lower() for d in data.get("extensionDependencies") or [])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+for name, needs in sorted(found.items()):
+    print(" ".join([name + ":", *sorted(needs)]))
+PY
+}
+
+windows_local_appdata() {
+  local profile
+  [[ -x /mnt/c/Windows/System32/cmd.exe ]] && command -v wslpath >/dev/null || return 1
+  profile=$(cd /mnt/c && /mnt/c/Windows/System32/cmd.exe /d /c 'echo %LOCALAPPDATA%' 2>/dev/null) || return 1
+  wslpath -u "${profile%$'\r'}"
+}
+
 host_extensions() {
   local cli ids profile
   if command -v code >/dev/null && ids=$(code --list-extensions); then
@@ -27,9 +52,7 @@ host_extensions() {
   # Plain WSL shells may omit both the remote CLI and the Windows PATH.
   [[ -n ${WSL_DISTRO_NAME:-} || -n ${WSL_INTEROP:-} ]] || return 1
   local -a candidates=()
-  if [[ -x /mnt/c/Windows/System32/cmd.exe ]] && command -v wslpath >/dev/null &&
-     profile=$(cd /mnt/c && /mnt/c/Windows/System32/cmd.exe /d /c 'echo %LOCALAPPDATA%') &&
-     profile=$(wslpath -u "${profile%$'\r'}"); then
+  if profile=$(windows_local_appdata); then
     candidates+=("$profile/Programs/Microsoft VS Code/bin/code")
   fi
   candidates+=("/mnt/c/Program Files/Microsoft VS Code/bin/code")
@@ -45,7 +68,9 @@ host_extensions() {
 
 configure() {
   [[ -t 0 ]] || return 0
-  local answer ids
+  local answer ids id line profile
+  local -a roots=()
+  local -A needs=()
   while true; do
     read -r -p 'ホストの VS Code 拡張機能を Dev Container 接続時に自動導入しますか？ [y/N] ' answer || return 0
     case ${answer,,} in
@@ -57,37 +82,87 @@ configure() {
     echo '拡張機能を取得できません。前回の設定を維持して GUI を起動します。VS Code でフォルダーを開き、統合ターミナルから再実行できます。' >&2
     return 0
   fi
+  # The order of installation needs the dependencies, which the CLI does not list.
+  roots=("${VSCODE_AGENT_FOLDER:-$HOME/.vscode-server}/extensions" "$HOME/.vscode/extensions")
+  if profile=$(windows_local_appdata); then roots+=("${profile%/AppData/Local}/.vscode/extensions"); fi
+  while IFS= read -r line; do
+    if [[ -n $line ]]; then needs[${line%%:*}]=$line; fi
+  done <<< "$(dependencies "${roots[@]}" || echo '拡張機能の依存関係を取得できませんでした。' >&2)"
   umask 077
   tmp=$(mktemp "$list.XXXXXX")
   trap 'rm -f "$tmp"' EXIT
   while IFS= read -r id; do
     id=${id%$'\r'}
-    if [[ $id =~ $id_pattern ]]; then echo "${id,,}"; fi
+    if [[ $id =~ $id_pattern ]]; then echo "${needs[${id,,}]:-${id,,}}"; fi
   done <<< "$ids" | sort -u > "$tmp"
   mv "$tmp" "$list"
   echo "拡張機能 $(wc -l < "$list") 件を登録しました。次回の Dev Container 接続時に反映します。"
 }
 
+# Each call finishes before the next one, so the window never sees an extension before its dependencies.
+install_batch() {
+  local id
+  local -a args=()
+  for id in "${@:2}"; do args+=(--install-extension "$id"); done
+  (( ${#args[@]} )) || return 0
+  if [[ $1 == exact ]]; then args+=(--do-not-include-pack-dependencies); fi
+  "$cli" "${args[@]}" || failed=true
+}
+
 install_missing() {
   [[ -s $list ]] || return 0
-  # A lifecycle command may run before the integrated terminal's code CLI is ready.
-  local cli=code installed id
-  local -a args=()
-  if [[ -z ${VSCODE_IPC_HOOK_CLI:-} ]] || ! command -v code >/dev/null; then
-    cli=$(find_server) || { echo 'VS Code Server が見つかりません。' >&2; return 0; }
-  fi
+  local cli installed builtin line id need failed=false
+  local -a exact full next
+  local -A have=() needs=() known=() pending=()
+  cli=$(find_server) || { echo 'VS Code Server が見つかりません。' >&2; return 0; }
   if ! installed=$("$cli" --list-extensions); then
     echo 'コンテナの拡張機能を確認できませんでした。' >&2
     return 0
   fi
+  builtin=$(dependencies "${cli%/bin/code-server}/extensions") || builtin=
   while IFS= read -r id; do
-    [[ $id =~ $id_pattern ]] || continue
-    case ${id,,} in ms-vscode-remote.*|ms-vscode.remote-explorer) continue ;; esac
-    if ! grep -Fqix -- "$id" <<< "$installed"; then args+=(--install-extension "$id"); fi
+    id=${id%%:*}
+    if [[ -n $id ]]; then have[${id,,}]=1; fi
+  done <<< "$installed"$'\n'"$builtin"
+  wanted() {
+    [[ $1 =~ $id_pattern && -z ${have[$1]:-} ]] || return 1
+    case $1 in ms-vscode-remote.*|ms-vscode.remote-explorer|vscode.*) return 1 ;; esac
+  }
+  while IFS= read -r line; do
+    id=${line%%:*}; id=${id,,}
+    wanted "$id" || continue
+    pending[$id]=1
+    if [[ $line == *:* ]]; then known[$id]=1; needs[$id]=${line#*:}; fi
   done < "$list"
-  if (( ${#args[@]} )); then
-    "$cli" "${args[@]}" || echo '導入できなかった拡張機能があります。次回接続時に再試行します。' >&2
-  fi
+  for id in "${!known[@]}"; do
+    for need in ${needs[$id]}; do
+      if wanted "$need"; then pending[$need]=1; fi
+    done
+  done
+  while (( ${#pending[@]} )); do
+    exact=() full=()
+    for id in "${!pending[@]}"; do
+      for need in ${needs[$id]:-}; do
+        if [[ $need != "$id" && -n ${pending[$need]:-} ]]; then continue 2; fi
+      done
+      # Packs list extensions that depend on the pack itself. Skip that expansion when the order is known.
+      if [[ -n ${known[$id]:-} ]]; then exact+=("$id"); else full+=("$id"); fi
+    done
+    # A dependency cycle has no valid order.
+    if (( ${#exact[@]} + ${#full[@]} == 0 )); then full=("${!pending[@]}"); fi
+    install_batch full "${full[@]}"
+    install_batch exact "${exact[@]}"
+    for id in "${exact[@]}" "${full[@]}"; do unset "pending[$id]"; have[$id]=1; done
+  done
+  # The installed version may need more than the version on the host did.
+  next=()
+  while IFS= read -r line; do
+    for need in ${line#*:}; do
+      if wanted "$need"; then next+=("$need"); have[$need]=1; fi
+    done
+  done <<< "$(dependencies "${VSCODE_AGENT_FOLDER:-$HOME/.vscode-server}/extensions")"
+  install_batch full "${next[@]}"
+  if "$failed"; then echo '導入できなかった拡張機能があります。次回接続時に再試行します。' >&2; fi
 }
 
 case ${1:-} in
