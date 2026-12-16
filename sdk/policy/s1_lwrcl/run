@@ -6,6 +6,7 @@ exe="$here/${1:-s1_policy}"
 if [[ $# == 0 && ! -x $exe ]]; then exe="$here/s1_goal_policy"; fi
 [[ -x $exe ]] || { echo "Missing SIL executable $exe" >&2; exit 1; }
 export ZENOH_ROUTER="${ZENOH_CONNECT:?Start a policy SIL session}"
+export S1_NAMESPACE="${S1_NAMESPACE:-/sim}"  # generated apps take their namespace from the launcher
 unset ZENOH_SESSION_CONFIG_URI
 # The native LWRCL runtime is installed in the build image. A matching host
 # install can run directly; do not inherit Jazzy's different libzenohc ABI.

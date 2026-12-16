@@ -1,0 +1,76 @@
+# 各行の「# 」を外して選択。行頭の空白 2 個を残してください。
+# 入力は最新値を保持。出力は Publisher を作るだけで自動送信しません。
+# SIM の /sim は自動で付くため、ここでは SDK 共通名を使います。
+robot: s1
+
+inputs:
+  pose: /odom  # nav_msgs/msg/Odometry  自己位置 m・姿勢・速度
+  target: /rl/goal  # geometry_msgs/msg/Point  目標点 m。odom 座標系。配信元は自分で用意
+  # imu: /imu  # sensor_msgs/msg/Imu  姿勢・角速度・加速度
+  # battery: /battery  # sensor_msgs/msg/BatteryState  電圧・残量
+  # joints: /joint_states  # sensor_msgs/msg/JointState  車輪 4 軸と gimbal_joint・blaster_joint の位置・速度
+  # connected: /connected  # std_msgs/msg/Bool  接続状態
+  # state: /state  # robomaster_msgs/msg/ChassisStatus  車体状態
+  # chassis: /sdk/chassis  # robomaster_msgs/msg/ChassisStatus  SDK 車体状態
+  # flags: /sdk/chassis_flags  # std_msgs/msg/UInt32  車体フラグ
+  # wheels: /sdk/wheels  # sensor_msgs/msg/JointState  車輪の位置・速度
+  # speeds: /sdk/wheel_speeds  # robomaster_msgs/msg/WheelSpeeds  各輪の速度
+  # buttons: /sdk/buttons  # sensor_msgs/msg/Joy  ボタン・軸
+  # encoders: /sdk/encoders  # std_msgs/msg/String  エンコーダー
+  # contact: /sdk/contact  # std_msgs/msg/String  接触
+  # impulse: /sdk/impulse  # std_msgs/msg/String  衝撃
+  # display: /sdk/display  # std_msgs/msg/String  表示状態
+  # raw: /sdk/raw  # std_msgs/msg/String  温度・CPU・無線などの JSON
+  # inputs: /sdk/inputs  # std_msgs/msg/String  キーとヘッドセットの JSON
+  # system: /sdk/system  # std_msgs/msg/String  CPU・メモリ・通信量の JSON
+  # services: /sdk/services  # std_msgs/msg/String  純正サービスの状態の JSON
+  # ack: /sdk/ack  # std_msgs/msg/String  車輪・ジンバル・LED 指令への応答 JSON
+  # mic: /audio  # std_msgs/msg/Int16MultiArray  マイク音声。48 kHz・左右交互
+  # diagnostics: /diagnostics  # diagnostic_msgs/msg/DiagnosticArray  診断
+  # watchdog: /sdk/watchdog  # diagnostic_msgs/msg/DiagnosticArray  通信状態
+  # tf: /tf  # tf2_msgs/msg/TFMessage  動的座標変換
+  # tf_static: /tf_static  # tf2_msgs/msg/TFMessage  静的座標変換
+  # markers: /markers  # visualization_msgs/msg/MarkerArray  SIM 表示
+  # distance: /rl/distance  # std_msgs/msg/Float32  SIM 目標距離 m
+  # camera: /camera/image_color  # foxglove_msgs/msg/CompressedVideo  H.264 映像。SIM・実機共通
+  # camera_raw: /camera/image_raw  # sensor_msgs/msg/Image  NV12 原画像。SIM・実機共通。画素を使う推論向け
+  # camera_decoded: /camera/image_decoded  # sensor_msgs/msg/Image  復号済み BGR8 画像。SIM 専用
+  # video: /camera/image_color/ffmpeg  # ffmpeg_image_transport_msgs/msg/FFMPEGPacket  圧縮映像。SIM 専用
+  # h264: /camera/image_h264  # robomaster_msgs/msg/H264Packet  H.264 データ。SIM 専用
+  # audio: /camera/audio_raw  # robomaster_msgs/msg/AudioData  音声サンプル
+  # bright_region: /vision/bright_region  # geometry_msgs/msg/PointStamped  明領域の中心
+  # confidence: /vision/confidence  # std_msgs/msg/Float32  信頼度
+  # inference_us: /vision/inference_us  # std_msgs/msg/UInt32  推論時間 μs
+  # frame_index: /vision/frame_index  # std_msgs/msg/UInt32  フレーム番号
+
+outputs:
+  velocity: /rl/cmd_vel  # geometry_msgs/msg/Twist  モデルの速度出力。試験側が受け取る。車輪は直接動かない
+  # cmd_vel: /cmd_vel  # geometry_msgs/msg/Twist  車体速度
+  # wheel_rates: /sdk/cmd_wheels  # std_msgs/msg/Float64MultiArray  左前・右前・左後・右後の角速度 rad/s。±4 以内。SIM・実機共通
+  # cmd_wheels: /cmd_wheels  # robomaster_msgs/msg/WheelSpeeds  車輪の周速 m/s。SIM 専用
+  # gimbal: /cmd_gimbal  # robomaster_msgs/msg/GimbalCommand  ジンバル角速度 rad/s。yaw は左・pitch は下が正。SIM・実機共通
+  # led_color: /leds/color  # std_msgs/msg/ColorRGBA  表示色
+  # led_effect: /leds/effect  # robomaster_msgs/msg/LEDEffect  表示パターン
+  # sound: /cmd_sound  # robomaster_msgs/msg/SpeakerCommand  サウンド
+  # hello: /user/hello  # std_msgs/msg/String  SDK サンプルの文字列
+
+# タイマー。「関数名: 周期 ms」で書きます。アプリのノード（node.hpp）がその周期で関数を呼びます。
+# 関数の中身は、app.hpp の同じ名前の USER CODE 区画に書きます。
+# 行を増やすとタイマーが増えます（例  slow: 1000）。周期は 1〜60000 ms で、小数も書けます。
+# 学習済みモデルを使うアプリでは、最初のタイマーがモデルを呼びます（学習には使いません）。
+timers:
+  control: 50
+
+# モデル（NN）の入出力。モデルの入力 x と出力 y は、ここに書いた順に並びます。
+# 書式は「信号名.メッセージのフィールド」。上で選んだ信号だけ使えます。
+#   例  pose.pose.pose.position.x     /odom の位置 x
+#       pose.pose.pose.orientation.yaw  姿勢の四元数から求めたヨー角 rad（yaw は SDK が計算）
+#       target.x                       /rl/goal の x
+#       velocity.linear.x              /rl/cmd_vel の前後速度
+#       wheel_rates.data.0             配列は最後に .番号（0 から）
+# 学習用 SIM が値を作る入力は pose と imu です。ほかの入力は train.py から env.set() で与えます。
+# 学習用 SIM を動かせる出力は velocity、cmd_vel、wheel_rates です。
+model:
+  inputs: [pose.pose.pose.position.x, pose.pose.pose.position.y, pose.pose.pose.orientation.yaw, target.x, target.y]
+  outputs: [velocity.linear.x, velocity.linear.y]
+  timeout_ms: {pose: 200}  # これより古い入力では推論せず、出力 0 を送る

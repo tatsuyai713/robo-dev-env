@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+case ${1:-} in -h|--help)
+  printf '使い方  %s\n%s\n' "$0" 'onnx2c（ONNX のモデルを C のコードに変換する OSS）をビルドして dev-env/artifacts/onnx2c/onnx2c に置きます。'
+  exit 0 ;;
+esac
+set -euo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+out="$root/artifacts/onnx2c"
+revision="$(awk '$1 == "onnx2c" {print $4}' "$root/config/sources.lock" | sha256sum | cut -c1-16)"
+if [[ -x $out/onnx2c && "$(cat "$out/revision" 2>/dev/null)" == "$revision" ]]; then
+  echo "$out/onnx2c"; exit 0
+fi
+echo 'onnx2c をビルドしています（初回だけ、数分かかります）…' >&2
+"$root/scripts/fetch-sources" onnx2c >&2
+jobs="${JOBS:-$(nproc)}"
+{
+  # protobuf is linked statically, so the result only needs the C++ runtime of this machine.
+  cmake -S "$root/vendor/protobuf" -B "$out/build/protobuf" -DCMAKE_BUILD_TYPE=Release \
+    -Dprotobuf_BUILD_TESTS=OFF -Dprotobuf_BUILD_SHARED_LIBS=OFF "-DCMAKE_INSTALL_PREFIX=$out/protobuf"
+  cmake --build "$out/build/protobuf" --parallel "$jobs" --target install
+  # onnx2c's CMakeLists calls protoc by name.
+  PATH="$out/protobuf/bin:$PATH" cmake -S "$root/vendor/onnx2c" -B "$out/build/onnx2c" -DCMAKE_BUILD_TYPE=Release \
+    "-DCMAKE_PREFIX_PATH=$out/protobuf" -DProtobuf_USE_STATIC_LIBS=ON
+  PATH="$out/protobuf/bin:$PATH" cmake --build "$out/build/onnx2c" --parallel "$jobs" --target onnx2c
+} > "$out.log" 2>&1 || { tail -n 30 "$out.log" >&2; echo "onnx2c をビルドできませんでした。ログ: $out.log" >&2; exit 1; }
+install -m 755 "$out/build/onnx2c/onnx2c" "$out/onnx2c"
+cp "$root/vendor/onnx2c/LICENSE.txt" "$out/" 2>/dev/null || cp "$root"/vendor/onnx2c/LICENSE* "$out/"
+rm -rf "$out/build" "$out/protobuf" "$out.log"
+printf '%s' "$revision" > "$out/revision"
+echo "$out/onnx2c"

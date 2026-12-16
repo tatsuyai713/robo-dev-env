@@ -1,5 +1,6 @@
 """S1 goal-tracking physics engines. Return one mean episode return per policy."""
 from contextlib import contextmanager
+import math
 from pathlib import Path
 
 import numpy as np
@@ -28,7 +29,7 @@ class Mujoco:
 
 
 @contextmanager
-def make_engine(name):
+def make_engine(name, count=None, device='cpu'):
     if name == 'mujoco':
         engine = Mujoco()
         try:
@@ -36,7 +37,7 @@ def make_engine(name):
         finally:
             engine.sim.close()
     elif name == 'isaac':
-        yield Isaac()
+        yield Isaac(count, device)
     else:
         raise ValueError(name)
 
@@ -78,20 +79,97 @@ def evaluate_batch(candidates, scenarios, step, dt=0.25):
     return score.reshape(n, batch).mean(axis=1)
 
 
-class Isaac:
-    """PhysX translational S1 dynamics for the fixed-heading goal task.
+class IsaacBody:
+    """Chassis 0 of Isaac behind the pose, apply() and step() used by training.
 
-    Wheels are reduced to four roller traction forces. No gravity or steering
-    is needed for this task. The SDK's full wheel geometry runs in MuJoCo SIL.
+    Same commands as the planar and MuJoCo simulators: body velocity (vx, vy, wz) or four wheel rates.
+    """
+
+    def __init__(self, isaac):
+        from s1_ros2.simulation import Simulation
+        self.isaac, self.limit = isaac, Simulation.limit
+        self.x = self.y = self.yaw = self.elapsed = 0.
+        self.contact = None
+        self.target = (0., 0., 0.)
+
+    def place(self, x, y, yaw):
+        import torch
+        isaac = self.isaac
+        state = torch.zeros_like(isaac.robot.data.default_root_state)
+        state[:, :2] = isaac.origins
+        state[:, 2] = .08
+        state[:, 3] = 1.
+        state[0, 0] += x
+        state[0, 1] += y
+        state[0, 3], state[0, 6] = math.cos(yaw/2), math.sin(yaw/2)
+        isaac.robot.write_root_state_to_sim(state)
+        isaac.robot.reset()
+        self.x, self.y, self.yaw = float(x), float(y), float(yaw)
+        self.target = (0., 0., 0.)
+
+    def apply(self, op, **fields):
+        from s1_ros2 import simulation
+        if op == 'stop':
+            self.target = (0., 0., 0.)
+        elif op == 'drive':
+            self.target = tuple(float(fields[k]) for k in ('vx', 'vy', 'wz'))
+        elif op == 'wheels':  # same mecanum geometry as the planar simulator
+            fl, fr, rl, rr = simulation._rates(fields['rad_s'])
+            r, k = simulation._WHEEL_RADIUS, simulation._K
+            self.target = (r*(fl+fr+rl+rr)/4, r*(-fl+fr+rl-rr)/4, r*(-fl+fr-rl+rr)/(4*k))
+        else:
+            raise ValueError(f'Isaac の学習で使えない指令です: {op}')
+
+    def step(self, dt):
+        import torch
+        isaac, data = self.isaac, self.isaac.robot.data
+        forces = torch.zeros((isaac.count, 1, 3), device=isaac.origins.device)
+        torque = torch.zeros_like(forces)
+        target = torch.tensor([self.target[:2]], dtype=forces.dtype, device=forces.device)
+        for _ in range(max(1, round(dt/isaac.dt))):
+            # Same servo and traction limit as Isaac.score. Forces are in the body frame.
+            slip = (target-data.root_lin_vel_b[:1, :2]) @ isaac.rollers.T
+            traction = (isaac.mass / .4 * slip).clamp(-4., 4.)
+            forces[:1, 0, :2] = traction @ isaac.rollers
+            # Yaw: the same 100 ms response, limited to what four wheels at 4 N can turn.
+            error = self.target[2] - float(data.root_ang_vel_b[0, 2])
+            torque[0, 0, 2] = max(-isaac.turn, min(isaac.turn, isaac.inertia/.1*error))
+            isaac.robot.set_external_force_and_torque(forces, torque)
+            isaac.robot.write_data_to_sim()
+            isaac.sim.step(render=False)
+            isaac.robot.update(isaac.dt)
+        self.x, self.y = (float(v) for v in (data.root_pos_w[0, :2]-isaac.origins[0]).cpu())
+        w, qx, qy, qz = (float(v) for v in data.root_quat_w[0].cpu())
+        self.yaw = math.atan2(2*(w*qz + qx*qy), 1 - 2*(qy*qy + qz*qz))
+        if not all(math.isfinite(v) for v in (self.x, self.y, self.yaw)):
+            raise ValueError('Non-finite pose in physics')
+        self.elapsed += dt
+        self.contact = dict(source='simulation') if max(abs(self.x), abs(self.y)) >= self.limit else None
+        vx, vy = (float(v) for v in data.root_lin_vel_b[0, :2].cpu())
+        wz = float(data.root_ang_vel_b[0, 2])
+        c, s = math.cos(self.yaw), math.sin(self.yaw)
+        return dict(velocity_raw=[c*vx-s*vy, -(s*vx+c*vy), 0., vx, -vy, 0.],
+                    imu=dict(accel_raw=[0., 0., -1.], gyro_raw=[0., 0., -wz]))
+
+
+class Isaac:
+    """PhysX planar S1 dynamics: a rigid chassis moved by wheel traction, without gravity.
+
+    Wheels are reduced to four roller traction forces and one yaw torque.
+    The SDK's full wheel geometry runs in MuJoCo SIL.
     """
     engine = 'isaac'
     model_name = 'Isaac Lab PhysX, S1 planar rigid chassis with four roller forces'
     count = 24
     dt = .05
     mass = 3.18
+    size = (.32, .26, .094)
+    inertia = mass*(size[0]**2 + size[1]**2)/12  # about the vertical axis
+    turn = 4*4.*.20                               # N m: four wheels at 4 N, 0.20 m from the centre
 
-    def __init__(self):
+    def __init__(self, count=None, device='cpu'):
         import isaaclab.sim as sim
+        self.count = count or self.count  # number of chassis in the scene
         import isaacsim.core.utils.prims as prims
         from isaaclab.assets import RigidObject, RigidObjectCfg
         import torch
@@ -103,13 +181,13 @@ class Isaac:
                              gpu_found_lost_aggregate_pairs_capacity=2**14,
                              gpu_total_aggregate_pairs_capacity=2**14)
         self.sim = sim.SimulationContext(sim.SimulationCfg(dt=self.dt, render_interval=5,
-                                                          physx=physx, device="cpu"))
-        for i in range(self.count):
-            prims.create_prim(f"/World/S1_{i}", "Xform")
+                                                          physx=physx, device=device))
+        for i in range(self.count):  # 5 m apart, so that the chassis never touch each other
+            prims.create_prim(f"/World/S1_{i}", "Xform", translation=(5.*(i%6), 5.*(i//6), .08))
         cfg = RigidObjectCfg(
             prim_path="/World/S1_.*/Base",
             spawn=sim.CuboidCfg(
-                size=(.32, .26, .094),
+                size=self.size,
                 rigid_props=sim.RigidBodyPropertiesCfg(disable_gravity=True, linear_damping=0.),
                 collision_props=sim.CollisionPropertiesCfg(),
                 mass_props=sim.MassPropertiesCfg(mass=self.mass),
@@ -122,6 +200,10 @@ class Isaac:
         device = self.sim.device
         self.origins = torch.tensor([[5.*(i%6), 5.*(i//6)] for i in range(self.count)], device=device)
         self.rollers = torch.tensor([[1., -1.], [1., 1.], [1., 1.], [1., -1.]], device=device)
+
+    def reset(self):
+        """One chassis with the Simulation interface, for projects that run their own episodes."""
+        return IsaacBody(self)
 
     def score(self, candidates, scenarios):
         import torch

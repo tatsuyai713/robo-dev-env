@@ -14,11 +14,11 @@ class AppCommands(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         source = Path(__file__).resolve().parents[1]
-        for name in ['s1', 'duck', 'microduck', 'tools/s1-project', 'tools/s1_sim_units.py', 'tools/duck_sim_units.py', 'tools/duck-peer', 'tools/duck_peers.py', 'tools/duck-unit', 'tools/s1_project_device.py', 'tools/robot_config.py', 'policy/signal_io.py', 'policy/signals.yaml', 'policy/s1_lwrcl/io.yaml', 'sim/learning/s1/train.py', 'sim/learning/s1/model_io.py', 'tools/robot-completion.bash']:
+        for name in ['s1', 'duck', 'microduck', 'tools/s1-project', 'tools/s1_sim_units.py', 'tools/duck_sim_units.py', 'tools/duck-peer', 'tools/duck_peers.py', 'tools/duck-unit', 'tools/s1_project_device.py', 'tools/robot_config.py', 'policy/signal_io.py', 'policy/app_io.py', 'policy/signals.yaml', 'policy/s1_lwrcl/io.yaml', 'sim/learning/s1/train.py', 'sim/learning/s1/model_io.py', 'tools/robot-completion.bash']:
             dest = self.root/'sdk'/name
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source/name, dest)
-        for name in ['sdk/robot/s1/template', 'samples/microduck-app', 'sdk/sim/learning/s1/packages']:
+        for name in ['sdk/robot/s1/template', 'sdk/policy/s1_app', 'samples/microduck-app', 'sdk/sim/learning/s1/packages']:
             shutil.copytree(source.parent/name, self.root/name)
         for name in ['build', 'tools/s1-policy', 'tools/s1-session-app', '../dev-env/scripts/run-dev', 'learn']:
             path = self.root/'sdk'/name
@@ -129,14 +129,24 @@ class AppCommands(unittest.TestCase):
 
     def test_project_cycle(self):
         for tool, folder, entry in [('duck', 'microduck/app', 'src/behavior.cpp'),
-                                     ('s1', 's1/app', 'main.cpp')]:
+                                     ('s1', 's1/app', 'app.hpp')]:
             with self.subTest(tool=tool):
                 self.cli(tool, 'project', 'new', 'myapp')
                 path = self.root/'workspace'/folder/'myapp'/entry
+                if tool == 's1':  # code appears only after the signals are chosen
+                    self.assertFalse(path.exists())
+                    self.assertIn('generate', self.cli(tool, 'sim', 'myapp', ok=False) or 'generate')
+                    self.cli(tool, 'project', 'generate', 'myapp')
                 self.assertTrue(path.is_file())
-                path.write_text('my edits')
-                self.cli(tool, 'project', 'new', 'app', 'myapp', ok=False)
-                self.assertEqual(path.read_text(), 'my edits')
+                if tool == 's1':  # same name again: generated parts are replaced, user regions stay
+                    mine = path.read_text().replace('    // USER CODE END control', '    // my edits\n    // USER CODE END control')
+                    path.write_text(mine)
+                    self.cli(tool, 'project', 'new', 'app', 'myapp')
+                    self.assertEqual(path.read_text(), mine)
+                else:
+                    path.write_text('my edits')
+                    self.cli(tool, 'project', 'new', 'app', 'myapp', ok=False)
+                    self.assertEqual(path.read_text(), 'my edits')
                 self.assertIn('myapp app', self.cli(tool, 'project', 'list'))
                 output = self.cli(tool, 'sim', 'myapp', '--live')
                 if tool == 'duck':
@@ -165,9 +175,112 @@ printf '%s ' "${COMPREPLY[@]}"
                                                  cwd=self.root, text=True)
                 self.assertEqual(result.strip(), expected)
 
+    def test_s1_generate(self):
+        app = self.root/'workspace/s1/app/myapp'
+        self.cli('s1', 'project', 'new', 'myapp')
+        self.assertTrue((app/'README.md').is_file())
+        self.cli('s1', 'project', 'build', 'myapp', ok=False)
+        io = app/'io.yaml'
+        io.write_text(io.read_text().replace('  # imu:', '  imu:').replace('  # cmd_vel:', '  cmd_vel:'))
+        self.cli('s1', 'project', 'generate', 'myapp')
+        starter = (app/'app.hpp').read_text()
+        self.assertIn('imu_age_ms()', starter)
+        self.assertIn('cmd_vel->publish', starter)
+        self.assertIn('class App : public rclcpp::Node', (app/'node.hpp').read_text())
+        # As in STM32CubeMX: user regions survive, everything around them follows io.yaml.
+        mine = '    // USER CODE BEGIN control\n    count_++;  // mine\n    // USER CODE END control\n'
+        (app/'app.hpp').write_text(starter.replace('    // USER CODE BEGIN control\n    // USER CODE END control\n', mine)
+                                   .replace('// 自分の処理を書くファイルです。', '// edited outside a region'))
+        node = app/'node.hpp'
+        node.write_text(node.read_text().replace('    // USER CODE BEGIN members\n',
+                                                 '    // USER CODE BEGIN members\n    int count_ = 0;\n'))
+        io.write_text(io.read_text().replace('  # battery:', '  battery:'))
+        self.cli('s1', 'project', 'build', 'myapp', '--sim', ok=False)  # stale until generated again
+        self.cli('s1', 'project', 'generate', 'myapp')
+        text = (app/'app.hpp').read_text()
+        self.assertIn(mine, text)
+        self.assertIn('battery_age_ms()', text)
+        self.assertNotIn('edited outside a region', text)
+        self.assertIn('    // USER CODE BEGIN members\n    int count_ = 0;\n', node.read_text())
+        self.assertIn('battery_sub_', node.read_text())
+        # Creating the same project again regenerates it instead of failing or losing user code.
+        self.assertIn('作成済み', self.cli('s1', 'project', 'new', 'myapp'))
+        self.assertIn(mine, (app/'app.hpp').read_text())
+        self.cli('s1', 'project', 'new', 'myapp', '--training', ok=False)
+        # A file without regions is kept as .bak, not silently replaced.
+        (app/'app.hpp').write_text('old')
+        self.cli('s1', 'project', 'build', 'myapp', '--sim', ok=False)
+        self.cli('s1', 'project', 'generate', 'myapp')
+        self.assertEqual((app/'app.hpp.bak').read_text(), 'old')
+        (app/'app.hpp').write_text(text)
+        self.assertIn('sim-build myapp', self.cli('s1', 'project', 'build', 'myapp', '--sim'))
+        io.write_text(io.read_text().replace('  imu: /imu', '  imu: /sim/imu'))
+        self.cli('s1', 'project', 'generate', 'myapp', ok=False)
+
+        train = self.root/'workspace/s1/training/mytrain'
+        self.cli('s1', 'project', 'new', 'mytrain', '--training')
+        self.assertEqual(sorted(p.name for p in train.iterdir()),
+                         ['README.md', 'io.yaml', 'project.json', 'training.json'])
+        self.cli('s1', 'project', 'generate', 'mytrain', ok=False)  # the model interface is still empty
+        self.cli('s1', 'train', 'mytrain', ok=False)
+        io = train/'io.yaml'
+        text = io.read_text().replace('  # pose:', '  pose:').replace('  # cmd_vel:', '  cmd_vel:')
+        io.write_text(text.replace('inputs: []', 'inputs: [pose.pose.pose.orientation.yaw]')
+                          .replace('outputs: []', 'outputs: [cmd_vel.angular.z]'))
+        self.assertIn('x[0] pose.pose.pose.orientation.yaw', self.cli('s1', 'project', 'generate', 'mytrain'))
+        self.assertIn('        pose_yaw = x[:, 0]\n', (train/'model.py').read_text())
+        # Names and signatures the SDK calls are generated, the user fills the regions.
+        self.assertIn('class Model(torch.nn.Module):', (train/'model.py').read_text())
+        self.assertIn('        cmd_vel_z = torch.zeros_like(x[:, 0])\n        # USER CODE BEGIN compute\n', (train/'model.py').read_text())
+        self.assertIn('        return torch.stack([cmd_vel_z], dim=1)\n', (train/'model.py').read_text())
+        self.assertFalse((train/'model.hpp').exists())  # the C code comes from the trained model
+        self.assertIn('def train(run):', (train/'train.py').read_text())
+        model = train/'model.py'
+        model.write_text(model.read_text().replace('# USER CODE BEGIN definitions\n', '# USER CODE BEGIN definitions\nMINE = 7\n'))
+        io.write_text(io.read_text().replace('inputs: [pose.pose.pose.orientation.yaw]',
+                                             'inputs: [pose.pose.pose.orientation.yaw, pose.pose.pose.position.x]'))
+        self.assertIn('作成済み', self.cli('s1', 'project', 'new', 'mytrain', '--training'))
+        self.assertIn('MINE = 7', model.read_text())                   # user region kept
+        self.assertIn('  x[:, 1] pose.pose.pose.position.x', model.read_text())  # generated header follows io.yaml
+        self.assertIn('        pose_x = x[:, 1]\n', model.read_text())         # and so does the signature part
+        io.write_text(io.read_text().replace(', pose.pose.pose.position.x]', ']'))
+        self.cli('s1', 'project', 'generate', 'mytrain')
+        self.assertIn('--parallel 16 --device cpu', self.cli('s1', 'train', 'mytrain'))
+        out = self.cli('s1', 'train', 'mytrain', '--device', 'gpu')  # MuJoCo computes on the CPU and says so
+        self.assertIn('--device gpu', out)
+        self.assertIn('MuJoCo は CPU', out)
+        self.assertNotIn('MuJoCo は CPU', self.cli('s1', 'train', 'mytrain', '--device', 'gpu', '--engine', 'isaac'))
+        self.cli('s1', 'train', 'mytrain', '--device', 'cuda', ok=False)
+        self.cli('s1', 'config', 'set', 'train.device', 'gpu')
+        self.assertIn('--device gpu', self.cli('s1', 'train', 'mytrain'))
+        self.cli('s1', 'config', 'reset', 'train.device')
+        self.assertIn('--parallel 64', self.cli('s1', 'train', 'mytrain', '--parallel', '64'))
+        settings = train/'training.json'
+        saved = settings.read_text()
+        settings.write_text('{"engine": "mujoco", "parallel": 8}')  # the other settings take their defaults
+        self.assertIn('--seed 43 --physics-generations 3 --parallel 8', self.cli('s1', 'train', 'mytrain'))
+        self.cli('s1', 'config', 'set', 'train.parallel', '32')
+        self.assertIn('--parallel 32', self.cli('s1', 'train', 'mytrain'))
+        self.assertIn('--parallel 4', self.cli('s1', 'train', 'mytrain', '--parallel', '4'))
+        self.cli('s1', 'config', 'reset', 'train.parallel')
+        for bad in ('0', '4097'):
+            self.cli('s1', 'train', 'mytrain', '--parallel', bad, ok=False)
+            self.cli('s1', 'config', 'set', 'train.parallel', bad, ok=False)
+        settings.write_text('{"parallel": 8, "threads": 2}')
+        self.cli('s1', 'train', 'mytrain', ok=False)
+        settings.write_text(saved)
+        self.assertIn('train mytrain', self.cli('s1', 'train', 'mytrain'))
+        io.write_text(io.read_text().replace('cmd_vel.angular.z', 'hello.data'))
+        self.cli('s1', 'train', 'mytrain', ok=False)
+
+        self.cli('s1', 'project', 'new', 'sample', '--training', '--example', 'goal')
+        self.assertIn('train sample', self.cli('s1', 'train', 'sample'))
+        self.cli('s1', 'project', 'new', 'other', '--example', 'goal', ok=False)
+        self.cli('s1', 'project', 'new', 'ctl', '--from', 'sample', ok=False)  # not trained yet
+
     def test_training_and_app_names(self):
         for tool in ('s1', 'duck'):
-            self.cli(tool, 'project', 'new', 'mytrain', '--training')
+            self.cli(tool, 'project', 'new', 'mytrain', '--training', *(['--example', 'goal'] if tool == 's1' else []))
             self.cli(tool, 'project', 'new', 'myapp')
             self.assertEqual(self.cli(tool, 'project', 'list', '--app').strip(), 'myapp app')
             names = self.cli(tool, 'project', 'list', '--training')
@@ -188,6 +301,8 @@ printf '%s ' "${COMPREPLY[@]}"
     def test_project_action_first(self):
         for tool in ('s1', 'duck'):
             self.cli(tool, 'project', 'new', 'myapp')
+            if tool == 's1':
+                self.cli(tool, 'project', 'generate', 'myapp')
             result = self.cli(tool, 'project', 'build', 'myapp', '--sim')
             self.assertIn('sim-build myapp' if tool == 's1' else '-DDUCK_NAME=simapp_myapp', result)
             self.assertNotIn('sim-test', result)
@@ -231,6 +346,7 @@ printf '%s ' "${COMPREPLY[@]}"
 
     def test_sim_defaults(self):
         self.cli('s1', 'project', 'new', 'app', 'demoapp')
+        self.cli('s1', 'project', 'generate', 'demoapp')
         self.cli('s1', 'config', 'set', 'sim.live', 'true')
         self.assertIn('--live', self.cli('s1', 'sim', 'demoapp'))
         self.assertNotIn('--live', self.cli('s1', 'sim', 'demoapp', '--no-live'))

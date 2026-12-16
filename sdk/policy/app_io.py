@@ -1,0 +1,504 @@
+"""S1 projects: io.yaml selects the signals, this module writes the code around the user's files.
+
+Same rule as STM32CubeMX: in every file, the text between `USER CODE BEGIN name` and
+`USER CODE END name` belongs to the user and survives `s1 project generate`.
+Everything else is generated again from io.yaml.
+"""
+from pathlib import Path
+import re
+
+import signal_io
+
+TEMPLATE = Path(__file__).resolve().parent/'s1_app'
+GENERATED = ('node.hpp', 'signals.cmake', 'main.cpp', 'app.hpp')
+POLICY = 'policy.hpp'
+TOKEN = r'[a-z_][a-z0-9_]*'
+FIELD = re.compile(rf'({TOKEN})((?:\.{TOKEN})+)(?:\.(\d+))?')
+# Signals whose values the training simulator computes. Other inputs come from env.set().
+SIMULATED = ('pose', 'imu')
+DRIVES = ('velocity', 'cmd_vel', 'wheel_rates')
+
+MODEL_HELP = '''
+# モデル（NN）の入出力。モデルの入力 x と出力 y は、ここに書いた順に並びます。
+# 書式は「信号名.メッセージのフィールド」。上で選んだ信号だけ使えます。
+#   例  pose.pose.pose.position.x     /odom の位置 x
+#       pose.pose.pose.orientation.yaw  姿勢の四元数から求めたヨー角 rad（yaw は SDK が計算）
+#       target.x                       /rl/goal の x
+#       velocity.linear.x              /rl/cmd_vel の前後速度
+#       wheel_rates.data.0             配列は最後に .番号（0 から）
+# 学習用 SIM が値を作る入力は pose と imu です。ほかの入力は train.py から env.set() で与えます。
+# 学習用 SIM を動かせる出力は velocity、cmd_vel、wheel_rates です。
+'''
+
+
+TIMER_HELP = '''
+# タイマー。「関数名: 周期 ms」で書きます。アプリのノード（node.hpp）がその周期で関数を呼びます。
+# 関数の中身は、app.hpp の同じ名前の USER CODE 区画に書きます。
+# 行を増やすとタイマーが増えます（例  slow: 1000）。周期は 1〜60000 ms で、小数も書けます。
+'''
+DEFAULT_TIMERS = {'control': 50}  # io.yaml without a timers section, written before timers existed
+RESERVED = set('''includes init members now get_logger get_name get_namespace get_clock create_subscription create_publisher
+create_wall_timer create_timer declare_parameter get_parameter and auto bool break case catch char class const continue default
+delete do double else enum explicit export extern false float for friend goto if inline int long namespace new not operator or
+private protected public register return short signed sizeof static struct switch template this throw true try typedef union
+unsigned using virtual void volatile while xor'''.split())
+
+
+USER = re.compile(r'^[ \t]*(?://|#) USER CODE BEGIN (\w+)[ \t]*\n(.*?)^[ \t]*(?://|#) USER CODE END \1[ \t]*$', re.S | re.M)
+NOTE = ('「USER CODE BEGIN」から「USER CODE END」までの間が、自分で書くコードです。',
+        's1 project generate を実行しても、その間は残ります。それ以外は自動生成で、実行のたびに io.yaml から作り直されます。')
+
+
+def keep_user_code(new, old):
+    """The generated text with the user's regions of the previous file. Returns (text, lost region names)."""
+    saved = {match[1]: match[2] for match in USER.finditer(old)}
+    kept = {match[1] for match in USER.finditer(new)}
+    text = USER.sub(lambda m: m[0][:m.start(2)-m.start()] + saved.get(m[1], m[2]) + m[0][m.end(2)-m.start():], new)
+    return text, sorted(set(saved) - kept)
+
+
+def write_generated(folder, files, check):
+    """Write each file and keep its user regions. check=True only tells whether a generate is due."""
+    changed = []
+    for name, content in files.items():
+        path = folder/name
+        old = path.read_text() if path.is_file() else None
+        if old is not None and USER.search(content) and not USER.search(old):
+            # Written before the regions existed, or the markers were deleted.
+            if check:
+                raise ValueError(f'{name} に USER CODE の区画がありません。s1 project generate {folder.name} を実行すると、'
+                                 f'今の内容を {name}.bak に残して作り直します。')
+            (folder/(name + '.bak')).write_text(old)
+            print(f'{name} に USER CODE の区画がないため、元の内容を {name}.bak に残して作り直しました。'
+                  '自分のコードは .bak から区画の中へ移してください。')
+            old = None
+        text, lost = keep_user_code(content, old) if old is not None else (content, [])
+        if text == old:
+            continue
+        if check:
+            raise ValueError((f'{name} がまだありません。io.yaml を編集してから' if old is None else
+                              f'{name} の自動生成部分が io.yaml と一致しません。') +
+                             f' s1 project generate {folder.name} を実行してください。')
+        if lost:
+            (folder/(name + '.bak')).write_text(old)
+            print(f'{name}: 区画 {"、".join(lost)} はなくなりました。元の内容は {name}.bak にあります。')
+        path.write_text(text)
+        changed.append(name)
+    return changed
+
+
+class Field:
+    def __init__(self, text, group):
+        match = FIELD.fullmatch(text) if isinstance(text, str) else None
+        if not match:
+            raise ValueError(f'model.{group}: 「信号名.フィールド」の形で書いてください: {text!r}')
+        self.text, self.signal = text, match[1]
+        self.path = match[2][1:].split('.')
+        self.index = None if match[3] is None else int(match[3])
+        self.yaw = self.path[-1] == 'yaw' and len(self.path) > 1 and self.path[-2] == 'orientation'
+        if self.yaw and (group == 'outputs' or self.index is not None):
+            raise ValueError(f'model.{group}: orientation.yaw は入力だけに使えます: {text}')
+
+    def cpp(self, message):
+        """C++ expression of this field in a message object or pointer expression."""
+        if self.yaw:
+            return f'yaw({message}{".".join(self.path[:-1])})'
+        value = message + '.'.join(self.path)
+        return value if self.index is None else f'{value}[{self.index}]'
+
+
+def names(fields):
+    """Short, distinct variable names for the starter code, e.g. pose_x and target_y."""
+    result = []
+    for depth in (1, 2, 9):
+        result = ['_'.join([f.signal, *f.path[-depth:]]) + ('' if f.index is None else f'_{f.index}')
+                  for f in fields]
+        if len(set(result)) == len(result):
+            break
+    return result
+
+
+def parse(path):
+    """Return (selected signals, model or None). The model lists Field objects."""
+    return parse_all(path)[:2]
+
+
+def _timers(path, spec, selected):
+    """{function name: period in ms} of the timers section."""
+    if spec is None:
+        return {}
+    catalog = {name for group in signal_io.CATALOG['s1'].values() for name in group}
+    if not isinstance(spec, dict):
+        raise ValueError(f'{path}: timers は「関数名: 周期 ms」の行で書いてください')
+    for name, period in spec.items():
+        if (not isinstance(name, str) or not re.fullmatch(TOKEN, name) or name.endswith('_') or name in RESERVED
+                or name in catalog or name in selected):
+            raise ValueError(f'{path}: timers の {name!r} は関数名に使えません。英小文字、数字、_ で、'
+                             '信号名や C++ の予約語と重ならない名前にしてください（例 control、slow、report）')
+        if type(period) not in (int, float) or not 1 <= period <= 60000:
+            raise ValueError(f'{path}: timers の {name} の周期は 1〜60000 ms の数値で書いてください: {period!r}')
+    return dict(spec)
+
+
+def period_cpp(ms):
+    """std::chrono expression of a period."""
+    if float(ms).is_integer():
+        return f'std::chrono::milliseconds({int(ms)})'
+    return f'std::chrono::microseconds({round(ms*1000)})'
+
+
+def parse_all(path):
+    """Return (selected signals, model or None, timers)."""
+    data, selected = signal_io.read(path, 's1')
+    data.pop('robot', None)
+    timers = _timers(path, data.pop('timers'), selected) if 'timers' in data else dict(DEFAULT_TIMERS)
+    spec = data.pop('model', None)
+    if isinstance(spec, str):
+        raise ValueError(f'{path}: 旧形式の io.yaml です。s1 project new で作り直してください。')
+    unknown = [key for group in ('inputs', 'outputs') for key in data.pop(group)] + list(data)
+    if unknown:
+        raise ValueError(f'{path}: 一覧にない信号または設定です: {", ".join(map(str, unknown))}')
+    if spec is None:
+        return selected, None, timers
+    if not isinstance(spec, dict) or set(spec) - {'inputs', 'outputs', 'timeout_ms'}:
+        raise ValueError(f'{path}: model には inputs、outputs、timeout_ms を書きます')
+    model = {}
+    for group in ('inputs', 'outputs'):
+        values = spec.get(group) or []
+        if not isinstance(values, list):
+            raise ValueError(f'{path}: model.{group} はリストで書いてください')
+        model[group] = [Field(value, group) for value in values]
+        for field in model[group]:
+            if selected.get(field.signal, ('',))[0] != group:
+                raise ValueError(f'{path}: model.{group} の {field.text} を使うには、'
+                                 f'{group} の {field.signal} の行の「# 」を外してください')
+        if len({f.text for f in model[group]}) != len(model[group]):
+            raise ValueError(f'{path}: model.{group} に同じフィールドが 2 回あります')
+    timeouts = spec.get('timeout_ms') or {}
+    used = {f.signal for f in model['inputs']}
+    if not isinstance(timeouts, dict) or any(
+            key not in used or type(value) is not int or not 0 < value <= 60000 for key, value in timeouts.items()):
+        raise ValueError(f'{path}: model.timeout_ms は「モデルの入力信号: ミリ秒（1〜60000）」で書いてください')
+    model['timeout_ms'] = timeouts
+    return selected, model, timers
+
+
+def require_model(path):
+    selected, model = parse(path)
+    if not model or not model['inputs'] or not model['outputs']:
+        raise ValueError(f'{path}: model.inputs と model.outputs に、モデルが使うフィールドを書いてください')
+    return selected, model
+
+
+def describe(model):
+    """JSON-serializable record of the model interface."""
+    return dict(inputs=[f.text for f in model['inputs']], outputs=[f.text for f in model['outputs']],
+                timeout_ms=model['timeout_ms'])
+
+
+def io_template(training):
+    text = signal_io.template('s1') + TIMER_HELP
+    if training:
+        text += '# 学習済みモデルを使うアプリでは、最初のタイマーがモデルを呼びます（学習には使いません）。\n'
+    text += 'timers:\n' + ''.join(f'  {name}: {ms}\n' for name, ms in DEFAULT_TIMERS.items())
+    if training:
+        text += MODEL_HELP + 'model:\n  inputs: []\n  outputs: []\n  # timeout_ms: {pose: 200}  # これより古い入力では推論せず、出力 0 を送る\n'
+    return text
+
+
+# ---------------------------------------------------------------- C++ for apps
+
+def _ports(selected):
+    return {name: signal_io.endpoint(name, *value) for name, value in selected.items()}
+
+
+def node_header(selected, timers):
+    """The app as an ordinary rclcpp node class. Returns (text, link libraries, SIM adapters)."""
+    ports = _ports(selected)
+    notes = signal_io.CATALOG['s1']
+    includes = {'chrono', 'cmath', 'cstdint', 'memory', 'string', 'rclcpp/rclcpp.hpp'}
+    public, private, setup = [], [], []
+    for name, (group, _, kind) in selected.items():
+        port = ports[name]
+        typ, topic = port['type'], port['topic']
+        includes.add(port['include'])
+        json = [f'    // 実機の型は {kind}。SIM では JSON 文字列で届きます。'] if port['adapter'] else []
+        if group == 'inputs':
+            public += ['', f'    // 入力 {name}  トピック {topic}  {notes[group][name][2]}', *json,
+                       f'    {typ}::SharedPtr {name};  // 受信した最新のメッセージ。未受信は nullptr',
+                       f'    // 最後に受信してからの時間 ms。未受信は無限大',
+                       f'    double {name}_age_ms() const {{ return {name} ? (now().nanoseconds() - {name}_ns_) / 1e6 : INFINITY; }}']
+            private += [f'    rclcpp::Subscription<{typ}>::SharedPtr {name}_sub_;',
+                        f'    int64_t {name}_ns_ = 0;  // {name} を受信した時刻']
+            setup += [f'        {name}_sub_ = create_subscription<{typ}>("{topic}", 1,',
+                      f'            [this]({typ}::SharedPtr msg) {{ {name} = msg; {name}_ns_ = now().nanoseconds(); }});']
+        else:
+            public += ['', f'    // 出力 {name}  トピック {topic}  {notes[group][name][2]}', *json,
+                       f'    rclcpp::Publisher<{typ}>::SharedPtr {name};  // {name}->publish(msg) で送信']
+            setup.append(f'        {name} = create_publisher<{typ}>("{topic}", 1);')
+    lines = ['// io.yaml から自動生成。信号を変えるときは io.yaml を直して s1 project generate を実行します。',
+             *('// ' + line for line in NOTE),
+             '//', '// このアプリのノードです。LWRCL（rclcpp 互換の API）の Node を継承した、ふつうの ROS 2 ノードです。',
+             '//   コンストラクタ  io.yaml で選んだ信号の購読（create_subscription）と配信（create_publisher）を作り、',
+             '//                   io.yaml の timers に書いたタイマー（create_wall_timer）を始めます',
+             *(f'//   {name}()  {ms:g} ms ごとに呼ばれます。中身は app.hpp に自分で書きます' for name, ms in timers.items()),
+             *([] if timers else ['//   タイマーはありません。io.yaml の timers に「関数名: 周期 ms」を書くと増えます']),
+             '// トピック名は相対名なので、名前空間（SIM は /sim、実機は /s1_シリアル番号）が前に付きます。',
+             '#pragma once', *(f'#include <{h}>' for h in sorted(includes)),
+             '// USER CODE BEGIN includes', '// USER CODE END includes', '',
+             'class App : public rclcpp::Node {', 'public:',
+             '    App(const std::string& name, const std::string& ns) : Node(name, ns) {',
+             *setup,
+             '        // 自分の初期化（パラメータの宣言、追加の購読や配信など）',
+             '        // USER CODE BEGIN init',
+             '        // USER CODE END init',
+             '        // io.yaml の timers。周期ごとに、同じ名前の関数を呼びます',
+             *(f'        {name}_timer_ = create_wall_timer({period_cpp(ms)}, [this] {{ {name}(); }});'
+               for name, ms in timers.items()),
+             '    }', '',
+             '    // タイマーから呼ばれる自分の処理。中身は app.hpp に書きます。',
+             *(f'    void {name}();  // {ms:g} ms ごと' for name, ms in timers.items()), *public, '',
+             '    // 自分の変数や関数（周期をまたいで覚えておく値など）',
+             '    // USER CODE BEGIN members', '    // USER CODE END members', '', 'private:',
+             *private,
+             *(f'    rclcpp::TimerBase::SharedPtr {name}_timer_;  // {ms:g} ms ごとに {name}() を呼ぶタイマー'
+               for name, ms in timers.items()),
+             '};', '']
+    libraries = sorted({port['library'] for port in ports.values() if port['library']})
+    adapters = {name: port['adapter'] for name, port in ports.items() if port['adapter']}
+    return '\n'.join(lines), libraries, adapters
+
+
+def policy_header(selected, model):
+    ports = _ports(selected)
+    inputs, outputs = model['inputs'], model['outputs']
+    lines = ['// io.yaml の model から自動生成。このファイルに自分で書く場所はありません。s1 project generate のたびに作り直されます。',
+             '//', '// 受信したメッセージと、学習済みモデル（model.hpp の model::forward）をつなぐコードです。',
+             '// モデルの計算と重みは model.c にあります（学習結果の model.onnx から onnx2c が生成した C のコード）。',
+             '//   observe()  受信した値を配列 x に入れる',
+             '//   command()  モデルの出力 y をメッセージに入れる',
+             '//   publish()  メッセージを送る',
+             '//   step()     上の 3 つとモデルの計算を続けて行う。app.hpp のタイマーの関数から呼びます',
+             '#pragma once',
+             '#include "node.hpp"   // このアプリのノード（io.yaml で選んだ信号）',
+             '#include "model.hpp"  // 学習済みモデル。model::forward(x, y)',
+             '#include <algorithm>', '#include <cmath>', '',
+             'namespace policy {',
+             '// モデルの入力 x と出力 y の個数（io.yaml の model.inputs と model.outputs）',
+             f'inline constexpr int inputs = {len(inputs)}, outputs = {len(outputs)};', '',
+             '// 姿勢の四元数からヨー角 rad（反時計回りが正）を求めます。',
+             'template<class Q> float yaw(const Q& q) {',
+             '    return std::atan2(2*(q.w*q.z + q.x*q.y), 1 - 2*(q.y*q.y + q.z*q.z));',
+             '}', '',
+             '// 受信した値を model.inputs の順に x へ入れます。',
+             '// 未受信の入力、timeout_ms より古い入力、数値でない値があるときは false を返します。',
+             'inline bool observe(const App& app, float* x) {']
+    for name in dict.fromkeys(f.signal for f in inputs):
+        lines.append(f'    if (!app.{name}) return false;  // {name} をまだ受信していない')
+        if name in model['timeout_ms']:
+            lines.append(f'    if (app.{name}_age_ms() >= {model["timeout_ms"][name]}) return false;  // {name} が古い（timeout_ms）')
+    for i, field in enumerate(inputs):
+        value = field.cpp(f'app.{field.signal}->')
+        if field.index is not None:
+            array = f'app.{field.signal}->' + '.'.join(field.path)
+            value = f'{array}.size() > {field.index} ? float({value}) : NAN'
+        lines.append(f'    x[{i}] = {value};  // {field.text}')
+    lines += ['    return std::all_of(x, x + inputs, [](float v) { return std::isfinite(v); });', '}', '',
+              '// モデルの出力 y（model.outputs の順）を入れたメッセージ。',
+              'struct Command {']
+    targets = list(dict.fromkeys(f.signal for f in outputs))
+    lines += [f'    {ports[name]["type"]} {name};' for name in targets]
+    lines += ['};', 'inline Command command(const float* y) {', '    Command out;']
+    for name in targets:
+        for path in dict.fromkeys('.'.join(f.path) for f in outputs if f.signal == name and f.index is not None):
+            size = 1 + max(f.index for f in outputs if f.signal == name and '.'.join(f.path) == path)
+            lines.append(f'    out.{name}.{path}.resize({size});')
+    for i, field in enumerate(outputs):
+        lines.append(f'    out.{field.cpp(field.signal + ".")} = y[{i}];  // {field.text}')
+    lines += ['    return out;', '}',
+              'inline void publish(App& app, const Command& out) {',
+              *(f'    app.{name}->publish(out.{name});' for name in targets), '}', '',
+              '// 推論 1 回。入力が揃わない、または出力が数値でないときは 0 を送ります。',
+              'inline void step(App& app) {',
+              '    float x[inputs], y[outputs] = {};',
+              '    if (observe(app, x)) {',
+              '        model::forward(x, y);',
+              '        if (!std::all_of(y, y + outputs, [](float v) { return std::isfinite(v); }))',
+              '            std::fill(y, y + outputs, 0.f);',
+              '    }',
+              '    publish(app, command(y));', '}', '}', '']
+    return '\n'.join(lines)
+
+
+def app_header(selected, model, timers):
+    """app.hpp. One function per timer of io.yaml. Their bodies and the includes are user regions."""
+    ports = _ports(selected)
+    used = {f.signal for group in ('inputs', 'outputs') for f in model[group]} if model else set()
+    lines = ['// 自分の処理を書くファイルです。', *('// ' + line for line in NOTE),
+             '#pragma once',
+             f'#include "{POLICY}"  // モデルの呼び出し。node.hpp（このアプリのノード App）も含みます' if model
+             else '#include "node.hpp"  // io.yaml から生成された、このアプリのノード App',
+             '// USER CODE BEGIN includes', '// USER CODE END includes', '',
+             '// io.yaml で選んだ信号。App のメンバーなので、下の関数の中で名前をそのまま使えます。']
+    if not selected:
+        lines.append('//   まだありません。io.yaml で信号を選んで s1 project generate を実行すると、ここに一覧が入ります。')
+    for name, (group, _, _) in selected.items():
+        typ = ports[name]['type'] + ('（SIM では JSON 文字列）' if ports[name]['adapter'] else '')
+        role = '  ※モデルが使用' if name in used else ''
+        if group == 'inputs':
+            lines += [f'//   入力 {name}  {typ}{role}',
+                      f'//     if ({name} && {name}_age_ms() < 200) {{ ... }}  // 受信済みで 200 ms 以内。未受信の {name} は nullptr']
+        else:
+            lines += [f'//   出力 {name}  {typ}{role}',
+                      f'//     {typ} msg;  {name}->publish(msg);  // publish したときだけ送信']
+    body = []
+    if model:
+        lines += ['// モデルの出力を加工してから送るときは、policy::step(*this); を次の形に置き換えます。',
+                  '//   float x[policy::inputs], y[policy::outputs] = {};',
+                  '//   if (policy::observe(*this, x)) model::forward(x, y);',
+                  '//   y[0] = std::clamp(y[0], -0.05f, 0.05f);',
+                  '//   policy::publish(*this, policy::command(y));']
+        body = ['    policy::step(*this);  // 入力を読む → 学習済みモデル → 出力を送信']
+    if not timers:
+        lines += ['', '// タイマーはありません。io.yaml の timers に「関数名: 周期 ms」を書いて s1 project generate を実行すると、',
+                  '// ここにその関数ができます。']
+    for name, ms in timers.items():
+        lines += ['', f'// {ms:g} ms ごとに呼ばれます（io.yaml の timers の {name}）。', f'inline void App::{name}() {{',
+                  f'    // USER CODE BEGIN {name}', *body, f'    // USER CODE END {name}', '}']
+        body = []  # the model runs in the first timer
+    return '\n'.join(lines) + '\n'
+
+
+def generate_app(folder, check=False):
+    """Regenerate the code of an app from io.yaml, keeping user regions. check=True only compares."""
+    selected, model, timers = parse_all(folder/'io.yaml')
+    inference = (folder/'model.hpp').exists()
+    if inference and not model:
+        raise ValueError(f'{folder/"io.yaml"}: 学習済みモデルの model: がありません')
+    if inference and not timers:
+        raise ValueError(f'{folder/"io.yaml"}: モデルを呼ぶタイマーがありません。timers に 1 行書いてください（例 control: 50）')
+    node, libraries, adapters = node_header(selected, timers)
+    files = {'node.hpp': node,
+             'signals.cmake': '# io.yaml から自動生成。CMakeLists.txt が読み込みます。\n'
+                              '# io.yaml で選んだ信号のメッセージパッケージ\n'
+                              'set(ROBOT_SIGNAL_LIBS ' + ' '.join(libraries) + ')\n'
+                              '# 学習済みモデルの C のコード（推論アプリだけ）\n'
+                              'set(ROBOT_MODEL_SOURCES ' + ('model.c' if inference else '') + ')\n',
+             'main.cpp': (TEMPLATE/'main.cpp').read_text(),
+             'app.hpp': app_header(selected, model if inference else None, timers)}
+    if inference:
+        files[POLICY] = policy_header(selected, model)
+    changed = write_generated(folder, files, check)
+    return dict(adapters=adapters, model=model if inference else None, changed=changed, timers=timers,
+                signal_topics=[topic for _, topic, _ in selected.values()],
+                topics={name: topic for name, (_, topic, _) in selected.items()})
+
+
+# ------------------------------------------------------- starters for training
+
+TRAIN_HELP = """学習の方法を書くファイル。課題、報酬、重みの探し方をここで決めます。
+
+s1 train NAME が train(run) を呼びます。train(run) は学習した Model（model.py）を返します。
+SDK はそれを model.onnx に書き出して保存します。
+evaluate(model, run) を書くと、戻り値（dict）が manifest.json の evaluation に記録されます。
+  run.envs()            選んだ物理シミュレーター（training.json の engine）の車体を、並列数ぶん同時に進める環境
+  run.envs('planar')    軽い平面シミュレーターの環境。速いので最初の学習に向きます
+  run.parallel          並列数（training.json の parallel、または s1 train --parallel N）
+  run.device            'cpu' か 'gpu'（training.json の device）。Isaac の物理計算をする装置
+  run.seed              乱数の初期値
+  run.physics_generations  training.json の値。物理シミュレーターで学習する世代数に使います
+  run.log(...)          metrics.jsonl に 1 行記録
+envs の使い方。値はどれも、車体ごとに 1 行の配列です（envs.count 行）
+  envs.count            車体の数
+  envs.reset(x, y, yaw) 試行を始める位置 m と向き rad。数値 1 個か、長さ envs.count の配列
+  envs.set('target', x=..., y=...)  学習用 SIM が作らない入力（pose と imu 以外）を与える
+  envs.observe()        モデルの入力 x。形 (envs.count, 入力数)（numpy の float32。io.yaml の model.inputs の順）
+  envs.act(y)           モデルの出力 y（形 (envs.count, 出力数)）を機体に与える
+  envs.step(dt)         全部の車体を dt 秒進める
+  envs.stop()           停止指令
+  envs.x、envs.y、envs.yaw  車体の位置 m と向き rad（長さ envs.count の配列）。報酬に使えます
+  envs.contact          このステップで壁に当たった車体が True の配列
+車体を 1 台だけ動かす run.env() もあります（env.reset、env.observe、env.act、env.step、env.sim.x など。値は 1 台ぶん）。
+"""
+
+
+TRAIN_BODY = """    model = Model()
+    rng = np.random.default_rng(run.seed)
+    search(run, model, run.envs('planar'), generations=20, population=24, sigma=0.6, rng=rng)
+    if run.engine != 'planar':  # 物理シミュレーターで仕上げる
+        search(run, model, run.envs(), run.physics_generations, population=8, sigma=0.1, rng=rng)
+    return model"""
+
+
+def model_starters(model):
+    """model.py and train.py. Names and signatures the SDK relies on are generated, the rest are user regions."""
+    xs, ys = names(model['inputs']), names(model['outputs'])
+    listing = [f'x[:, {i}] {f.text}  変数 {name}' for i, (f, name) in enumerate(zip(model['inputs'], xs))]
+    listing += [f'y[:, {i}] {f.text}  変数 {name}' for i, (f, name) in enumerate(zip(model['outputs'], ys))]
+    quote = '"' * 3
+    py = [quote + 'モデルを書くファイル。PyTorch の torch.nn.Module として書きます。', *NOTE, '',
+          '入力と出力の並び（io.yaml の model から自動生成）',
+          *('  ' + line for line in listing),
+          '自分で書く区画',
+          '  definitions  import、定数、補助の関数',
+          '  layers       層（学習する重み）を作る処理',
+          '  compute      入力の変数から、出力の変数を計算する処理。前処理と後処理もここに書きます',
+          '',
+          'C++ を自分で書く必要はありません。学習が終わると SDK がこのモデルを model.onnx に書き出し、',
+          '推論アプリを作るとき（s1 project new APP --from 学習名）に onnx2c が C のコードへ変換します。',
+          '制約',
+          '  ・compute に書いた計算が、そのままロボットで動きます。ONNX と onnx2c が扱える演算だけを使います',
+          '    （Linear、tanh、relu、sigmoid、sin、cos、atan2、sqrt、abs、exp、clamp、where、stack、cat など）',
+          '  ・テンソルの値による if は使えません。ONNX には 1 回実行したときの計算だけが記録されます。分岐は torch.where で書きます',
+          '  ・前回の出力などを覚えておくモデル（RNN など）は書けません。入力だけから出力が決まる計算にします',
+          quote,
+          'import torch',
+          '# USER CODE BEGIN definitions',
+          '# USER CODE END definitions', '', '',
+          'class Model(torch.nn.Module):',
+          '    def __init__(self):',
+          '        super().__init__()',
+          '        # USER CODE BEGIN layers',
+          '        # TODO 層を作る。例  self.hidden = torch.nn.Linear(2, 8)',
+          '        # USER CODE END layers', '',
+          '    def forward(self, x):',
+          '        ' + quote + f'入力 x は形 (N, {len(xs)}) のテンソル。形 (N, {len(ys)}) のテンソルを返します。N は同時に計算する車体の数（ロボットでは 1）。' + quote,
+          *(f'        {name} = x[:, {i}]' for i, name in enumerate(xs)),
+          *(f'        {name} = torch.zeros_like(x[:, 0])' for name in ys),
+          '        # USER CODE BEGIN compute',
+          '        # TODO ここにモデルを書く。結果を出力の変数（' + '、'.join(ys) + '）に入れる',
+          "        raise NotImplementedError('model.py の区画 compute にモデルを書いてください')",
+          '        # USER CODE END compute',
+          f'        return torch.stack([{", ".join(ys)}], dim=1)', '']
+    train = [quote + TRAIN_HELP + '\n自分で書く区画\n'
+             '  definitions  import、課題、報酬、重みの探し方などの関数\n'
+             '  train        train(run) の中身。学習した Model を返す\n'
+             '  evaluate     evaluate(model, run) の中身。成績の dict を返す（記録しないなら None）\n\n'
+             + '\n'.join(NOTE) + '\n' + quote,
+             'import numpy as np', 'import torch', '',
+             'from model import Model', '',
+             '# USER CODE BEGIN definitions', (TEMPLATE/'train.py').read_text().rstrip('\n'),
+             '# USER CODE END definitions', '', '',
+             'def train(run):',
+             '    ' + quote + '学習して、学習済みの Model を返します。s1 train が呼びます。' + quote,
+             '    # USER CODE BEGIN train', TRAIN_BODY, '    # USER CODE END train', '', '',
+             'def evaluate(model, run):',
+             '    ' + quote + '学習後の成績を dict で返します。manifest.json の evaluation に記録されます。' + quote,
+             '    # USER CODE BEGIN evaluate',
+             '    return None  # 記録しないときは None のまま',
+             '    # USER CODE END evaluate', '']
+    return {'model.py': '\n'.join(py), 'train.py': '\n'.join(train)}
+
+
+def generate_training(folder):
+    """Create or refresh model.py and train.py from io.yaml, keeping user regions."""
+    selected, model = require_model(folder/'io.yaml')
+    check_training(selected, model)
+    return write_generated(folder, model_starters(model), False)
+
+
+def check_training(selected, model):
+    outputs = {f.signal for f in model['outputs']}
+    if not outputs <= set(DRIVES):
+        raise ValueError('学習用 SIM を動かせる出力は ' + '、'.join(DRIVES) + ' です: '
+                         + '、'.join(sorted(outputs - set(DRIVES))))

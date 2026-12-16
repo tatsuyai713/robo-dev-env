@@ -23,6 +23,8 @@ lb=runpy.run_path(str(SDK/'tools/s1-lichtblick'))
 
 def session(args, source, weights=None):
     bench=args.mode=='bench'
+    adapters={}
+    seconds=None  # only generated apps are stopped by this session; older ones end by themselves
     if bench and not args.raised:
         raise SystemExit('Raise and secure all four wheels and specify --raised')
     uid=subprocess.check_output([SDK/'s1','id'],text=True).strip() if bench else None
@@ -41,7 +43,23 @@ def session(args, source, weights=None):
         cmd.extend(['--','-DPOLICY_WEIGHTS='+','.join(map(str,weights))])
     if not target or Path(target).name!=target:
         raise ValueError('Invalid app target')
-    if spec.get('training'):
+    if spec.get('version')==2:
+        sys.path[:0]=[str(SDK/'sim/learning/s1'),str(SDK/'policy')]
+        import app_io
+        import goal_session
+        info=app_io.generate_app(source,check=True)
+        if info['model']:
+            import s1_learning
+            s1_learning.verify_app(source)
+        if not bench and goal_session.contract(info['model']):
+            goal_session.goal(args)
+            return goal_session.simulate(args, source, ART, WORK/'s1/results/sessions', info)
+        if not bench:
+            if args.x is not None or args.y is not None:
+                raise SystemExit('--x と --y は、pose と target を入力、velocity を出力に使うモデルの目標到達試験で使います')
+            adapters=info['adapters']
+        seconds=args.seconds or 10  # the app runs until stopped, this session stops it
+    elif spec.get('training'):
         sys.path.insert(0,str(SDK/'sim/learning/s1'))
         import project_io
         import goal_session
@@ -74,10 +92,16 @@ def session(args, source, weights=None):
             if not bench:
                 observe()
                 stack.enter_context(lb['child']([SDK/'s1','ros2','sim','rviz:=false','router:=false']))
+                if adapters:
+                    stack.enter_context(lb['child']([sys.executable,'-B',SDK/'sim/learning/s1/adapters.py',json.dumps(adapters)]))
             app=stack.enter_context(s1_once.launch(bundle,uid,prepare=observe if bench else None))
             try:
                 lease=stack.enter_context(connection(uid)) if bench else None
+                deadline=time.monotonic()+seconds if seconds else None
                 while (code:=app.poll()) is None:
+                    if deadline and time.monotonic()>=deadline:
+                        code=0  # leaving the launch context stops the app
+                        break
                     if any(w.poll() is not None for w in workers):
                         raise RuntimeError('Observation process exited')
                     if bench and lease.request('BENCH_KEEP')!='OK':
@@ -118,7 +142,7 @@ if __name__=='__main__':
     p.add_argument('source',type=Path)
     for opt in ('raised','live','no-camera'):
         p.add_argument('--'+opt,action='store_true')
-    for opt in ('x','y'):
+    for opt in ('x','y','seconds'):
         p.add_argument('--'+opt,type=float)
     args=p.parse_args()
     signal.signal(signal.SIGTERM,signal.default_int_handler)

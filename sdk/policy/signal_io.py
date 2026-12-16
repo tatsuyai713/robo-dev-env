@@ -21,17 +21,18 @@ def valid_topic(topic):
             and topic.split('/')[1] != 'sim')
 
 
-def template(robot):
+def template(robot, legacy=False):
     lines = ['# 各行の「# 」を外して選択。行頭の空白 2 個を残してください。',
              '# 入力は最新値を保持。出力は Publisher を作るだけで自動送信しません。',
              '# SIM の /sim は自動で付くため、ここでは SDK 共通名を使います。',
              f'robot: {robot}']
     base = {}
-    if robot == 's1':
+    if robot == 's1' and legacy:
+        # Fixed goal model of `s1 policy` and `learn`. Projects use the plain catalog.
         base = yaml.safe_load((ROOT/'s1_lwrcl/io.yaml').read_text())
         lines += ['# 目標追従モデルの必須 3 信号は省略時も標準値で動作します。',
                   'model: s1_goal_mlp_v1']
-    else:
+    elif robot != 's1':
         lines += ['# robotd の関節順。実際の配列は配信元の name も確認してください。',
                   '# left_hip_yaw left_hip_roll left_hip_pitch left_knee left_ankle',
                   '# neck_pitch head_pitch head_yaw head_roll mouth',
@@ -42,7 +43,8 @@ def template(robot):
             fields = ', '.join(value['fields'])
             lines.append(f"  # {key}: {{topic: {value['topic']}, type: {value['type']}, fields: [{fields}]}}  # 必須")
         for key, (topic, kind, note) in entries.items():
-            lines.append(f'  # {key}: {topic}  # {kind}  {note}')
+            if key not in base.get(group, {}):
+                lines.append(f'  # {key}: {topic}  # {kind}  {note}')
     return '\n'.join(lines)+'\n'
 
 
@@ -62,7 +64,7 @@ def read(path, robot):
             raise ValueError(f'{path}: expected {group} mapping')
         ports = data[group] = data[group] or {}
         for key, (_, kind, _) in entries.items():
-            if key in ports:
+            if key in ports and not isinstance(ports[key], dict):  # a dict is a fixed goal-model port
                 topic = ports.pop(key)
                 if not valid_topic(topic):
                     raise ValueError(f'{path}: invalid topic for {key} (use /name without /sim prefix)')
@@ -74,26 +76,35 @@ def read(path, robot):
     return data, selected
 
 
+def endpoint(name, direction, topic, kind):
+    """C++ type, relative topic, link library and SIM adapter of one catalog signal."""
+    package, _, message = kind.split('/')
+    native = kind == 'robomaster_msgs/msg/GimbalCommand'  # sdk/robot/robomaster_msgs has this type.
+    adapter = None
+    if not native and package in ('robomaster_msgs', 'ffmpeg_image_transport_msgs', 'foxglove_msgs'):
+        # These IDLs are absent from the native LWRCL image.
+        wire = 's1/io/' + name
+        adapter = [direction, topic, kind, wire]
+        topic, package, message = wire, 'std_msgs', 'String'
+    snake = re.sub('([A-Z]+)([A-Z][a-z])', r'\1_\2', message)
+    snake = re.sub('([a-z0-9])([A-Z])', r'\1_\2', snake).lower()
+    # Absolute ROS names bypass the node namespace. YAML stores logical SDK paths.
+    return dict(type=f'{package}::msg::{message}', topic=topic.lstrip('/'),
+                include=f'{package}/msg/{snake}.hpp', library=None if native else package, adapter=adapter)
+
+
 def render(selected):
     includes = {'atomic', 'memory', 'rclcpp/rclcpp.hpp'}
     libraries = set()
     members, setup, adapters = [], [], {}
     for name, (direction, topic, kind) in selected.items():
-        package, _, message = kind.split('/')
-        native = kind == 'robomaster_msgs/msg/GimbalCommand'  # sdk/robot/robomaster_msgs has this type.
-        if not native and package in ('robomaster_msgs', 'ffmpeg_image_transport_msgs', 'foxglove_msgs'):
-            # These IDLs are absent from the native LWRCL image.
-            wire = 's1/io/' + name
-            adapters[name] = [direction, topic, kind, wire]
-            topic, package, message = wire, 'std_msgs', 'String'
-        # Absolute ROS names bypass the node namespace. YAML stores logical SDK paths.
-        topic = topic.lstrip('/')
-        snake = re.sub('([A-Z]+)([A-Z][a-z])', r'\1_\2', message)
-        snake = re.sub('([a-z0-9])([A-Z])', r'\1_\2', snake).lower()
-        includes.add(f'{package}/msg/{snake}.hpp')
-        if not native:
-            libraries.add(package)
-        typ = f'{package}::msg::{message}'
+        port = endpoint(name, direction, topic, kind)
+        if port['adapter']:
+            adapters[name] = port['adapter']
+        includes.add(port['include'])
+        if port['library']:
+            libraries.add(port['library'])
+        typ, topic = port['type'], port['topic']
         if direction == 'inputs':
             members += [f'    {typ}::SharedPtr {name};', f'    std::shared_ptr<void> sub_{name};']
             setup.append(f'        sub_{name} = node->create_subscription<{typ}>("{topic}", 1, '

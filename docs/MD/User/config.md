@@ -24,6 +24,8 @@ duck config reset
 | train.engine | mujoco | 目標追従の学習で mujoco または isaac を使う |
 | train.seed | 43 | 目標追従の乱数シード。0 から 4294967295 |
 | train.physics_generations | 3 | S1 の目標追従で物理モデルを使う世代数。1 から 10000 |
+| train.parallel | 16 | S1 の学習で同時に進める車体の数（`run.envs()`）。1 から 4096 |
+| train.device | cpu | S1 の Isaac での学習で、物理計算をする装置。cpu または gpu（NVIDIA GPU） |
 | sim.backend | robotd | Microduck の MuJoCo 接続。robotd または直接接続の mujoco |
 
 優先順位は **その回のオプション → 保存した設定 → パッケージの training.json → 初期値** です。たとえば `s1 sim smooth-01 --engine mujoco --no-live` は設定を変えずに実行できます。設定は次回の `train` と `sim` から有効です。デモや旧形式の個別コマンド、実機の設定には影響しません。SIM は /sim 名前空間を使います。

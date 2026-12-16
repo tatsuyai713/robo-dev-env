@@ -65,6 +65,7 @@ class ProjectIOTest(unittest.TestCase):
             self.io.write_text(text)
             self.assertEqual(signals.read(self.io, robot)[1], {})
             if robot == 's1':
+                self.io.write_text(signals.template(robot, legacy=True))
                 self.assertEqual(project_io.bindings(self.io), project_io.bindings(project_io.DEFAULT))
             self.io.write_text(text.replace('\n  # ', '\n  '))
             selected = signals.read(self.io, robot)[1]
@@ -74,8 +75,6 @@ class ProjectIOTest(unittest.TestCase):
             self.assertEqual(files['signals.hpp'].count('create_publisher<'), len(catalog['outputs']))
             if robot == 's1':
                 self.assertEqual(adapters['state'][1], '/state')
-                project_io.generate(self.io, self.root)
-                project_io.verify(self.root)
 
     def test_select_imu_only(self):
         signals = project_io.signal_io

@@ -23,6 +23,8 @@ microduck:
     joint_goal: [/microduck/control/goal, std_msgs/msg/String, 関節制御ノード用 JSON]
 s1:
   inputs:
+    pose: [/odom, nav_msgs/msg/Odometry, 自己位置 m・姿勢・速度]
+    target: [/rl/goal, geometry_msgs/msg/Point, 目標点 m。odom 座標系。配信元は自分で用意]
     imu: [/imu, sensor_msgs/msg/Imu, 姿勢・角速度・加速度]
     battery: [/battery, sensor_msgs/msg/BatteryState, 電圧・残量]
     joints: [/joint_states, sensor_msgs/msg/JointState, 車輪 4 軸と gimbal_joint・blaster_joint の位置・速度]
@@ -60,6 +62,7 @@ s1:
     inference_us: [/vision/inference_us, std_msgs/msg/UInt32, 推論時間 μs]
     frame_index: [/vision/frame_index, std_msgs/msg/UInt32, フレーム番号]
   outputs:
+    velocity: [/rl/cmd_vel, geometry_msgs/msg/Twist, モデルの速度出力。試験側が受け取る。車輪は直接動かない]
     cmd_vel: [/cmd_vel, geometry_msgs/msg/Twist, 車体速度]
     wheel_rates: [/sdk/cmd_wheels, std_msgs/msg/Float64MultiArray, 左前・右前・左後・右後の角速度 rad/s。±4 以内。SIM・実機共通]
     cmd_wheels: [/cmd_wheels, robomaster_msgs/msg/WheelSpeeds, 車輪の周速 m/s。SIM 専用]

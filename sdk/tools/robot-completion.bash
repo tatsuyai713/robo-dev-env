@@ -59,13 +59,15 @@ _robot_sdk_complete() {
         compopt -o filenames 2>/dev/null || :
         mapfile -t COMPREPLY < <(compgen -f -- "$cur")
         return 0
+    elif [[ $prev == --example ]]; then
+        words='goal'
     elif [[ $prev == --from ]]; then
         groups=training
     elif [[ $action == config ]]; then
         case $n in
             2) words='get set reset' ;;
             3) words='sim.engine sim.live train.engine train.seed'
-               if [[ $robot == s1 ]]; then words+=' sim.camera train.physics_generations'; else words+=' sim.backend'; fi ;;
+               if [[ $robot == s1 ]]; then words+=' sim.camera train.physics_generations train.parallel train.device'; else words+=' sim.backend'; fi ;;
             4) if [[ $op == set ]]; then
                    case $prev in
                        *.engine) words='mujoco isaac' ;;
@@ -78,12 +80,12 @@ _robot_sdk_complete() {
     elif [[ $action == project ]]; then
         if (( n == 2 )); then
             words='new list info build'
-            if [[ $robot == s1 ]]; then words+=' deploy start stop restart status installed enable disable remove check logs export'; fi
+            if [[ $robot == s1 ]]; then words+=' generate deploy start stop restart status installed enable disable remove check logs export'; fi
             if [[ $robot == duck ]]; then words+=' deploy check start stop restart status installed enable disable remove logs'; fi
         elif (( n == 3 )); then
             case $op in
                 installed) words='--sim' ;;
-                info) groups=all ;;
+                info|generate) groups=all ;;
                 list) words='--app --training' ;;
                 build|deploy|check|start|stop|restart|status|enable|disable|remove|logs) groups=app ;;
                 export) groups=training ;;
@@ -104,7 +106,7 @@ _robot_sdk_complete() {
             case $op in
                 new) words='--training'
                      if [[ $robot == s1 ]]; then
-                         words+=' --from'
+                         words+=' --from --example'
                          if [[ " ${COMP_WORDS[*]} " == *' --from '* ]]; then
                              words=''
                              if [[ " ${COMP_WORDS[*]} " != *' --training '* ]]; then words='--io'; fi
@@ -124,7 +126,7 @@ _robot_sdk_complete() {
             if [[ $action == sim ]]; then groups=sim; fi
         elif [[ $action == train ]]; then
             words='--engine --seed'
-            if [[ $robot == s1 ]]; then words+=' --physics-generations'; else words+=' --io'; fi
+            if [[ $robot == s1 ]]; then words+=' --physics-generations --parallel --device'; else words+=' --io'; fi
         else
             words='--engine --live --no-live'
             if [[ $robot == s1 ]]; then words+=' --x --y'; fi

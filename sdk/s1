@@ -11,14 +11,15 @@ usage(){
   cat <<'USAGE'
 s1 config [get KEY | set KEY VALUE | reset [KEY]]
 s1 demo (MuJoCo simulation, live view and recording)
-s1 project new NAME
-s1 project new NAME --training [--from smooth-01]
-s1 project new NAME --from TRAINING [--io FILE]
+s1 project new NAME                    (app: then edit io.yaml and run generate)
+s1 project new NAME --training [--example goal | --from smooth-01]
+s1 project generate NAME               (write code from io.yaml; your own files are kept)
+s1 project new NAME --from TRAINING [--io FILE]   (app with the trained model)
 s1 project list [--training | --app]
 s1 project info NAME
 s1 io  (print the inference signal catalog)
 s1 sim reset [--dry-run]  (stop and clear S1 SIM only, confirmation required)
-s1 sim NAME [--engine mujoco|isaac] [--live|--no-live] [--x X --y Y]
+s1 sim NAME [--engine mujoco|isaac] [--live|--no-live] [--x X --y Y] [--seconds N]
 s1 bench NAME --raised [--live]  (physical robot, wheels raised, temporary USB deployment)
 s1 project build NAME [--sim]
 s1 project deploy NAME [--sim]

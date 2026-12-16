@@ -15,6 +15,8 @@ def parse(path):
         data, selected = signal_io.read(path, "s1")
         expected = yaml.safe_load(DEFAULT.read_text())
         defaults = data.pop("robot", None) == "s1"
+        if defaults:
+            data.setdefault('model', expected['model'])
         topics = {}
         for group, ports in (('inputs', ('pose', 'target')), ('outputs', ('velocity',))):
             for port in ports:

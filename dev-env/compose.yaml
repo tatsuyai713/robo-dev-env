@@ -407,7 +407,18 @@ services:
   isaac:
     profiles: [isaac]
     image: robot-dev-isaac:2.3.1
-    entrypoint: ["bash"]
+    # PhysX opens the CUDA driver as libcuda.so. Under WSL the driver ships libcuda.so.1 only, and PhysX would
+    # then run on the CPU ("GPU solver pipeline failed, switching to software"). Add the missing name first.
+    entrypoint:
+      - bash
+      - -c
+      - |
+        if ! ldconfig -p | grep -q 'libcuda\.so '; then
+          so=$$(ldconfig -p | awk '/libcuda\.so\.1 /{print $$NF; exit}')
+          if [ -n "$$so" ]; then ln -sf "$$so" /usr/lib/x86_64-linux-gnu/libcuda.so; fi
+        fi
+        exec bash "$$@"
+      - isaac
     working_dir: /workspace/isaaclab
     environment:
       ACCEPT_EULA: ${ACCEPT_EULA:-N}

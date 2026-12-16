@@ -21,7 +21,9 @@ COMMON = {
 OPTIONS = {
     's1': {**COMMON, 'sim.camera': ('robot', ('robot', 'pinhole'),
                                     'SIM カメラのレンズ (選択中の機体の測定値 / 歪みなし)'),
-           'train.physics_generations': (3, (1, 10000), '目標追従の物理学習世代数')},
+           'train.physics_generations': (3, (1, 10000), '目標追従の物理学習世代数'),
+           'train.parallel': (16, (1, 4096), '学習で同時に進める車体の数'),
+           'train.device': ('cpu', ('cpu', 'gpu'), 'Isaac の物理計算をする装置 (CPU / NVIDIA GPU)')},
     'duck': {**COMMON, 'sim.backend': ('robotd', ('robotd', 'mujoco'), 'MuJoCo 接続方式 (robotd / 直接接続)')},
 }
 

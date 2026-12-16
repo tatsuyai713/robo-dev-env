@@ -29,7 +29,8 @@ def project_dir(key):
 
 S1 = SDK/'s1'
 DEVICE = ('start','stop','restart','status','remove','enable','disable','check','logs')
-DEFAULTS = dict(engine='mujoco', seed=43, physics_generations=3)
+DEFAULTS = dict(engine='mujoco', seed=43, physics_generations=3, parallel=16, device='cpu')
+PARALLEL = 4096  # most chassis run.envs() may advance together
 
 
 def name(value):
@@ -49,12 +50,101 @@ def write(path, obj):
     path.write_text(json.dumps(obj, indent=2)+'\n')
 
 
-def create(key, kind, source=None, profile='goal', io=None):
+def app_io():
+    sys.path.insert(0, str(SDK/'policy'))
+    import app_io
+    return app_io
+
+
+def learning():
+    sys.path.insert(0, str(SDK/'sim/learning/s1'))
+    import s1_learning
+    return s1_learning
+
+
+def readme(folder, kind, key):
+    text = (SDK/'policy/s1_app'/f'README-{kind}.md').read_text()
+    (folder/'README.md').write_text(text.replace('NAME', key).replace('FOLDER', str(folder)))
+
+
+def generate(key):
+    """Write the code that follows from io.yaml. USER CODE regions are kept, the rest is replaced."""
+    spec, folder = load(key), project_dir(key)
+    if spec.get('version') != 2:
+        sys.exit(f'{key}: 以前の形式のプロジェクトです。s1 project new で作り直してください。')
+    io = app_io()
+    if spec['type'] == 'training':
+        changed = io.generate_training(folder)
+        _, model = io.require_model(folder/'io.yaml')
+        for prefix, group in (('x', 'inputs'), ('y', 'outputs')):
+            for i, field in enumerate(model[group]):
+                print(f'  {prefix}[{i}] {field.text}')
+        print('更新: ' + ' '.join(changed) if changed else '変更はありません。')
+        print('USER CODE BEGIN から USER CODE END までの間（自分のコード）は、そのまま残しています。')
+        old = folder/'model.hpp'
+        if old.is_file():
+            print('model.hpp は不要になりました（C のコードは学習結果から自動生成します）。消してかまいません。')
+        print(f'次の手順: {folder}/model.py にモデル（PyTorch）、train.py に報酬を書く → s1 train {key}')
+        return
+    info = io.generate_app(folder)
+    print('更新: ' + ' '.join(info['changed']) if info['changed'] else '変更はありません。')
+    print('USER CODE BEGIN から USER CODE END までの間（自分のコード）は、そのまま残しています。')
+    for name, ms in info['timers'].items():
+        print(f'  タイマー {name}()  {ms:g} ms ごと')
+    regions = '、'.join(info['timers']) or '（タイマーなし。io.yaml の timers に書くと増えます）'
+    print(f'次の手順: {folder}/app.hpp の USER CODE 区画 {regions} に自分のコードを書く → s1 sim {key}')
+
+
+def check_generated(key, folder):
+    try:
+        info = app_io().generate_app(folder, check=True)
+    except FileNotFoundError:
+        sys.exit(f'io.yaml がありません: {folder}')
+    if info['model']:
+        learning().verify_app(folder)
+    return info
+
+
+def regenerate(key, kind, folder, source, io):
+    """s1 project new on an existing project: as in STM32CubeMX, user code stays, generated parts are replaced."""
+    spec = load(key)
+    if spec.get('version') != 2:
+        sys.exit(f'Already exists: {key}。以前の形式のプロジェクトなので作り直せません。別の名前を指定してください。')
+    trained = spec.get('training')
+    if bool(source) != bool(trained):
+        sys.exit(f'Already exists: {key} は' + (f' {trained} から作った推論アプリです。--from {trained} を付けてください。'
+                                              if trained else '学習済みモデルのないアプリです。--from は付けられません。'))
+    print(f'{key} は作成済みです。自動生成部分だけを作り直します。'
+          'USER CODE BEGIN から USER CODE END までの間と io.yaml は、そのまま残します。')
+    if kind == 'training':
+        readme(folder, 'training', key)
+        _, model = app_io().parse(folder/'io.yaml')
+        if not model or not (model['inputs'] and model['outputs']):
+            print(f'io.yaml の model がまだ空です。書いてから s1 project generate {key} を実行してください。')
+            return
+    elif source:
+        # The model (model.c, model.hpp) and its interface come from the training result again.
+        own = folder/'io.yaml'
+        learning().export_app(RESULTS/source, folder, io or (own if own.is_file() else None))
+        readme(folder, 'inference', key)
+        if source != trained:
+            write(folder/'project.json', dict(spec, training=source))
+        print(f'モデル（model.c、model.hpp）を {source} の学習結果から作り直しました。自分のコードを書く場所: {folder}/app.hpp')
+        return
+    else:
+        shutil.copyfile(SDK/'policy/s1_app/CMakeLists.txt', folder/'CMakeLists.txt')
+        readme(folder, 'app', key)
+    generate(key)
+
+
+def create(key, kind, source=None, profile='goal', io=None, example=None):
     if re.search(r'^  (?:[a-z0-9_-]+\|)*'+re.escape(key)+r'(?:\||\))',S1.read_text(),re.M):
         sys.exit(f'{key}: reserved S1 command')
     if (BUILTINS/key/'project.json').is_file():
         sys.exit(f'{key}: built-in package. Choose another name.')
     folder = (TRAINING if kind == 'training' else ROOT)/key
+    if (folder/'project.json').is_file() and profile != 'roundtrip':
+        return regenerate(key, kind, folder, source, io)
     if (ROOT/key).exists() or (TRAINING/key).exists():
         sys.exit(f'Already exists: {key}. Choose another name.')
     if kind == 'training' and (RESULTS/key).exists():
@@ -64,21 +154,36 @@ def create(key, kind, source=None, profile='goal', io=None):
         folder.mkdir()
     except FileExistsError:
         sys.exit(f'Already exists: {folder}. Choose another name or use s1 project info {key}.')
+    template = SDK/'policy/s1_app'
+    steps = []
     try:
         spec = {'type':kind}
         if kind == 'training' and profile == 'roundtrip':
             spec['profile'] = profile
             for filename in ('main.py','model.py','check_recording.py','CMakeLists.txt','main.cpp'):
                 shutil.copy2(project_dir(source or 'smooth-01')/filename, folder/filename)
+            steps = [f's1 train {key}']
         elif kind == 'training':
-            spec['profile']=profile
-            sys.path.insert(0, str(SDK/'policy'))
-            import signal_io
-            (folder/'io.yaml').write_text(signal_io.template('s1'))
+            spec['version'] = 2
             write(folder/'training.json', DEFAULTS)
-            spec['entry']='train.py'
-            for filename in ('train.py','model_io.py'):
-                shutil.copyfile(SDK/'sim/learning/s1'/filename, folder/filename)
+            readme(folder, 'training', key)
+            if example:
+                spec['example'] = example
+                for path in (template/'examples'/example).iterdir():
+                    shutil.copyfile(path, folder/path.name)
+                steps = ['サンプル一式を作成しました。そのまま学習できます。',
+                         f'モデルは model.py（PyTorch）、報酬は train.py にあります。',
+                         f's1 train {key}']
+            else:
+                (folder/'io.yaml').write_text(app_io().io_template(True))
+                steps = [f'1. {folder}/io.yaml で信号を選び、model.inputs と model.outputs を書く',
+                         f'2. s1 project generate {key}  （model.py と train.py のひな形ができます）',
+                         f'3. モデルと報酬を書いて s1 train {key}']
+        elif source and load(source).get('version') == 2:
+            learning().export_app(RESULTS/source, folder, io)
+            readme(folder, 'inference', key)
+            spec.update(version=2, template='inference', middleware='lwrcl', target='s1_app', training=source)
+            steps = [f'自分のコードを書く場所: {folder}/app.hpp', f'SIM: s1 sim {key}']
         elif source:
             default = project_dir(source)/'io.yaml'
             if io is None and default.exists():
@@ -86,9 +191,15 @@ def create(key, kind, source=None, profile='goal', io=None):
             subprocess.run([sys.executable,'-B',SDK/'tools/s1-export-app',
                             RESULTS/source, folder, *(['--io', io] if io else [])],check=True)
             spec.update(template='inference',middleware='lwrcl',target='s1_policy', training=source, profile='goal')
+            steps = [f'SIM: s1 sim {key}']
         else:
-            shutil.copytree(SDK/'robot/s1/template',folder,dirs_exist_ok=True)
-            spec.update(target='my_app', middleware='lwrcl')
+            (folder/'io.yaml').write_text(app_io().io_template(False))
+            shutil.copyfile(template/'CMakeLists.txt', folder/'CMakeLists.txt')
+            readme(folder, 'app', key)
+            spec.update(version=2, target='s1_app', middleware='lwrcl')
+            steps = [f'1. {folder}/io.yaml で使う信号を選ぶ',
+                     f'2. s1 project generate {key}  （app.hpp のひな形と通信のコードができます）',
+                     f'3. app.hpp に自分のコードを書いて s1 sim {key}']
         if kind == 'app':
             spec['runtime']='zenoh-peer'
         write(folder/'project.json',spec)
@@ -96,7 +207,7 @@ def create(key, kind, source=None, profile='goal', io=None):
         shutil.rmtree(folder)
         raise
     print(folder)
-    print(f'SIM: s1 sim {key}' if kind == 'app' else f's1 train {key}')
+    print('\n'.join(steps))
 
 
 def load(key):
@@ -129,6 +240,8 @@ def manage(argv):
     new.add_argument('--from', dest='source', type=name,
                      help='Trained model for inference, or smooth-01 with --training')
     new.add_argument('--io', type=Path, help='Robot input/output YAML for inference')
+    new.add_argument('--example', choices=['goal'], help='With --training: start from a complete sample')
+    sub.add_parser('generate', help='Write code from io.yaml').add_argument('name', type=name)
     filters = sub.add_parser('list', help='List all projects or filter by type').add_mutually_exclusive_group()
     filters.add_argument('--training', action='store_true')
     filters.add_argument('--app', action='store_true')
@@ -155,6 +268,8 @@ def manage(argv):
         return execute_app(args.name, spec, args, parser)
     if args.action == 'export':
         return export_app(args.name, args, parser)
+    if args.action == 'generate':
+        return generate(args.name)
     if args.action=='new':
         if args.name in ('training', 'inference', 'app') and len(argv) == 2:
             parser.error('Specify a package name after the type')
@@ -163,13 +278,18 @@ def manage(argv):
                 parser.error('--io is for inference. Edit io.yaml after creating a training project.')
             if args.source and load(args.source)['profile'] != 'roundtrip':
                 parser.error('Use --from smooth-01 for a round-trip training package')
-            return create(args.name, 'training', source=args.source, profile='roundtrip' if args.source else 'goal')
+            if args.source and args.example:
+                parser.error('Use either --from smooth-01 or --example')
+            return create(args.name, 'training', source=args.source, profile='roundtrip' if args.source else 'goal',
+                          example=args.example)
+        if args.example:
+            parser.error('--example requires --training')
         if args.io and not args.source:
             parser.error('--io requires --from TRAINING')
         if args.source:
             if load(args.source)['type']!='training' or load(args.source)['profile']!='goal':
                 parser.error('Use s1 project new NAME --from TRAINING')
-            if not (RESULTS/args.source/'policy.npy').is_file():
+            if not (RESULTS/args.source/'manifest.json').is_file():
                 parser.error(f'Run s1 train {args.source} first')
             return create(args.name,'app',args.source,io=args.io)
         create(args.name, 'app')
@@ -186,6 +306,9 @@ def manage(argv):
         if spec['type']=='training':
             print((path/'training.json').read_text())
             path=RESULTS/args.name
+            if spec.get('version') == 2 and (path/'manifest.json').exists():
+                print(path)
+                print((path/'manifest.json').read_text())
         if (path/'model.json').exists():
             print((path/'model.json').read_text())
     else:
@@ -202,6 +325,8 @@ def train_options(parser):
     parser.add_argument('--engine', choices=['mujoco', 'isaac'])
     parser.add_argument('--physics-generations', type=int)
     parser.add_argument('--seed', type=int)
+    parser.add_argument('--parallel', type=int, help='同時に進める車体の数（run.envs()）')
+    parser.add_argument('--device', choices=['cpu', 'gpu'], help='Isaac の物理計算をする装置')
 
 
 def training(key, argv):
@@ -222,15 +347,16 @@ def export_app(key, args, parser):
     spec = load(key)
     if spec['type'] != 'training' or spec['profile'] != 'goal':
         parser.error('Only goal training packages can be exported')
-    if not (RESULTS/key/'policy.npy').is_file():
+    if not (RESULTS/key/'manifest.json').is_file():
         parser.error(f'Run s1 train {key} first')
     return create(args.app, 'app', key, io=args.io)
 
 
 def train_goal(key, args, parser):
     config=json.loads((project_dir(key)/'training.json').read_text())
-    if not isinstance(config,dict) or config.keys()!=DEFAULTS.keys():
-        parser.error('training.json requires engine, seed and physics_generations')
+    if not isinstance(config,dict) or not config.keys() <= DEFAULTS.keys():
+        parser.error('training.json に書けるのは ' + '、'.join(DEFAULTS) + ' です')
+    config = {**DEFAULTS, **config}  # a file written before a setting existed uses its default
     saved = cfg.read('s1')
     for field in config:
         config[field] = saved.get('train.' + field, config[field])
@@ -238,10 +364,20 @@ def train_goal(key, args, parser):
             config[field]=getattr(args,field)
     if (config['engine'] not in ('mujoco','isaac') or type(config['seed']) is not int
             or config['seed']<0 or type(config['physics_generations']) is not int
-            or config['physics_generations']<1):
-        parser.error('Invalid engine, seed or physics_generations')
+            or config['physics_generations']<1 or type(config['parallel']) is not int
+            or not 1 <= config['parallel'] <= PARALLEL or config['device'] not in ('cpu', 'gpu')):
+        parser.error(f'engine は mujoco か isaac、seed は 0 以上、physics_generations は 1 以上、parallel は 1〜{PARALLEL} の整数、device は cpu か gpu にしてください')
+    if config['device'] == 'gpu' and config['engine'] != 'isaac':
+        print('device: gpu は Isaac の物理計算だけに効きます。MuJoCo は CPU で計算します。', flush=True)
     opts=[v for k in DEFAULTS for v in ('--'+k.replace('_','-'),str(config[k]))]
-    if load(key).get('entry')=='train.py':
+    if load(key).get('version') == 2:
+        folder = project_dir(key)
+        if any(not (folder/file).is_file() for file in ('model.py', 'train.py')):
+            parser.error(f'io.yaml を編集してから s1 project generate {key} を実行してください')
+        io = app_io()
+        io.check_training(*io.require_model(folder/'io.yaml'))
+        os.environ['S1_TRAIN_PROJECT']=key
+    elif load(key).get('entry')=='train.py':
         for file in ('train.py','model_io.py'):
             if not (project_dir(key)/file).is_file():
                 parser.error(f'Missing {file}')
@@ -270,10 +406,14 @@ def execute_app(key, spec, args, parser):
     if spec.get('runtime') != 'zenoh-peer':
         parser.error('Use s1 project new NAME and copy your application logic into the new project')
     if getattr(args, 'sim', False):
+        if spec.get('version') == 2:
+            check_generated(key, ROOT/key)
         cmd = [SDK/'tools/s1-policy', 'sim-'+args.action, key]
         os.execv(cmd[0], cmd)
     folder=ROOT/key
-    if spec.get('training') and spec.get('middleware') == 'lwrcl' and args.action in ('build', 'deploy'):
+    if spec.get('version') == 2:
+        check_generated(key, folder)
+    elif spec.get('training') and spec.get('middleware') == 'lwrcl' and args.action in ('build', 'deploy'):
         sys.path.insert(0, str(SDK/'sim/learning/s1'))
         import project_io
         project_io.verify(folder)
@@ -310,6 +450,7 @@ def main(key,*argv):
         if action == 'sim':
             parser.add_argument('--x', type=float, help='Inference goal X in metres')
             parser.add_argument('--y', type=float, help='Inference goal Y in metres')
+            parser.add_argument('--seconds', type=float, help='Run time of an app without a goal test, default 10')
         if action == 'bench':
             parser.add_argument('--raised', action='store_true', required=True)
             parser.add_argument('--no-camera', action='store_true')
@@ -319,7 +460,7 @@ def main(key,*argv):
         if action == 'sim' and (args.x is not None or args.y is not None) and not spec.get('training'):
             parser.error('Only inference uses a goal')
         if spec['profile'] == 'roundtrip':
-            if action == 'train' and any(v is not None for v in (args.engine, args.seed, args.physics_generations)):
+            if action == 'train' and any(v is not None for v in (args.engine, args.seed, args.physics_generations, args.parallel, args.device)):
                 parser.error('This motion package uses fixed MuJoCo training settings.')
             if action != 'train' and not (RESULTS/key/'model.json').is_file():
                 parser.error(f'Run s1 train {key} first')
@@ -335,11 +476,15 @@ def main(key,*argv):
         if action in ('sim', 'bench') and spec['type'] == 'app':
             if spec.get('runtime') != 'zenoh-peer':
                 parser.error('Use s1 project new NAME and copy your application logic into the new project')
+            if spec.get('version') == 2:
+                check_generated(key, project_dir(key))
             command = [SDK/'tools/s1-session-app', key, project_dir(key)]
             if args.live:
                 command.append('--live')
             if action == 'sim':
-                for field in ('x','y'):
+                if args.seconds is not None and not 1 <= args.seconds <= 3600:
+                    parser.error('--seconds は 1〜3600 で指定してください')
+                for field in ('x','y','seconds'):
                     value = getattr(args,field)
                     if value is not None:
                         command.extend(['--'+field,str(value)])
@@ -348,7 +493,7 @@ def main(key,*argv):
                 parser.error('--no-camera is only available for the round-trip sample')
             os.execv(command[0], [*command, '--raised'])
         if action in ('sim', 'bench'):
-            parser.error(f'Create an inference app first: s1 project new APP --from {key}')
+            parser.error(f'学習用プロジェクトです。s1 train {key} のあと s1 project new APP --from {key} で推論アプリを作ってください')
         parser.error(f'{key} does not support {action}. See s1 project info {key}')
     if key == 'project':
         return manage(argv)

@@ -33,13 +33,14 @@ PC の VS Code から Dev Containers で desktop に接続し、統合ターミ�
 
 | s1 に続ける引数 | 処理と出力 |
 |---|---|
-| `project new NAME` | 機体用の C++ アプリを作ります。入口は main.cpp、CMake の実行ターゲットは my_app です。 |
-| `project new NAME --training` | 学習用に project.json、training.json、train.py、model_io.py を作ります。engine、seed、physics_generations は training.json で設定します。 |
-| `project new NAME --from TRAINING` | 学習結果を検証し、その重みを組み込んだ C++ app を作ります。学習が要らない場合は project new NAME を使います。 |
+| `project new NAME` | 機体用の C++ アプリのひな形（io.yaml、CMakeLists.txt、README.md）を作ります。CMake の実行ターゲットは s1_app です。 |
+| `project generate NAME` | io.yaml からコードを生成します。アプリでは node.hpp、main.cpp、signals.cmake を上書きし、app.hpp がなければ作ります。学習用では model.py（PyTorch のモデル）と train.py を作ります。 |
+| `project new NAME --training [--example goal]` | 学習用のひな形（io.yaml、training.json、README.md）を作ります。`--example goal` を付けると、モデルと報酬のサンプルも入ります。engine、seed、physics_generations は training.json で設定します。 |
+| `project new NAME --from TRAINING` | 学習結果の model.onnx を onnx2c で C のコードに変換し、学習時の PyTorch と出力が一致するかを確かめてから、それを組み込んだ C++ app を生成します。学習が要らない場合は project new NAME を使います。 |
 | `project list` | 組み込みの smooth-01、学習用、実行用をまとめて表示します。 |
 | `project list --app`、`project info NAME` | 実行用の一覧と詳細を表示します。 |
 | `project list --training`、`project info NAME` | 学習用の一覧と詳細を表示します。 |
-| `project build NAME --sim` | 推論アプリを PC 用にコンパイルします。出力は `s1-sim/NAME/host/s1_policy` です。 |
+| `project build NAME --sim` | アプリを PC 用にコンパイルします。出力は `s1-sim/NAME/host/s1_app` です。 |
 | `project deploy NAME [--sim]` | ビルドして常駐登録。初回は起動と次回の自動起動を有効にします。 |
 | `project build NAME` | Android API 19 ARMv7 用にコンパイルします。 |
 | `project start / stop / restart NAME [--sim]` | 登録済みプロセスを起動、停止、再起動します。 |
@@ -47,7 +48,7 @@ PC の VS Code から Dev Containers で desktop に接続し、統合ターミ�
 | `project installed [--sim]`、`project status NAME [--sim]` | 登録一覧と個別の稼働状態を照会します。 |
 | `project remove NAME [--sim]` | 対象を停止し、登録と実行ファイルを削除します。 |
 | `train NAME [--engine mujoco] [--seed 43]` | 指定した学習用プロジェクトで学習を始めます。Isaac を使う場合は `--engine isaac` を付けます。seed は乱数の初期値です。結果は `s1-training/NAME/` に保存されます。 |
-| `project export NAME APPNAME` | 学習結果から新しい機体用 C++ プロジェクトを作ります。実行ターゲットは s1_policy です。以降の build、deploy、start は APPNAME に対して実行します。 |
+| `project export NAME APPNAME` | `project new APPNAME --from NAME` と同じです。以降の build、deploy、start は APPNAME に対して実行します。 |
 
 ### 組み込みの往復サンプル
 
@@ -229,26 +230,31 @@ s1 project status myapp
 ### 7.1　学習コードと重み
 
 ```bash
-s1 project new mytraining --training
+s1 project new mytraining --training --example goal
 s1 train mytraining
 ```
 
-`/usr/local/bin/s1` は、受け取った引数を `s1` に渡します。[プロジェクト管理処理](../../../../sdk/tools/s1-project) は、`s1 project new mytraining --training` で学習用のファイルを作成します。学習の設定は `s1 project info mytraining`、実行用のアプリは `s1 project list --app` で確認できます。
+`/usr/local/bin/s1` は、受け取った引数を `s1` に渡します。[プロジェクト管理処理](../../../../sdk/tools/s1-project) は、`s1 project new mytraining --training` で io.yaml と README.md だけのひな形を作ります。io.yaml にモデルの入出力を書いて `s1 project generate mytraining` を実行すると、model.py と train.py ができます。上の `--example goal` は、目標点へ向かうサンプル一式を最初から入れる指定です。学習の設定は `s1 project info mytraining`、実行用のアプリは `s1 project list --app` で確認できます。
 
 ```text
-/robo-dev-env/dev-env/artifacts/
-├── s1-training-packages/mytraining/
-│   ├── project.json    種別と起動する Python ファイル
-│   ├── io.yaml         推論アプリに引き継ぐ信号の選択
+/robo-dev-env/workspace/s1/
+├── training/mytraining/
+│   ├── project.json    種別と形式の版
+│   ├── README.md       このフォルダの使い方と制約
+│   ├── io.yaml         使う信号と、モデルの入出力
 │   ├── training.json   学習条件
-│   ├── train.py        学習と評価の処理
-│   └── model_io.py     モデル定義の入出力
-└── s1-training/mytraining/
-    ├── policy.npy      学習済みパラメーター
-    ├── model.json      モデル構造・入出力・重みの情報
-    ├── manifest.json   学習条件と結果の識別情報
-    └── metrics.jsonl   世代ごとの評価値
+│   ├── model.py        モデル（PyTorch の torch.nn.Module）
+│   └── train.py        課題、報酬、重みの探し方
+└── results/training/mytraining/
+    ├── model.onnx      学習済みモデル（計算と重み）。torch.onnx.export で書き出した ONNX
+    ├── model.pt        同じ重みの PyTorch 形式（state_dict）
+    ├── reference.npz   検査用の入力 64 組と、そのときの PyTorch の出力
+    ├── manifest.json   学習条件、入出力、各ファイルの識別情報
+    ├── metrics.jsonl   train.py が run.log() で記録した値
+    └── io.yaml、model.py、train.py   学習時のソースの写し
 ```
+
+学習は複数の車体を同時に進めます。[学習の実行部](../../../../sdk/sim/learning/s1/s1_learning.py) の `run.envs()` が、training.json の `parallel`（`--parallel N`、既定 16）台の車体を 1 つの環境として返し、入力、出力、位置を車体ごとに 1 行の配列で受け渡します。[同時実行の実装](../../../../sdk/sim/learning/s1/batch.py) はシミュレーターごとに違います。平面は numpy でまとめて計算します。MuJoCo は、S1 の 1 ステップに Python の処理が多くスレッドでは並列にならないので、CPU のコアごとの別プロセスに車体を分けます。Isaac は 1 つの PhysX シーンに全部の車体を置き、1 回の物理計算で進めます。PhysX を動かす装置は training.json の `device`（`--device cpu|gpu`、既定 cpu）で選びます。gpu のときは、Kit と PhysX を `cuda:0` で起動します。この車体は剛体 1 個なので、4096 台までは CPU のほうが速く（200 ステップが CPU 0.74 秒、GPU 1.18 秒）、既定を cpu にしています。WSL2 では NVIDIA のドライバーが `libcuda.so.1` だけを提供し、PhysX が開く `libcuda.so` が無いため、[Compose の isaac サービス](../../../../dev-env/compose.yaml) の entrypoint が起動時にリンクを作ります。これが無いと PhysX は CPU に切り替わります。
 
 作成直後にあるのは、上段のソース一式だけです。学習条件を変えるときは training.json を、学習処理を変えるときは train.py を編集します。`train` は設定を読み、MuJoCo または Isaac の学習環境に処理を渡して、下段のファイルを生成します。既定値は MuJoCo、乱数シード 43、物理シミュレーションでの追加学習 3 世代です。`--engine`、`--seed`、`--physics-generations` を付けると、指定した項目だけが今回の実行に限って変わります。
 
@@ -259,23 +265,29 @@ s1 project new mycontroller --from mytraining
 s1 project info mycontroller
 ```
 
-`--from` には既存の学習プロジェクト名を指定します。[生成処理](../../../../sdk/tools/s1-export-app) が学習結果と重みの整合性を確かめたうえで、推論用のソースを新しいプロジェクトに展開します。この時点ではコンパイルしません。また、元の学習結果を後から変更しても、展開済みの weights.hpp には自動では反映されません。
+`--from` には既存の学習プロジェクト名を指定します。[生成処理](../../../../sdk/sim/learning/s1/s1_learning.py) が、学習結果の整合性を確かめ、model.onnx を [onnx2c](https://github.com/kraiskil/onnx2c) で C のソースに変換し（[変換処理](../../../../sdk/policy/onnx_c.py)）、それを PC でコンパイルして reference.npz の入力を与え、PyTorch の出力との差が 1e-4 以内であることを確かめたうえで、[io.yaml から C++ を生成する処理](../../../../sdk/policy/app_io.py) を使って推論用のソースを新しいプロジェクトに展開します。この時点ではコンパイルしません。また、元の学習結果を後から変更しても、展開済みの model.c には自動では反映されません。
 
 ```text
 /robo-dev-env/workspace/s1/app/mycontroller/
-├── project.json       app 型、推論テンプレート、ターゲット名 s1_policy
+├── project.json       app 型、形式の版、ターゲット名 s1_app、元の学習名
+├── README.md          このフォルダの使い方と制約
 ├── CMakeLists.txt     ビルドするソースとリンク先
-├── io.yaml、io.hpp     ロボットの入出力定義と生成されたトピック名
-├── main.cpp           SIM と実機で共通の LWRCL ノード
-├── control.hpp        ユーザーが編集する制御関数
-├── robot_policy.hpp   制御関数と推論 API の接続
-├── policy.hpp         推論計算
-├── weights.hpp        policy.npy から変換した配列
-├── model.json         モデルの定義
-└── model.sha256       元の重みのハッシュ
+├── io.yaml            信号の選択と、モデルの入出力
+├── node.hpp           rclcpp::Node を継承したクラス App。購読、配信、io.yaml の timers のタイマー
+├── app.hpp            タイマーから呼ばれる関数（既定は App::control()）。ユーザーが書く処理
+├── policy.hpp         受信した値 → x → model::forward() → y → 送信
+├── main.cpp           App を作って rclcpp::spin()
+├── signals.cmake      リンクするメッセージパッケージと、モデルのソース名（model.c）
+├── model.c            onnx2c が model.onnx から生成した C のソース。計算と重み
+├── model.hpp          model.c の関数を呼ぶ model::forward(x, y)
+└── model.json         元の学習、入出力、model.c と model.hpp の識別情報
 ```
 
-上に挙げたのは主要なファイルです。入力に対する処理は control.hpp の `control()` に書きます。`model.predict(state)` がモデルを評価して速度を返すので、その値を制御関数の中で調整できます。SIM と実機の両方で RobotSDK::lwrcl にリンクします。両者は [YAML から生成した入出力設定](../../User/RoboMaster-S1/02-project.md) と control.hpp を共有します。
+onnx2c は `dev-env/config/sources.lock` に固定した版を、初回の変換時に `dev-env/scripts/build-onnx2c` が `dev-env/artifacts/onnx2c/` へビルドします（ビルドに使う protobuf も同じ場所で静的にリンクします）。生成される model.c は C99 で、C の数学関数だけを使うので、S1（Android 4.4、ARMv7）でも追加のライブラリなしで動きます。学習と ONNX の書き出しに使う Python のパッケージは、学習用のイメージに入れてあります。MuJoCo 用（`dev-env/containers/S1Simulation.Dockerfile`）は PyTorch 2.9.1（CPU 版）と onnx 1.19.1、Isaac 用（`dev-env/containers/Isaac.Dockerfile`）は Isaac Sim 付属の PyTorch に加えて onnx と PyYAML を明示して導入し、ビルド時に import を検査します。開発用のデスクトップイメージには、`dev-env/config/simulation.requirements.txt` から onnx が入ります（`s1 project new --from` での変換と検査に使うのは numpy と C/C++ コンパイラ、onnx2c です）。
+
+生成されるコードは rclcpp の API と C++ 標準ライブラリだけを使います。SIM と実機では同じソースを RobotSDK::lwrcl にリンクし、ROS 2 の rclcpp でもそのままビルドできます。名前空間とノード名は、起動する側が環境変数 `S1_NAMESPACE` と `S1_PROJECT_NODE` で渡すので、コードは動作環境を区別しません。動作時間の制限もコードには入っておらず、`s1 sim` と `s1 bench` は、決めた時間が過ぎたら外からアプリを止めます。
+
+生成されるファイルは STM32CubeMX と同じ決まりで書き分けます。`// USER CODE BEGIN 区画名` から `// USER CODE END 区画名` までの間がユーザーのコードで、`s1 project generate` や、同じ名前での `s1 project new` はこの間を残し、それ以外を [io.yaml](../../User/RoboMaster-S1/02-project.md) から作り直します。区画は、app.hpp の `includes` とタイマーの関数名（既定は `control`）、node.hpp の `includes`、`init`、`members` です。タイマーは io.yaml の `timers:` に「関数名: 周期 ms」で書き、行ごとに `create_wall_timer` と App のメンバー関数を生成します。`timers:` のない io.yaml は `control: 50` として扱います。推論アプリでは、最初の行の関数の区画に `policy::step(*this);` を入れます。学習用プロジェクトでは、SDK が使うクラスと関数（model.py の `Model` と `forward`、train.py の `train` と `evaluate`）の定義と入出力の受け渡しを生成し、その中身（model.py は `layers` と `compute`）と `definitions` を区画にしています。policy.hpp、main.cpp、signals.cmake は全体が自動生成です。ビルドの前に、区画の外が io.yaml と一致するかを検査します。
 
 ### 7.3　ビルドと一時実行
 

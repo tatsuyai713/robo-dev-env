@@ -120,7 +120,7 @@ def main():
     if a.mode in ('init','train'):
         if not io.exists():
             import signal_io
-            io.write_text(a.io.read_text() if a.io else signal_io.template(a.robot))
+            io.write_text(a.io.read_text() if a.io else signal_io.template(a.robot, legacy=True))
         if not hook.exists():
             shutil.copyfile(templates/hook.name, hook)
         print('Edit',io, 'and', hook)

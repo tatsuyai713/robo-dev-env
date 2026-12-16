@@ -4,8 +4,8 @@
 
 | フォルダ | 中身 | 扱い |
 |---|---|---|
-| `s1/app/名前/` | `s1 project new 名前` で作った S1 のアプリ | **編集する** |
-| `s1/training/名前/` | `s1 project new 名前 --training` で作った学習の設定 | **編集する** |
+| `s1/app/名前/` | `s1 project new 名前` で作った S1 のアプリ。使い方は中の README.md | **編集する**（io.yaml と、app.hpp・node.hpp の USER CODE 区画） |
+| `s1/training/名前/` | `s1 project new 名前 --training` で作った学習用プロジェクト。使い方は中の README.md | **編集する**（io.yaml、model.py、train.py） |
 | `s1/results/training/名前/` | 学習済みモデルと、その試験結果 | 見る。必要なら残す |
 | `s1/results/sessions/名前/` | アプリの SIM 試験と実機試験の結果 | 見る。必要なら残す |
 | `s1/results/recordings/` | `s1 lichtblick` や `s1 demo` で保存した記録（MCAP） | 見る。必要なら残す |

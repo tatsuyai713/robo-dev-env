@@ -140,11 +140,23 @@ def project_sim(args):
         raise ValueError('Invalid target')
     if spec.get('middleware') != 'lwrcl':
         raise ValueError('Regenerate the app with s1 project new NAME [--from TRAINING]')
-    inference = bool(spec.get('training'))
+    generated = spec.get('version') == 2
+    info = None
+    if generated:
+        sys.path.insert(0, str(SDK/'policy'))
+        import app_io
+        info = app_io.generate_app(project, check=True)
+        if info['model']:
+            import s1_learning
+            s1_learning.verify_app(project)
+    inference = goal_session.contract(info['model']) if generated else bool(spec.get('training'))
     binary = deployed/target
     if args.mode in ('sim-build','sim-deploy','sim-test'):
         receipt = {}
-        if inference:
+        if generated:
+            if inference:
+                receipt.update(goal_session.receipt_v2(info))
+        elif inference:
             model = read(project/'model.json')['weights']
             if digest(project/'weights.hpp') != model['header_sha256'] or (project/'model.sha256').read_text().strip() != model['sha256']:
                 raise ValueError('Weights differ from exported model')
@@ -161,7 +173,7 @@ def project_sim(args):
         temp = deployed/'s1_policy.tmp'
         shutil.copy2(built,temp)
         temp.replace(binary)
-        launcher = (project if inference else project_io.TEMPLATE)/'run'
+        launcher = (project if inference and not generated else project_io.TEMPLATE)/'run'
         shutil.copy2(launcher, deployed/'run')
         receipt['launcher_sha256'] = digest(deployed/'run')
         save(deployed/'deployment.json',dict(binary_sha256=digest(binary),**receipt))
@@ -183,7 +195,20 @@ def project_sim(args):
         out.mkdir()
         with graph(out,args.live,'app') as stack:
             stack.enter_context(LB['child']([S1,'ros2','sim','router:=false']))
-            call(launcher,target,timeout=30)
+            if generated:
+                # A generated app runs until it is stopped, so this test stops it.
+                app = sp.Popen([launcher,target])
+                try:
+                    app.wait(timeout=getattr(args,'seconds',None) or 10)
+                    if app.returncode:
+                        raise sp.CalledProcessError(app.returncode,target)
+                except sp.TimeoutExpired:
+                    pass
+                finally:
+                    app.terminate()
+                    app.wait()
+            else:
+                call(launcher,target,timeout=30,env=dict(os.environ,S1_ONESHOT='1'))
             time.sleep(.5)
         save(out/'report.json',dict(success=True,binary=str(binary),**receipt))
         print('SIM OK',out/'report.json')
@@ -199,6 +224,41 @@ def execute(args):
             raise FileExistsError(f'Experiment already exists: {run}')
         options = ['--seed', str(args.seed), '--physics-generations', str(args.physics_generations)]
         entry = '/sdk/sim/learning/s1/train.py'
+        source = WORK/'s1/training'/args.run
+        generated = (os.environ.get('S1_TRAIN_PROJECT') == args.run and (source/'project.json').is_file()
+                     and read(source/'project.json').get('version') == 2)
+        if generated:
+            # The project's own model.py and train.py, driven by the training runtime.
+            import s1_learning
+            runtime = ['/sdk/sim/learning/s1/s1_learning.py', f'/robo-dev-env/workspace/s1/training/{args.run}']
+            options += ['--parallel', str(args.parallel), '--device', args.device]
+            try:
+                if args.engine == 'isaac':
+                    call(DEV/'scripts/isaac', 'train-s1', args.run, *options)
+                elif args.engine == 'mujoco':
+                    call(DEV/'scripts/workspace', 'run', '--rm', '--no-deps', '-T',
+                         '--pull', 'never', '--entrypoint', '/opt/sim/bin/python', 's1-sim',
+                         '-B', *runtime, '--engine', 'mujoco',
+                         '--output', f'/robo-dev-env/workspace/s1/results/training/{args.run}', *options, stdin=sp.DEVNULL)
+                else:
+                    call(*PY, HERE/'s1_learning.py', source, '--output', run, *options)
+            except sp.CalledProcessError as error:
+                if args.engine == 'isaac' and run.is_dir() and not any(run.iterdir()):
+                    run.rmdir()  # created for the container mount. Free the name for the next attempt
+                sys.exit(error.returncode)  # the training runtime has printed the reason
+            if s1_learning.load(run)['engine'] != args.engine:
+                raise RuntimeError('Training engine mismatch')
+            # Fail here, not at app creation, when the model cannot become C code.
+            try:
+                error = s1_learning.convert(run)[2]
+            except ValueError as problem:
+                shutil.rmtree(run)  # not usable for an app. Free the name for the next attempt
+                sys.exit(f'{problem}\nmodel.py を直してから、もう一度 s1 train {args.run} を実行してください。')
+            print(f'model.onnx を保存しました。onnx2c で C に変換でき、PyTorch の出力と一致します（最大差 {error:.2g}）')
+            if args.mode != 'train':
+                raise ValueError('Use s1 project new APP --from ' + args.run)
+            print(f'学習結果: {run}\n次の手順: s1 project new APP --from {args.run}  （APP は新しい名前）')
+            return
         if os.environ.get('S1_TRAIN_PROJECT') == args.run:
             base = 'training' if (WORK/'s1/training'/args.run).is_dir() else 'app'
             entry = f'/robo-dev-env/workspace/s1/{base}/{args.run}/train.py'
@@ -248,6 +308,10 @@ def main():
                                help='planar only, or planar warm-up followed by physics training')
             child.add_argument('--physics-generations',type=int,default=3,
                                help='physics refinement iterations for mujoco and isaac')
+            child.add_argument('--parallel', type=int, default=16,
+                               help='chassis advanced together in projects with their own train.py')
+            child.add_argument('--device', choices=('cpu', 'gpu'), default='cpu',
+                               help='where Isaac runs its physics, in projects with their own train.py')
         if mode not in ('train','build','sim-build','sim-deploy'):
             child.add_argument('--live',action='store_true',help='show the shared Lichtblick live view')
             child.add_argument('--x',type=float,default=.2)

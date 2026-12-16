@@ -37,7 +37,7 @@ Microduck 開発環境と SDK の技術解説は、[PDF](../docs/PDF/Technical/M
 [VS Code から desktop に接続](../dev-env/VSCode-WSL.md) して、統合ターミナルで実行します。通常の C++ アプリは `s1 project new myapp` で作れます。学習と推論は次の手順です。
 
 ```bash
-s1 project new mytraining --training
+s1 project new mytraining --training --example goal
 s1 train mytraining
 # /robo-dev-env/workspace/s1/training/mytraining/io.yaml を編集・保存
 # 次のコマンドで推論パッケージと io.hpp を生成

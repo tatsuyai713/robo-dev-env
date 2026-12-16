@@ -27,7 +27,9 @@ KDE では **Robot Control Center → Development → New C++ App** から機種
 | 学習用の一覧 | `s1 project list --training` | `duck project list --training` |
 | 学習の実行 | `s1 train mytrain` | `duck train mytrain` |
 
-学習前に [io.yaml](signals.md) を編集します。S1 では学習後に `s1 project new drive --from mytrain` で独立した推論アプリを作り、`s1 project build drive --sim` でビルドします。Microduck は `duck sim mytrain` で学習結果を検証できます。
+S1 は、作成したあと [io.yaml](signals.md) で信号とモデルの入出力を決め、`s1 project generate mytrain` でファイルを作ってから、`model.py`、`model.hpp`、`train.py` の `USER CODE BEGIN` から `USER CODE END` までの間にモデルと報酬を書きます。動くサンプルから始めるには、作成時に `--example goal` を付けます。学習後に `s1 project new drive --from mytrain` で独立した推論アプリを作り、`s1 project build drive --sim` でビルドします。Microduck は学習前に io.yaml を編集します。Microduck は `duck sim mytrain` で学習結果を検証できます。
+
+S1 の C++ アプリも同じ順で進めます。`s1 project new myapp` のあと io.yaml で信号を選び、`s1 project generate myapp` で生成された `app.hpp` の `USER CODE BEGIN control` から `USER CODE END control` までの間に自分のコードを書きます。生成し直しても、この間のコードは残ります。手順と制約は、作成したフォルダの README.md にあります。
 
 作成先は [workspace](../../../workspace/README.md) の下です。S1 のアプリは `workspace/s1/app/`、学習用は `workspace/s1/training/` に、Microduck は `workspace/microduck/` の同じ名前のフォルダに入ります。開発コンテナの中では `/robo-dev-env/workspace` です。学習用と実行用では別の名前を使います。実際の場所は `s1 project info mytrain` または `duck project info mytrain` で確認できます。
 
@@ -84,7 +86,7 @@ Microduck は [SSH の接続確認](Microduck/01-drive.md) を済ませてくだ
 
 ## 困ったとき
 
-- `Already exists` が出たら、一覧で名前を確認し、手順 2 から再開します。
+- `Already exists` が出たら、一覧で名前を確認し、手順 2 から再開します。S1 のプロジェクトは、作成済みの名前で `s1 project new` を実行しても止まらず、自分のコードを残して自動生成の部分だけを作り直します。
 - S1 の SIM は ROS 2 を導入済みの開発コンテナ内で実行するのが簡単です。
 - SIM が使用中なら、先に起動した端末で Ctrl+C を押して記録の完了を待ちます。ビルドが失敗した場合は最初のエラーとファイル名を確認し、修正して手順 3 を再実行します。
 

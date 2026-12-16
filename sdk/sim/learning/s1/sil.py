@@ -19,8 +19,9 @@ from ament_index_python.packages import get_package_share_directory
 
 
 class World:
-    def __init__(self, node, goal):
+    def __init__(self, node, goal, limit=SPEED):
         self.node = node
+        self.limit = limit
         self.goal = goal
         self.sim = node.robot
         self.last = None
@@ -35,7 +36,7 @@ class World:
                 linear.z != 0 or angular != Vector3()):
             raise ValueError('Invalid planar velocity')
         self.max_axis = max(self.max_axis, abs(linear.x), abs(linear.y))
-        if self.max_axis > SPEED + 1e-6:
+        if self.max_axis > self.limit + 1e-6:
             raise ValueError('Policy exceeded axis speed limit')
         self.last = (linear.x, linear.y)
         self.received += 1
@@ -65,7 +66,7 @@ def launch_policy(args):
                 (args.report.parent/'app.log').write_text(output)
                 print(output, flush=True)
         return
-    app = subprocess.Popen([str(args.binary.resolve())], env=dict(os.environ, S1_SIMULATION="1"))
+    app = subprocess.Popen([str(args.binary.resolve())], env=dict(os.environ, S1_SIMULATION="1", S1_NAMESPACE="/sim"))
     try:
         yield app
     finally:
@@ -79,7 +80,7 @@ def launch_policy(args):
 
 
 def run(node, args, report, app):
-    world = World(node, Point(x=args.x, y=args.y))
+    world = World(node, Point(x=args.x, y=args.y), args.max_speed)
     try:
         start = time.monotonic()
         last_pose = 0.
@@ -164,13 +165,14 @@ def main():
     parser.add_argument('--report', type=Path, required=True)
     parser.add_argument('--x', type=float, default=.2)
     parser.add_argument('--y', type=float, default=.1)
+    parser.add_argument('--max-speed', type=float, default=SPEED)
     args = parser.parse_args()
     if not TOLERANCE < math.hypot(args.x, args.y) <= .85:
         parser.error('choose a goal more than 5 cm and at most 85 cm from the origin')
     if os.getenv('RMW_IMPLEMENTATION') != 'rmw_zenoh_cpp' or not os.getenv('ZENOH_CONNECT'):
         parser.error('set RMW_IMPLEMENTATION=rmw_zenoh_cpp and ZENOH_CONNECT')
     report = dict(goal=[args.x, args.y], success=False, reached=False, stale_odom_zero=False,
-                  speed_limit_m_s=SPEED, tolerance_m=TOLERANCE, binary=str(args.binary))
+                  speed_limit_m_s=args.max_speed, tolerance_m=TOLERANCE, binary=str(args.binary))
     args.report.parent.mkdir(parents=True, exist_ok=True)
     try:
         ros_args = ['--ros-args', '-r', '__ns:=/sim', '-r', '/tf:=tf', '-r', '/tf_static:=tf_static']

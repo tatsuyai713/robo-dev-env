@@ -22,7 +22,7 @@ ROOT = STATE/'projects'
 
 
 def environment(folder):
-    env = dict(os.environ, S1_PROJECT_NODE=Path(folder).name.replace('-', '_'),
+    env = dict(os.environ, S1_PROJECT_NODE=Path(folder).name.replace('-', '_'), S1_NAMESPACE='/sim',
                S1_SHARED_SIM='1', S1_ROS_ROUTER='false', RMW_IMPLEMENTATION='rmw_zenoh_cpp')
     env.pop('ROS_DOMAIN_ID',None)
     env.pop('S1_ONESHOT',None)

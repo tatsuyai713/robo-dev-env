@@ -25,17 +25,31 @@ def sil_options(args, receipt, report):
             options.extend(['--remap', f'/sim{original}:=/sim{topic}'])
     if receipt.get('adapters'):
         options.extend(['--adapters', json.dumps(receipt['adapters'])])
+    if receipt.get('max_speed'):
+        options.extend(['--max-speed', str(receipt['max_speed'])])
     return options, remap
 
 
-def simulate(args, source, art, sessions):
+def contract(model):
+    """A model that reads pose and target and writes velocity gets the goal test."""
+    return bool(model) and ({'pose', 'target'} <= {f.signal for f in model['inputs']}
+                            and {f.signal for f in model['outputs']} == {'velocity'})
+
+
+def receipt_v2(info):
+    """Session options of a generated app. The model owns its speed limit."""
+    return dict(topics=info['topics'], adapters=info['adapters'], signal_topics=info['signal_topics'],
+                max_speed=3.5)
+
+
+def simulate(args, source, art, sessions, info=None):
     import workflow
     run = sessions/args.name
     run.mkdir(parents=True, exist_ok=True)
     with (art/'.s1-sim.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_SH)
-        receipt = project_io.session_options(source/'io.yaml')
-        binary = workflow.build_sil(source, art/'s1-sim'/args.name, 's1_policy')
+        receipt = receipt_v2(info) if info else project_io.session_options(source/'io.yaml')
+        binary = workflow.build_sil(source, art/'s1-sim'/args.name, 's1_app' if info else 's1_policy')
         receipt['binary_sha256'] = workflow.digest(binary)
         result = workflow.session(args,run,binary,receipt,temporary=True)
     print('SIM OK',run/result['session']/'report.json')

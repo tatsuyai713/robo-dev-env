@@ -8,3 +8,6 @@ isaac IsaacLab https://github.com/isaac-sim/IsaacLab.git 5c2ec81cb17532d32f7922d
 imitation lerobot https://github.com/huggingface/lerobot.git 0b067df57d21d3a02d6c511f1609172fa39ac29b
 microduck microduck_rl https://github.com/pollen-robotics/microduck_rl.git 5cb94acc14fdaeca0e0e2b20e076b18761db0aaf
 microduck microduck https://github.com/pollen-robotics/microduck.git 0a42f5e62858fe7d13b7fad3398ff2d6ede2fafa
+# onnx2c converts a trained model.onnx into C source (scripts/build-onnx2c). protobuf v21.12 is its only build dependency.
+onnx2c onnx2c https://github.com/kraiskil/onnx2c.git 1154edbefb891129948bd494188109d68da9d5d7
+onnx2c protobuf https://github.com/protocolbuffers/protobuf.git f0dc78d7e6e331b8c6bb2d5283e06aa26883ca7c

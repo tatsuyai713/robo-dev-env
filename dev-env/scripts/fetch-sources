@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 case ${1:-} in -h|--help)
-  printf '使い方  %s %s\n%s\n' "$0" '[core|tools|mcap|lichtblick|submodules|isaac|imitation|microduck|all] [DEST]' 'Git サブモジュールと sources.lock の依存を取得します。既定の対象は core です。'
+  printf '使い方  %s %s\n%s\n' "$0" '[core|tools|mcap|lichtblick|submodules|isaac|imitation|microduck|onnx2c|all] [DEST]' 'Git サブモジュールと sources.lock の依存を取得します。既定の対象は core です。'
   exit 0 ;;
 esac
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 group="${1:-core}"
 destination="${2:-$root/vendor}"
-case "$group" in core|tools|mcap|lichtblick|submodules|isaac|imitation|microduck|all) ;; *) echo "Usage: $0 [core|tools|mcap|lichtblick|submodules|isaac|imitation|microduck|all] [DEST]" >&2; exit 2 ;; esac
+case "$group" in core|tools|mcap|lichtblick|submodules|isaac|imitation|microduck|onnx2c|all) ;; *) echo "Usage: $0 [core|tools|mcap|lichtblick|submodules|isaac|imitation|microduck|onnx2c|all] [DEST]" >&2; exit 2 ;; esac
 # The host checkout owns the gitlinks. Containers may only have /robo-dev-env/dev-env,
 # so they check the mounted files without trying to rewrite the host checkout.
 ensure_module() {
