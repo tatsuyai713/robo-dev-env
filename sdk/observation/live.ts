@@ -1,3 +1,4 @@
+import "./nvdec";
 import CommonRosTypes from "@lichtblick/rosmsg-msgs-common";
 import { createElement } from "react";
 import { main } from "../../../packages/suite-web/src/index";

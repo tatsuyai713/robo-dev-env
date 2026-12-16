@@ -2,6 +2,7 @@
   "name": "Robot Development · KDE Selkies and ROS 2 Jazzy",
   // Start through scripts/workspace on the host so that the services get the same resolved settings as run-dev gui (GPU, NVENC overlay, host paths, shared directory). An already running desktop is then reused.
   "initializeCommand": ["${localWorkspaceFolder}/dev-env/scripts/workspace", "up", "-d", "--no-recreate", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "240", "router", "desktop", "foxglove", "lichtblick"],
+  "postAttachCommand": ["bash", "/robo-dev-env/.devcontainer/extensions.sh", "install"],
   "dockerComposeFile": "../dev-env/compose.yaml",
   "service": "desktop",
   "runServices": ["router", "desktop", "foxglove", "lichtblick"],

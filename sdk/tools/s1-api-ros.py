@@ -3,7 +3,6 @@
 import argparse
 import ast
 import json
-import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2] / "dev-env/artifacts/robomaster_ros-reference"

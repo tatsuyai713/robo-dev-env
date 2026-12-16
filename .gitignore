@@ -8,8 +8,6 @@ dev-env/vendor/*
 
 .webtop-password
 .webtop-password.*
-# Written by containers/webtop/files/build-base-image.sh
-dev-env/containers/webtop/files/build-*.log
 
 # Local caches, historical device files and downloadable public datasets
 .pytest_cache/
@@ -20,3 +18,5 @@ dev-env/containers/webtop/files/build-*.log
 # Device-specific DJI scripts
 /sdk/robot/s1/dji_scratch.py
 /sdk/robot/s1/dji_scratch.py.bak
+
+/.devcontainer/host-extensions.txt*

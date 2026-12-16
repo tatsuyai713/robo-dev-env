@@ -4,7 +4,6 @@ from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
-import runpy
 import sys
 import subprocess
 import tempfile

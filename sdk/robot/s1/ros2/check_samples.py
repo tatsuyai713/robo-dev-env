@@ -1,5 +1,4 @@
 """Read each sample, decode every H.264 packet and check the recorded motion."""
-from pathlib import Path
 import json
 import av
 import numpy as np

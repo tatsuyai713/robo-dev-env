@@ -328,18 +328,6 @@ services:
       router:
         condition: service_healthy
     command: ["./scripts/run-lwrcl-diagnostic", "microduck"]
-  microduck-isaac-observer:
-    <<: *workspace
-    profiles: [isaac]
-    image: robot-dev-lwrcl:jazzy
-    environment:
-      <<: *ros-env
-      MICRODUCK_ISAAC_OBSERVER: "1"
-      ROBOT_BUILD_ROOT: /workspace/artifacts/container-build/microduck-isaac-observer
-    depends_on:
-      router:
-        condition: service_healthy
-    command: ["./scripts/run-lwrcl-diagnostic", "microduck"]
   s1-adb:
     profiles: [s1]
     image: robot-dev-s1-adb:local

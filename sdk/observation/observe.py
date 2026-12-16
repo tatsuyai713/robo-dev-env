@@ -9,7 +9,6 @@ import re
 import runpy
 import signal
 import subprocess as sp
-import sys
 import time
 from tempfile import TemporaryDirectory
 from urllib.parse import quote, urlencode

@@ -1,11 +1,7 @@
 """Exercise the TLS transport without a paired robot or a running Zenoh router."""
-from contextlib import nullcontext, redirect_stderr, redirect_stdout
-from io import StringIO
-from pathlib import Path
+from contextlib import nullcontext
 import json
-import runpy
 import time
-from tempfile import TemporaryDirectory
 import threading
 import unittest
 from unittest.mock import Mock, patch

@@ -8,7 +8,6 @@ import ipaddress
 import json
 import os
 import re
-import signal
 import socket
 import threading
 import time

@@ -9,7 +9,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 if [[ ${1:-} != exec && ( " $* " == *" build "* || " $* " == *" --build "* ) ]]; then
   case " $* " in
     *" lichtblick "*|*" mcap-navigator "*|*" build "|*" --build "*) ./scripts/fetch-sources submodules ;;
-    *" lwrcl "*|*" android "*) ./scripts/fetch-sources core ;;
+    *" lwrcl "*) ./scripts/fetch-sources core ;;
   esac
 fi
 # Read Compose locally. The host daemon resolves bind sources via ROBOT_HOST_WORKSPACE.

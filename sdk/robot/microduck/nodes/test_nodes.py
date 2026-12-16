@@ -1,7 +1,6 @@
 """Run independent Native processes, with no inherited IPC or hardware."""
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile

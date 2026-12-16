@@ -1,12 +1,38 @@
 #!/usr/bin/env bash
 case ${1:-} in -h|--help)
-  printf '使い方  %s %s\n%s\n' "$0" '[VIDEO.h264]' 'KDE の Chrome 描画環境を確認します。動画ファイルを指定するとコンテナ内で NVDEC を検証します。'
+  printf '使い方  %s %s\n%s\n' "$0" '[--lichtblick|VIDEO.h264]' 'KDE の Chrome 描画環境を確認します。動画ファイルを指定するとコンテナ内で NVDEC を検証します。'
   exit 0 ;;
 esac
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ ${1:-} == --lichtblick ]]; then
+  exec ./scripts/workspace exec -T browser /opt/sim/bin/python - <<'CHECK'
+import http.client
+import struct
+import subprocess
+import uuid
+
+data = subprocess.check_output([
+    "/usr/bin/ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30",
+    "-frames:v", "30", "-c:v", "libx264", "-tune", "zerolatency", "-x264-params", "aud=1",
+    "-f", "h264", "-"])
+aud = bytes.fromhex("0000000109")
+frames = data.split(aud)[1:]
+if len(frames) != 30:
+    raise SystemExit("Expected 30 H.264 access units")
+conn = http.client.HTTPConnection("127.0.0.1", 19574, timeout=5)
+path = "/" + str(uuid.uuid4())
+for frame in frames:
+    conn.request("POST", path, aud + frame, {"Origin": "https://gateway:8080"})
+    response = conn.getresponse()
+    body = response.read()
+    if response.status != 200 or len(body) != 8 + 1280*720*3//2 or body[:8] != struct.pack(">II",1280,720):
+        raise SystemExit(f"NVDEC failed (HTTP {response.status})")
+print("Lichtblick NVDEC: 30/30 H.264 frames decoded (1280x720 NV12)")
+CHECK
+fi
 if (( $# > 0 )); then
-  [[ $# == 1 ]] || { echo "Usage: $0 [VIDEO.h264]" >&2; exit 2; }
+  [[ $# == 1 ]] || { echo "Usage: $0 [--lichtblick|VIDEO.h264]" >&2; exit 2; }
   exec ./scripts/workspace exec -T browser check-nvdec "$1"
 fi
 echo "Chrome の描画デバイスを確認します。動画の復号方式は chrome://media-internals で確認してください。"

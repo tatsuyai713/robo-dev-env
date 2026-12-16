@@ -146,6 +146,9 @@ case "${1:-start}" in
     if [[ ! -s artifacts/s1-lichtblick/model/s1.urdf ]] || ! docker image inspect robot-dev-s1-sim:jazzy >/dev/null 2>&1; then
       ./scripts/setup-s1-sim
     fi
+    if [[ $mode != start ]]; then
+      bash ../.devcontainer/extensions.sh configure || echo "拡張機能の設定を保存できませんでした。GUI 起動を続けます。" >&2
+    fi
     echo '起動中です。初回はブラウザ用の画面構築に数分かかります。'
     if [[ $mode == start ]]; then
       ./scripts/workspace up -d --no-build --pull never --wait --wait-timeout 240 router dev gateway lichtblick mcap-navigator foxglove microduck-observer
@@ -226,7 +229,7 @@ case "${1:-start}" in
       docker stop -t 30 "${sessions[@]}" >/dev/null 2>&1 || true
     fi
     ./scripts/workspace stop robotd s1-adb
-    ./scripts/workspace stop router dev gateway lichtblick mcap-navigator foxglove desktop browser lwrcl microduck-observer microduck-isaac-observer
+    ./scripts/workspace stop router dev gateway lichtblick mcap-navigator foxglove desktop browser lwrcl microduck-observer
     echo "停止しました。次回は $0 gui で起動できます。"
     ;;
 esac

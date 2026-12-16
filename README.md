@@ -24,6 +24,35 @@ VS Code で `robo-dev-env` を開いたまま、F1 → **Dev Containers: Reopen 
 
 端末に表示された KDE の URL をブラウザで開き、ホストのユーザー名とセットアップ時のパスワードでログインします。
 
+### VS Code の拡張機能を自動で導入する
+
+ホストの端末で `./dev-env/scripts/run-dev gui` を実行すると、起動前に拡張機能の自動導入を確認します。
+
+- **Yes（y）** を選ぶと、ホストの `code --list-extensions` で取得した ID を Git 管理外の `.devcontainer/host-extensions.txt` に保存します。ホストの一覧を更新するには再度 Yes を選びます。
+- **No（n または Enter）** を選ぶと保存した一覧を削除します。導入済みの拡張機能は残ります。
+- 非対話実行時と `run-dev start` では設定を変更しません。ホストの CLI が失敗した場合も前回の設定を維持します。
+
+VS Code で **Dev Containers: Reopen in Container** を実行すると、接続時に未導入の拡張機能を追加します。GUI だけの起動ではインストールは行いません。Remote Development 関連のホスト用拡張機能は除外します。バージョンや個人設定は同期しません。WSL ではその端末の `code --list-extensions` が返す一覧を使います。
+
+[プロジェクト設定](.devcontainer/devcontainer.json) の C/C++、Python、CMake Tools は選択にかかわらず自動で導入されます。
+
+#### すべての Dev Container に共通の設定
+
+個人用の拡張機能を毎回追加するには、ホスト側の VS Code で **Preferences: Open User Settings (JSON)** を開き、次の設定を追加します。この設定はほかの Dev Container にも適用されます。
+
+```json
+{
+  "dev.containers.defaultExtensions": [
+    "ms-python.black-formatter",
+    "charliermarsh.ruff"
+  ]
+}
+```
+
+拡張機能の ID はホストの端末で `code --list-extensions` を実行して確認できます。Windows と WSL を併用する場合、Windows 側の一覧は PowerShell で確認してください。
+
+ホストにある拡張機能をまとめて選ぶには、接続後に拡張機能ビューの **Local - Installed** で雲のアイコンから **Install Local Extensions in Dev Container** を選びます。この操作は一度限りで、その後の追加や削除は同期されません。テーマなどホスト側で動く拡張機能は、コンテナへの追加が不要です。[VS Code 公式ガイド](https://code.visualstudio.com/docs/devcontainers/containers#_managing-extensions)
+
 ### 既存の環境を更新する
 
 サブモジュールを編集中の場合は、変更を各リポジトリの作業ブランチに保存してから実行してください。

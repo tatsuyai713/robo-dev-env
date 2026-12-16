@@ -11,7 +11,7 @@ def main():
     node = rclpy.create_node('first_drive', namespace='/sim')
     publisher = node.create_publisher(Twist, 'cmd_vel', 1)
     positions = []
-    sub = node.create_subscription(Odometry, 'odom', lambda m: positions.append(
+    node.create_subscription(Odometry, 'odom', lambda m: positions.append(
         (m.pose.pose.position.x, m.pose.pose.position.y)), 10)
     try:
         deadline = time.monotonic() + 18

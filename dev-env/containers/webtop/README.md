@@ -45,6 +45,18 @@ Chrome は独立した browser サービスで動かし、KDE の X11 に表示�
 
 Linux amd64 の NVIDIA 環境では、セットアップ時にブラウザ用の `robot-dev-browser:nvidia` を作成します。既存の共通 KDE イメージを使う場合も、[上流 Webtop の NVDEC ビルド](https://github.com/tatsuyai713/kde-selkies-webtop-devcontainer/commit/8e5ebede69051f1c697d6c843303c38e8374240e) からドライバーを取り込みます。初回の取得にはネット接続が必要です。ソフトウェア描画を選んだ場合はこのビルドを省略します。
 
+### WSL2 の NVIDIA と Lichtblick
+
+WSL2 で NVIDIA の browser サービスに `/dev/dxg` がある場合、コンテナ内の `127.0.0.1:19574` で NVDEC を起動します。KDE の Chrome で開いた Lichtblick と MCAP Navigator が、低遅延 H.264（Annex B、8 bit、1 メッセージ 1 フレーム）の復号に使用します。映像はコンテナ内で NV12 に変換して Chrome に返します。フレームの並べ替えが必要な場合や復号に失敗した場合は、次のキーフレームから WebCodecs を使います。
+
+```bash
+./dev-env/scripts/check-browser-gpu --lichtblick
+```
+
+このコマンドはテスト映像を生成して復号サービスを確認します。実際の再生中は Chrome 開発者ツールの Network で `19574` を検索し、POST が継続して 200 を返すことを確認してください。この経路は Chrome 内蔵の復号器を通らないため、`chrome://media-internals` には NVDEC と表示されません。URL にクエリーパラメーター `noNvdec=1` を追加すると、WebCodecs のみで比較できます。
+
+### ネイティブ Linux の VA-API
+
 手元の 8 ビット H.264 ファイルをホストの `dev-env/artifacts/video.h264` に置き、GUI 起動後にホストのリポジトリ直下で次を実行します。機体との接続は不要です。
 
 ```bash

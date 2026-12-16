@@ -3,9 +3,9 @@ if __name__ == '__main__' and sys.argv[1:2] in (['--help'], ['-h']):
     print('リポジトリ直下で python3 dev-env/scripts/pdf/qa.py  生成済み PDF のレイアウトを検査して一覧画像を作成します。')
     raise SystemExit(0)
 
-import fitz,os
+import fitz
 from pathlib import Path
-from PIL import Image,ImageDraw
+from PIL import Image
 docs=Path('dev-env/docs/PDF')
 imgs=[]
 for p in sorted(docs.rglob('*.pdf')):

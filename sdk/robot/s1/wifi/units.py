@@ -4,7 +4,6 @@ import hashlib
 import argparse
 import json
 import subprocess
-from contextlib import contextmanager
 import fcntl
 import os
 import re

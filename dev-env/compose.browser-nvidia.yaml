@@ -1,6 +1,9 @@
 services:
   browser:
     image: robot-dev-browser:nvidia
+    # WSL exposes CUDA via dxg, but Xvfb cannot import VA-API DMA-BUFs.
+    # Keep the browser available even if the optional decoder cannot start.
+    entrypoint: ["/bin/bash", "-c", "if [[ -c /dev/dxg ]]; then /opt/sim/bin/python /sdk/observation/nvdec.py; fi; exec sleep infinity"]
     environment:
       NVIDIA_DRIVER_CAPABILITIES: graphics,display,utility,compute,video
       LIBVA_DRIVER_NAME: nvidia

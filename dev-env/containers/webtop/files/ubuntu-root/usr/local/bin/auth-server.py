@@ -4,7 +4,6 @@ import hashlib
 import hmac
 import http.server
 import json
-import os
 import secrets
 import time
 from urllib.parse import parse_qs
