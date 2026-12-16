@@ -57,7 +57,7 @@ class SimCamera:
         if self.encoder is None:
             codec = av.CodecContext.create('libx264', 'w')
             codec.width, codec.height = self.width, self.height
-            codec.pix_fmt = 'yuv420p'
+            codec.pix_fmt = 'nv12'
             codec.time_base = Fraction(1, self.fps)
             codec.framerate = Fraction(self.fps, 1)
             codec.thread_count = 1
@@ -81,7 +81,7 @@ class SimCamera:
             self.seq += 1
 
     def _publish_raw(self, frame, stamp):
-        pixels = frame.reformat(format='nv12').to_ndarray()
+        pixels = frame.to_ndarray()
         msg = Image(width=self.width, height=self.height, step=self.width, encoding='nv12',
                     data=array('B', pixels.tobytes()))
         msg.header.stamp, msg.header.frame_id = stamp, self.frame_id
@@ -141,6 +141,8 @@ class SimCamera:
             pixels = np.ascontiguousarray(render(self.width, self.height))
         frame = av.VideoFrame.from_ndarray(pixels, format='rgb24')
         if raw:
+            # libx264 accepts the same NV12 buffer as the raw image publisher.
+            frame = frame.reformat(format='nv12')
             self._publish_raw(frame, stamp)
         if encode and self.lens:
             # Only apps on the robot use the distorted image. It is never encoded.

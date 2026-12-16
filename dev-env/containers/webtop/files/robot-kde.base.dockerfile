@@ -211,3 +211,9 @@ COPY scripts/ros-entrypoint /usr/local/bin/robot-entrypoint
 ENV ANDROID_NDK_HOME=/opt/android-ndk ROBOT_PYTHON=/opt/sim/bin/python
 RUN /usr/bin/python3 -c "from PyQt5 import QtWidgets"
 LABEL io.robot-dev.desktop.role="base"
+
+# Backport the connection lifetime fix when building on a pre-fix Webtop base.
+RUN --mount=type=bind,source=containers/webtop/files/selkies-monitor-lifetime.py,target=/tmp/selkies-monitor-lifetime.py \
+    /opt/selkies-env/bin/python3 /tmp/selkies-monitor-lifetime.py /opt/selkies-env/lib/python*/site-packages/selkies/selkies.py
+ENV SELKIES_GPU_STATS=false
+LABEL io.webtop.selkies.monitors="connection"

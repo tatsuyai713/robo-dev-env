@@ -117,8 +117,9 @@ def session(args, run, binary, receipt, *, temporary=False):
     with graph(out,args.live,'sil',remap,receipt.get('signal_topics', ())) as stack:
         stack.enter_context(LB['child']([S1,'ros2','sim','router:=false','external_sim_driver:=true']))
         env = os.environ.copy()
-        site = ART/'s1-venv/lib'/f'python{sys.version_info.major}.{sys.version_info.minor}'/'site-packages'
-        env['PYTHONPATH'] = str(site)+os.pathsep+env.get('PYTHONPATH','')
+        if SDK != Path("/sdk"):
+            site = ART/'s1-venv/lib'/f'python{sys.version_info.major}.{sys.version_info.minor}'/'site-packages'
+            env['PYTHONPATH'] = str(site)+os.pathsep+env.get('PYTHONPATH','')
         call(*PY,HERE/'sil.py',binary,*goal,timeout=30,env=env)
         time.sleep(.35)
     result = read(report)

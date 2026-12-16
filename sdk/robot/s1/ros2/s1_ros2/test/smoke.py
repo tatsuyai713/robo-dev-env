@@ -1,5 +1,6 @@
 """Exercise the installed ROS graph on a unique, simulation-only namespace."""
 import os
+from collections import deque
 import signal
 import subprocess
 import json
@@ -27,8 +28,9 @@ def check_camera(node, ns, wait):
     packets = 'camera/image_color/ffmpeg'
     wait(.5)
     assert not node.count_subscribers(packets), 'decoder runs without a subscriber'
-    received = {key: [] for key in ('image_color', 'image_raw', 'image_decoded')}
-    subs = [node.create_subscription(cls, 'camera/'+key, received[key].append, 10) for key, cls in
+    # Only compressed frames need history. Raw and decoded frames total 4 MiB per pair.
+    received = {'image_color': [], 'image_raw': deque(maxlen=1), 'image_decoded': deque(maxlen=1)}
+    subs = [node.create_subscription(cls, 'camera/'+key, lambda msg, k=key: received[k].append(msg), 10) for key, cls in
             (('image_color', CompressedVideo), ('image_raw', Image), ('image_decoded', Image))]
     for _ in range(100):
         wait(.1)

@@ -77,6 +77,7 @@ case "$encoder" in
 esac
 if [[ "${1:-}" != -f ]]; then
   files=(-f compose.yaml)
+  if [[ "$nvidia" == true && -c /dev/nvidiactl ]]; then files+=(-f compose.s1-sim-nvidia.yaml); fi
   if [[ "$gpu" == nvidia ]]; then files+=(-f compose.browser-nvidia.yaml); fi
   selected=software
   if [[ "$encoder" != software && "$nvidia" == true ]]; then

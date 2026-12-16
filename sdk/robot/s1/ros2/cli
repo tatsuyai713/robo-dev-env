@@ -30,9 +30,12 @@ if [[ "$action" == build || ! -e "$out/install/setup.bash" || ! -f "$out/install
 fi
 exec 8>&-
 source "$out/install/local_setup.bash"
-pyver=$(python3 -c 'import sys;print("python%d.%d"%sys.version_info[:2])')
-site="$dev/artifacts/s1-venv/lib/$pyver/site-packages"
-if [[ -d "$site" ]]; then export PYTHONPATH="$site:$PYTHONPATH"; fi
+# Container ROS and OpenCV must use the image's NumPy ABI, never host wheels.
+if [[ $sdk != /sdk ]]; then
+  pyver=$(python3 -c 'import sys;print("python%d.%d"%sys.version_info[:2])')
+  site="$dev/artifacts/s1-venv/lib/$pyver/site-packages"
+  if [[ -d "$site" ]]; then export PYTHONPATH="$site:$PYTHONPATH"; fi
+fi
 if [[ "$action" == samples || "$action" == smoke || "$action" == test ]]; then
   export S1_ROS_PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 fi

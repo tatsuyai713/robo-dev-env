@@ -2,3 +2,4 @@
 !config/simulation.requirements.txt
 !config/microduck.requirements.txt
 !scripts/ros-entrypoint
+!containers/webtop/files/selkies-monitor-lifetime.py

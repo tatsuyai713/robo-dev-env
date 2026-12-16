@@ -188,6 +188,8 @@ services:
       ENCODER: software
       GPU_VENDOR: none
       SELKIES_FRAMERATE: "30"
+      # Disable dashboard GPU polling independently of NVENC and NVDEC.
+      SELKIES_GPU_STATS: "${SELKIES_GPU_STATS:-false}"
       START_DOCKER: "false"
     volumes:
       - ${ROBOT_HOST_WORKSPACE:-.}/..:/robo-dev-env
