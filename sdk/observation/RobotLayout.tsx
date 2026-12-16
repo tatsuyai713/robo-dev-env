@@ -1,5 +1,5 @@
 import { useMessagePipeline } from "@lichtblick/suite-base/components/MessagePipeline";
-import { s1Layout } from "./S1Layout";
+import { s1Layout, s1DeviceLayout } from "./S1Layout";
 import { useEffect, useRef, type PropsWithChildren } from "react";
 import { useCurrentLayoutActions, useCurrentLayoutSelector } from "@lichtblick/suite-base/context/CurrentLayoutContext";
 import { useLayoutManager } from "@lichtblick/suite-base/context/LayoutManagerContext";
@@ -81,21 +81,30 @@ const data = {
   globalVariables: {}, playbackConfig: { speed: 1 }, userNodes: {},
 };
 
-// Prefix only ROS topic paths and plot expressions. Model URLs and frame IDs
-// must remain unchanged. /sim/markers is also present in older recordings.
-function simLayout<T>(layout: T): T {
-  return JSON.parse(JSON.stringify(layout, (_key, value: unknown) =>
-    typeof value === "string" && value.startsWith("/") && !value.startsWith("/sim/")
-      ? "/sim" + value : value)!) as T;
+// Both plot expressions and the 3D panel's topic keys contain ROS paths.
+function scopedLayout<T>(layout: T, prefix: string): T {
+  const scope = (v: string) => v.startsWith("/") && !v.startsWith(prefix + "/") ? prefix + v : v;
+  return JSON.parse(JSON.stringify(layout, (key, value: unknown) => {
+    if (key === "topics" && value && typeof value === "object") {
+      return Object.fromEntries(Object.entries(value).map(([topic, config]) => [scope(topic), config]));
+    }
+    if (typeof value !== "string") return value;
+    if (prefix.startsWith("/s1_") && key === "framePrefix") return prefix.slice(1) + "/";
+    if (prefix.startsWith("/s1_") && (key === "followTf" || key === "frameId")) {
+      return prefix.slice(1) + "/" + value;
+    }
+    return scope(value);
+  })!) as T;
 }
 
 // Wait for Lichtblick to restore the user's layout before selecting the robot layout.
 export function RobotLayout({ children, robotd = false, s1 = false, playback = false }: PropsWithChildren<{robotd?: boolean; s1?: boolean; playback?: boolean}>) {
-  const simulation = useMessagePipeline(({ playerState }) =>
-    playerState.activeData?.topics.some(({ name }) => s1
-      ? ["/sim/odom", "/sim/sdk/raw", "/sim/imu", "/sim/rl/goal"].includes(name)
-      : name.startsWith("/sim/microduck/")) ?? false);
-  const name = (simulation ? "SIM • " : "") + "Diagnostics • " + (s1 ? (playback ? "RoboMaster S1 • MCAP" : "RoboMaster S1 • Live")
+  const prefix = useMessagePipeline(({ playerState }) => {
+    const pattern = s1 ? /^\/(sim|s1_\w+)\/(odom|sdk\/raw|imu|rl\/goal)$/ : /^\/(sim|duck_\w+)\/microduck\//;
+    const topic = playerState.activeData?.topics.find(({ name }) => pattern.test(name));
+    return topic ? "/" + topic.name.split("/")[1] : "";
+  });
+  const name = (prefix === "/sim" ? "SIM • " : prefix ? prefix.slice(1) + (s1 ? " • 3D + Camera • " : " • ") : "") + "Diagnostics • " + (s1 ? (playback ? "RoboMaster S1 • MCAP" : "RoboMaster S1 • Live")
     : robotd ? "Microduck • robotd" : "Microduck • Kinematics and IMU");
   const manager = useLayoutManager();
   const { setSelectedLayoutId } = useCurrentLayoutActions();
@@ -106,14 +115,14 @@ export function RobotLayout({ children, robotd = false, s1 = false, playback = f
     started.current = name;
     void (async () => {
       // robot.state has orientation and gyro, but no accelerometer samples.
-      const layoutData = s1 ? s1Layout : robotd ? { ...data, configById: {
+      const layoutData = s1 ? (prefix.startsWith("/s1_") ? s1DeviceLayout : s1Layout) : robotd ? { ...data, configById: {
         ...data.configById, "Plot!accel": imu("orientation", "quat"),
       } } : data;
       const layouts = await manager.getLayouts();
       const layout = layouts.find((item) => item.name === name) ??
-        await manager.saveNewLayout({ name, data: simulation ? simLayout(layoutData) : layoutData, permission: "CREATOR_WRITE" });
+        await manager.saveNewLayout({ name, data: prefix ? scopedLayout(layoutData, prefix) : layoutData, permission: "CREATOR_WRITE" });
       if (started.current === name) setSelectedLayoutId(layout.id);
     })();
-  }, [ready, manager, setSelectedLayoutId, name, robotd, s1, simulation]);
+  }, [ready, manager, setSelectedLayoutId, name, robotd, s1, prefix]);
   return <>{children}</>;
 }

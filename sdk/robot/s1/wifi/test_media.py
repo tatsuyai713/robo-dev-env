@@ -31,7 +31,7 @@ class MediaTest(unittest.TestCase):
         with patch.object(client,'connection',return_value=nullcontext(self.agent)):
             self.replies(json.dumps(profile))
             self.assertEqual(client.cpu_status('fake',required=True),
-                             'CPU app=2,3 s1_hw=4 (automatic)')
+                             'CPU app_probe=2,3 s1_hw_query=4 (automatic)')
             profile['hw']['mask']=3
             self.replies(json.dumps(profile))
             self.assertIn('fallback',client.cpu_status('fake'))

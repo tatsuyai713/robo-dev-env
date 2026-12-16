@@ -58,7 +58,7 @@ def create(key, kind, source=None, profile='goal', io=None):
         spec = {'type':kind}
         if kind == 'training' and profile == 'roundtrip':
             spec['profile'] = profile
-            for filename in ('main.py','model.py','check_recording.py'):
+            for filename in ('main.py','model.py','check_recording.py','CMakeLists.txt','main.cpp'):
                 shutil.copy2(project_dir(source or 'smooth-01')/filename, folder/filename)
         elif kind == 'training':
             spec['profile']=profile
@@ -136,7 +136,7 @@ def manage(argv):
         import s1_onboard
         uid = subprocess.check_output([sys.executable, '-B', SDK/'robot/s1/wifi/units.py', 'resolve'], text=True).strip()
         return s1_onboard.dispatch(args.action, getattr(args,'name','all'), None, uid, getattr(args,'now',False))
-    if args.action in ('build', 'deploy', 'run'):
+    if args.action in ('build', 'deploy'):
         spec = load(args.name)
         if spec['type'] != 'app':
             parser.error(f'Use s1 train {args.name} for a training package')
@@ -238,7 +238,7 @@ def train_goal(key, args, parser):
 
 
 def app_commands(sub):
-    for action in ('build', 'deploy', 'run'):
+    for action in ('build', 'deploy'):
         command = sub.add_parser(action)
         command.add_argument('name', type=name)
         command.add_argument('--sim', action='store_true', help='Target the local simulator')
@@ -249,36 +249,14 @@ def app_commands(sub):
         cmd.add_argument('--sim', action='store_true')
         if action in ('enable','disable'):
             cmd.add_argument('--now', action='store_true')
-    run = sub.choices['run']
-    run.add_argument('--live',action=argparse.BooleanOptionalAction)
-    run.add_argument('--engine', choices=cfg.ENGINES)
-    run.add_argument('--x',type=float)
-    run.add_argument('--y',type=float)
 
 
 def execute_app(key, spec, args, parser):
     if spec.get('runtime') != 'zenoh-peer':
         parser.error('Use s1 project new NAME and copy your application logic into the new project')
     if getattr(args, 'sim', False):
-        opts=[]
-        if args.action=='run':
-            defaults = cfg.read('s1')
-            live = args.live if args.live is not None else defaults.get('sim.live', False)
-            if live:
-                opts.append('--live')
-            for keyname in ('x','y'):
-                value=getattr(args,keyname)
-                if value is not None:
-                    if not spec.get("training"):
-                        parser.error("Only inference uses a goal")
-                    opts.extend(['--'+keyname,str(value)])
-        cmd = [SDK/'tools/s1-policy', 'sim-'+args.action, key, *opts]
-        if args.action == 'run':
-            return cfg.simulate('s1', args.engine or defaults.get('sim.engine', 'mujoco'), cmd)
+        cmd = [SDK/'tools/s1-policy', 'sim-'+args.action, key]
         os.execv(cmd[0], cmd)
-    if args.action=='run':
-        if any(v is not None for v in (args.live, args.engine, args.x, args.y)):
-            parser.error('--live, --engine, --x and --y require --sim')
     folder=ROOT/key
     if spec.get('training') and spec.get('middleware') == 'lwrcl' and args.action in ('build', 'deploy'):
         sys.path.insert(0, str(SDK/'sim/learning/s1'))
@@ -287,12 +265,10 @@ def execute_app(key, spec, args, parser):
     target=spec.get('target')
     if not isinstance(target,str) or not re.fullmatch('[a-zA-Z0-9_][a-zA-Z0-9_.-]*',target):
         parser.error('Invalid CMake target in project.json')
-    bundle = None
-    if args.action in ('build', 'deploy'):
-        cmd = [SDK/'build', folder, '--target', 's1-zenoh']
-        if args.action == 'build':
-            os.execv(cmd[0], cmd)
-        bundle = Path(subprocess.check_output(cmd, text=True).splitlines()[-1])
+    cmd = [SDK/'build', folder, '--target', 's1-zenoh']
+    if args.action == 'build':
+        os.execv(cmd[0], cmd)
+    bundle = Path(subprocess.check_output(cmd, text=True).splitlines()[-1])
     import s1_onboard
     uid = subprocess.check_output([sys.executable, '-B', SDK/'robot/s1/wifi/units.py', 'resolve'], text=True).strip()
     return s1_onboard.dispatch(args.action, key, bundle, uid)
@@ -316,12 +292,17 @@ def main(key,*argv):
             parser.add_argument('--live', action=argparse.BooleanOptionalAction, default=defaults.get('sim.live',False))
         else:
             parser.add_argument('--live', action='store_true')
+        if action == 'sim':
+            parser.add_argument('--x', type=float, help='Inference goal X in metres')
+            parser.add_argument('--y', type=float, help='Inference goal Y in metres')
         if action == 'bench':
             parser.add_argument('--raised', action='store_true', required=True)
             parser.add_argument('--no-camera', action='store_true')
         args = parser.parse_args(rest)
         key = args.package
         spec = load(key)
+        if action == 'sim' and (args.x is not None or args.y is not None) and not spec.get('training'):
+            parser.error('Only inference uses a goal')
         if spec['profile'] == 'roundtrip':
             if action == 'train' and any(v is not None for v in (args.engine, args.seed, args.physics_generations)):
                 parser.error('This motion package uses fixed MuJoCo training settings.')
@@ -336,9 +317,22 @@ def main(key,*argv):
             os.execv(command[0], command + rest[1:])
         if action == 'train' and spec['type'] == 'training':
             return train_goal(key, args, parser)
-        if action == 'sim' and spec['type'] == 'app':
-            return cfg.simulate('s1', args.engine, [SDK/'tools/s1-policy', 'sim-test', key, *(['--live'] if args.live else [])])
-        if action == 'sim':
+        if action in ('sim', 'bench') and spec['type'] == 'app':
+            if spec.get('runtime') != 'zenoh-peer':
+                parser.error('Use s1 project new NAME and copy your application logic into the new project')
+            command = [SDK/'tools/s1-session-app', key, project_dir(key)]
+            if args.live:
+                command.append('--live')
+            if action == 'sim':
+                for field in ('x','y'):
+                    value = getattr(args,field)
+                    if value is not None:
+                        command.extend(['--'+field,str(value)])
+                return cfg.simulate('s1', args.engine, [*command, '--sim'])
+            if args.no_camera:
+                parser.error('--no-camera is only available for the round-trip sample')
+            os.execv(command[0], [*command, '--raised'])
+        if action in ('sim', 'bench'):
             parser.error(f'Create an inference app first: s1 project new APP --from {key}')
         parser.error(f'{key} does not support {action}. See s1 project info {key}')
     if key == 'project':
@@ -355,7 +349,7 @@ def main(key,*argv):
         # Compatibility with old scripts using s1 NAME ACTION.
         if not argv or argv[0] in ('-h', '--help'):
             return manage(['--help'])
-        if argv[0] not in ('build', 'deploy', 'run'):
+        if argv[0] not in ('build', 'deploy'):
             sys.exit('Use s1 project --help')
         return manage([argv[0], key, *argv[1:]])
     return training(key,argv)

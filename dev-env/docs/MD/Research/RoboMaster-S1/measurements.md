@@ -18,11 +18,7 @@ flowchart TD
   B -.-> C[H264Encoder]
   D[S1 上の合成 NV12 または NV12 ファイル] --> C
   C --> E[Annex B ファイル]
-  E -->|ADB で回収| F[PC の Zenoh ゲートウェイ]
-  F -->|robot/s1/camera/h264| G[受信ファイル]
-  G --> H[バイト比較と復号]
-  F --> I["s1_ros2 → camera/image_color/ffmpeg"]
-  I --> J["ffmpeg_image_transport → camera/image_color"]
+  E -->|ADB で回収| F[PC でバイト比較と復号]
 ```
 
 次のコマンドはリポジトリ直下で実行します。serial には S1 のシリアル番号を設定しておきます。PC には ffmpeg、ffprobe、Python の venv と、既存の開発コンテナが必要です。
@@ -106,17 +102,7 @@ USB 接続の試験で、正方向の単輪指令 FL、FR、RL、RR に対し、
 
 
 
-純正 HDVT を維持したまま、前面パネルの通知、車体の接触フラグ、加速度変化を、それぞれ独立したトピックで受信します。車輪を動かす試験と静止中のタップ試験は、別のセッションに分けています。
-
-```bash
-s1 gateway --sensors --hz 20 --seconds 100 --ros2 \
-  --camera 60 --mic-camera-off --mic-seconds 10
-# READY を確認後、必要なコマンドを別端末で並行実行
-s1 client impact --count 0 --timeout 90
-s1 client contact --count 0 --timeout 90
-s1 client impulse --count 0 --timeout 90
-s1 client display --count 0 --timeout 90
-```
+以下は開発時に純正 HDVT を維持したまま行った測定です。当時のイベント名で示します。現行版が配信するトピックは [機体の一覧](../../Technical/RoboMaster-S1/06-s1-topics.md) を参照してください。
 
 | 通知 | 実測 | 解釈 |
 |---|---|---|

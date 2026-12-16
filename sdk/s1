@@ -14,13 +14,13 @@ s1 project list [--training | --app]
 s1 project info NAME
 s1 io  (print the inference signal catalog)
 s1 sim reset [--dry-run]  (stop and clear S1 SIM only, confirmation required)
-s1 sim NAME [--engine mujoco|isaac] [--live|--no-live]  (C++ app or trained motion package)
+s1 sim NAME [--engine mujoco|isaac] [--live|--no-live] [--x X --y Y]
+s1 bench NAME --raised [--live]  (physical robot, wheels raised, temporary USB deployment)
 s1 project build NAME [--sim]
 s1 project deploy NAME [--sim]
-s1 project run NAME [--sim [--live] [--x X --y Y]]
-s1 project installed
-s1 project start|stop|restart|status|remove NAME
-s1 project enable|disable NAME [--now]
+s1 project installed [--sim]
+s1 project start|stop|restart|status|remove NAME [--sim]
+s1 project enable|disable NAME [--now] [--sim]
 s1 topic list|info|echo [ARGS...] | s1 node list|info [ARGS...] (Wi-Fi peers)
 s1 train NAME [--engine mujoco|isaac] [--seed N] [--physics-generations N]
 s1 project export TRAINING APP [--io FILE]
@@ -35,9 +35,8 @@ s1 help --all              (advanced and maintenance commands)
 USAGE
   [[ ${1:-} == --all ]] || return 0
   cat <<'USAGE'
-s1 bench NAME --raised [--live] [--no-camera]  (physical robot, wheels raised)
 s1 policy train RUN | build RUN | sil RUN | run RUN
-s1 policy sim-build PROJECT | sim-deploy PROJECT | sim-run PROJECT [--live] [--x X --y Y]   (same as s1 project build|deploy|run NAME --sim)
+s1 policy sim-build PROJECT | sim-deploy PROJECT
 s1 setup (initial USB provisioning)
 s1 restore (remove SDK over USB, restart manually)
 s1 speaker [ID] play FILE [--volume 0..80] | volume 0..80 | stop
@@ -87,7 +86,13 @@ case $action in
   calib)
     if [[ ${1:-} == start ]]; then
       set +u
-      source "/opt/ros/${ROS_DISTRO:-jazzy}/setup.bash"
+      suffix=
+      if [[ $sdk == /sdk ]]; then suffix=container-; fi
+      install=${S1_ROS_WS:-$envdir/artifacts/s1-ros2-$suffix${ROS_DISTRO:-jazzy}}/install
+      if [[ ! -f $install/foxglove_msgs/share/foxglove_msgs/msg/CompressedVideo.msg ]]; then
+        "$sdk/robot/s1/ros2/cli" build
+      fi
+      source "$install/setup.bash"
     fi
     exec python3 -B "$sdk/robot/s1/wifi/calib.py" "$@" ;;
   reboot|poweroff) exec python3 -B "$units" "$action" "$@" ;;

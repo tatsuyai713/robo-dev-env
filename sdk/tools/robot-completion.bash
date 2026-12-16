@@ -12,8 +12,10 @@ _robot_sdk_complete() {
                 uart hdvt-audit new build firmware session probe inventory photo
                 snapshot deploy check run router zenoh exec observe test view stop'
         else
-            words+=' setup list id info version status services logs monitor wifi-status wifi-scan pad-status policies'
+            words+=' bench setup list id info version status services logs monitor wifi-status wifi-scan pad-status policies'
         fi
+    elif [[ $robot == duck && $action == bench ]]; then
+        if (( n == 2 )); then groups=app; elif (( n == 3 )); then words="$("$cmd" list) --live"; else words=--live; fi
     elif [[ $robot == duck && $action == logs && $n == 2 ]]; then
         words='robotd btd configd updaterd padd mediad tofd bluetooth NetworkManager'
     elif [[ $robot == duck && $action =~ ^(setup|select|shell|info|status|services|version|logs|monitor|wifi-status|wifi-scan|pad-status|policies)$ ]]; then
@@ -68,24 +70,25 @@ _robot_sdk_complete() {
     elif [[ $action == project ]]; then
         if (( n == 2 )); then
             words='new list info build'
-            if [[ $robot == s1 ]]; then words+=' deploy run start stop restart status installed enable disable remove export'; fi
-            if [[ $robot == duck ]]; then words+=' deploy check run stop status logs'; fi
+            if [[ $robot == s1 ]]; then words+=' deploy start stop restart status installed enable disable remove export'; fi
+            if [[ $robot == duck ]]; then words+=' deploy check start stop restart status installed enable disable remove logs'; fi
         elif (( n == 3 )); then
             case $op in
                 installed) words='--sim' ;;
                 info) groups=all ;;
                 list) words='--app --training' ;;
-                build|deploy|run|check|start|stop|restart|status|enable|disable|remove|logs) groups=app ;;
+                build|deploy|check|start|stop|restart|status|enable|disable|remove|logs) groups=app ;;
                 export) groups=training ;;
             esac
         elif [[ $robot == duck && $op != new ]]; then
             if [[ $op == build ]]; then words='--sim --yocto'
-            elif [[ " ${COMP_WORDS[*]} " == *' --sim '* ]]; then
-                if [[ $op == run ]]; then words='--engine --live --no-live'; fi
             else
-                if (( n == 4 )); then words=$("$cmd" list 2>/dev/null); fi
+                if [[ " ${COMP_WORDS[*]} " != *' --sim '* ]]; then
+                    if (( n == 4 )); then words=$("$cmd" list); fi
+                    words+=' --sim'
+                fi
                 case $op in
-                    run|deploy|check) if (( n == 4 )); then words+=' --sim'; fi ;;
+                    enable|disable) words+=' --now' ;;
                     logs) words+=' --lines' ;;
                 esac
             fi
@@ -100,15 +103,13 @@ _robot_sdk_complete() {
                          fi
                      fi ;;
                 start|stop|restart|status|remove|build|deploy) words='--sim' ;;
-                run) words='--sim'
-                     if [[ " ${COMP_WORDS[*]} " == *' --sim '* ]]; then words='--live --no-live --engine --x --y'; fi ;;
                 export) if (( n > 4 )); then words='--io'; fi ;;
             esac
         fi
-    elif [[ $robot == s1 && $action == sim && $op == reset && $n == 3 ]]; then
+    elif [[ $action == sim && $op == reset && $n == 3 ]]; then
         words='--dry-run'
     elif [[ $action == train || $action == sim ]]; then
-        if [[ $robot == s1 && $action == sim && $n == 2 ]]; then words='reset'; fi
+        if [[ $action == sim && $n == 2 ]]; then words='reset'; fi
         if (( n == 2 )); then
             groups=training
             if [[ $action == sim ]]; then groups=sim; fi
@@ -117,6 +118,7 @@ _robot_sdk_complete() {
             if [[ $robot == s1 ]]; then words+=' --physics-generations'; else words+=' --io'; fi
         else
             words='--engine --live --no-live'
+            if [[ $robot == s1 ]]; then words+=' --x --y'; fi
         fi
     elif [[ $robot == s1 ]]; then
         case $action in
@@ -144,7 +146,7 @@ _robot_sdk_complete() {
                 else words='--raised --live --no-camera'; fi ;;
             wifi-status) words='--watch --seconds' ;;
             ros2) if (( n == 2 )); then words='build sim router samples check-samples smoke topic node service interface run launch ros2'; fi ;;
-            policy) if (( n == 2 )); then words='train build sil run sim-build sim-deploy sim-run'; fi ;;
+            policy) if (( n == 2 )); then words='train build sil run sim-build sim-deploy'; fi ;;
             firmware) if (( n == 2 )); then words='device directory'; fi ;;
             services) if (( n == 3 )); then words='status recover verify-boot'; fi ;;
             new|build)

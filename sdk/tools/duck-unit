@@ -1,0 +1,128 @@
+#!/bin/sh
+# Sent by the CLI over SSH. Uploads arrive on stdin and are verified before use.
+set -eu
+umask 077
+action=$1 name=$2 arg=$3
+case "$name" in app_[a-z]*|bench_[a-z]*) ;; *) exit 2;; esac
+case "$name" in *[!a-z0-9_-]*) exit 2;; esac
+key=${name#app_}
+root="$HOME/.microduck/zenoh"
+config="$HOME/.config/systemd/user"
+service="microduck-$name.service"
+unit="$config/$service"
+binary="$root/bin/$name"
+ctl() { systemctl --user --no-pager "$@"; }
+write_peer() {
+    cat > "$1" <<'EOF_DUCK'
+# INSERT_PEER
+EOF_DUCK
+    chmod 700 "$1"
+}
+if [ "$action" = bench ] || [ "$action" = deploy ]; then
+    case "$4" in 2[0-9][0-9][0-9][0-9]) ;; *) exit 2;; esac
+    test "$(uname -m)" = aarch64 || { echo 'Expected aarch64' >&2; exit 1; }
+    test -S /run/robotd.sock || { echo 'Missing /run/robotd.sock' >&2; exit 1; }
+    test -r /opt/zenoh-libs/lib/libstd_msgs.so && test -r /opt/zenoh/lib/libzenohc.so ||
+        { echo 'Missing Yocto Zenoh runtime' >&2; exit 1; }
+    tmp=$(mktemp -d "$HOME/.duck-session-XXXXXXXX")
+    child=
+    clean() {
+        if [ -n "$child" ] && kill -0 "$child"; then
+            kill "$child"
+            wait "$child" || :
+        fi
+        rm -rf "$tmp"
+    }
+    trap clean EXIT
+    trap 'exit 130' INT HUP TERM
+    cat > "$tmp/$name"
+    echo "$arg  $tmp/$name" | sha256sum -c -
+    chmod 700 "$tmp/$name"
+    write_peer "$tmp/peer"
+    if [ "$action" = bench ]; then
+        cd "$tmp"
+        DUCK_PORT="$4" ./peer "./$name" </dev/null &
+        child=$!
+        rc=0
+        wait "$child" || rc=$?
+        child=
+        exit "$rc"
+    fi
+fi
+ctl show-environment >/dev/null || {
+    echo 'A running systemd user manager is required.' >&2
+    exit 1
+}
+if [ "$action" = installed ]; then
+    for entry in "$config"/microduck-app_*.service; do
+        test -f "$entry" || continue
+        grep -qx '# Microduck SDK' "$entry" || continue
+        label=${entry##*/microduck-app_}
+        printf '%s ' "${label%.service}"
+        ctl show "${entry##*/}" -p ActiveState -p UnitFileState -p MainPID | tr '\n' ' '
+        echo
+    done
+    exit
+fi
+if [ -L "$unit" ] || { [ -f "$unit" ] && ! grep -qx '# Microduck SDK' "$unit"; }; then
+    echo "Unmanaged unit: $unit" >&2
+    exit 1
+fi
+if [ "$action" = deploy ]; then
+    mkdir -p "$root/bin" "$config"
+    if [ -f "$binary.pid" ]; then
+        echo "Legacy app detected, stop it before deploying: $name" >&2
+        exit 1
+    fi
+    active=false
+    if [ -f "$unit" ]; then
+        if ctl is-active --quiet "$service"; then active=true; fi
+        fresh=false
+    else
+        fresh=true
+    fi
+    cat > "$tmp/service" <<EOF
+# Microduck SDK
+[Unit]
+Description=Microduck $key
+[Service]
+WorkingDirectory=%h/.microduck/zenoh/bin
+Environment=DUCK_PORT=$4
+ExecStart=%h/.microduck/zenoh/bin/$name.peer %h/.microduck/zenoh/bin/$name
+[Install]
+WantedBy=default.target
+EOF
+    mv -f "$tmp/peer" "$binary.peer"
+    mv -f "$tmp/$name" "$binary"
+    mv -f "$tmp/service" "$unit"
+    ctl daemon-reload
+    if "$fresh"; then
+        ctl enable --now "$service"
+    elif "$active"; then
+        ctl restart "$service"
+    fi
+    if ! loginctl show-user "$(id -u)" -p Linger | grep -qx 'Linger=yes'; then
+        echo 'Linger is off. Enabled apps start at login, not during boot.' >&2
+    fi
+elif ! test -f "$unit"; then
+    echo "Not installed: $key" >&2
+    exit 1
+else
+    case "$action" in
+        start|stop|restart) ctl "$action" "$service" ;;
+        logs) exec journalctl --user --no-pager -u "$service" -n "$arg" ;;
+        status) ;;
+        enable|disable)
+            if [ "$arg" = now ]; then ctl "$action" --now "$service"
+            else ctl "$action" "$service"; fi ;;
+        remove)
+            ctl disable --now "$service"
+            rm -f "$unit" "$binary" "$binary.peer"
+            ctl daemon-reload
+            echo "$key removed"
+            exit ;;
+        *) exit 2 ;;
+    esac
+fi
+echo "$key"
+ctl show "$service" -p ActiveState -p UnitFileState -p MainPID

@@ -20,6 +20,7 @@ import yaml
 
 import train
 import project_io
+import goal_session
 
 HERE = Path(__file__).resolve().parent
 SDK = HERE.parents[2]
@@ -103,20 +104,14 @@ def graph(folder, live, mode, remap=None, extra=()):
     print('MCAP', next(bag.glob('*.mcap')))
 
 
-def session(args, run, binary, receipt):
+def session(args, run, binary, receipt, *, temporary=False):
     out = run/datetime.now().strftime('sil-%Y%m%d-%H%M%S-%f')
     out.mkdir()
     report = out/'report.json'
-    goal = ['--x',str(args.x),'--y',str(args.y),'--report',report]
+    goal, remap = goal_session.sil_options(args, receipt, report)
+    if temporary:
+        goal.append('--temporary')
     print('Session',out,flush=True)
-    remap = {}
-    for key, original in project_io.bindings(project_io.DEFAULT).items():
-        topic = receipt['topics'][key]
-        if topic != original:
-            remap[original] = topic
-            goal.extend(['--remap', f'/sim{original}:=/sim{topic}'])
-    if receipt.get('adapters'):
-        goal.extend(['--adapters', json.dumps(receipt['adapters'])])
     with graph(out,args.live,'sil',remap,receipt.get('signal_topics', ())) as stack:
         stack.enter_context(LB['child']([S1,'ros2','sim','router:=false','external_sim_driver:=true']))
         env = os.environ.copy()

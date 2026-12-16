@@ -1,5 +1,7 @@
 #pragma once
 #include "hantro.hpp"
+#include "../camera_frame.hpp"
+#include <sys/ioctl.h>
 #include "rectify.hpp"
 #include <s1/vision/model.hpp>
 #include <cstdio>
@@ -132,9 +134,66 @@ inline bool finished(pid_t& pid) {
     pid=-1;
     return result>0 && WIFEXITED(status) && WEXITSTATUS(status)==0;
 }
-inline void broker(int fd,bool video) {
+// The isolated HAL worker opens H1 and drops privileges before streaming.
+// Pass only a frame mapping and a synchronization socket to the ROS publisher.
+inline bool handoff(int socket,int sync,int memory) {
+    int handles[]={sync,memory};
+    char byte='F';
+    iovec data{&byte,1};
+    alignas(cmsghdr) char control[CMSG_SPACE(sizeof handles)]{};
+    msghdr msg{};
+    msg.msg_iov=&data; msg.msg_iovlen=1;
+    msg.msg_control=control; msg.msg_controllen=sizeof control;
+    auto c=CMSG_FIRSTHDR(&msg);
+    c->cmsg_level=SOL_SOCKET; c->cmsg_type=SCM_RIGHTS;
+    c->cmsg_len=CMSG_LEN(sizeof handles);
+    memcpy(CMSG_DATA(c),handles,sizeof handles);
+    bool ok=sendmsg(socket,&msg,MSG_DONTWAIT|MSG_NOSIGNAL)==1;
+    return ok;
+}
+
+inline bool live_frames(int preview,unsigned count) {
+    using namespace s1::camera;
+    int input=open(fifo,O_RDONLY|O_NOFOLLOW);
+    if(input<0) return false;
+    Hantro encoder;
+    encoder.init(false,false,fps);
+    if(!drop(false)) return false;
+    int sync[2];
+    if(socketpair(AF_UNIX,SOCK_SEQPACKET,0,sync)) return false;
+    int memory=open("/dev/ashmem",O_RDWR|O_CLOEXEC);
+    if(memory<0 || ioctl(memory,_IOW(0x77,3,size_t),sizeof(Frame))<0) return false;
+    Mapping storage;
+    if(!storage.map(dup(memory),PROT_READ|PROT_WRITE) ||
+       !handoff(preview,sync[1],memory)) return false;
+    close(memory); close(sync[1]); close(preview);
+    auto& frame=*storage.frame;
+    unsigned encoded=0;
+    for(unsigned i=0;i<count;++i) {
+        char demand;
+        if(recv(sync[0],&demand,1,0)!=1) return false;
+        if(!read_plane(input,encoder.luma(),plane) ||
+           !read_plane(input,encoder.chroma(),plane/2)) return false;
+        auto now=std::chrono::system_clock::now().time_since_epoch();
+        frame.stamp=std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
+        frame.raw=demand=='R' || demand=='B';
+        if(frame.raw) memcpy(frame.pixels,encoder.luma(),nv12);
+        frame.size=0;
+        if(demand=='R') encoded=0;
+        else {
+            auto packet=encoder.encode(nullptr,encoded++);
+            if(packet.size()>capacity) return false;
+            memcpy(frame.packet,packet.data(),packet.size());
+            frame.size=packet.size();
+        }
+        if(send(sync[0],"F",1,MSG_NOSIGNAL)!=1) return false;
+    }
+    return true;
+}
+
+inline void broker(int fd,bool video,int preview) {
     if(chdir("/data/s1-launcher")) _exit(1);
-    prctl(PR_SET_NAME,video?"s1_camera":"s1_mic",0,0,0);
+    prctl(PR_SET_NAME,video?"s1_cam_hal":"s1_mic_tls",0,0,0);
     if(!video && !drop(true)) _exit(1);
     if(video) {
         // Reclaim only our root-owned FIFO left after an abrupt power-off.
@@ -142,7 +201,19 @@ inline void broker(int fd,bool video) {
         if(!lstat(fifo,&st) && S_ISFIFO(st.st_mode) && st.st_uid==0) unlink(fifo);
     }
     unsigned count;
-    while(recv(fd,&count,sizeof count,MSG_WAITALL)==sizeof count) {
+    for(;;) {
+        bool viewing=false;
+        if(preview>=0) {
+            pollfd ready[]={{fd,POLLIN,0},{preview,POLLIN,0}};
+            if(poll(ready,2,-1)<0) { if(errno==EINTR) continue; break; }
+            if(!ready[0].revents) {
+                char request=0;
+                if(recv(preview,&request,1,0)!=1 || request!='V') continue;
+                viewing=true;
+            }
+        }
+        if(viewing) count=60000;
+        else if(recv(fd,&count,sizeof count,MSG_WAITALL)!=sizeof count) break;
         if(!count) { if(!write_all(fd,"STOPPED\n")) break; continue; }
         Calibration profile{};
         if(video && (count & 0x10000000u)) {
@@ -162,6 +233,7 @@ inline void broker(int fd,bool video) {
         char state[PROP_VALUE_MAX]{};
         __system_property_get("init.svc.dji_camera",state);
         if((!pattern && strcmp(state,"stopped")) || (camera && mkfifo(fifo,0600))) {
+            if(viewing) continue;
             if(!write_all(fd,"ERR unavailable\n")) break;
             continue;
         }
@@ -172,13 +244,21 @@ inline void broker(int fd,bool video) {
                 close(fd);
                 prctl(PR_SET_PDEATHSIG,SIGKILL);
                 const auto n=std::to_string(count);
-                execl("/system/bin/test_cam_hal","test_cam_hal","-r","1280","720","-fps","15","1","-c",n.c_str(),"-t","cam",(char*)nullptr);
+                execl("/system/bin/test_cam_hal","test_cam_hal","-r","1280","720","-fps",viewing?"30":"15","1","-c",n.c_str(),"-t","cam",(char*)nullptr);
                 _exit(127);
             }
         }
         pid_t worker=(camera && hal<0)?-1:fork();
         if(!worker) {
             alarm(video?28+count/4:count+10);
+            if(viewing) {
+                close(fd);
+                try { _exit(live_frames(preview,count)?0:1); }
+                catch(const std::exception& e) {
+                    send(preview,e.what(),strlen(e.what()),MSG_NOSIGNAL);
+                    _exit(2);
+                }
+            }
             try { _exit(pump(fd,video,count,pattern,small,vision,profile)?0:1); }
             catch(const std::exception& e) {
                 write_all(fd,std::string("DETAIL ")+e.what()+"\n");
@@ -186,27 +266,38 @@ inline void broker(int fd,bool video) {
             }
         }
         bool ok=worker>0;
-        pollfd control{fd,POLLIN,0};
+        pollfd control[]={{fd,POLLIN,0},{preview,POLLIN,0}};
+        auto demand=std::chrono::steady_clock::now();
         const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(video?30+count/4:count+12);
         while(ok && (worker>0 || hal>0)) {
-            if(poll(&control,1,20)!=0 || std::chrono::steady_clock::now()>until) { ok=false; break; }
+            int result=poll(control,viewing?2:1,20);
+            auto now=std::chrono::steady_clock::now();
+            if(result<0 && errno==EINTR) continue;
+            if(result<0 || control[0].revents || now>until) { ok=false; break; }
+            if(viewing && control[1].revents) {
+                char request;
+                if(recv(preview,&request,1,0)==1 && request=='V') demand=now;
+            }
+            if(viewing && now-demand>std::chrono::seconds(2)) break;
             ok=finished(worker) && finished(hal);
         }
         terminate(worker);
         terminate(hal);
         if(camera) unlink(fifo);
+        if(viewing) continue;
         if(!write_all(fd,ok?"END "+std::to_string(video?count:count*100)+"\n":"ERR capture\n")) break;
     }
     _exit(0);
 }
-inline int start(bool video,int other=-1) {
+inline int start(bool video,int other=-1,int preview=-1) {
     int fds[2];
     if(socketpair(AF_UNIX,SOCK_STREAM,0,fds)) return -1;
     pid_t pid=fork();
     if(!pid) {
         if(other>=0) close(other);
         close(fds[0]);
-        broker(fds[1],video);
+        if(preview>=0) fcntl(preview,F_SETFD,FD_CLOEXEC);
+        broker(fds[1],video,preview);
     }
     close(fds[1]);
     if(pid<0) { close(fds[0]); return -1; }

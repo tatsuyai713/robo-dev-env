@@ -4,9 +4,9 @@
 
 ## 実機と SIM で同じ YAML を使う
 
-`io.yaml` には共通名を書きます。生成した LWRCL コードは相対名で購読・配信し、SIM ではノードの Namespace が `/sim` になります。YAML に `/sim` を付けると生成時にエラーになります。
+`io.yaml` には共通名を書きます。生成した LWRCL コードは相対名で購読・配信し、SIM ではノードの Namespace が `/sim` になります。YAML に `/sim` を付けると生成時にエラーになります。実機のアプリでは S1 は `/s1_シリアル番号`、Microduck の Yocto テンプレートは `/duck_機体ID` を先頭に付けて観測します。機体固有の接頭辞も YAML に書き込みません。
 
-| 信号 | YAML・実機の標準名 | SIM での表示・記録名 |
+| 信号 | YAML の共通名 | SIM での表示・記録名 |
 |---|---|---|
 | Microduck IMU | `/microduck/imu` | `/sim/microduck/imu` |
 | Microduck 速度指令 | `/microduck/sdk/cmd_vel` | `/sim/microduck/sdk/cmd_vel` |
@@ -113,6 +113,6 @@ inline void on_signals(RobotSignals& signals) {
 s1 sim mycontroller
 ```
 
-`artifacts/s1-sim/mycontroller/sil-日時/topics.json` で `/sim/user/hello` の件数を確認できます。追加出力は Publisher の作成だけでは送信されません。
+`artifacts/s1-sessions/mycontroller/sil-日時/topics.json` で `/sim/user/hello` の件数を確認できます。追加出力は Publisher の作成だけでは送信されません。
 
-この機能は LWRCL 向けです。S1 の SIM は、LWRCL に型定義がない `robomaster_msgs` と `ffmpeg_image_transport_msgs` を `/sim/s1/io/識別子` 上の `std_msgs/msg/String` に変換します。データは JSON です。標準型は直接扱います。[S1 の通常・推論プロジェクト](RoboMaster-S1/02-project.md) は実機でも同じ LWRCL ソースを使います。機体の既存センサー・指令ブリッジとは未接続のため、実機で入力を受け取るには同じ機体内の別プロジェクトから対応する型で配信してください。Microduck の stock ビルドではこの追加処理を実行しません。
+SIM 専用の `robomaster_msgs` と `ffmpeg_image_transport_msgs` は `/sim/s1/io/識別子` に JSON（std_msgs/msg/String）で渡します。実機は [標準トピック](../Technical/RoboMaster-S1/06-s1-topics.md) と追加ノードを使います。Microduck の stock ビルドにはこの機能はありません。

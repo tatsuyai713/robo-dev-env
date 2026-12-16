@@ -1,0 +1,27 @@
+#!/bin/bash
+# Run only in the disposable ARMv7 build container. Android lacks shm_open.
+set -eu
+cd /opt/src/lwrcl/zenoh_build_android/zenoh-c
+rev=$(grep 'source = "git+https://github.com/eclipse-zenoh/zenoh.git?' Cargo.lock | head -1 | cut -d '#' -f2 |cut -c1-7)
+test -n "$rev"
+cd "${CARGO_HOME}"/git/checkouts/zenoh-*/"$rev"/commons/zenoh-shm
+if ! grep -q 'fn shm_open(' src/shm/unix.rs; then
+  sed -i 's/target_os = "freebsd"/target_os = "android", target_os = "freebsd"/g' src/shm/mod.rs
+  sed -i 's/mlock, mmap, munmap, shm_open, shm_unlink,/mmap, munmap,/; /unsafe { mlock(ptr, len.get()) }?/d; /tracing::trace!("mlock/d; /SAFETY: this is safe as ptr produced by shm_open/d' src/shm/unix.rs
+  cat >>src/shm/unix.rs <<'RS'
+
+// The launcher creates this private directory on the S1 tmpfs before boot.
+fn shm_path(name: &str) -> String {
+    format!("/tmp/s1-zenoh/{}", name.trim_start_matches('/'))
+}
+fn shm_open(name: &str, flags: OFlag, mode: Mode) -> nix::Result<OwnedFd> {
+    nix::fcntl::open(shm_path(name).as_str(), flags | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC, mode)
+        .map(|fd| { use std::os::fd::FromRawFd; unsafe { OwnedFd::from_raw_fd(fd) } })
+}
+fn shm_unlink(name: &str) -> nix::Result<()> {
+    nix::unistd::unlink(shm_path(name).as_str())
+}
+RS
+fi
+# API 19 lacks getrlimit64/setrlimit64. Keep the inherited fd limit.
+sed -i 's/all(unix, not(test)/all(unix, not(target_os = "android"), not(test)/' src/init.rs

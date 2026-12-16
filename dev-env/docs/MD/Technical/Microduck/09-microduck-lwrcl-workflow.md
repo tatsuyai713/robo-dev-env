@@ -31,6 +31,8 @@
 
 ## B1. 置き換え範囲
 
+以下の `microduck/sdk/…` は相対名です。SIM の完全名には `/sim/`、名前付き Yocto アプリでは `/duck_機体ID/` が付きます。対象の完全名は `duck topic list -t` で確認してください。
+
 次の 4 つの指定は、互いに独立しています。`--backend native` でビルドしただけでは、robotd の担当範囲は変わりません。LWRCL が提供するのは通信とコールバックで、ONNX の実行、サーボの入出力、停止の判断はアプリ側で用意します。
 
 | 指定箇所 | 値 | 決まること |
@@ -54,7 +56,7 @@ duck sil duck_native --backend mujoco --steps 200
 
 `new` を実行するのは初回だけです。上の SIL では、[direct.py](../../../../../sdk/sim/microduck/direct.py) が同梱の velstand を読み込んで MuJoCo を進めます。別に用意した自作モデルは、ここには自動では引き継がれません。`--self-test` が行うのは通信の初期化とテスト送信までで、機体との通信や ONNX は検査しません。
 
-[テンプレート](../../../../../samples/microduck-app/src/main.cpp) は 15 関節とジャイロを取り出します。[transport.cpp](../../../../../samples/microduck-app/src/transport.cpp) は、`/microduck/sdk/state` を String の JSON で配信し、`/microduck/sdk/cmd_vel` を Twist で購読します。[behavior.cpp](../../../../../samples/microduck-app/src/behavior.cpp) は、値が有限であることを確かめたうえで、指令を前後 ±0.1 m/s、左右 ±0.05 m/s、旋回 ±0.3 rad/s に制限します。指令が 250 ms 以上更新されなければ、次の処理のときにゼロ指令になります。
+[テンプレート](../../../../../samples/microduck-app/src/main.cpp) は 15 関節とジャイロを取り出します。[transport.cpp](../../../../../samples/microduck-app/src/transport.cpp) は、`microduck/sdk/state` を String の JSON で配信し、`microduck/sdk/cmd_vel` を Twist で購読します。[behavior.cpp](../../../../../samples/microduck-app/src/behavior.cpp) は、値が有限であることを確かめたうえで、指令を前後 ±0.1 m/s、左右 ±0.05 m/s、旋回 ±0.3 rad/s に制限します。指令が 250 ms 以上更新されなければ、次の処理のときにゼロ指令になります。
 
 速度制御を試す段階では、SIL だけを `-DDUCK_COMMANDS=ON` で再ビルドします。同じコンテナ内の別ノードから Twist を周期的に送り、送信を止めると指令がゼロへ戻ることを確かめます。送信ノードは別に作る必要があります。Native では、ホストの ROS 2 CLI から直接は送れません。アプリが指令を担当する試験では、`--vx` を併用しないでください。なお、テンプレートのタイムアウトは `read()` が止まると評価されなくなるので、実機の停止監視には別の仕組みが必要です。
 
@@ -116,8 +118,8 @@ bus は、JointState を /microduck/joint_states に、姿勢と角速度を Imu
 
 | トピック | 送信 → 受信 | 保存・検証する項目 |
 |---|---|---|
-| `/microduck/sdk/cmd_vel` | 行動 → 指令選択 | Twist の linear.x、linear.y、angular.z。受信側で時刻を付ける |
-| `/microduck/sdk/state` | B1 のテンプレート専用 | 既存 JSON を保つ場合は joints と imu.gyro が必要 |
+| `microduck/sdk/cmd_vel` | 行動 → 指令選択 | Twist の linear.x、linear.y、angular.z。受信側で時刻を付ける |
+| `microduck/sdk/state` | B1 のテンプレート専用 | 既存 JSON を保つ場合は joints と imu.gyro が必要 |
 | `/microduck/control/sample` | I/O → 推論・記録 | 起動 ID、連番、採取時刻、15 軸角度・速度、姿勢、角速度、電流、電圧、温度、ready |
 | `/microduck/control/goal` | 制御 → I/O | session、seq、t_ns、controller、15 軸の targets |
 | `/microduck/control/trace` | 推論 → 記録 | モデル SHA、観測、行動、推論時間、目標、速度指令 |

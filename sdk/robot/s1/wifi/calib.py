@@ -90,7 +90,9 @@ def samples(folder, size):
 
 def capture(uid, folder, size, headless):
     import rclpy
-    from sensor_msgs.msg import Image
+    from foxglove_msgs.msg import CompressedVideo
+    from h264 import Decoder
+    decoder = Decoder()
     from rclpy.qos import qos_profile_sensor_data
     if not headless and not os.getenv('DISPLAY'):
         raise ValueError('Use the KDE terminal or --headless')
@@ -103,8 +105,8 @@ def capture(uid, folder, size, headless):
         stack.callback(node.destroy_node)
         latest = []
         qos = qos_profile_sensor_data
-        qos.depth = 1
-        node.create_subscription(Image, 'camera/image_color', latest.append, qos)
+        qos.depth = 30
+        node.create_subscription(CompressedVideo, 'camera/image_color', latest.append, qos)
         if not headless:
             stack.callback(cv2.destroyAllWindows)
         print('Move and tilt the board. Auto capture. Q or Ctrl+C to finish.', flush=True)
@@ -116,14 +118,15 @@ def capture(uid, folder, size, headless):
                 if time.monotonic()-last_frame > 15:
                     raise ValueError(f'No image on {units.namespace(uid)}/camera/image_color for 15 seconds')
                 continue
-            msg = latest.pop()
+            frame = decoder.decode(latest.pop())
+            if frame is None:
+                continue
             last_frame = time.monotonic()
-            if (msg.width, msg.height) != size or msg.encoding not in ('bgr8', 'rgb8'):
-                raise ValueError(f'Unexpected stream {msg.width}x{msg.height} {msg.encoding}')
-            image = np.frombuffer(msg.data, np.uint8).reshape(msg.height, msg.step)
-            image = image[:, :msg.width*3].reshape(msg.height, msg.width, 3).copy()
-            if msg.encoding == 'rgb8':
-                image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+            if (frame.width, frame.height) != (1280,720):
+                raise ValueError(f'Unexpected stream {frame.width}x{frame.height}')
+            image = frame.to_ndarray(format='bgr24')
+            if size != (1280,720):
+                image = cv2.resize(image, size, interpolation=cv2.INTER_AREA)
             pts = detect(image)
             if pts is not None:
                 if last_frame-last_saved > 1 and all(

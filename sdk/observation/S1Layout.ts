@@ -20,7 +20,7 @@ const scene = {
   layers: {
     [model]: {
       instanceId: model, layerId: "foxglove.Urdf", visible: true, label: "RoboMaster S1",
-      sourceType: "url", url: new URL("/models/s1/s1.urdf", location.origin).href,
+      framePrefix: "", sourceType: "url", url: new URL("/models/s1/s1.urdf", location.origin).href,
     },
     [grid]: {
       instanceId: grid, layerId: "foxglove.Grid", visible: true, frameLocked: true,
@@ -87,4 +87,27 @@ export const s1Layout = {
     "Plot!s1goal": goal, "Plot!s1command": command,
   },
   globalVariables: {}, playbackConfig: { speed: 1 }, userNodes: {},
+};
+
+// The onboard node publishes JointState in FL, FR, RL, RR order.
+export const s1DeviceLayout = {
+  ...s1Layout,
+  layout: {
+    ...s1Layout.layout,
+    second: {
+      ...s1Layout.layout.second,
+      second: { ...s1Layout.layout.second.second, first: {
+        direction: "row" as const, first: "RawMessages!s1battery", second: "RawMessages!s1ack",
+      } },
+    },
+  },
+  configById: {
+    ...s1Layout.configById,
+    "RawMessages!s1battery": { topicPath: "/battery", expansion: "all" },
+    "RawMessages!s1ack": { topicPath: "/sdk/ack", expansion: "all" },
+    "Plot!s1wheels": plot(["FL","FR","RL","RR"].map(
+      (id,i): [string,string] => [`/sdk/wheels.velocity[${i}]`, `${id} (rad/s)`],
+    )),
+    "Plot!s1command": plot([["/cmd_vel.linear.x","vx (m/s)"],["/cmd_vel.angular.z","yaw (rad/s)"]]),
+  },
 };

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Microduck SDK. Create a C++ app, run it in SIM or use the learning tools."""
 import argparse
+from contextlib import nullcontext
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -85,28 +87,13 @@ def lines(value):
 
 
 def sim_project(args, parser):
+    import duck_sim_units
     if args.target:
         parser.error('Do not specify a robot with --sim')
-    directory = DEV / 'artifacts/bin/yocto/x86_64'
-    binary = directory / ('deployed_' + args.name)
-    receipt = binary.with_suffix('.sha256')
     if args.operation == 'deploy':
-        source = directory / ('simapp_' + args.name)
-        if not source.is_file() or source.is_symlink():
-            parser.error(f'Run duck project build {args.name} --sim first')
-        data = source.read_bytes()
-        with tempfile.NamedTemporaryFile(dir=directory, delete=False) as tmp:
-            tmp.write(data)
-        os.chmod(tmp.name, 0o755)
-        os.replace(tmp.name, binary)
-        save(receipt, hashlib.sha256(data).hexdigest())
-    if (not binary.is_file() or binary.is_symlink() or not os.access(binary, os.X_OK)
-            or not receipt.is_file() or receipt.is_symlink()
-            or hashlib.sha256(binary.read_bytes()).hexdigest() != receipt.read_text().strip()):
-        parser.error(f'Missing or changed SIM binary. Run duck project deploy {args.name} --sim')
-    print('SIM SHA256 OK:', binary, flush=True)
-    if args.operation == 'run':
-        simulate(args, binary.name)
+        build_app(package_dir(args.name),args.name,service=True)
+    return duck_sim_units.operation(args.operation,args.name,now=getattr(args,'now',False),
+                                    lines=getattr(args,'lines',100))
 
 
 def simulate(args, binary):
@@ -115,6 +102,10 @@ def simulate(args, binary):
     live = saved.get('sim.live', False) if args.live is None else args.live
     os.environ['ROBOTD_NO_VIEW'] = '0' if live else '1'
     backend = 'isaac' if engine == 'isaac' else saved.get('sim.backend', 'robotd')
+    if binary and backend=='robotd':
+        import duck_sim_units
+        if duck_sim_units.run_shared(binary,live):
+            return
     if binary is None:
         os.environ['DUCK_SIM_BACKEND'] = backend
         command = [SDK / 'learn', 'sil', 'microduck', args.name, *(['--live'] if live else [])]
@@ -137,10 +128,10 @@ def remote(args, parser):
     port = os.environ.get('MICRODUCK_PORT', '22')
     if not re.fullmatch('[0-9]{1,5}', port) or not 1 <= int(port) <= 65535:
         parser.error('Expected MICRODUCK_PORT in 1..65535')
-    if args.action == 'project':
+    if args.action in ('project','bench'):
         binary = 'app_' + args.name
-        if args.operation in ('deploy', 'check'):
-            return call(SDK / 'microduck', args.operation, binary, target, '--target', 'yocto')
+        if args.action == 'project' and args.operation == 'check':
+            return call(SDK / 'microduck','check',binary,target,'--target','yocto')
     elif args.action == 'shell' and (not sys.stdin.isatty() or not sys.stdout.isatty()):
         parser.error('duck shell requires an interactive terminal.')
     home = Path.home() / 'host_home' if SDK == Path('/sdk') else Path.home()
@@ -177,17 +168,42 @@ def remote(args, parser):
             args.target = target
             return remote(args, parser)
         return
-    if args.action == 'project':
-        cmd = ['sh', '-s', '--', args.operation, binary]
-        if args.operation == 'logs':
-            cmd.append(str(args.lines))
-        if args.operation == 'run':
-            path = DEV / 'artifacts/bin/lwrcl/zenoh' / binary
+    if args.action in ('project','bench'):
+        import duck_peers
+        action = 'bench' if args.action=='bench' else args.operation
+        script = (SDK/'tools/duck-unit').read_text().replace('# INSERT_PEER', (SDK/'tools/duck-peer').read_text())
+        cmd = [*ssh, '-T', '-o', 'BatchMode=yes', '-o','ServerAliveInterval=5',target]
+        if action in ('deploy','bench'):
+            binary = build_app(package_dir(args.name),args.name,service=action=='deploy',yocto=True)
+            path = DEV/'artifacts/bin/lwrcl/zenoh'/binary
             if not path.is_file() or path.is_symlink():
-                parser.error(f'Run duck project build {args.name} --yocto and deploy first')
-            cmd.append(hashlib.sha256(path.read_bytes()).hexdigest())
-        with (SDK / 'tools/duck-peer').open() as script:
-            return call(*ssh, '-T', '-o', 'BatchMode=yes', target, *cmd, stdin=script)
+                parser.error(f'Missing Yocto app: {binary}')
+            payload = path.read_bytes()
+            if payload[:6] != b'\x7fELF\x02\x01' or payload[18:20] != b'\xb7\x00':
+                parser.error('Expected AArch64 executable')
+            digest = hashlib.sha256(payload).hexdigest()
+            print(action,binary,'SHA256='+digest,flush=True)
+            address, port, previous = duck_peers.reserve(target,args.name,action=='bench')
+            try:
+                remote_cmd = shlex.join(['sh','-c',script,'duck',action,binary,digest,str(port)])
+                viewer = duck_peers.live(address.read_text().strip()) if action=='bench' and args.live else nullcontext()
+                with viewer:
+                    subprocess.run([*cmd,remote_cmd],input=payload,check=True)
+            except BaseException:
+                if previous:
+                    save(address,previous)
+                else:
+                    address.unlink(missing_ok=True)
+                raise
+            finally:
+                if action=='bench':
+                    address.unlink(missing_ok=True)
+            return
+        option = str(getattr(args,'lines',100)) if action=='logs' else ('now' if getattr(args,'now',False) else '-')
+        subprocess.run([*cmd,'sh','-s','--',action,binary,option],input=script,text=True,check=True)
+        if action=='remove':
+            duck_peers.endpoint(target,args.name).unlink(missing_ok=True)
+        return
     print(f'SSH {target}:{port}. Type exit to disconnect.', flush=True)
     os.execvp('ssh', [*ssh, '-t', target])
 
@@ -236,16 +252,17 @@ def main(argv):
     build.add_argument('name', type=name)
     platform = build.add_mutually_exclusive_group()
     platform.add_argument('--yocto', action='store_true', help='Build ARM64 with the LWRCL Zenoh backend')
-    for action in ('deploy', 'check', 'run', 'stop', 'status', 'logs'):
+    for action in ('deploy','check','start','stop','restart','status','installed','enable','disable','remove','logs'):
         device = operations.add_parser(action, help=f'{action.capitalize()} an application')
-        device.add_argument('name', type=name)
-        if action in ('deploy', 'check', 'run'):
-            device.add_argument('--sim', action='store_true', help='Use local SIM only')
-        if action == 'run':
-            device.add_argument('--engine', choices=cfg.ENGINES)
-            device.add_argument('--live', action=argparse.BooleanOptionalAction)
-        if action == 'logs':
-            device.add_argument('-n', '--lines', type=lines, default=100)
+        if action == 'installed':
+            device.set_defaults(name='all')
+        else:
+            device.add_argument('name',type=name)
+        device.add_argument('--sim',action='store_true',help='Use local SIM only')
+        if action in ('enable','disable'):
+            device.add_argument('--now',action='store_true')
+        if action=='logs':
+            device.add_argument('-n','--lines',type=lines,default=100)
         device.add_argument('target', nargs='?', metavar='USER@HOST', help='Defaults to duck select USER@HOST')
     platform.add_argument('--sim', action='store_true', help='Build for SIM (default)')
     filters = operations.add_parser('list', help='List all projects or filter by type').add_mutually_exclusive_group()
@@ -257,6 +274,10 @@ def main(argv):
     train.add_argument('--engine', choices=['mujoco', 'isaac'])
     train.add_argument('--seed', type=int)
     train.add_argument('--io', type=Path, help='Initial signal selection YAML')
+    bench = sub.add_parser('bench',help='Build, stage, run and remove a temporary Yocto application')
+    bench.add_argument('name',type=name)
+    bench.add_argument('target',nargs='?',metavar='USER@HOST')
+    bench.add_argument('--live',action='store_true',help='Open a read-only Lichtblick session')
     sim = sub.add_parser('sim', help='Run an app or trained policy in SIM')
     sim.add_argument('name', type=name)
     sim.add_argument('--engine', choices=cfg.ENGINES)
@@ -272,6 +293,11 @@ def main(argv):
     if (len(argv) == 4 and argv[:2] == ['project', 'new']
             and argv[2] in ('app', 'training') and not argv[3].startswith('-')):
         argv = ['project', 'new', argv[3]] + (['--training'] if argv[2] == 'training' else [])
+    if argv[:2]==['sim','reset']:
+        import duck_sim_units
+        reset = argparse.ArgumentParser(prog='duck sim reset')
+        reset.add_argument('--dry-run',action='store_true')
+        return duck_sim_units.reset(reset.parse_args(argv[2:]).dry_run)
     args = parser.parse_args(argv)
     if args.action == 'list':
         for entry in targets():
@@ -294,6 +320,12 @@ def main(argv):
             if kind and re.fullmatch('[a-z][a-z0-9_-]{0,48}', key):
                 print(key, kind)
         return
+    if args.action == 'bench':
+        if package_type(args.name) != 'app':
+            parser.error('Expected a Microduck application')
+        return remote(args,parser)
+    if args.action=='project' and args.operation not in ('new','build','deploy','info'):
+        return sim_project(args,parser) if args.sim else remote(args,parser)
     folder = package_dir(args.name)
     if args.action == 'project' and args.operation == 'new' and args.training and not folder.exists():
         folder = TRAINING / args.name
@@ -340,15 +372,9 @@ def main(argv):
             parser.error(f'Use duck train {args.name} for a training package')
         if args.operation != 'build' and getattr(args, 'sim', False):
             return sim_project(args, parser)
-        if args.operation == 'run' and (args.engine or args.live is not None):
-            parser.error('--engine and --live/--no-live require --sim')
         if args.operation != 'build':
             return remote(args, parser)
-        if args.yocto:
-            return call(SDK / 'build', folder, '--target', 'yocto', '--backend', 'zenoh', '--',
-                        '-DDUCK_NAME=app_' + args.name, '-DDUCK_FRAMES=0', '-DDUCK_MESSAGING=ON',
-                        '-DDUCK_COMMANDS=OFF')
-        return build_app(folder, args.name)
+        return build_app(folder, args.name,yocto=args.yocto,service=args.yocto)
     if kind == 'training':
         if args.action == 'project':
             if config.is_file():
@@ -370,9 +396,11 @@ def main(argv):
     simulate(args, binary)
 
 
-def build_app(folder, key):
-    binary = 'simapp_' + key
-    call(SDK / 'build', folder, '--target', 'sil', '--', '-DDUCK_NAME=' + binary)
+def build_app(folder,key,*,service=False,yocto=False):
+    binary = (('app_' if service else 'bench_') if yocto else 'simapp_') + key
+    target = ['yocto','--backend','zenoh'] if yocto else ['sil']
+    call(SDK/'build',folder,'--target',*target,'--','-DDUCK_NAME='+binary,
+         '-DDUCK_FRAMES='+('0' if service else '150'),'-DDUCK_MESSAGING=ON','-DDUCK_COMMANDS=OFF')
     return binary
 
 
@@ -381,5 +409,5 @@ if __name__ == '__main__':
         main(sys.argv[1:])
     except subprocess.CalledProcessError as exc:
         sys.exit(exc.returncode or 1)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RuntimeError) as exc:
         sys.exit(str(exc))

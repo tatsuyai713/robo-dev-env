@@ -5,7 +5,7 @@ import { useMessagePipeline } from "@lichtblick/suite-base/components/MessagePip
 import { McapPortalShell as Navigator } from "../../../packages/mcap-portal/src/McapPortalShell";
 
 // Run below PlayerManager so playback follows the selected recording, including cloud sources.
-const logical = (name: string) => name.replace(/^\/sim\//, "/");
+const logical = (name: string) => name.replace(/^\/(?:sim|s1_[\w]+|duck_[\w]+)\//, "/");
 const isS1 = (topics: readonly { name: string }[]) =>
   topics.some((t) => ["/sdk/wheels", "/sdk/raw", "/sdk/encoders", "/s1/state", "/vision/bright_region"].includes(logical(t.name))) ||
   (topics.some((t) => logical(t.name) === "/rl/goal") && topics.some((t) => logical(t.name) === "/rl/cmd_vel"));

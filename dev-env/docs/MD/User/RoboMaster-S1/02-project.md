@@ -30,7 +30,7 @@ s1 project new mycontroller --from mytraining
 s1 sim mycontroller --live
 ```
 
-ここで一度実行した場合、手順 4〜7 は解説として読んでください。同じ名前でもう一度新規作成や学習をしようとすると、既存のファイルを保護するために失敗します。もう一度走らせるだけなら、最後の 1 行だけで足ります。**注意｜deploy と run で --sim を省略すると実機向けになります。**
+ここで一度実行した場合、手順 4〜7 は解説として読んでください。同じ名前でもう一度新規作成や学習をしようとすると、既存のファイルを保護するために失敗します。もう一度走らせるだけなら、最後の 1 行だけで足ります。**注意｜project deploy と project start で --sim を省略すると実機向けになります。**
 
 ## 1　プロジェクトの種類
 
@@ -98,7 +98,7 @@ s1 project build myapp
 s1 sim myapp
 ```
 
-このコマンドは、app テンプレートから作ったアプリを PC 用にコンパイルし、PC 内の deployed/my_app に配置して、仮想機体に接続します。実行すると、/sim/user/hello の送信結果がターミナルに表示されます。/sim/user/hello が何件記録されたかは、artifacts/s1-sim/myapp/app-日時/topics.json で分かります。通常のアプリの試験で調べるのは、プロセスが正常に終了したかどうかと、シミュレーターと通信できたかどうかです。目標に到達したかどうかの判定は、推論用のアプリにしかありません。実機がなければ、手順 3 は飛ばしてください。
+このコマンドは、app テンプレートから作ったアプリを PC 用にコンパイルし、一時配置して、仮想機体に接続します。実行すると、/sim/user/hello の送信結果がターミナルに表示されます。/sim/user/hello が何件記録されたかは、`artifacts/s1-sessions/myapp/sim-日時/report.json` の `counts` で分かります。通常のアプリの試験で調べるのは、プロセスが正常に終了したかどうかと、シミュレーターと通信できたかどうかです。目標に到達したかどうかの判定は、推論用のアプリにしかありません。実機なしでも手順 3 の SIM 部分を試せます。
 
 ## 3　アプリを登録して継続運転する
 
@@ -144,7 +144,7 @@ s1 project remove myapp --sim
 
 enable だけなら `inactive enabled` です。次回の開発デスクトップへのログイン時に有効なアプリが起動します。すぐ起動するには `enable second --now --sim` とします。SIM の登録ファイルは `/workspace/artifacts/s1-sim-services/projects/myapp/unit.json`、ログは同じ場所の `app.log` です。最後の 1 本が止まると常駐用の仮想機体も終了します。remove 後もソースと過去の記録は残ります。
 
-**単発試験との使い分け**　`s1 sim myapp` は最新ソースを、`s1 project run myapp --sim --live` は配置済みのバイナリを別の試験環境で実行し、記録します。常駐プロセスの操作は start と stop を使います。
+**単発試験と常駐の違い**　`s1 sim myapp --live` と `s1 bench myapp --raised --live` は最新ソースからそれぞれの環境用にビルドし、一時配置して起動します。今回の実行用コピーは終了時に撤去します。標準の挨拶アプリは一時実行では起動後 5 秒待ってから入力に応じて 3 回送信したら終了し、常駐登録した場合は送信を続けます。常駐中の同じ処理と競合しないよう、単発試験の前に該当アプリを停止してください。
 
 ### S1 の SIM を初期化する
 
@@ -163,6 +163,17 @@ s1 sim reset
 一覧を確認し、削除する場合だけ `Yes` と入力します。Enter だけなら中止します。全常駐アプリと仮想機体が停止し、SIM の登録、配置した実行ファイル、専用ビルドキャッシュ、ログ、SIM の録画と試験結果が削除されます。プロジェクトのソース、学習済みモデル、実機の登録やベンチ試験の記録、Microduck は保持します。
 
 初期化後は `s1 project installed --sim` で登録が空になったことを確認できます。再開するときは、残っているソースから `s1 project deploy myapp --sim` で登録し直します。
+
+### 自作アプリを実機で一度だけ動かす
+
+[01](01-drive.md) で登録した S1 を 1 台だけ USB 接続し、Wi-Fi も維持します。**編集内容によっては車輪が回ります。** 四輪を浮かせて機体を固定し、周囲を空けてください。標準の挨拶アプリは車輪を動かしません。
+
+```bash
+s1 id
+s1 bench myapp --raised --live
+```
+
+`s1 id` で選択したシリアル番号を確認してから、2 行目を実行します。Android 用にビルドしたアプリを S1 に転送し、機体内で起動します。表示と記録は PC が担当します。終了処理が済むまで USB を抜かないでください。
 
 ### 実機での通信
 
@@ -190,7 +201,7 @@ s1 info
 
 登録が 1 台だけなら自動で選ばれます。`s1 list` の `*` は選択中の機体です。`s1 select` の選択はワークスペースのほかの端末にも反映されます。環境変数 `S1_ID` が設定されていればそちらが優先されます。切り替える前に `unset S1_ID` を実行してください。
 
-`s1 info シリアル番号` は選択を変えずに照会します。表示される ROS 2 ノードは PC のブリッジから見える範囲です。機体の端末を開くには、USB 接続中に `s1 shell` または `s1 shell シリアル番号` を使います。Android の root シェルを終了するには `exit` と入力します。
+`s1 info シリアル番号` は選択を変えずに照会します。表示される ROS 2 ノードは PC の Zenoh ピアから見える範囲です。機体の端末を開くには、USB 接続中に `s1 shell` または `s1 shell シリアル番号` を使います。Android の root シェルを終了するには `exit` と入力します。
 
 ### 実機でアプリを管理する
 
@@ -224,7 +235,7 @@ PC で学習
     ↓ s1 project new mycontroller --from mytraining
   weights.hpp ＋ 推論・通信の C++ ソース
     ↓ s1 project build mycontroller --sim
-  PC 用実行ファイル → deploy --sim → run --sim
+  PC 用実行ファイル → SIM に一時配置 → 実行 → 撤去
 
 実行時のデータの流れ
   /odom ＋ /rl/goal
@@ -395,26 +406,21 @@ CPP
 - たとえば入力を 3 要素にすると、W1 は 8 行 3 列になり、重みは合わせて 40 個になります。この場合は、model_io.py の定義に新しい形式名を付け、学習側の重みの数、行列への変換、ヘッダーの生成と、C++ の入力の型、推論ループ、NEON 版も対応させます。出力を変える場合は、シミュレーターに渡す処理と C++ の出力メッセージもそろえます。
 - 現在の export は、この 2 入力、2 出力のモデル専用です。別の形式を使うには、それに対応する検証と変換の処理、C++ の推論器を実装し、再学習したあとで、同じ観測を与えて Python と C++ の結果を比べます。model.json は仕様を記録したファイルなので、編集してもネットワークは変わりません。
 
-## 7　推論アプリを SIM にデプロイして走らせる
+## 7　推論アプリを SIM に一時配置して走らせる
 
-手順 5 で作った mycontroller を使います。ここでのデプロイ先は、PC の中です。S1 用の ARM バイナリと PC 用の実行ファイルは、別々に作られます。
+手順 5 で作った mycontroller を使います。常駐登録は不要です。
 
 ```bash
-s1 project deploy mycontroller --sim
-s1 project run mycontroller --sim --live
+s1 sim mycontroller --live
 ```
 
-1. deploy は、手順 5 の CMake ビルドをもう一度調べ、変更があればコンパイルし直します。そのあと host/s1_policy を deployed/s1_policy にコピーし、実行ファイルと重みの SHA-256 を deployment.json に記録します。この時点では、まだ何も動きません。
-2. run は、配置済みのファイルの識別値を確かめてから、PC 内の ROS 2 通信、記録、MuJoCo、C++ アプリを起動します。ソースを編集しただけでは配置済みの内容は変わらないので、変更したあとは deploy からやり直してください。
+1. PC 用に CMake でコンパイルし、`artifacts/s1-sim/mycontroller/host/s1_policy` から実行用のコピーを一時配置します。実機用の ARM バイナリとは別のビルドです。
+2. PC 内で ROS 2 通信、記録、MuJoCo と C++ アプリを起動します。試験の終了時に一時配置したファイルを撤去し、記録とビルド結果を残します。
 3. ブラウザの KDE で、Lichtblick に映る仮想機体と映像を見ます。仮想機体は、原点から前方 20 cm、左 10 cm の位置にある目標へ進みます。試験の途中では /sim/odom をわざと一時的に止め、指令がゼロに戻ることも検査しています。画面に表示せず記録だけを取る場合は、--live だけを外します。
 4. ターミナルの最後に **SIM OK** と report.json の場所が表示されたら、VS Code のエクスプローラーで次のファイルを開きます。
 
 ```text
-artifacts/s1-sim/mycontroller/
-├── host/s1_policy            PC 用ビルド
-├── deployed/
-│   ├── s1_policy             実際に起動するファイル
-│   └── deployment.json       配置したバイナリと重みの識別値
+artifacts/s1-sessions/mycontroller/
 └── sil-日時/
     ├── report.json           目標、最終位置、判定
     ├── topics.json           各トピックの記録件数
@@ -424,7 +430,7 @@ artifacts/s1-sim/mycontroller/
 report.json の success、reached、stale_odom_zero がすべて true で、distance_m が 0.05 以下になっていれば成功です。試験は数秒で終わるので、画面を見逃した場合は [08 の記録確認](08-review.md) に進んでください。もう一度試験するときは、次のように目標を変えられます。
 
 ```bash
-s1 project run mycontroller --sim --x 0.18 --y -0.08
+s1 sim mycontroller --x 0.18 --y -0.08
 ```
 
 x は前、y は左が正で、単位は m です。目標は、原点からの距離が 5 cm より大きく 30 cm 以下になるように指定します。目標を変えるだけなら、学習や配置をやり直す必要はありません。
@@ -442,7 +448,7 @@ s1 project info myapp
 
 1. ターミナルから `s1` を起動します。
 2. `s1 project build myapp` の場合、[プロジェクトを読み込むプログラム](../../../../../sdk/tools/s1-project) が myapp の project.json を開き、type と runtime を確認して、新しいアプリには `s1-zenoh` のビルドを使います。
-3. `s1 train mytraining` は training.json を読み、設定を引数に変換して内部の学習処理を呼びます。`s1 project run myapp` は、USB 接続中の機体が選択した機体と一致することを確認し、指定したアプリを起動します。
+3. `s1 train mytraining` は training.json を読み、設定を引数に変換して内部の学習処理を呼びます。`s1 project start myapp` は、USB 接続中の機体が選択した機体と一致することを確認し、指定したアプリを起動します。
 
 [技術資料でコマンドを調べる](../../Technical/RoboMaster-S1/03-s1-development.md)
 

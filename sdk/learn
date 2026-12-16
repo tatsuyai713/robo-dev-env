@@ -79,7 +79,7 @@ def main():
         parser.error('Use a short, unique experiment ID')
     is_s1 = a.robot=='s1'
     if is_s1 and a.mode in ('real', 'deploy'):
-        parser.error('Use s1 project new TRAINING --training, s1 train TRAINING, s1 project new NAME --from TRAINING, then s1 project deploy NAME and s1 project run NAME')
+        parser.error('Use s1 project new TRAINING --training, s1 train TRAINING, s1 project new NAME --from TRAINING, then s1 project deploy NAME and s1 project start NAME')
     if a.mode == 'real' and not a.drive:
         parser.error('Microduck real requires --drive.')
     if not is_s1 and a.mode in ('deploy','real') and not a.host:

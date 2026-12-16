@@ -16,6 +16,16 @@ from units import inventory, select, unit_id
 
 
 class Units(unittest.TestCase):
+    def test_direct_clears_old_desktop_environment(self):
+        import units
+        with patch.dict(os.environ, ROS_DOMAIN_ID='42', ZENOH_CONNECT='tcp/127.0.0.1:7448'), \
+             patch.object(units, 'peer_config', return_value='mode="peer"'), \
+             patch.object(units, 'namespace', return_value='/s1_test'):
+            units.direct('test')
+            self.assertNotIn('ROS_DOMAIN_ID', os.environ)
+            self.assertNotIn('ZENOH_CONNECT', os.environ)
+            self.assertEqual(os.environ['ZENOH_CONFIG_OVERRIDE'], 'mode="peer"')
+
     def test_discovery_during_setup_is_read_only(self):
         import fcntl, units
         with tempfile.TemporaryDirectory() as tmp, patch.object(units, 'ROOT', Path(tmp)):

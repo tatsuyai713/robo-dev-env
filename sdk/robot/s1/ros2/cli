@@ -15,7 +15,7 @@ distro=${ROS_DISTRO:-jazzy}
 source "/opt/ros/$distro/setup.bash"
 action=${1:-help}
 shift || :
-if [[ "$action" == build || ! -e "$out/install/setup.bash" ]] ||
+if [[ "$action" == build || ! -e "$out/install/setup.bash" || ! -f "$out/install/foxglove_msgs/share/foxglove_msgs/msg/CompressedVideo.msg" ]] ||
    ! compgen -G "$out/install/s1_ros2/lib/python*/site-packages/s1_sensors/package_graph.py" >/dev/null; then
   (cd "$out" && CMAKE_BUILD_PARALLEL_LEVEL=${CMAKE_BUILD_PARALLEL_LEVEL:-4} colcon build \
     --base-paths "$sdk/robot/s1/ros2" --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release) || exit 1

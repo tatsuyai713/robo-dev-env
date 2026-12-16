@@ -40,7 +40,14 @@ if [[ $action == setup || $action == restore ]]; then
   topic="/s1_${serial//-/_}/sdk/raw"
   if ! timeout 20 "$sdk/s1" topic echo "$topic" std_msgs/msg/String --no-daemon --once --timeout 12 |
       awk '{print} /^data:/ {received=1} END {exit !received}'; then
-    echo "TLS は接続済みですが、$topic を受信できません。機体側の s1_telemetry と Wi-Fi 接続を確認してください。" >&2
+    echo "TLS は接続済みですが、$topic を受信できません。機体側の s1_hw と Wi-Fi 接続を確認してください。" >&2
+    exit 1
+  fi
+  echo "Zenoh 受信確認 $topic"
+  topic="/s1_${serial//-/_}/imu"
+  if ! timeout 20 "$sdk/s1" topic echo "$topic" sensor_msgs/msg/Imu --no-daemon --once --timeout 12 |
+      awk '{print} /^header:/ {received=1} END {exit !received}'; then
+    echo "$topic を受信できません。機体側の s1_telemetry と Wi-Fi 接続を確認してください。" >&2
     exit 1
   fi
   echo "Zenoh 受信確認 $topic"

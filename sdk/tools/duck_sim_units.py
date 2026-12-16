@@ -1,0 +1,225 @@
+"""Microduck SIM app services. Only the robotd container owns app PIDs."""
+import fcntl
+import hashlib
+import io
+import json
+import os
+import re
+import pwd
+from pathlib import Path
+import shutil
+import select
+import tempfile
+import subprocess
+import sys
+import time
+
+import s1_project_device as units
+
+SDK = Path(__file__).resolve().parents[1]
+DEV = Path('/workspace') if SDK == Path('/sdk') else SDK.parent / 'dev-env'
+ART = DEV/'artifacts'
+STATE = ART/'duck-sim-services'
+ROOT = STATE/'projects'
+CONTAINER = 'robot-dev-duck-managed'
+LABEL = 'robot-dev.microduck.services'
+SOCKET = STATE/'socket'
+LOCK = ART/'.duck-services.lock'
+
+
+def environment(folder):
+    env = dict(os.environ, MICRODUCK_BACKEND='robotd', MICRODUCK_SOCKET=SOCKET.read_text(),
+               DUCK_NAMESPACE='/sim', LD_LIBRARY_PATH='/tools/native:'+os.getenv('LD_LIBRARY_PATH',''))
+    env.pop('ROS_DOMAIN_ID', None)
+    return env
+
+
+def registered():
+    return units.names(str(ROOT)) if ROOT.is_dir() else []
+
+
+def read_upload(binary):
+    if binary.is_symlink() or not binary.is_file():
+        raise ValueError(f'Missing SIM application: {binary}')
+    data = binary.read_bytes()
+    if data[:6] != b'\x7fELF\x02\x01' or data[18:20] != b'\x3e\x00':
+        raise ValueError('Expected a Linux x86_64 SIM application')
+    digest = hashlib.sha256(data).hexdigest().encode()
+    header = json.dumps([['bin/'+binary.name, len(data)], ['lib/sha256', len(digest)]]).encode()
+    return io.BytesIO(header+b'\n'+data+digest)
+
+
+def verify(name):
+    folder = ROOT/name
+    if name not in registered():
+        raise ValueError('Not installed: '+name)
+    binary = Path(units.executable(str(folder)))
+    digest = (folder/'current/lib/sha256').read_text()
+    if binary.is_symlink() or not os.access(binary, os.X_OK) or hashlib.sha256(binary.read_bytes()).hexdigest()!=digest:
+        raise ValueError('Changed SIM binary: '+name)
+    return binary
+
+
+def operate(action, name, now):
+    upload = None
+    if action == 'deploy':
+        upload = read_upload(ART/'bin/yocto/x86_64'/('simapp_'+name))
+    if action in ('start','restart') or (action == 'enable' and now):
+        verify(name)
+    if action == 'boot':
+        for key in registered():
+            if units.registration(str(ROOT/key))['enabled']:
+                verify(key)
+                operate('start',key,False)
+        return
+    print(units.service(str(ROOT),action,name,upload,now=now,runtime=environment))
+
+
+def container():
+    found = subprocess.check_output(['docker','ps','-q','--filter','name=^/'+CONTAINER+'$',
+                                     '--filter','label='+LABEL+'='+os.getenv('ROBOT_HOST_WORKSPACE',str(DEV))],
+                                    text=True).strip()
+    return found or None
+
+
+def launch():
+    STATE.mkdir(parents=True,exist_ok=True)
+    SOCKET.unlink(missing_ok=True)
+    with (STATE/'driver.log').open('a') as log:
+        proc = subprocess.Popen([DEV/'scripts/run-dev','robotd','--managed'], cwd=DEV,
+                                env={**os.environ,'ROBOTD_NO_VIEW':'1'}, stdin=subprocess.DEVNULL,
+                                start_new_session=True, stdout=log, stderr=log)
+    try:
+        for _ in range(300):
+            if proc.poll() is not None:
+                raise RuntimeError('Microduck SIM exited. See '+str(STATE/'driver.log'))
+            if SOCKET.exists():
+                cid = container()
+                if cid:
+                    return cid
+            time.sleep(.2)
+        raise TimeoutError('Microduck SIM startup timed out. See '+str(STATE/'driver.log'))
+    except BaseException:
+        if proc.poll() is None:
+            proc.terminate()
+        raise
+
+
+def in_container(cid, *args, capture=False):
+    cmd = ['docker','exec',cid,'python3','-B','/sdk/tools/duck_sim_units.py','service',*args]
+    return subprocess.run(cmd,check=True,text=True,stdout=subprocess.PIPE if capture else None).stdout
+
+
+def operation(action, name='all', *, now=False, lines=100):
+    ART.mkdir(parents=True,exist_ok=True)
+    with LOCK.open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        entries = registered()
+        if action=='boot' and not any(units.registration(str(ROOT/k))['enabled'] for k in entries):
+            return
+        if action=='installed' and not entries:
+            print('No installed apps')
+            return
+        if action not in ('deploy','boot','installed') and name not in entries:
+            raise ValueError('Not installed: '+name)
+        if action=='check':
+            print('SIM SHA256 OK:',verify(name))
+            return
+        if action=='logs':
+            subprocess.run(['tail','-n',str(lines),ROOT/name/'app.log'],check=True)
+            return
+        cid=container()
+        if not cid:
+            # Container PIDs must never be interpreted in the host PID namespace.
+            for k in entries:
+                (ROOT/k/'process').unlink(missing_ok=True)
+            if action in ('deploy','start','restart','boot') or (action=='enable' and now):
+                cid=launch()
+            else:
+                return operate(action,name,now)
+        try:
+            in_container(cid,action,name,str(int(now)))
+        finally:
+            listing=in_container(cid,'installed','all','0',capture=True)
+            if not any(' active ' in line for line in listing.splitlines()):
+                subprocess.run(['docker','stop','-t','30',cid],check=True)
+
+
+def run_shared(binary, live):
+    if not SOCKET.is_file():
+        return False
+    cid = container()
+    if not cid:
+        return False
+    if live:
+        subprocess.run([DEV/'scripts/workspace','exec','-T','--user',pwd.getpwuid(os.getuid()).pw_name,
+                        'desktop','/usr/local/bin/robot-desktop-launch','lichtblick','--microduck','--robotd'],
+                       check=True)
+    # Closing stdin also stops the temporary app on cancellation, even while
+    # other services continue to run in this container.
+    command=['docker','exec','-i',cid,'python3','-B','/sdk/tools/duck_sim_units.py','once',binary]
+    with subprocess.Popen(command,stdin=subprocess.PIPE) as proc:
+        try:
+            status=proc.wait()
+        finally:
+            proc.stdin.close()
+    if status:
+        raise subprocess.CalledProcessError(status,command)
+    return True
+
+
+def once(binary):
+    if not re.fullmatch('simapp_[a-z][a-z0-9_-]{0,48}',binary):
+        raise ValueError('Expected a Microduck SIM program')
+    payload=read_upload(ART/'bin/yocto/x86_64'/binary)
+    with tempfile.TemporaryDirectory(prefix='duck-run-') as tmp:
+        units.deploy(tmp,payload)
+        with subprocess.Popen([units.executable(tmp)],cwd=tmp,env=environment(tmp),
+                              stdin=subprocess.DEVNULL) as child:
+            try:
+                while child.poll() is None:
+                    if select.select([sys.stdin],[],[],.15)[0] and not os.read(0,1):
+                        return 130
+                return child.returncode
+            finally:
+                if child.poll() is None:
+                    child.terminate()
+                    try:
+                        child.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        child.kill()
+
+
+def reset(dry_run):
+    ART.mkdir(parents=True,exist_ok=True)
+    with LOCK.open('a') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        if not STATE.exists():
+            print('Microduck SIM services are empty.')
+            return
+        if STATE.is_symlink():
+            raise ValueError('Invalid SIM directory')
+        print('Stop Microduck SIM services and remove applications, logs and settings:',STATE)
+        if dry_run:
+            return
+        try:
+            if input('Continue? Type Yes [No] > ') != 'Yes':
+                return
+        except EOFError:
+            return
+        cid=container()
+        if cid:
+            in_container(cid,'shutdown','all','0')
+            subprocess.run(['docker','stop','-t','30',cid],check=True)
+        shutil.rmtree(STATE)
+
+
+if __name__=='__main__':
+    if len(sys.argv)==3 and sys.argv[1]=='once':
+        sys.exit(once(sys.argv[2]))
+    elif sys.argv[1:]==['boot']:
+        operation('boot')
+    elif len(sys.argv)==5 and sys.argv[1]=='service':
+        operate(sys.argv[2],sys.argv[3],sys.argv[4]=='1')
+    else:
+        raise SystemExit('Internal Microduck SIM service tool')

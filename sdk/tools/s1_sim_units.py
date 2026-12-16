@@ -22,6 +22,8 @@ ROOT = STATE/'projects'
 def environment(folder):
     env = dict(os.environ, S1_PROJECT_NODE=Path(folder).name.replace('-', '_'),
                S1_SHARED_SIM='1', S1_ROS_ROUTER='false', RMW_IMPLEMENTATION='rmw_zenoh_cpp')
+    env.pop('ROS_DOMAIN_ID',None)
+    env.pop('S1_ONESHOT',None)
     env.pop('ZENOH_CONFIG_OVERRIDE',None)
     env.pop('LD_LIBRARY_PATH',None)
     return env
@@ -73,7 +75,7 @@ def cleanup_targets():
             if re.search(r'^CMAKE_INSTALL_PREFIX:PATH=/artifacts/s1-sim/[a-z][a-z0-9_-]*/host$',
                          cache.read_text(errors='replace'),re.MULTILINE):
                 paths.append(build)
-    for family in ('s1-training',):
+    for family in ('s1-training','s1-sessions'):
         parent = ART/family
         if parent.is_symlink():
             continue

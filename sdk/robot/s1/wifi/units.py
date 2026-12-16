@@ -158,10 +158,20 @@ def reachable_endpoints(endpoints, timeout=0.25):
     return [ep for ep in endpoints if ep in ready]
 
 
-def peer_config(ids=None, include_sim=False, *, snapshot=False):
+def duck_endpoints():
+    sys.path.insert(0, str(SDK_ROOT/'tools'))
+    try:
+        from duck_peers import endpoints
+        return endpoints()
+    finally:
+        sys.path.pop(0)
+
+
+def peer_config(ids=None, include_sim=False, *, snapshot=False, duck_only=False, app_port=None):
     import ipaddress
-    endpoints = []
-    for uid in ids if ids is not None else peer_ids():
+    endpoints = duck_endpoints() if ids is None else []
+    robots = peer_ids() if ids is None and not duck_only else ids or []
+    for uid in robots:
         try:
             address = (ROOT/uid/'address').read_text().strip()
         except FileNotFoundError:
@@ -170,7 +180,9 @@ def peer_config(ids=None, include_sim=False, *, snapshot=False):
         ip = ipaddress.IPv4Address(address)
         if not ip.is_private or ip.is_multicast or ip.is_unspecified:
             raise ValueError('Expected private S1 address')
-        ports = {17677}
+        ports = {17674, 17675, 17676, 17677}
+        if app_port is not None:
+            ports.add(app_port)
         manifest = ROOT/uid/'app-ports.json'
         if manifest.is_file():
             ports.update(json.loads(manifest.read_text()).values())
@@ -187,6 +199,8 @@ def peer_config(ids=None, include_sim=False, *, snapshot=False):
 
 
 def direct(uid):
+    os.environ.pop('ROS_DOMAIN_ID', None)
+    os.environ.pop('ZENOH_CONNECT', None)
     os.environ.pop('ZENOH_ROUTER',None)
     os.environ.pop('ZENOH_SESSION_CONFIG_URI',None)
     os.environ.update(RMW_IMPLEMENTATION='rmw_zenoh_cpp',
@@ -268,8 +282,10 @@ def main():
     action = sys.argv[1]
     if action == 'peers':
         ids = peer_ids()
-        if ids or '--if-paired' not in sys.argv:
-            print(peer_config(ids, include_sim='--sim' in sys.argv,
+        combined = '--sim' in sys.argv
+        if ids or '--if-paired' not in sys.argv or (combined and duck_endpoints()):
+            duck_only = '--duck' in sys.argv
+            print(peer_config(None if combined or duck_only else ids, include_sim=combined, duck_only=duck_only,
                               snapshot='--snapshot' in sys.argv or
                               ('--if-paired' in sys.argv and '--watch' not in sys.argv)))
         return

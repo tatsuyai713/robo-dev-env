@@ -77,17 +77,6 @@ esac
 [[ -z $router || $router =~ ^tcp/[A-Za-z0-9.-]+:[0-9]{1,5}$ ]] || usage
 [[ -f "$workspace/artifacts/bin/$folder/$name" && ! -L "$workspace/artifacts/bin/$folder/$name" ]] ||
   { echo "Build $name with --target $profile first" >&2; exit 1; }
-# For an observer SSH tunnel, the local ROS graph owns the domain. A stock
-# robot or a deployment without a router retains its existing environment.
-domain=
-if [[ "$mode" == run && -n "$router" ]]; then
-  domain=${ROS_DOMAIN_ID:-}
-  if [[ -z "$domain" && "$router" == tcp/127.0.0.1:7447 ]]; then
-    cid=$("$workspace/scripts/workspace" ps -q router)
-    if [[ -n "$cid" ]]; then domain=$(docker exec "$cid" printenv ROS_DOMAIN_ID || true); fi
-  fi
-  [[ -z "$domain" || ( "$domain" =~ ^[0-9]{1,3}$ && 10#$domain -le 232 ) ]] || usage
-fi
 host_workspace=${ROBOT_HOST_WORKSPACE:-$workspace}
 ssh_dir=${ROBOT_HOST_HOME:-$HOME}/.ssh
 port=${MICRODUCK_PORT:-22}
@@ -96,8 +85,8 @@ exec docker run --rm -i --pull never --network host --user "$(id -u):$(id -g)" \
   --mount "type=bind,src=$host_workspace/artifacts/bin/$folder/$name,dst=/app,readonly" \
   --mount "type=bind,src=${MICRODUCK_KEY:-$ssh_dir/id_ed25519},dst=/key,readonly" \
   --mount "type=bind,src=${MICRODUCK_KNOWN_HOSTS:-$ssh_dir/known_hosts},dst=/known_hosts,readonly" \
-  robot-dev-microduck-app:local bash -seu -- "$mode" "$name" "$target" "$port" "$backend" "$socket" "$profile" "$router" "$transport" "$domain" <<'REMOTE'
-mode=$1 name=$2 target=$3 backend=$5 socket=$6 profile=$7 router=$8 transport=$9 domain=${10}
+  robot-dev-microduck-app:local bash -seu -- "$mode" "$name" "$target" "$port" "$backend" "$socket" "$profile" "$router" "$transport" <<'REMOTE'
+mode=$1 name=$2 target=$3 backend=$5 socket=$6 profile=$7 router=$8 transport=$9
 aarch64-linux-gnu-readelf -h /app | grep -q 'Machine:.*AArch64' || exit 2
 if [[ $profile == stock ]] && aarch64-linux-gnu-readelf -l /app | grep -q INTERP; then
   echo "Stock deployment requires a static executable" >&2
@@ -139,7 +128,7 @@ else
       exit 0
     fi
     if [ -n '$router' ]; then export ZENOH_ROUTER='$router'; fi
-    if [ -n '$domain' ]; then export ROS_DOMAIN_ID='$domain'; fi
+    unset ROS_DOMAIN_ID
     export MICRODUCK_BACKEND='$backend' MICRODUCK_SOCKET='$socket'
     exec './$name' " </dev/null
 fi

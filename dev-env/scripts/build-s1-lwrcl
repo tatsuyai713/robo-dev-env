@@ -16,6 +16,8 @@ fi
 if (( ANDROID_API < 24 )); then
     export CARGO_PROFILE_RELEASE_OPT_LEVEL=s CARGO_PROFILE_RELEASE_LTO=off
 fi
+bash /tmp/s1-zenoh-shm
+export ZENOHC_ANDROID_CARGO_FLAGS="--no-default-features;--features=transport_tcp,shared-memory"
 ./scripts/install_zenoh_android.sh --abi "$ANDROID_ABI" --api "$ANDROID_API" --jobs "$JOBS"
 for stage in libraries data_types lwrcl; do
     "./build_${stage}_android.sh" zenoh install

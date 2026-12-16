@@ -74,13 +74,13 @@ Microduck は [SSH の接続確認](Microduck/01-drive.md) を済ませてくだ
 映像やグラフも見るときは `--live` を付けます。例は `s1 sim myapp --live` です。KDE の **Run in SIM** でも保存済みのソースをビルドし、Lichtblick を開きます。過去の記録は **MCAP Navigator** で再生できます。
 
 - Microduck の記録は `artifacts/robotd-sil-日時/` にあります。アプリごとに `simapp_プロジェクト名` という実行ファイルを作ります。
-- S1 の記録は `artifacts/s1-sim/myapp/app-日時/recording/` にあります。ひとつ上の `topics.json` でトピック別の件数を確認できます。
+- S1 の記録は `artifacts/s1-sessions/myapp/sim-日時/recording/` にあります。ひとつ上の `report.json` の `counts` でトピック別の件数を確認できます。
 
 ## 4　S1 の機体内でアプリを動かす
 
-新規の通常・推論アプリは SIM と同じソースを ARMv7、Android API 19 向けにビルドします。登録済みの S1 を USB で接続し、`s1 project deploy myapp`、`s1 project run myapp` の順で実行します。USB を外しても動作を続けます。停止するときは再接続して `s1 project stop myapp` を実行します。
+新規の通常・推論アプリは SIM と同じソースを ARMv7、Android API 19 向けにビルドします。登録済みの S1 を USB で接続し、`s1 project deploy myapp` で常駐登録します。初回は自動で起動し、停止済みなら `s1 project start myapp` で再開できます。USB を外しても動作を続けます。停止するときは再接続して `s1 project stop myapp` を実行します。
 
-機体内と Wi-Fi 上で Zenoh ピアを探索できます。PC では `s1 topic list -t` を使います。既存のセンサー・指令ブリッジには未接続です。[機体の選択と複数アプリの起動手順](RoboMaster-S1/02-project.md) を参照してください。
+機体内と Wi-Fi 上で Zenoh ピアを探索できます。PC では `s1 topic list -t` を使います。計測値は機体の `s1_telemetry` から直接受信します。[機体の選択と複数アプリの起動手順](RoboMaster-S1/02-project.md) を参照してください。
 
 ## 困ったとき
 

@@ -1,4 +1,5 @@
 """Verified USB deployment for independent S1 Zenoh projects."""
+from contextlib import contextmanager
 import fcntl
 import json
 import ipaddress
@@ -35,11 +36,45 @@ def pack(bundle):
 
 
 def dispatch(action, name, bundle, uid, now=False):
-    if action not in ('deploy','run','start','stop','restart','status','enable','disable','installed','remove') or not re.fullmatch('[a-z][a-z0-9_-]{0,48}', name):
+    if action not in ('deploy','start','stop','restart','status','enable','disable','installed','remove') or not re.fullmatch('[a-z][a-z0-9_-]{0,48}', name):
         raise ValueError('Invalid S1 project command')
     if not re.fullmatch('s1-[a-f0-9]{12}|[A-Z0-9]{10,32}', uid):
         raise ValueError('Expected resolved S1 ID')
     payload = pack(bundle) if action == 'deploy' else None
+    with staging(uid, payload, require_active=action in ('start', 'restart', 'deploy') or (action == 'enable' and now)) as (usb, command):
+        args = action+' '+name
+        if action in ('start','restart','deploy') or now:
+            addr = wifi_address(usb)
+            if addr or now:
+                args += ' '+(addr or '-')
+        if now:
+            args += ' --now'
+        output = usb.shell(command+' '+args)
+        if not output.startswith('S1_OK '):
+            raise RuntimeError(output or 'S1 project command failed')
+        result, marker, snapshot = output[6:].rpartition('\nS1_PORTS ')
+        if not marker:
+            raise RuntimeError('Missing S1 app port snapshot: '+output)
+        ports = json.loads(snapshot)
+        if not isinstance(ports, dict) or not all(
+                re.fullmatch('[a-z][a-z0-9_-]{0,48}', app)
+                and type(port) is int and 17678 <= port <= 65535
+                for app, port in ports.items()):
+            raise ValueError('Invalid S1 app port snapshot')
+        provision.save(units.ROOT/uid/'app-ports.json', json.dumps(ports, sort_keys=True).encode())
+        print(result.rstrip())
+
+
+def wifi_address(usb):
+    addr = usb.shell('ip -4 addr show wlan0')
+    match = re.search(r'\binet\s+([0-9.]+)/', addr)
+    return str(ipaddress.IPv4Address(match[1])) if match else None
+
+
+@contextmanager
+def staging(uid, payload, require_active=False):
+    if not re.fullmatch('s1-[a-f0-9]{12}|[A-Z0-9]{10,32}', uid):
+        raise ValueError('Expected resolved S1 ID')
     pair = units.ROOT/uid
     with (pair/'lock').open('a') as lock, (pair/'projects.lock').open('a') as projects:
         fcntl.flock(projects, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -56,7 +91,7 @@ def dispatch(action, name, bundle, uid, now=False):
                 continue
             if paths.get(path, [])[:4] != [stat.S_IFDIR, 0, 0, mode]:
                 raise ValueError('Unexpected S1 launcher permissions: '+path)
-        if action == 'run' and provision.DISABLED in paths:
+        if require_active and provision.DISABLED in paths:
             raise ValueError('S1 SDK is paused')
         if stage not in paths:
             usb.checked('umask 077 && mkdir '+stage)
@@ -67,19 +102,6 @@ def dispatch(action, name, bundle, uid, now=False):
                 usb.install(stage+'/bundle', payload, 600)
             # Keep the privileged entry point and its imports outside the app workspace.
             code = "exec(compile(open(%r,'rb').read(),%r,'exec'))" % (helper, helper)
-            args = action+' '+name
-            if action in ('run','start','restart','deploy') or now:
-                addr = usb.shell('ip -4 addr show wlan0')
-                match = re.search(r'\binet\s+([0-9.]+)/', addr)
-                if match:
-                    args += ' '+str(ipaddress.IPv4Address(match[1]))
-                elif now:
-                    args += ' -'
-            if now:
-                args += ' --now'
-            output = usb.shell(provision.PYTHON+shlex.quote(code)+' '+args)
-            if not output.startswith('S1_OK '):
-                raise RuntimeError(output or 'S1 project command failed')
-            print(output[6:])
+            yield usb, provision.PYTHON+shlex.quote(code)
         finally:
             usb.checked('rm -f '+helper+' '+stage+'/bundle '+stage+'/payload && rmdir '+stage)

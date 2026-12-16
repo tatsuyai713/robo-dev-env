@@ -4,7 +4,7 @@ target=$1 backend=$2 dest=/artifacts/bin/$3 build=/artifacts/cmake/$4/$1-$2
 shift 4
 options=()
 case $target in
-  s1-zenoh) options+=("-DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
+  s1-zenoh) options+=(-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DCMAKE_C_FLAGS_RELEASE=-O3 "-DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
       -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-19 -DANDROID_ARM_NEON=OFF -DANDROID_STL=c++_shared) ;;
   s1-legacy) options+=("-DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
       "-DANDROID_ABI=$backend" -DANDROID_PLATFORM=android-16 -DANDROID_ARM_NEON=OFF -DANDROID_STL=c++_static) ;;

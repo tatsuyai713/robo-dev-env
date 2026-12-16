@@ -17,6 +17,7 @@ from xml.etree import ElementTree as ET
 SDK = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SDK))
 from robot.s1.wifi.units import namespace, direct
+from tools.foxglove_probe import check_websocket
 
 DEV = Path('/workspace') if SDK == Path('/sdk') else SDK.parent / 'dev-env'
 WS = DEV / 'scripts/workspace'
@@ -60,7 +61,7 @@ def prepare():
     ET.ElementTree(tree).write(model / 's1.urdf', encoding='utf-8', xml_declaration=True)
     overlay = STAGE / 'messages'
     (overlay / 'lib').mkdir(parents=True, exist_ok=True)
-    for package in ('robomaster_msgs', 'ffmpeg_image_transport_msgs'):
+    for package in ('robomaster_msgs', 'ffmpeg_image_transport_msgs', 'foxglove_msgs'):
         src = Path(get_package_prefix(package))
         for lib in (src/'lib').glob(f'lib{package}__*.so'):
             shutil.copyfile(lib, overlay/'lib'/lib.name)
@@ -74,7 +75,7 @@ def prepare():
 
 def build():
     out = Path(os.getenv('S1_ROS_WS', DEV/'artifacts'/('s1-ros2-container-jazzy' if SDK == Path('/sdk') else 's1-ros2-jazzy')))
-    if not (out/'install/setup.bash').is_file():
+    if not (out/'install/foxglove_msgs/share/foxglove_msgs/msg/CompressedVideo.msg').is_file():
         sp.run(ROS+['build'], check=True)
     sp.run(['bash', '-ec', 'source /opt/ros/jazzy/setup.bash; source "$1"; exec python3 -B "$2" _prepare',
             's1', out/'install/local_setup.bash', __file__], check=True)
@@ -105,12 +106,14 @@ def child(command):
                 proc.wait(timeout=5)
 
 
-def wait_for(port, proc, host='127.0.0.1'):
+def wait_for(port, proc, host='127.0.0.1', *, websocket=False):
     for _ in range(150):
         if proc.poll() is not None:
             raise RuntimeError(f'Process exited before opening port {port}')
         try:
-            with socket.create_connection((host, port), timeout=.2):
+            with socket.create_connection((host, port), timeout=.2) as sock:
+                if websocket:
+                    check_websocket(sock,host,port)
                 return
         except OSError:
             time.sleep(.1)
@@ -145,15 +148,15 @@ def bridge(port, test):
     try:
         with ExitStack() as tunnels:
             if real:
-                wait_for(8765, proc, name)
+                wait_for(8765, proc, name, websocket=True)
             for local, remote in [(None if real else port, 7447), (ws_port, 8765)]:
                 if local is None:
                     continue
                 if container:
                     # Compose publishes ports on the host, outside KDE's loopback.
-                    wait_for(remote, proc, name)
+                    wait_for(remote, proc, name, websocket=remote==8765)
                     tunnels.enter_context(child(['socat', f'TCP4-LISTEN:{local},bind=127.0.0.1,reuseaddr,fork', f'TCP4:{name}:{remote}']))
-                wait_for(local, proc)
+                wait_for(local, proc, websocket=remote==8765)
             yield proc, ws_port
     finally:
         if proc.poll() is None:
@@ -183,8 +186,10 @@ def recording_topics(extra_topics=(), simulation=False, namespace=None):
     return list(dict.fromkeys(t if t.startswith(prefix+'/') else prefix+'/'+t.lstrip('/') for t in topics))
 
 
-def recorder(bag, extra_topics=(), simulation=False, namespace=None):
+def recorder(bag, extra_topics=(), simulation=False, namespace=None, record_camera=True):
     topics = recording_topics(extra_topics, simulation, namespace)
+    if not record_camera:
+        topics = [t for t in topics if '/camera/' not in t]
     print('MCAP', bag, flush=True)
     return child(ROS+['ros2','bag','record','-s','mcap',
         '--storage-config-file',DEV/'config/mcap.yaml','--output',bag,
@@ -192,7 +197,7 @@ def recorder(bag, extra_topics=(), simulation=False, namespace=None):
 
 
 @contextmanager
-def live_session(port, bag=None, show=True, *, test=False, extra_topics=(), simulation=False, namespace=None):
+def live_session(port, bag=None, show=True, *, test=False, extra_topics=(), simulation=False, namespace=None, record_camera=True):
     """Own a read-only bridge and optional MCAP recorder for an external driver.
 
     Start the driver inside the context.
@@ -215,7 +220,7 @@ def live_session(port, bag=None, show=True, *, test=False, extra_topics=(), simu
         web, ws_port = stack.enter_context(bridge(port, test))
         workers = [web]
         if bag is not None:
-            workers.append(stack.enter_context(recorder(bag, extra_topics, simulation, namespace)))
+            workers.append(stack.enter_context(recorder(bag, extra_topics, simulation, namespace, record_camera)))
         if show and not test:
             view(session=True)
         if test:

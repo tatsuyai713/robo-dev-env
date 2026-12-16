@@ -4,6 +4,8 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import shutil
+from tempfile import TemporaryDirectory
 from robot.microduck.session import telemetry_session
 from contextlib import contextmanager, nullcontext
 from datetime import datetime
@@ -21,6 +23,19 @@ from geometry_msgs.msg import Point, Pose, PoseStamped
 from std_msgs.msg import Header
 from rosgraph_msgs.msg import Clock
 from robot.microduck.visual import quaternion
+
+
+@contextmanager
+def deployed(program):
+    """Run an isolated copy. Neither a build nor a deployed service can replace it."""
+    if program is None:
+        yield None
+        return
+    with TemporaryDirectory(prefix='duck-run-') as tmp:
+        app = Path(tmp)/program.name
+        shutil.copyfile(program,app)
+        app.chmod(0o700)
+        yield app
 
 
 @contextmanager
@@ -66,12 +81,16 @@ def run(node, args, graph):
                     node.get_logger().warning("Viewer not subscribed yet. Continuing with MCAP recording.")
                     break
                 time.sleep(.1)
-        with backend(args) as (path, command, read_body, frames, protocol), \
-                (process([str(args.program)], MICRODUCK_SOCKET=path, MICRODUCK_BACKEND=protocol,
+        with deployed(args.program) as executable, backend(args) as (path, command, read_body, frames, protocol), \
+                (process([str(executable)], MICRODUCK_SOCKET=path, MICRODUCK_BACKEND=protocol,
                          **({"DUCK_FRAME_CLOCK": "1"} if protocol == "jsonl" else {}),
                          LD_LIBRARY_PATH="/tools/native:" + os.environ.get("LD_LIBRARY_PATH", ""))
                  if args.program else nullcontext()) as app:
             print(f"Connected to {path}. Recording {bag}", flush=True)
+            if args.managed:
+                state = Path('artifacts/duck-sim-services')
+                (state/'socket.tmp').write_text(str(path))
+                (state/'socket.tmp').replace(state/'socket')
             start = time.monotonic()
             for tick, state in enumerate(frames, 1):
                 if recorder.poll() is not None:
@@ -92,7 +111,7 @@ def run(node, args, graph):
                     if app.returncode:
                         raise RuntimeError(f"Application exited with {app.returncode}")
                     break
-                if command and (not app or args.vx is not None) and tick % 5 == 0:
+                if command and not args.managed and (not app or args.vx is not None) and tick % 5 == 0:
                     command("robot.move", vx=(args.vx or 0.) if time.monotonic() - start >= 7 else 0., vy=0., vyaw=0.)
                 if tick == args.steps:
                     break
@@ -115,7 +134,10 @@ def main():
     mode.add_argument("--vx", type=float)
     parser.add_argument("--backend", choices=["robotd", "mujoco", "isaac"], default="robotd")
     parser.add_argument("--program", help="x86_64 executable name from /sdk/build yocto")
+    parser.add_argument('--managed', action='store_true')
     args = parser.parse_args()
+    if args.managed and (args.hardware or args.program or args.backend!='robotd' or args.vx is not None):
+        parser.error('--managed requires the robotd simulator without a foreground program')
     if args.backend in ("mujoco", "isaac") and not args.program:
         parser.error("Direct SIM requires --program NAME")
     if args.program is not None:
@@ -141,6 +163,8 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        if args.managed:
+            Path('artifacts/duck-sim-services/socket').unlink(missing_ok=True)
         graph.close()
         node.destroy_node()
         rclpy.shutdown()

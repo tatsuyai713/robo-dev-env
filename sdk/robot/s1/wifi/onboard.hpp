@@ -16,19 +16,27 @@ inline long long milliseconds() {
 // stdlib directories are not listable by the app UID. Import system modules
 // only, then drop privileges before opening the SDK manager or any user data.
 struct Manager { int fd; pid_t pid; };
-inline Manager prepare() {
+inline Manager prepare(int preview) {
     int pair[2];
     if (socketpair(AF_UNIX,SOCK_STREAM,0,pair)) return {-1,-1};
     const long limit = sysconf(_SC_OPEN_MAX);
     auto pid = fork();
     if (!pid) {
         if (dup2(pair[1],STDIN_FILENO)<0 || chdir("/")) _exit(126);
-        for (int fd=3;fd<limit;++fd) close(fd);
+        for (int fd=3;fd<limit;++fd) if(fd!=preview) close(fd);
+        if(fcntl(preview,F_SETFD,0)) _exit(126);
+        setenv("S1_PREVIEW_FD",std::to_string(preview).c_str(),1);
         constexpr auto script = R"PY(import os, sys, fcntl, re, socket, json, shutil, signal, subprocess, tempfile, time
-os.setgroups([3003])
+# Only the dedicated microphone process gets Android audio access.
+if os.read(0,1)!=b'1': sys.exit(126)
+mic = os.fork() == 0
+os.setgroups([3003,1005] if mic else [3003])
+if mic:
+    os.environ['S1_MIC_ONLY']='1'
+    os.close(int(os.environ.pop('S1_PREVIEW_FD')))
 os.setgid(29051)
 os.setuid(29051)
-if os.getuid()!=29051 or os.geteuid()!=29051 or os.read(0,1)!=b'1':
+if os.getuid()!=29051 or os.geteuid()!=29051:
     sys.exit(126)
 path='/data/s1-launcher/units.py'
 exec(compile(open(path,'rb').read(),path,'exec'))
@@ -49,13 +57,13 @@ inline void boot(Manager manager) {
         waitpid(pid,nullptr,0);
         return;
     }
-    std::thread([fd=manager.fd,pid]{
+    std::thread([fd=manager.fd,pid]() mutable {
         std::string pending;
         for (;;) {
+            if(pid>0 && waitpid(pid,nullptr,WNOHANG)==pid) pid=-1;
             try {
                 if (pending.empty()) {
-                    pending = hardware::request(Query::Raw) + "\n";
-                    if (bench_until.load()>milliseconds()) pending.insert(0,"BENCH ");
+                    pending = bench_until.load()>milliseconds() ? "BENCH\n" : "IDLE\n";
                 }
                 auto n = send(fd,pending.data(),pending.size(),MSG_NOSIGNAL|MSG_DONTWAIT);
                 if (n>0) pending.erase(0,n);
@@ -64,7 +72,7 @@ inline void boot(Manager manager) {
             usleep(100000);
         }
         close(fd);
-        waitpid(pid,nullptr,0);
+        if(pid>0) waitpid(pid,nullptr,0);
     }).detach();
 }
 }

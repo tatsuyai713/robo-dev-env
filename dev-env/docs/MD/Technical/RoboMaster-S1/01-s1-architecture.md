@@ -6,36 +6,76 @@
 
 ## 01　純正 OS と追加ソフトウェアの境界
 
-アプリは S1 の Android 上で一般ユーザーとして動作します。PC は USB でアプリを管理します。機体上のプロジェクトは独立した LWRCL ノードとして Zenoh で通信し、PC を切断した後も動作します。
+アプリは S1 の Android 上で一般ユーザーとして動作します。PC は USB でアプリを管理します。機体上のプロジェクトは独立した LWRCL ノードとして Zenoh で通信し、常駐登録したアプリは PC を切断した後も動作します。
+
+| 役割 | 実行場所と接続 |
+|---|---|
+| 純正サービス | S1 本体。姿勢・車輪・電池などの計測元 |
+| SDK の Launcher | S1 本体。起動処理、Wi-Fi の TLS 接続、アプリ管理の呼び出し |
+| SDK の配信ノード | 機体情報 17674、画像 17675、音声 17676、センサー・制御 17677 で個別に待ち受け |
+| C++ ユーザーアプリ | 常駐登録と一時実行のどちらも S1 本体で実行。プロセスごとに別のポートを使用 |
+| 開発コンテナ | PC。ビルド、転送、直接購読、MCAP 記録と可視化 |
+
+実機に配布する C++ は Android API 19 の ARMv7 用です。同じコードを SIM で動かすときは x86_64 用にビルドします。実機向けのコンパイルには [GHCR の Android 版 LWRCL](../Environment/04-cross.md) を使います。
 
 ## 02　PC と機体の通信経路
 
-### 新規プロジェクトの機体内通信
+### ソフトウェアの配置と接続
 
 ```mermaid
-flowchart LR
-  subgraph S["S1 本体・Android API 19"]
-    A["プロジェクト A<br/>LWRCL"]
-    B["プロジェクト B<br/>LWRCL"]
-    A <-->|Zenoh TCP 127.0.0.1| B
+flowchart TB
+  subgraph S["S1 本体 Android API 19"]
+    subgraph F["DJI 純正"]
+      D["センサーと車体サービス"]
+      X["Scratch 起動処理"]
+    end
+    subgraph K["この SDK"]
+      L["Launcher"]
+      T["s1_telemetry"]
+      H["s1_hw"]
+      I["s1_camera"]
+      M["s1_mic"]
+      A["ユーザーアプリ A"]
+      B["ユーザーアプリ B"]
+    end
+    X -->|導入時に追加した呼び出し| L
+    L -->|起動・制御許可| T
+    L -->|起動| H & I & M
+    D <--> T
+    T <-->|Zenoh| A
+    I -->|画像 SHM| A
+    M -->|音声 SHM| B
+    H -->|機体情報 SHM| B
   end
-  PC["開発 PC"] -. USB で配布・起動・停止 .-> S
-  PC <-->|Wi-Fi 探索・Zenoh TCP| A
-  PC <-->|Wi-Fi 探索・Zenoh TCP| B
+  subgraph P["機体外の開発 PC"]
+    C["s1 コマンド"]
+    R["ROS 2・記録"]
+    V["Lichtblick"]
+    R -->|WebSocket| V
+  end
+  C -. USB 配布と管理 .-> K
+  C <-->|Wi-Fi TLS| L
+  T & H & I & M <-->|Wi-Fi Zenoh TCP| R
 ```
 
-`s1 project new NAME` と `--from` の新規アプリは LWRCL 標準の Zenoh を使います。後から起動したプロジェクトが稼働中の各プロジェクトに直接接続します。起動後に USB を外しても通信できます。Wi-Fi ではマルチキャストで探索し、TCP で通信します。純正センサー・指令系との接続はありません。例えば `/sdk/raw` を購読する場合、同じ型で配信するプロジェクトが必要です。SIM では `/sim/sdk/raw` をシミュレータが配信します。
+各アプリは独立した LWRCL ピアです。4 つの配信ノードと起動済みのアプリにループバック TCP で接続し、Zenoh が共有メモリを利用できる相手にペイロードを SHM で渡します。接続直後や領域不足時は TCP 転送に戻る場合があります。ROS メッセージのシリアライズと SHM へのコピーは残ります。
 
-初回はホストで `dev-env/scripts/setup-s1-lwrcl --api 19` を実行し、[GHCR の Android 版 LWRCL](../Environment/04-cross.md) を取得します。以降は取得済みの固定版を再利用します。次は作成済みの myapp と USB 登録済みの S1 を使う例です。配布・起動・停止の際には選択した 1 台を USB 接続します。
+`sdk/raw` は実機で `s1_hw` が、SIM でシミュレーターが配信します。[トピック一覧](06-s1-topics.md) で名前と型を確認できます。
+
+## 03　起動と停止
+
+配布時に選択中の機体と USB 接続した機体の登録鍵を照合し、実行ファイルと共有ライブラリをプロジェクト別に配置します。起動時に一般権限へ切り替え、起動済みのプロジェクトとの接続先を設定します。停止時はプロセス ID、開始時刻、実行ファイルを照合します。
+
+次は作成済みの myapp を、USB 接続した登録済みの S1 に常駐させる例です。**初回 deploy で起動するため、事前に機体を固定し、車輪を浮かせます。**
 
 ```bash
 s1 project build myapp
 s1 project deploy myapp
-s1 project run myapp
+s1 project status myapp
 s1 project stop myapp
 ```
 
-機体では `/data/s1-launcher/work/projects/NAME/` に実行ファイル、ライブラリ、app.log を配置します。再起動後の自動起動はありません。復旧前に各プロジェクトを停止してください。restore 後もこのディレクトリは残ります。
+機体の `/data/s1-launcher/work/projects/NAME/` に実行ファイル、ライブラリ、起動設定とログを配置します。`stop` は次回の起動設定を変更しません。`disable` で自動起動を無効にし、`remove` で登録を削除します。`s1 restore` は SDK と配布済みアプリを撤去します。
 
 ### ROS 2 で機体のノードを確認する
 
@@ -56,11 +96,7 @@ ros2 node list --no-daemon
 ros2 topic list --no-daemon -t
 ```
 
-`peer-ros2.bash` は `rmw_zenoh_cpp` を選び、S1 はペアリング情報から接続先を組み立て、Microduck はマルチキャストで探索します。ドメインは変更しません。以前の端末で値が設定されている場合は `unset ROS_DOMAIN_ID` を実行します。コンテナ起動時の環境に旧設定がある場合は、更新後の Compose 設定でコンテナを再作成してください。
-
-## 03　起動と停止
-
-配布時に選択中の機体と USB 接続した機体の登録鍵を照合し、実行ファイルと共有ライブラリをプロジェクト別に配置します。起動時に一般権限へ切り替え、起動済みのプロジェクトとの接続先を設定します。停止時はプロセス ID、開始時刻、実行ファイルを照合します。
+`peer-ros2.bash` は `rmw_zenoh_cpp` を選び、S1 はペアリング先とアプリの登録ポート、Microduck は実行時・登録時に保存した接続先を使います。ドメインは変更しません。以前の端末で値が設定されている場合は `unset ROS_DOMAIN_ID` を実行します。コンテナ起動時の環境に旧設定がある場合は、更新後の Compose 設定でコンテナを再作成してください。
 
 ## 04　機体管理と障害の切り分け
 
@@ -92,7 +128,7 @@ s1 info
 
 ## 05　ユーザーアプリの計算量
 
-この L1860 では、CPU 0～4 で一般権限のアプリが動くことを確かめています。SDK でビルドしたアプリは、既定で CPU 2・3 を使います。NEON は各 CPU が持つベクトル演算機能なので、NEON で計算した時間も CPU の使用時間に含まれます。
+この L1860 では、CPU 0～4 で一般権限のアプリが動くことを確かめています。app_probe は起動時に CPU 2・3 への配置を試した結果です。各配信ノードやアプリの実際の CPU 許可範囲はプロセスごとに異なります。NEON は各 CPU が持つベクトル演算機能なので、NEON で計算した時間も CPU の使用時間に含まれます。
 
 | 設計項目 | まず試す構成 |
 |---|---|
@@ -142,7 +178,8 @@ flowchart TB
 | MuJoCo の accelerometer と gyro | `/imu`。SDK の生値表現を経て ROS の前・左・上の軸へ変換 |
 | 四輪の角度と速度 | 1 回転 32768 カウントの ESC 表現。実機と同じ EncoderTracker を通して `/sdk/encoders` に出力 |
 | カメラの姿勢 | `/joint_states` と `/tf`。同じ関節姿勢で MuJoCo が描画 |
-| 映像 | `/camera/image_color/ffmpeg` と `/camera/image_h264`。復号後は `/camera/image_color` |
+| 実機映像 | `/s1_シリアル番号/camera/image_color` は H.264、同じ名前空間の `camera/image_raw` は NV12 |
+| SIM 映像 | `/camera/image_color/ffmpeg` と `/camera/image_h264`。復号後は `/camera/image_color` |
 | 表示灯 | `/sdk/display` は要求、`/sim/markers` は各時刻の色と表示状態 |
 | 診断 | `/sdk/watchdog` と `/diagnostics`。通常の SIM は走行指令が 180 ms 途切れると停止要求を発行 |
 

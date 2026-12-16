@@ -1,26 +1,46 @@
 # 06　実機への配布と観測（Microduck）
 
-## Yocto で複数の C++ アプリを動かす
+## Yocto の実機で 1 回だけ実行する
 
-開発コンテナで作成した `myduck` を例にします。[SSH の接続確認](01-drive.md) を済ませ、機体にビルド環境と同じ ABI の ARM64 Yocto ランタイム（`/opt/zenoh` と `/opt/zenoh-libs`）、robotd、`nohup` があることを確認してください。純正 OS 向けの `stock` ビルドには LWRCL が含まれません。
+[01 の SSH 接続確認](01-drive.md) を済ませ、PC と機体を信頼できる Wi-Fi につなぎます。USB は使いません。対象は ARM64 Yocto に、ビルドと互換の `/opt/zenoh`、`/opt/zenoh-libs`、robotd とそのソケット `/run/robotd.sock` がある機体です。純正 OS で学習済みポリシーを使う場合は後半に進みます。
+
+**自作の処理によっては機体が動きます。** 転倒しないよう固定し、周囲を空け、他の操作を止めます。標準の C++ テンプレートは速度転送を無効にしています。
+
+開発コンテナの端末で `user@robot-host` を実際の接続先に置き換えます。
 
 ```bash
 duck select user@robot-host
-duck project build myduck --yocto
+duck id
+duck bench myduck --live
+```
+
+`select` で接続先を保存し、`id` で確認します。`bench` は [05](05-sil.md) で試した C++ を ARM64 用にビルドし、SSH で一時転送します。SHA-256 を検証してから機体上で実行し、終了時に一時ファイルを削除します。コマンドが終わるまで接続を維持します。起動登録は残りません。`--live` で PC の Lichtblick を開き、実機からの配信を観測します。
+
+## 常駐アプリの起動管理
+
+同じ機体で `systemctl --user` が使えることを確認します。ログインせず機体起動時から自動起動させるには、対象のユーザーで linger が有効であることも必要です。
+
+```bash
 duck project deploy myduck
-duck project check myduck
-duck project run myduck
+duck project installed
 duck project status myduck
 duck project logs myduck --lines 30
 ```
 
-`deploy` はバイナリを転送します。`check` でハッシュ、ランタイムと robotd ソケットを確認します。`run` はログを機体の `~/.microduck/zenoh/bin/app_myduck.log` に保存し、起動後に SSH を切断します。PC の電源を切っても実行を続けます。機体の再起動後は再度起動してください。各コマンドで名前の後ろに `user@robot-host` を付けると、保存先を変更せず接続先を一時的に指定できます（ビルドを除く）。
+`deploy` は常駐用にビルドして機体に転送します。**初回登録の直後と、次回のユーザーサービス起動時にアプリが実行されます。** 更新時は動作状態と自動起動設定を引き継ぎます。別名のプロジェクトも同じ方法で登録できます。`project list` は PC 側のソース一覧、`project installed` は実行先の登録一覧です。転送を検査するには `duck project check myduck` を使います。
 
-別の名前で作ったアプリも同じ手順で並行起動できます。LWRCL の標準 Zenoh バックエンドが機体内と Wi-Fi 上でピアを自動検出します。ルーターや PC ゲートウェイは不要です。
+| 目的 | 端末で実行 |
+|---|---|
+| 停止・起動 | `duck project stop myduck`、`duck project start myduck` |
+| プロセスを再起動 | `duck project restart myduck` |
+| 次回の自動起動を無効化・有効化 | `duck project disable myduck`、`duck project enable myduck` |
+| 自動起動を無効にして今すぐ停止 | `duck project disable myduck --now` |
+| 自動起動を有効にして今すぐ起動 | `duck project enable myduck --now` |
+| 停止して登録とアプリを撤去 | `duck project remove myduck` |
 
 ### 機体とアプリを分けて診断する
 
-`duck project status myduck` は起動時の PID と実行ファイルを照合します。`duck project logs myduck` はアプリの出力を読みます。どちらもアプリを起動・停止しません。
+`duck project status myduck` は指定したアプリの状態、`duck project logs myduck` はそのアプリのログです。
 
 次は機体側の確認です。[公式の構成図](https://github.com/pollen-robotics/microduck/blob/main/docs/design/architecture.md) と [robotctl の仕様](https://github.com/pollen-robotics/microduck/blob/main/robotctl/src/main.rs) に沿って、サーボや IMU を扱う robotd に公式ツール経由で問い合わせます。OS の版により使える機能が異なります。
 
@@ -36,34 +56,35 @@ duck project logs myduck --lines 30
 
 アプリが停止中ならまずアプリのログを読み、センサーが更新されなければ robotd の状態とログを確認します。`duck services` は systemd、その他の表のコマンドは対応する robotctl が必要です。
 
-**PC でトピックを確認する**　信頼できる Wi-Fi に接続してからプロジェクトを起動してください。起動時に wl で始まる無線インターフェース の IPv4 アドレスがあれば、機体内に加えて Wi-Fi でも Zenoh の探索と TCP 通信を有効にします。アドレスが変わったらプロジェクトを停止して再起動します。
+### PC でトピックを観測する
 
 ```bash
 duck node list
 duck topic list -t
-duck topic echo /diagnostics
 ```
 
-標準の ROS 2 CLI も使えます。新しい Bash で次を実行します。最初の行は現在の端末に ROS 2 を読み込み、通信を rmw_zenoh_cpp、ドメインを 0 に設定します。ルーターを待たず、マルチキャストで相手を探索し、TCP で直接通信します。[ドメインと Zenoh の探索設定](../diagnostics.md) も参照してください。
+一覧で `/duck_` から始まる機体の名前空間を確認し、以下の例の `0123456789ab` を実際の値に置き換えます。
+
+```bash
+duck topic echo /duck_0123456789ab/microduck/sdk/state --once
+duck topic echo /duck_0123456789ab/diagnostics --once
+```
+
+標準テンプレートは機体ごとに `microduck/sdk/state` を配信し、`microduck/sdk/cmd_vel` を購読します。同じ機体で複数アプリを起動する場合は `src/transport.cpp` で配信者と購読者の役割を分けてください。ROS 2 は既定ドメインを使います。`duck select` は SSH の接続先を選択します。ネットワーク探索は別の機体も対象です。
+
+標準の ROS 2 CLI を使う場合は、開発コンテナの新しい Bash で次を実行します。
 
 ```bash
 source /sdk/tools/peer-ros2.bash duck
 ros2 node list --no-daemon --spin-time 2
 ros2 topic list -t --no-daemon --spin-time 2
-ros2 topic echo /diagnostics --once
 ```
 
-PC では ROS 2 Jazzy と rmw_zenoh_cpp が必要です。上のコマンドは実機用ドメイン 0 のピアとして参加します。同じドメインの他機体も対象です。select は探索範囲やトピックを分離しません。同じネットワークの端末が購読・配信できるため、複数台で共通のトピックを使う場合は送受信先を確認してください。
-
-テンプレートは robotd の状態を `/microduck/sdk/state` に配信し、`/microduck/sdk/cmd_vel` を購読します。速度の機体への転送は無効です。両方のアプリで同じ状態を配信すると重複するので、`src/transport.cpp` で送信側と受信側の役割、トピック名と型を決めてください。アプリを終了するとき、または更新したバイナリを起動し直す前に、次を実行します。
-
-```bash
-duck project stop myduck
-```
+開発 PC は登録・実行時に保存した接続先へ TCP で直接接続します。機体側は `wl` で始まる無線インターフェースに IPv4 アドレスが必要です。[診断の見方](../diagnostics.md) を参照してください。試験が終わったら、常駐が不要なアプリを `duck project remove myduck` で撤去します。
 
 ## 純正 OS で学習済みポリシーを動かす
 
-以下のコマンドはホスト PC の端末で、リポジトリ直下から実行します。
+以下のコマンドも開発コンテナで実行します。
 
 配布と観測は Wi-Fi だけで行えるので、USB は使いません。接続先は、[01 の手順 4](01-drive.md) で確かめたものです。最初は、純正 OS と robotd の組み合わせで試します。SSH 公開鍵でログインできること、接続先のホスト鍵を確認して登録を済ませてあることが前提です。PC 側は、既定では `~/.ssh/id_ed25519` の鍵を使います。別の鍵を使う場合は `MICRODUCK_KEY` で指定してください。
 
@@ -84,7 +105,7 @@ duck learn deploy "$run" --host "$target"
 次のコマンドは端末 A で実行します。機体から状態を受け取り、PC で Lichtblick と記録を開始するコマンドです。
 
 ```bash
-./sdk/observe robotd "$target"
+/sdk/observe robotd "$target"
 ```
 
 `Connected to` と表示され、関節と IMU の値が更新されていれば、観測できています。次の節に進む前に、機体の周囲と足元を空け、純正の停止操作ができる状態にしておきます。ほかの操作者が同時に指令を送らないようにもしてください。

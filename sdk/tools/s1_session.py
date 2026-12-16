@@ -1,0 +1,124 @@
+"""Build, temporarily deploy, observe and clean up one S1 application."""
+import argparse
+from contextlib import ExitStack
+from datetime import datetime
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import runpy
+import signal
+import subprocess
+import sys
+import time
+import yaml
+import s1_once
+
+SDK=Path(__file__).resolve().parents[1]
+ART=(Path('/workspace') if SDK==Path('/sdk') else SDK.parent/'dev-env')/'artifacts'
+lb=runpy.run_path(str(SDK/'tools/s1-lichtblick'))
+
+
+def session(args, source, weights=None):
+    bench=args.mode=='bench'
+    if bench and not args.raised:
+        raise SystemExit('Raise and secure all four wheels and specify --raised')
+    uid=subprocess.check_output([SDK/'s1','id'],text=True).strip() if bench else None
+    ns=lb['namespace'](uid) if bench else '/sim'
+    if bench:
+        lb['direct'](uid)
+        sys.path.append(str(ART/'s1-venv/lib'/('python%d.%d'%sys.version_info[:2])/'site-packages'))
+        from robot.s1.wifi.client import connection
+    else:
+        os.environ.pop('S1_NAMESPACE',None)
+    cmd=[SDK/'build',source,'--target','s1-zenoh' if bench else 'sil']
+    spec=json.loads((source/'project.json').read_text())
+    target=spec.get('target')
+    if weights is not None:
+        target='smooth_roundtrip'
+        cmd.extend(['--','-DPOLICY_WEIGHTS='+','.join(map(str,weights))])
+    if not target or Path(target).name!=target:
+        raise ValueError('Invalid app target')
+    if spec.get('training'):
+        sys.path.insert(0,str(SDK/'sim/learning/s1'))
+        import project_io
+        import goal_session
+        project_io.verify(source)
+        if not bench:
+            goal_session.goal(args)
+            return goal_session.simulate(args, source, ART)
+    folder=ART/('s1-training' if weights else 's1-sessions')/args.name
+    run=folder/datetime.now().strftime(args.mode+'-%Y%m%d-%H%M%S-%f')
+    run.mkdir(parents=True)
+    result=dict(mode=args.mode,namespace=ns,session=run.name,success=False,legs=[])
+    try:
+        with ExitStack() as stack:
+            if not bench:
+                lock=stack.enter_context((ART/'.s1-sim.lock').open('a'))
+                fcntl.flock(lock,fcntl.LOCK_SH)
+            out=subprocess.check_output(cmd,text=True)
+            print(out,flush=True)
+            bundle=Path(out.splitlines()[-1]) if bench else ART/'bin/yocto/x86_64'/target
+            binary=bundle/'bin'/target if bench else bundle
+            result['digest']=hashlib.sha256(binary.read_bytes()).hexdigest()
+            workers=[]
+            def observe(port=None):
+                if port is not None:
+                    from robot.s1.wifi.units import peer_config
+                    os.environ['ZENOH_CONFIG_OVERRIDE']=peer_config([uid],app_port=port)
+                workers.extend(stack.enter_context(lb['live_session'](int(os.environ['S1_ROS_PORT']),
+                    run/'recording',show=args.live,simulation=not bench,namespace=ns,
+                    record_camera=not args.no_camera)))
+            if not bench:
+                observe()
+                stack.enter_context(lb['child']([SDK/'s1','ros2','sim','rviz:=false','router:=false']))
+            app=stack.enter_context(s1_once.launch(bundle,uid,prepare=observe if bench else None))
+            try:
+                lease=stack.enter_context(connection(uid)) if bench else None
+                while (code:=app.poll()) is None:
+                    if any(w.poll() is not None for w in workers):
+                        raise RuntimeError('Observation process exited')
+                    if bench and lease.request('BENCH_KEEP')!='OK':
+                        raise RuntimeError('S1 bench authorization failed')
+                    time.sleep(.1)
+            finally:
+                log=app.log()
+                (run/'app.log').write_text(log)
+                print(log,flush=True)
+            if code:
+                raise RuntimeError(f'{target} exited with status {code}')
+            if weights:
+                for line in log.splitlines():
+                    if line.startswith('LEG '):
+                        _,d,t,x=line.split()
+                        result['legs'].append(dict(distance_m=float(d),end_s=float(t),error_m=float(d)-1.5))
+                        result.update(duration=float(t),end_m=float(x))
+                if len(result['legs'])!=2:
+                    raise RuntimeError('Missing round trip report')
+        info=yaml.safe_load((run/'recording/metadata.yaml').read_text())['rosbag2_bagfile_information']
+        result['counts']={k['topic_metadata']['name']:k['message_count'] for k in info['topics_with_message_count']}
+        result['success']=True
+    except BaseException as e:
+        result['error']=str(e)
+        raise
+    finally:
+        text=json.dumps(result,indent=2,allow_nan=False)
+        (run/'report.json').write_text(text+'\n')
+        if result['success']:
+            (folder/(args.mode+'.json')).write_text(text+'\n')
+        print(text,flush=True)
+
+
+if __name__=='__main__':
+    p=argparse.ArgumentParser()
+    p.add_argument('mode',choices=['sim','bench'])
+    p.add_argument('name')
+    p.add_argument('source',type=Path)
+    for opt in ('raised','live','no-camera'):
+        p.add_argument('--'+opt,action='store_true')
+    for opt in ('x','y'):
+        p.add_argument('--'+opt,type=float)
+    args=p.parse_args()
+    signal.signal(signal.SIGTERM,signal.default_int_handler)
+    session(args,args.source)

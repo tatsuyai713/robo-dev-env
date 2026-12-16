@@ -1,58 +1,56 @@
-"""Check a raised-wheel round trip directly from a ROS 2 MCAP, without output."""
+"""Validate an onboard round trip using the recorded, namespaced JointState samples."""
 import json
 import math
 import sys
+from statistics import mean
 import rosbag2_py as bag
 from rclpy.serialization import deserialize_message
 from std_msgs.msg import String
 from sensor_msgs.msg import JointState
-from geometry_msgs.msg import Twist
-
-
-def require(condition, reason):
-    if not condition:
-        raise ValueError(reason)
 
 
 def verify(path):
     reader = bag.SequentialReader()
-    reader.open(bag.StorageOptions(uri=path, storage_id='mcap'), bag.ConverterOptions('', ''))
-    types = {'/cmd_vel': Twist, '/sdk/ack': String, '/sdk/wheels': JointState,
-             '/sdk/encoders': String}
-    reader.set_filter(bag.StorageFilter(topics=list(types)))
-    rows = {k: [] for k in types}
+    reader.open(bag.StorageOptions(uri=str(path), storage_id='mcap'), bag.ConverterOptions('', ''))
+    topics = [t.name for t in reader.get_all_topics_and_types()
+              if t.name.startswith('/s1_') and t.name.endswith('/sdk/wheels')]
+    if len(topics) != 1:
+        raise ValueError('Expected one S1 wheel topic in the recording')
+    wheels = topics[0]
+    ack = wheels.removesuffix('wheels')+'ack'
+    reader.set_filter(bag.StorageFilter(topics=[wheels, ack]))
+    positions = []
+    applied = leds = 0
     while reader.has_next():
-        key, data, stamp = reader.read_next()
-        msg = deserialize_message(data, types[key])
-        rows[key].append((stamp, json.loads(msg.data) if types[key] is String else msg))
-    cmd, ack, wheels, raw = rows.values()
-    require(len(cmd) and len(wheels)==len(raw)>20, 'incomplete recording')
-    require(len(ack)>=len(cmd) and all(a['ok'] and a['wheels']['applied'] for _,a in ack)
-            and ack[-1][1]['op']=='stop' and ack[-1][0]>cmd[-1][0], 'missing stop ACK')
-    signs = []
-    for t,m in cmd:
-        require(m.angular.z==m.linear.y==0 and abs(m.linear.x)<=.08, 'unexpected command')
-        sign = (m.linear.x>0)-(m.linear.x<0)
-        if not signs or signs[-1][1]!=sign:
-            signs.append((t,sign))
-    require([s for _,s in signs]==[0,1,0,-1,0], 'unexpected sequence')
-    for (_,m),(_,r) in zip(wheels,raw):
-        v=r['value']
-        for i,sign in enumerate((-1,1,-1,1)):
-            require(abs(math.remainder(m.position[i]-sign*v['angle_raw'][i]*math.tau/32768,
-                                       math.tau))<1e-7, 'angle mismatch')
-            require(abs(m.velocity[i]-sign*v['speed_raw'][i]*math.tau/60)<1e-7, 'RPM mismatch')
-    poses=[]
-    for start,end in [(cmd[0][0],signs[1][0]),(signs[2][0],signs[3][0]),
-                      (ack[-1][0],wheels[-1][0])]:
-        segment=[(t,m.position) for t,m in wheels if start<t<=end][-12:]
-        require(len(segment)==12 and segment[-1][0]-segment[0][0]>.12e9 and
-                all(max(a)-min(a)<.025 for a in zip(*(p for _,p in segment))), 'not stationary')
-        poses.append(segment[-1][1])
-    legs=[[.05*(y-x) for x,y in zip(a,b)] for a,b in zip(poses,poses[1:])]
+        name, data, stamp = reader.read_next()
+        if name == wheels:
+            msg = deserialize_message(data, JointState)
+            if len(msg.position) != 4 or not all(map(math.isfinite, msg.position)):
+                raise ValueError('Invalid wheel feedback')
+            positions.append((stamp, tuple(x*.05 for x in msg.position)))
+        else:
+            reply = json.loads(deserialize_message(data, String).data)
+            if 'led_status' in reply:
+                if reply['led_status'] != 0:
+                    raise ValueError('LED command failed')
+                leds += 1
+            elif reply.get('applied') is True:
+                applied += 1
+            else:
+                raise ValueError('Wheel command rejected: '+str(reply))
+    if len(positions) < 20 or not applied:
+        raise ValueError('Missing wheel data or acknowledgements')
+    positions.sort()
+    last = [p for t,p in positions if t >= positions[-1][0]-200_000_000]
+    if len(last)<5 or any(max(a)-min(a)>.003 for a in zip(*last)):
+        raise ValueError('Final wheel position is not stable')
+    start, end = positions[0][1], positions[-1][1]
+    turn = max((p for _,p in positions),key=sum)
+    legs = [[y-x for x,y in zip(a,b)] for a,b in [(start,turn),(turn,end)]]
     for leg,target in zip(legs,(1.5,-1.5)):
-        require(abs(sum(leg)/4-target)<.025 and all(abs(x-target)<.20 for x in leg),'distance')
-    return dict(frames=len(raw),acks=len(ack),wheel_m=legs,stop_verified=True)
+        if abs(mean(leg)-target)>.025 or any(abs(x-target)>.20 for x in leg):
+            raise ValueError('Unexpected wheel displacement: '+str(leg))
+    return dict(frames=len(positions),acks=applied,led_acks=leds,wheel_m=legs,stop_verified=True)
 
 
 if __name__=='__main__':

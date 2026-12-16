@@ -12,19 +12,13 @@
 s1 sim controller01 --live
 ```
 
-ビルド、PC 内での配置、起動を個別に確認するときは、次の 3 行を使います。**すべての行で `--sim` を指定します。** 省略すると実機向けになります。
-
-```bash
-s1 project build controller01 --sim
-s1 project deploy controller01 --sim
-s1 project run controller01 --sim --live
-```
+この 1 行で、PC 用にコンパイルし、SIM に一時配置して実行します。試験終了後に実行用のコピーを撤去します。コンパイルだけを確認する場合は `s1 project build controller01 --sim` を使います。別途、起動を継続したい場合は [02 の登録手順](02-project.md) を使います。
 
 ## 結果を確認する
 
 Lichtblick で `/sim/odom`、`/sim/rl/goal`、`/sim/rl/cmd_vel` と [診断](../diagnostics.md) を確認します。目標に近づくにつれて出力がどう変わるか、停止時にゼロに戻るかを見ます。
 
-実行ごとに `/workspace/artifacts/s1-sim/controller01/sil-日時/` が作られます。`report.json` で試験結果を確認し、`recording/` の記録を [08](08-review.md) で比較します。
+実行ごとに `/workspace/artifacts/s1-sessions/controller01/sil-日時/` が作られます。`report.json` で試験結果を確認し、`recording/` の記録を [08](08-review.md) で比較します。
 
 ## 実機向けにビルドする
 

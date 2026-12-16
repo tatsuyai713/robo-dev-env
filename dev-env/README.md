@@ -89,7 +89,7 @@ KDE のホスト名は `robot-desktop` です。変えたいときは `dev-env/.
 
 KDE の `~/host_home` からは、ホストユーザーのホーム全体を読み書きできます。`/host_home` も同じ場所を指します。隠しファイルや認証情報まで含まれるので、信頼できるユーザーだけで使ってください。マウントする場所を変えるには、`dev-env/.env` の `ROBOT_HOST_HOME` に別のディレクトリの絶対パスを指定します。`ROBOT_HOST_HOME_READ_ONLY=true` を設定すると、このマウントだけが読み取り専用になります。どちらの設定も、作業を保存してから `./scripts/run-dev gui` を実行すると反映されます。
 
-ホストの `~/repos` は、KDE では `~/host_home/repos` として見えます。開発用ターミナルは `/workspace` で開きます。
+ホストのホームディレクトリは、KDE では標準で `~/host_home` に見えます。開発用ターミナルは `/workspace` で開きます。
 
 共有フォルダ `/host/shared` の接続先は、既定ではホストの `$HOME/robot-dev-share` です。別のフォルダを使うときは、`ROBOT_HOST_SHARE=/absolute/path ./scripts/run-dev gui` のように指定して起動します。
 

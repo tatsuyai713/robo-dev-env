@@ -26,7 +26,7 @@ KDE の中でビルドする場合は、ターミナルで `cd /workspace` に�
 | RoboMaster S1（L1860） | armeabi-v7a | 19 | r23c |
 | Android ARM64 | arm64-v8a | 31 | r28c |
 
-S1 では通常版 Zenoh の TCP 通信を使います。PC で実機用イメージの /runtime を artifacts/android-runtime/ に展開します。`s1 project build` は SDK でアプリをコンパイルし、実行に必要な共有ライブラリを実機用イメージから選びます。チェックサムとリンク時のライブラリとの一致を確認します。`s1 project deploy` は実行ファイルと選んだライブラリを機体に転送します。機体の Android OS はそのまま使い、機体上で Docker は起動しません。
+S1 の機体内では Zenoh の共有メモリ（SHM）を有効にし、機体外の PC へは TCP で配信します。PC で実機用イメージの /runtime を artifacts/android-runtime/ に展開します。`s1 project build` は SDK でアプリをコンパイルし、実行に必要な共有ライブラリを実機用イメージから選びます。チェックサムとリンク時のライブラリとの一致を確認します。`s1 project deploy` は実行ファイルと選んだライブラリを機体に転送します。機体の Android OS はそのまま使い、機体上で Docker は起動しません。
 
 ### 配布担当者が初回と更新時に行うこと
 
@@ -34,6 +34,7 @@ S1 では通常版 Zenoh の TCP 通信を使います。PC で実機用イメ�
 
 ```bash
 ./dev-env/scripts/build-android-sdk
+./dev-env/scripts/android-sdk check
 ./dev-env/scripts/push-android-sdk --dry-run
 ```
 
@@ -44,7 +45,9 @@ docker login ghcr.io
 ./dev-env/scripts/push-android-sdk
 ```
 
-build-android-sdk は両方のイメージを作成します。SDK 作成後に配布用だけを作り直す場合は `./dev-env/scripts/build-android-runtime` を実行します。push-android-sdk は ghcr.io/tatsuyai713 の両パッケージに固定タグ `armv7-api19-r23c-arm64-api31-r28c-1289e7e` と `latest` を順に送ります。末尾の 7 桁は LWRCL のコミットです。
+build-android-sdk は両方のイメージを作成します。SDK 作成後に配布用だけを作り直す場合は `./dev-env/scripts/build-android-runtime` を実行します。push-android-sdk は ghcr.io/tatsuyai713 の両パッケージに固定タグ `armv7-api19-r23c-arm64-api31-r28c-1289e7e-shm1` と `latest` を順に送ります。1289e7e は LWRCL のコミット、shm1 は S1 用 SHM 対応版を示します。送信が中断したら `./dev-env/scripts/push-android-sdk --resume` で再開します。
+
+S1 向けのビルドでは、コンテナ内で Zenoh の共有メモリ実装を Android API 19 に移植します。機体には POSIX の shm_open がないため、tmpfs 上のファイルを mmap します。サブモジュールの作業ツリーは変えません。SDK とランタイムを同じ版に更新し、ユーザーアプリも再ビルドして再配布してください。
 
 ## Android ARM64
 

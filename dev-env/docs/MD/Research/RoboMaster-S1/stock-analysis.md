@@ -232,12 +232,12 @@ s1_wifi は root で起動し、次の順に進みます。純正サービスを
 
 s1_restore は 0.25 秒おきに Launcher の生存を調べます。Launcher が終了したとき、または停止の途中で失敗したときは、自分が停止を要求した対象だけを逆の順（dji_camera、dji_vision）に `ctl.start` で再開します。再開は対象ごとに 3 回まで試します。PC でユーザーアプリを終了しても Launcher は常駐を続けるので、それだけでは純正サービスは再開されません。s1_restore 自体の異常終了と、Launcher のハングは検出できません。実機で自動の再開が働くことは、まだ検証していません。
 
-Launcher が dji_camera を止めている間、SDK のライブ撮影は、カメラのバッファー管理を機体付属の test_cam_hal に任せ、FIFO 経由でフレームを受け取ります。dji_camera が stopped でなければ、撮影は始まりません。機体の Hantro H1 で圧縮した映像は PC 側の Wi-Fi ゲートウェイで受け取り、ROS 2 の `camera/image_color/ffmpeg` から `ros-jazzy-ffmpeg-image-transport` で復号します。撮影条件は [API 第 21 節、受信と Lichtblick 表示は第 23 節](../../Technical/RoboMaster-S1/07-s1-api.md) を見てください。
+SDK のカメラ入力は、機体付属の test_cam_hal から FIFO 経由でフレームを受け取ります。撮影と圧縮については [機体内サービス](../../Technical/RoboMaster-S1/02-s1-services.md) を参照してください。
 
 | 停止対象 | SDK で利用できる機能 | 制限 |
 |---|---|---|
 | dji_vision | 機体センサーの購読 | 純正画像認識なし |
-| dji_camera | --mic-camera-off で PCM を取得 | 純正アプリでの撮影不可。SDK の --camera で実映像を取得 |
+| dji_camera | 当時の録音試験時に停止 | SDK 側でカメラを使用 |
 
 ### サービスの状態と起動後の検査
 
@@ -248,14 +248,13 @@ Launcher が dji_camera を止めている間、SDK のライブ撮影は、カ�
 | dji_scratch、dji_monitor、dji_sys、dji_blackbox | running | running |
 | dji_hdvt_cls | stopped | stopped |
 
-通常の計測では、Wi-Fi で `s1 gateway --sensors` を使います。USB から状態を調べるときは、ゲートウェイを終了してから次を実行します。どちらのコマンドも、サービスの状態と起動ファイルを変更しません。
+通常の計測は Wi-Fi で `s1 topic list -t` を使い、対象機のトピックを確認します。サービスの状態を USB で確認する手順は以下のとおりです。
 
 ```bash
 s1 usb auto
 s1 devices
 serial=YOUR_ADB_SERIAL
 s1 services "$serial" status
-# gateway を終了してから実行
 s1 services "$serial" verify-boot
 ```
 
@@ -399,11 +398,9 @@ UART 直接受信の最終試験では、22 秒で 1,099 件の車体通知を�
 ```bash
 ./sdk/tools/s1-can-uart-check "$recording"
 s1 uart --replay "$recording"
-# 別端末で再生用トピックを購読
-s1 client --prefix robot/s1/replay motion --count 50
 ```
 
-再生には UART のバイナリ記録を指定します。実験用の uart --serial は、HDVT 停止中の初期化済み機体専用です。サービスは変更せず、ポートにも書き込みません。純正運用では gateway --sensors を使ってください。
+再生には UART のバイナリ記録を指定します。実験用の uart --serial は、HDVT 停止中の初期化済み機体専用です。サービスは変更せず、ポートにも書き込みません。通常の計測では [実機トピック](../../Technical/RoboMaster-S1/06-s1-topics.md) を使ってください。
 
 ## GPU と圧縮処理の調査
 

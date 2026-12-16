@@ -12,13 +12,13 @@ class AppCommands(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         source = Path(__file__).resolve().parents[1]
-        for name in ['s1', 'duck', 'microduck', 'tools/s1-project', 'tools/s1_sim_units.py', 'tools/s1_project_device.py', 'tools/robot_config.py', 'policy/signal_io.py', 'policy/signals.yaml', 'policy/s1_lwrcl/io.yaml', 'sim/learning/s1/train.py', 'sim/learning/s1/model_io.py', 'tools/robot-completion.bash']:
+        for name in ['s1', 'duck', 'microduck', 'tools/s1-project', 'tools/s1_sim_units.py', 'tools/duck_sim_units.py', 'tools/duck-peer', 'tools/duck_peers.py', 'tools/duck-unit', 'tools/s1_project_device.py', 'tools/robot_config.py', 'policy/signal_io.py', 'policy/signals.yaml', 'policy/s1_lwrcl/io.yaml', 'sim/learning/s1/train.py', 'sim/learning/s1/model_io.py', 'tools/robot-completion.bash']:
             dest = self.root/'sdk'/name
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source/name, dest)
         for name in ['sdk/robot/s1/template', 'samples/microduck-app', 'sdk/sim/learning/s1/packages']:
             shutil.copytree(source.parent/name, self.root/name)
-        for name in ['build', 'tools/s1-policy', '../dev-env/scripts/run-dev', 'learn']:
+        for name in ['build', 'tools/s1-policy', 'tools/s1-session-app', '../dev-env/scripts/run-dev', 'learn']:
             path = self.root/'sdk'/name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('#!/bin/sh\necho "$@"\n')
@@ -33,8 +33,10 @@ class AppCommands(unittest.TestCase):
     def test_sim_reset_is_scoped(self):
         art = self.root/'dev-env/artifacts'
         removed = ['s1-sim/demo/host/app','s1-sim-services/driver.log',
+                   's1-sessions/demo/sim-20261215-022345-567890/test.mcap',
                    's1-training/demo/sim-20261215-022345-567890/test.mcap']
         preserved = ['s1-training/demo/model.json','s1-projects/demo/main.cpp','s1-pair/demo/key',
+                     's1-sessions/demo/bench-20261215-022345-567890/test.mcap',
                      's1-training/demo/policy.npy','s1-training/demo/bench-20261215-022345-567890/test.mcap']
         for item in removed + preserved:
             path = art/item
@@ -55,18 +57,25 @@ class AppCommands(unittest.TestCase):
                 self.assertTrue((art/item).is_file())
 
     def test_duck_sim_deployment(self):
+        import hashlib
         self.cli('duck', 'project', 'new', 'localtest')
-        directory = self.root/'dev-env/artifacts/bin/yocto/x86_64'
-        directory.mkdir(parents=True, exist_ok=True)
-        source = directory/'simapp_localtest'
-        source.write_bytes(b'original')
-        self.cli('duck', 'project', 'deploy', 'localtest', '--sim')
-        source.write_bytes(b'rebuilt')
+        state = self.root/'dev-env/artifacts/duck-sim-services'
+        folder = state/'projects/localtest/current'
+        (folder/'bin').mkdir(parents=True)
+        (folder/'lib').mkdir()
+        app = folder/'bin/simapp_localtest'
+        app.write_bytes(b'original')
+        app.chmod(0o700)
+        (folder/'lib/sha256').write_text(hashlib.sha256(app.read_bytes()).hexdigest())
         self.cli('duck', 'project', 'check', 'localtest', '--sim')
-        self.cli('duck', 'project', 'run', 'localtest', 'user@host', '--sim', ok=False)
-        self.cli('duck', 'project', 'run', 'localtest', '--no-live', ok=False)
-        (directory/'deployed_localtest').write_bytes(b'changed')
+        self.cli('duck', 'project', 'start', 'localtest', 'user@host', '--sim', ok=False)
         self.cli('duck', 'project', 'run', 'localtest', '--sim', ok=False)
+        app.write_bytes(b'changed')
+        self.cli('duck', 'project', 'check', 'localtest', '--sim', ok=False)
+        self.assertIn('duck-sim-services',self.cli('duck','sim','reset','--dry-run'))
+        self.assertTrue(app.exists())
+        self.assertIn('restart',self.cli('duck','project','--help'))
+        self.assertIn('stage',self.cli('duck','--help'))
 
     def test_duck_ssh_target(self):
         import os
@@ -115,7 +124,7 @@ class AppCommands(unittest.TestCase):
                     self.assertIn('--target sil -- -DDUCK_NAME=simapp_myapp', output)
                     self.assertIn('robotd --program simapp_myapp --backend robotd', output)
                 else:
-                    self.assertIn('sim-test myapp --live', output)
+                    self.assertIn('s1-projects/myapp --live --sim', output)
                 self.assertNotIn('--hardware', output)
 
     def test_s1_tab_completion(self):
@@ -164,7 +173,11 @@ printf '%s ' "${COMPREPLY[@]}"
             self.cli(tool, 'project', 'build', '../bad', ok=False)
             self.cli(tool, 'project', 'new', 'training', ok=False)
         self.assertIn('sim-deploy myapp', self.cli('s1', 'project', 'deploy', 'myapp', '--sim'))
-        self.assertIn('sim-run myapp --live', self.cli('s1', 'project', 'run', 'myapp', '--sim', '--live'))
+        self.cli('s1', 'project', 'run', 'myapp', '--sim', '--live', ok=False)
+        self.cli('s1', 'bench', 'myapp', ok=False)
+        self.cli('s1', 'bench', 'myapp','--raised','--x','0.1',ok=False)
+        self.cli('s1', 'sim', 'myapp','--x','0.1',ok=False)
+        self.assertIn('s1-projects/myapp --live --raised', self.cli('s1','bench','myapp','--raised','--live'))
         self.assertIn('sim-build myapp', self.cli('s1', 'myapp', 'build', '--sim'))
         self.cli('s1', 'project', 'build', 'smooth-01', ok=False)
         self.cli('s1', 'project', 'run', 'myapp', '--engine', 'isaac', ok=False)
@@ -209,5 +222,7 @@ printf '%s ' "${COMPREPLY[@]}"
         self.assertIn('train smooth-01', self.cli('s1', 'train', 'smooth-01'))
         self.cli('s1', 'project', 'new', 'another', '--training', '--from', 'smooth-01')
         self.assertIn('train another', self.cli('s1', 'train', 'another'))
+        for filename in ('main.cpp','CMakeLists.txt'):
+            self.assertTrue((self.root/'dev-env/artifacts/s1-training-packages/another'/filename).is_file())
         self.cli('s1', 'train', 'another', '--engine', 'isaac', ok=False)
         self.cli('s1', 'sim', 'another', ok=False)

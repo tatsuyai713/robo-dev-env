@@ -8,7 +8,22 @@
 
 robotd の通信、サーボ、IMU、Zenoh 接続の仕組みは、[図解と仕様](03-robotd-internals.md) ｜ [PDF](../../../PDF/Technical/Microduck/03-robotd-internals.pdf) にまとめてあります。
 
-この章のコマンドはリポジトリ直下で実行します。KDE のターミナルで実行する場合は、`./sdk/` を `/sdk/` に読み替え、プロジェクトを `~/host_home/repos/my_duck` や `/host/shared/my_duck` に置いてください。こうしておくと、KDE とホストの両方から同じソースを編集できます。
+この章の `duck` コマンドは開発コンテナのターミナルで実行します。プロジェクトを `/workspace/my_duck` に置くとホストの `dev-env/my_duck` に保存されます。こうしておくと、KDE とホストの両方から同じソースを編集できます。
+
+## 名前付きプロジェクトの実行先
+
+| 操作 | 実行場所 | 転送と後処理 |
+|---|---|---|
+| `duck sim myduck --live` | PC の仮想機体 | x86_64 をビルドして一度実行。登録は残さず記録を保存 |
+| `duck bench myduck` | ARM64 Yocto 実機 | SSH の一時ディレクトリに転送。SHA-256 を検査して起動し、終了時に撤去 |
+| `duck project deploy myduck` | ARM64 Yocto 実機 | ユーザーの systemd サービスとして登録。初回は有効化と起動 |
+| `duck project deploy myduck --sim` | PC の仮想機体 | 起動設定と実行ファイルを保存し、SIM の登録プロセスを起動 |
+
+**実機ではアプリの内容によって機体が動く場合があります。** 先に機体を固定し、周囲を空けます。標準テンプレートは速度を robotd へ送信しません。
+
+実機の `duck bench` と常駐アプリは [duck-peer](../../../../../sdk/tools/duck-peer) で `/etc/machine-id` の先頭 12 桁から `/duck_機体ID` を組み立てます。無線インターフェースとループバックで Zenoh を使います。機体の純正 robotd への接続先は `/run/robotd.sock`、開発 PC の一覧表示は `duck topic list -t` です。Wi-Fi の TCP ポートは開発 PC がアプリごとに割り当てます。[duck_peers.py](../../../../../sdk/tools/duck_peers.py) が `artifacts/duck-peers` に接続先を保存します。
+
+`project start` と `stop` はプロセス、`enable` と `disable` は自動起動設定を操作します。[実機](../../User/Microduck/06-deploy.md) と [SIM](../../User/Microduck/05-sil.md) の手順には削除と再開の例もあります。
 
 ## 1. プロジェクトを作成する
 
@@ -30,14 +45,16 @@ duck sil duck_node --backend robotd
 
 ## 2. 制御と通信を変更して SIL で確認する
 
+以下の `microduck/sdk/…` は相対名です。SIM の完全名には `/sim/`、名前付き Yocto アプリでは `/duck_機体ID/` が付きます。対象の完全名は `duck topic list -t` で確認してください。
+
 ```mermaid
 flowchart LR
   sensors["純正 robotd / 自前ドライバー / MuJoCo"] --> body["body.cpp"]
   body --> state["State・15 関節と IMU"]
   state --> behavior["behavior.cpp"]
   state --> tx["transport.cpp"]
-  tx -->|"/microduck/sdk/state"| zenoh["Zenoh + lwrcl"]
-  zenoh -->|"/microduck/sdk/cmd_vel"| tx
+  tx -->|"microduck/sdk/state"| zenoh["Zenoh + lwrcl"]
+  zenoh -->|"microduck/sdk/cmd_vel"| tx
   tx --> behavior
   behavior -->|DUCK_COMMANDS| body
   zenoh --> log["ROS 2 ・ MCAP ・ Lichtblick"]

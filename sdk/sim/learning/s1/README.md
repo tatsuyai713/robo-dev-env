@@ -13,11 +13,10 @@ s1 project new mytraining --training
 s1 train mytraining
 s1 project new mycontroller --from mytraining
 s1 project build mycontroller --sim
-s1 project deploy mycontroller --sim
-s1 project run mycontroller --sim --live
+s1 sim mycontroller --live
 ```
 
---sim を付けると、ビルド、配置、実行を PC の上で行います。結果は /workspace/artifacts/s1-sim/mycontroller/ に保存されます。
+`project build --sim` でコンパイルを確認し、`s1 sim` で PC 用に一時配置して実行します。終了すると一時コピーを撤去します。結果は /workspace/artifacts/s1-sessions/mycontroller/ に保存されます。
 
 ## 学習結果から推論プロジェクトを作る
 

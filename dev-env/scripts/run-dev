@@ -171,7 +171,7 @@ case "${1:-start}" in
       options=(--hardware)
       shift
     fi
-    ./scripts/workspace up -d --no-build --pull never --wait router
+    ./scripts/workspace up -d --no-recreate --no-build --pull never --wait router
     if [[ $mode == robotd && ${ROBOTD_NO_VIEW:-0} == 1 ]]; then
       : # Batch simulation records MCAP without opening a viewer.
     elif [[ -x /usr/local/bin/robot-desktop-launch && -n "${ROBOT_HOST_WORKSPACE:-}" ]]; then
@@ -182,7 +182,12 @@ case "${1:-start}" in
       ./scripts/workspace exec -T --user "$(id -un)" desktop /usr/local/bin/robot-desktop-launch lichtblick --microduck --robotd
     fi
     if [[ ! -t 0 ]]; then mounts+=(-T); fi
-    exec ./scripts/workspace run --rm --no-deps --pull never --name robot-dev-robotd-session "${mounts[@]}" robotd python3 -m tools.robotd_session "${options[@]}" "$@"
+    session=robot-dev-robotd-session
+    if [[ $mode == robotd && ${1:-} == --managed ]]; then
+      session=robot-dev-duck-managed
+      mounts+=(--label "robot-dev.microduck.services=${ROBOT_HOST_WORKSPACE:-$PWD}")
+    fi
+    exec ./scripts/workspace run --rm --no-deps --pull never --name "$session" "${mounts[@]}" robotd python3 -m tools.robotd_session "${options[@]}" "$@"
     ;;
   microduck)
     shift
@@ -197,6 +202,11 @@ case "${1:-start}" in
     ./scripts/access-guide
     ;;
   stop)
+    managed=$(docker ps -q --filter name=^/robot-dev-duck-managed$ --filter "label=robot-dev.microduck.services=${ROBOT_HOST_WORKSPACE:-$PWD}")
+    if [[ -n $managed ]]; then
+      docker exec "$managed" python3 -B /sdk/tools/duck_sim_units.py service shutdown all 0
+      docker stop -t 30 "$managed"
+    fi
     if docker ps -q --filter name=^/robot-dev-robotd-session$ | grep -q .; then
       docker stop -t 30 robot-dev-robotd-session
     fi

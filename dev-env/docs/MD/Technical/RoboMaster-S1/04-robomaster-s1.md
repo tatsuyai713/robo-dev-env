@@ -47,13 +47,13 @@ s1 wifi-status
 
 一覧は `dev-env/artifacts/s1-pair/devices.txt` に残ります。ここに書かれている IP は登録時の値です。list は PC 上の登録一覧を表示するだけで、機体と TLS 接続できるかどうかは wifi-status で調べます。設定を誤っても、他の機体へ自動で切り替わることはありません。
 
-setup は、ビルド環境、PC 用の Python 依存関係、機体用の Launcher を準備します。機体に対しては、起動ファイルを PC に退避し、鍵と実行ファイルを転送して再照合します。また、純正 Scratch の起動処理に Launcher の呼び出しを追加します。既存の対応済み sdk.sh はそのまま残します。Launcher は起動時に純正サービスが稼働していることを確かめ、CPU の割り当ても自動で行います。通常はビルドオプションを指定せずに使えます。
+setup は、ビルド環境、PC 用の Python 依存関係、機体用の Launcher を準備します。機体に対しては、起動ファイルを PC に退避し、鍵と実行ファイルを転送して再照合します。また、純正 Scratch の起動処理に Launcher の呼び出しを追加します。既存の対応済み sdk.sh はそのまま残します。Launcher は起動時に純正サービスが稼働していることを確かめ、起動時に CPU 2・3 を使えるか試します。app_probe はその検査結果、s1_hw_query は TLS の読み取り補助プロセスの CPU です。通常はビルドオプションを指定せずに使えます。
 
 標準構成であれば、確認結果として次の 2 行が表示されます。Launcher が稼働中の機体に setup を実行して実行ファイルが置き換わると、再起動を求める表示が出ます。その場合は、機体を再起動してから `s1 wifi-status` を実行して確かめます。`wifi-status` が Legacy Launcher と表示した場合は、稼働中の Launcher が CPU 配置の問い合わせに応答していないので、`s1 setup` で Launcher を更新し、機体を再起動してください。fallback という表示は、読み取り補助プロセスが標準の配置と異なる状態であることを示します。
 
 ```text
 TLS paired S1-WIFI-1 29051
-CPU app=2,3 s1_hw=4 (automatic)
+CPU app_probe=2,3 s1_hw_query=4 (automatic)
 ```
 
 [自動配置とスレッド分散の仕組み](01-s1-architecture.md)
@@ -73,7 +73,7 @@ s1 sim myapp
 s1 project build myapp
 ```
 
-編集先は `/workspace/artifacts/s1-projects/myapp/` です。[main.cpp](../../../../../sdk/robot/s1/template/main.cpp) の `control()` に処理を書きます。通常アプリでは [peer.hpp](../../../../../sdk/robot/s1/template/peer.hpp) が購読、配信、診断を担当します。SIM と実機のどちらも LWRCL の Zenoh バックエンドを使います。SIM の名前空間は `/sim`、実機は `/` です。
+編集先は `/workspace/artifacts/s1-projects/myapp/` です。[main.cpp](../../../../../sdk/robot/s1/template/main.cpp) の `control()` に処理を書きます。通常アプリでは [peer.hpp](../../../../../sdk/robot/s1/template/peer.hpp) が購読、配信、診断を担当します。SIM と実機のどちらも LWRCL の Zenoh バックエンドを使います。SIM の名前空間は `/sim`、実機は `/s1_シリアル番号` です。
 
 ## 3. アプリを転送、起動、停止する
 
@@ -84,10 +84,10 @@ s1 list --usb
 s1 select シリアル番号
 s1 id
 s1 project deploy myapp
-s1 project run myapp
+s1 project status myapp
 ```
 
-`deploy` は変更を再ビルドし、選択した機体と USB 接続中の機体の登録情報を照合して転送します。機体側の保存先はプロジェクトごとに分かれています。`run` のあとに USB を外してもアプリは動き続けます。別のプロジェクトも同じ操作で並行起動できます。
+`deploy` は変更を再ビルドし、選択した機体と USB 接続中の機体の登録情報を照合して転送します。機体側の保存先はプロジェクトごとに分かれています。初回は登録時に起動し、次回以降も自動起動します。停止済みなら `s1 project start myapp` で起動します。常駐アプリは起動後に USB を外してもアプリは動き続けます。別のプロジェクトも同じ操作で並行起動できます。
 
 停止するときは同じ機体を USB に接続し、次を実行します。
 
@@ -95,13 +95,13 @@ s1 project run myapp
 s1 project stop myapp
 ```
 
-更新時は停止、再転送、起動の順に操作します。
+更新時は再度 `s1 project deploy myapp` を実行します。停止状態と自動起動設定は引き継ぎます。
 
 ## 4. 機体内と Wi-Fi の通信範囲を確認する
 
 機体内のプロジェクト同士はループバック経由で直接通信します。PC や外部ルーターは不要です。信頼できる Wi-Fi に参加してから起動すると、同じネットワークのピアとも通信できます。アドレス変更後はアプリを再起動してください。機体の選択操作は、ネットワーク上のトピックを分離しません。
 
-通常アプリは `/sdk/raw` の入力を待ち、受け取った文字列を `control()` に渡して `/user/hello` へ結果を出力します。両方とも `std_msgs/msg/String` です。実機の既存センサー・指令ブリッジには未接続です。実機で試すには、別のピアで入力を配信してください。[機体選択と通信の確認](../../User/RoboMaster-S1/02-project.md) も参照してください。
+通常アプリは機体の名前空間で `sdk/raw` の入力を待ち、受け取った文字列を `control()` に渡して `user/hello` へ結果を出力します。両方とも `std_msgs/msg/String` です。実機では機体内の `s1_hw` が入力を配信します。[機体選択と通信の確認](../../User/RoboMaster-S1/02-project.md) も参照してください。
 
 ## 5. トラブル時と純正起動への復旧
 
@@ -161,7 +161,7 @@ status はサービスの状態を表示するだけです。recover は、dji_c
 
 ### 5.4　SDK を撤去して導入前の起動状態に戻す
 
-**この操作では自動再起動しません。** 配布済みのアプリと機体のペアリング鍵も削除されるので、必要なソースや成果物は PC に保存しておいてください。復旧するときは、アプリとゲートウェイを停止し、USB ADB が許可されている S1 を接続します。Wi-Fi や Launcher が動作していなくても、復旧元は確認できます。
+**この操作では自動再起動しません。** 配布済みのアプリと機体のペアリング鍵も削除されるので、必要なソースや成果物は PC に保存しておいてください。復旧するときは、アプリと観測を停止し、USB ADB が許可されている S1 を接続します。Wi-Fi や Launcher が動作していなくても、復旧元は確認できます。
 
 対象の S1 だけを USB 接続してください。撤去の前に自動で復元元を照合します。照合に失敗したら、表示された退避先のファイルと manifest.json を保管してください。
 

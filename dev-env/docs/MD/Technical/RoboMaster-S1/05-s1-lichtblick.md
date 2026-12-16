@@ -4,7 +4,7 @@
 >
 > 操作ミス、書き込み中の電源断、不具合により、機体が起動せず復旧できない場合があります。実機への SDK 導入、設定変更、操作はご自身の責任で行い、作業前に復旧手順を確認してください。PC 上のシミュレーションも利用できます。
 
-Lichtblick で、SIM と実機の ROS 2 トピックを同じ画面に表示し、MCAP に記録します。ライブ表示は「RoboMaster S1 • Live」、記録の再生は「RoboMaster S1 • MCAP」を開きます。RViz は起動しません。実機のカメラとマイクは、指定したときだけ取得します。
+Lichtblick で、SIM と実機の ROS 2 トピックを同じ画面に表示し、MCAP に記録します。ライブ表示は「RoboMaster S1 • Live」、記録の再生は「RoboMaster S1 • MCAP」を開きます。RViz は起動しません。SIM と実機では配信されるトピックが異なります。
 
 ![S1 SIM のライブ画面。左に 3D モデルと四輪速度、右に映像、診断、IMU](s1-lichtblick.png)
 
@@ -26,30 +26,18 @@ Lichtblick で、SIM と実機の ROS 2 トピックを同じ画面に表示し�
 2. 端末に表示される保存先 `dev-env/artifacts/s1-sim-日時-PID` を見ておきます。数秒待ってから、起動した端末で **Ctrl+C** を押し、保存処理が終わるまで端末を閉じずに待ちます。
 3. **S1 MCAP Navigator** またはホストの [MCAP Navigator](https://127.0.0.1:8081/) を開きます。左上の **Refresh** を押し、**bags → recordings → 手順 2 のフォルダ** を展開して `_0.mcap` で終わるファイルを選びます。
 4. **SELECTED** に目的のパスが表示されていれば、ファイルを選べています。下部の ▶ で再生、Ⅱ で一時停止、横長のバーで時刻の移動ができます。映像は、最初のキーフレームが来るまで待つと出ます。
-5. **Topics** で `/camera/image_color/ffmpeg`、`/camera/image_color`、`/imu`、`/sdk/wheels` があることを確かめます。指令を送っていない記録では車輪速度はゼロですが、映像と静止時の加速度は届いています。
+5. **Topics** で `/sim/camera/image_color/ffmpeg`、`/sim/imu`、`/sim/sdk/wheels` があることを確かめます。指令を送っていない記録では車輪速度はゼロですが、映像と静止時の加速度は届いています。
 
 同梱のサンプルは **samples** に、自分の記録は **recordings** に入っています。高頻度トピックについての Alerts は、60 Hz を超えるトピックがあるときに出る、負荷のお知らせです。表示が重いときは、使わないパネルを閉じてください。
 
-### ホストの ROS 2 CLI を使う場合の追加準備
-
-Ubuntu 24.04 の PC で、リポジトリ直下から実行します。[ROS 2 の準備](07-s1-api.md) に従い、Jazzy、colcon、rmw_zenoh_cpp、ros-jazzy-ffmpeg-image-transport と S1 用の Python 環境を用意してください。Docker Engine、Compose v2 と ros-jazzy-rosbag2-storage-mcap も使います。
+### コンテナで表示用ファイルを準備する
 
 ```bash
-# 開発環境をまだ導入していない場合のみ
-./dev-env/scripts/run-dev setup
-
-# 既存環境を更新する場合は上の setup の代わりに実行
-./dev-env/scripts/workspace build gateway router lichtblick
-
-# 新規と更新のどちらでも実行
 s1 ros2 build
 s1 lichtblick prepare
-./dev-env/scripts/run-dev gui
 ```
 
-`prepare` は ROS 2 で使う S1 の Xacro を展開し、URDF、メッシュ、テクスチャ、ROS 2 メッセージ定義を dev-env/artifacts/s1-lichtblick に用意します。導入済みの GUI を更新するときは、作業中のファイルを保存してから GUI を再起動してください。
-
-S1、Microduck、SIM は ROS 2 の既定ドメイン（0）を使います。`ROS_DOMAIN_ID` の設定は不要です。
+`prepare` は ROS 2 で使う S1 の Xacro を展開し、URDF、メッシュ、テクスチャ、メッセージ定義を `/workspace/artifacts/s1-lichtblick` に用意します。通常はライブ表示の起動時に自動実行されます。
 
 ## 同梱の MCAP を再生する
 
@@ -94,84 +82,49 @@ s1 ros2 topic echo /sim/odom --once
 
 ## 3. Wi-Fi の実機を表示する
 
-[初回セットアップ](04-robomaster-s1.md) を済ませたうえで、ほかの S1 ゲートウェイ、ユーザーアプリ、SIM を終了しておきます。機体を複数登録している場合は、s1 list で ID を調べて `s1 select 機体ID` で選びます。
+[初回セットアップ](04-robomaster-s1.md) を済ませます。観測だけなら USB は不要です。別の Lichtblick セッションを終了し、KDE のターミナルで実行します。
 
 ```bash
+s1 list
+s1 id
+s1 wifi-status
+s1 topic list -t
 s1 lichtblick real --seconds 60
 ```
 
-この起動方法では、車輪への実出力は無効になっています。実映像は既定で配信されます。音声も必要な場合は、周囲の撮影と録音の許可があること、純正 dji_camera が止まっていること、dji_hdvt_uav が動いていることを確かめたうえで、先のコマンドの代わりに次を使います。
+別の機体を選ぶには `s1 select シリアル番号` を実行します。`real` は選択した S1 の ROS 2 トピックを直接購読して表示と記録を行います。車輪指令は送りません。映像は購読に応じて機体内で配信を開始します。表示時間を省略すると 300 秒です。記録を省くには `--no-record`、画面を省くには `--no-view` を加えます。
 
-```bash
-s1 lichtblick real --seconds 60 \
-  --camera 90 --mic-seconds 10
-```
+**Topics** で対象機の `/s1_シリアル番号/sdk/wheels` と `/s1_シリアル番号/imu` を選び、受信件数と値を確認します。四輪の速度は `velocity[0..3]` が左前、右前、左後、右後の順で、単位は rad/s です。IMU、電池、指令の応答（`sdk/ack`）と TF も確認できます。車輪が静止している間も、時刻が更新されていれば受信中です。Image パネルの購読先は `/s1_シリアル番号/camera/image_color` です。車輪のデータは `s1_telemetry`、画像は `s1_camera` が配信します。Topics で型が `foxglove_msgs/msg/CompressedVideo` であることを確認してください。Lichtblick が H.264 を直接復号します。3D モデルのフレーム名にも同じ機体識別子を付けています。
 
-映像を連続で配信するには `--camera live` を指定します。枚数で指定する場合は 1〜300 枚、録音は 1〜600 秒の範囲です。配信は ROS 2 ブリッジが購読を始めた時点で始まり、指定した分を送ると終わります。映像は、`/camera/image_color/ffmpeg` の H.264 を `ros-jazzy-ffmpeg-image-transport` で復号してから Image パネルに渡しています。ブラウザを開く前に配信が終わってしまっても、記録のほうで見られます。
-
-### 最後の画像で止まった場合
-
-実行中であれば、Topics で /camera/image_color の受信数を見ます。live を指定すると、Launcher はセッションの間ずっと同じカメラを開いたまま配信します。ゲートウェイが起動時に Legacy camera と表示した場合は、300 枚ごとに取得し直すので、切り替わるときに短い途切れが出ます。これを避けるには、`s1 setup` で Launcher を更新してください。実機の観測時間は既定で 300 秒、最大 3500 秒です。録画が要らなければ `--no-record` を指定します。
-
-KDE で開く S1 ライブ画面は 1 枚だけです。実行中であれば `s1 lichtblick view` で表示し直せます。配信が終わった後は、MCAP Navigator に切り替えて見ます。
-
-### 解像度の選択
-
-標準では、1280×720 のまま Hantro H1 で H.264 に圧縮します。縮小を指定すると、GC320 の 2D 処理で 640×360 にしてから同じ H1 に渡します。推論には CPU の NEON を使えます。下の 2 行は、それぞれ別の起動例です。
-
-```bash
-s1 lichtblick real --camera 120 --seconds 40
-s1 lichtblick real --camera 120 --camera-size 640x360 --seconds 40
-```
-
-## 4. PC と機体の役割
+## 4. 実行と観測の関係
 
 ```mermaid
-flowchart TD
-  A["S1 Launcher"] -->|Wi-Fi TLS| B["PC の SDK ゲートウェイ"]
-  B -->|Zenoh 7447| C["S1 ROS 2 ブリッジ"]
-  D["S1 SIM"] --> E["ROS 2 Jazzy と専用の Zenoh ルーター"]
-  C --> E
-  E --> F["Foxglove Bridge"]
-  F -->|WSS /s1-live| G["Lichtblick と S1 レイアウト"]
-  E --> H["rosbag2 と MCAP"]
-  H --> I["MCAP Navigator"]
-  J["同じ S1 URDF とテクスチャ"] --> G
-  J --> I
+flowchart LR
+  subgraph S["S1 本体"]
+    I["s1_camera"]
+    T["s1_telemetry"] <-->|Zenoh| A["C++ アプリ"]
+  end
+  subgraph P["開発 PC"]
+    D["s1 コマンド"]
+    B["読み取り専用 Foxglove ブリッジ"]
+    L["Lichtblick"]
+    M["MCAP レコーダー"]
+    B -->|WebSocket| L
+  end
+  D -. USB 配布・撤去 .-> A
+  T & I -->|Wi-Fi Zenoh| B
+  T & I -->|Wi-Fi Zenoh| M
 ```
 
-既定の ROS 2 接続先は、SIM が 127.0.0.1 の 7448 番、実機が 7458 番です。ルーターは専用の s1-foxglove コンテナが起動します。この経路は通常の Microduck 用 `/live` とは別で、ブラウザには ROS 2 へ指令を送る権限を付けていません。別の `ros2 sim` や `ros2 real` は同時に起動しません。
+[実機の往復試験](../../User/RoboMaster-S1/09-shuttle.md) では、C++ アプリは機体内で車輪の回転量を読み、速度を決めます。PC は転送、実行管理、観測と記録を担当します。試験の終了処理が終わるまで USB と Wi-Fi を維持してください。SIM の場合は同じソースを PC 向けにビルドして仮想機体に接続します。
 
-| パネル | 使用するデータ |
+## 5. 記録と問題の切り分け
+
+| 症状 | 確認すること |
 |---|---|
-| 3D | /tf、/tf_static と /models/s1/s1.urdf。追従フレームは base_link、床は odom |
-| 車輪 | /sdk/wheel_speeds の前左、前右、後左、後右。単位は m/s |
-| Image | /camera/image_color。実機では --camera が必要 |
-| DiagnosticSummary | /diagnostics の通信、監視状態、入力 |
-| IMU | /imu の角速度 rad/s と加速度 m/s² |
-| Goal と Velocity | /rl/goal、/rl/distance、/odom と /rl/cmd_vel。別途学習ノードを起動 |
-| Vision と Latency | /vision/bright_region、/vision/confidence と /vision/inference_us |
-| App | /s1/value の値 |
+| 実機が一覧にない | `s1 id`、機体の IP、Wi-Fi の端末間通信、`s1 topic list -t` |
+| 一覧にあるが値が出ない | `s1 topic info /s1_シリアル番号/imu --verbose` で配信元を確認。指令専用トピックは購読者しかいない場合があります |
+| SIM しか見えない | SIM は `/sim/`、実機は `/s1_シリアル番号/`。対象セッションとパネルのトピック名を照合 |
+| 実験後に表示が止まった | 正常終了した場合は [記録の再生](../../User/RoboMaster-S1/08-review.md) へ |
 
-3D モデル下のタブで、Wheels、Goal、Velocity、Vision、Latency、App のグラフを切り替えます。配信されていないトピックのグラフには、値が出ません。
-
-## 5. 記録を再生する
-
-記録は dev-env/artifacts/s1-sim-日時-PID または s1-real-日時-PID に作られます。[MCAP Navigator](https://127.0.0.1:8081/) の recordings から対象のフォルダをたどり、.mcap を開きます。S1 の計測、画像処理、学習のどの記録を開いても、同じ MCAP レイアウトになります。学習の記録だけを開く場合も、`prepare` で 3D モデルを用意しておいてください。
-
-すでに動いている ROS 2 セッションを記録するだけなら、別の端末で同じ S1_ROS_PORT を設定し、`s1 lichtblick record --seconds 30` を実行します。この単独記録コマンドは実機と `/sim` 配下の両方を購読します。記録フォルダの名前は s1-record-日時-PID です。記録は Zstd で圧縮し、カメラは H.264 と表示用の復号画像の両方を保存します。長時間収録する前に、空き容量を確かめてください。
-
-## 6. 切り分け
-
-- `s1 lichtblick test` は、機体も GUI も使わずに、一時ポートで SIM とブリッジを起動します。実行には Node.js 22 以降を使います。静的 TF、動的 TF、IMU、四輪速度、診断、H.264、復号画像の 7 種を WebSocket から受信し、記録の結果を表示します。
-- 映像が届かないときは、`s1 ros2 topic hz /camera/image_color` と `s1 ros2 topic hz /camera/image_color/ffmpeg` を順に実行して、どちらが止まっているかを調べます。両方とも止まっていたら、撮影枚数とゲートウェイのログを見直します。
-- 3D が出ないときは、`prepare` が成功しているか、/tf_static があるかを調べます。60 Hz を超えるトピックの警告は、複数のノードから送られる TF などでも出ます。
-- `/s1-live` が 502 のときは、専用ブリッジが動いているか、古い GUI イメージが残っていないかを調べます。レイアウトに自分で加えた変更は保存されます。初期配置に戻したいときは、別名でバックアップを取ってから S1 用レイアウトを削除し、画面を開き直します。
-
-## 7. 縮小画像を機体で推論する
-
-```bash
-s1 lichtblick real --camera 180 --camera-size 640x360 --vision bright --seconds 40 --no-record
-```
-
-Image に映像、Vision タブに明るい領域の重心と平均スコア、Latency タブに推論時間が表示されます。座標は左上が原点で、右端と下端が 1 です。スコアが 0 のときの座標は使いません。720p の映像を配信したい場合は `--camera-size 640x360` を省きます。どちらの場合も、機体上では 640×360 に縮小した結果を NEON で直接読みます。`--no-record` を外すと、4 種の /vision トピックも MCAP に記録されます。詳しくは [モデルとトピックの仕様](07-s1-api.md) を見てください。
+`s1 lichtblick real` の記録先は `/workspace/artifacts/s1-real-日時-PID/`、往復試験は `/workspace/artifacts/s1-training/実験名/bench-日時/recording/` です。

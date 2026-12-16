@@ -33,6 +33,9 @@ int run_application(Control control) {
         health.received();
     });
     auto output = node->create_publisher<Message>("user/hello", 10);
+    const bool once = !project || std::getenv("S1_ONESHOT");
+    // Give the example viewer time to discover this short-lived publisher.
+    if (once) std::this_thread::sleep_for(5s);
     unsigned sent = 0;
     while (rclcpp::ok()) {
         rclcpp::spin_some(node);
@@ -46,12 +49,10 @@ int run_application(Control control) {
             msg.data = control(latest);
             output->publish(msg);
             health.sent();
-#ifndef __ANDROID__
-            if (!project && ++sent == 3) {
-                std::cout << "/sim/user/hello published=3 " << msg.data << std::endl;
+            if (once && ++sent == 3) {
+                std::cout << "user/hello published=3 " << msg.data << std::endl;
                 return 0;
             }
-#endif
         }
         std::this_thread::sleep_for(100ms);
     }

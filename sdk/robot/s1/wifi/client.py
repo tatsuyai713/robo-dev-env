@@ -269,7 +269,7 @@ def cpu_status(serial, *, required=False):
         raise SystemExit('Unexpected S1 service identity')
     def cores(mask):
         return ','.join(str(i) for i in range(32) if mask & (1 << i)) or 'unknown'
-    summary = f"CPU app={cores(profile['app_mask'])} s1_hw={cores(hw['mask'])}"
+    summary = f"CPU app_probe={cores(profile['app_mask'])} s1_hw_query={cores(hw['mask'])}"
     if (profile['app_mask'], profile['app_policy']) != (12,0):
         raise SystemExit(summary+' (app placement not active)')
     if (hw['mask'],hw['policy']) != (16,0):

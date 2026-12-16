@@ -33,8 +33,9 @@ from s1_onboard import pack
 Path('/data/s1-launcher/.incoming/bundle').write_bytes(pack(Path.cwd()))
 END
 launcher=/sdk/tools/s1_project_device.py
+echo TEST > /data/s1-launcher/unit-id
 for role in first second; do python3 -B "$launcher" deploy "$role"; done
-for role in first second; do python3 -B "$launcher" run "$role"; done
+for role in first second; do python3 -B "$launcher" start "$role"; done
 sleep 5
 for role in first second; do
     log=/data/s1-launcher/work/projects/$role/app.log

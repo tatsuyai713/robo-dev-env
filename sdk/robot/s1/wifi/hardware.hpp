@@ -66,7 +66,7 @@ inline bool start(int camera,int mic) {
     pid_t pid=fork();
     if(!pid) {
         close(pair[0]); close(camera); close(mic);
-        prctl(PR_SET_NAME,"s1_hw",0,0,0);
+        prctl(PR_SET_NAME,"s1_hw_query",0,0,0);
 #ifdef S1_HW_CPU4
         // Optional placement of the read-only telemetry helper only.
         s1_place_current(S1_DEFAULT_HW_CPU);

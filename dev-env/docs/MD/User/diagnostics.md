@@ -6,9 +6,9 @@
 |---|---|---|
 | MuJoCo、Isaac | `/sim/diagnostics` | 診断は実時間、推論は [SIM 時刻](config.md) |
 | S1 実機 | `/s1_シリアル番号/diagnostics` | 実時間 |
-| Microduck 実機 | `/diagnostics` | 実時間 |
+| Microduck 実機 | `/duck_機体ID/diagnostics` | 実時間 |
 
-[S1 の新規アプリ](RoboMaster-S1/02-project.md) と [Microduck の Yocto アプリ](Microduck/06-deploy.md) の実機診断は、機体内と Wi-Fi 上の Zenoh ピアから購読できます。PC では `s1 topic echo /s1_シリアル番号/diagnostics` または `duck topic echo /diagnostics` を使います。Lichtblick には別途ブリッジが必要です。
+[S1 の新規アプリ](RoboMaster-S1/02-project.md) と [Microduck の Yocto アプリ](Microduck/06-deploy.md) の実機診断は、機体内と Wi-Fi 上の Zenoh ピアから購読できます。PC では `s1 topic echo /s1_シリアル番号/diagnostics` または `duck topic echo /duck_機体ID/diagnostics` を使います。Lichtblick には別途ブリッジが必要です。
 
 ## 標準の ROS 2 コマンドで確認する
 
@@ -22,7 +22,7 @@ ros2 node list
 ros2 topic list -t
 ```
 
-Microduck は `duck topic list -t` を使います。
+Microduck は `duck topic list -t` を使います。例の「機体ID」「シリアル番号」は実際の一覧の値に置き換えます。アプリの診断トピックは、該当するアプリの実行中に確認してください。
 
 S1、Microduck、SIM は ROS 2 の既定ドメイン（0）を使います。`ROS_DOMAIN_ID` の設定は不要です。
 
@@ -47,7 +47,7 @@ S1、Microduck、SIM は ROS 2 の既定ドメイン（0）を使います。`RO
 | linked_nodes / peers | 入出力トピックと相手の型が一致した ROS ノードの数と完全名 |
 | upstream_nodes / downstream_nodes | 購読先の配信ノード数と、配信先の購読ノード数 |
 
-接続数は SDK の ROS ブリッジが集計します。送受信の両方に現れる相手も完全名で 1 件に数えます。レコーダーや可視化ノードが購読していれば含めます。自分自身、診断、時計、rosout、parameter_events は除きます。ROS 外のソケットや機体台数は数えません。実際のデータの流れは受信回数と経過時間で確認してください。
+接続数はアプリの診断機能が集計します。送受信の両方に現れる相手も完全名で 1 件に数えます。レコーダーや可視化ノードが購読していれば含めます。自分自身、診断、時計、rosout、parameter_events は除きます。ROS 外のソケットや機体台数は数えません。実際のデータの流れは受信回数と経過時間で確認してください。
 
 診断用 Watchdog は異常を表示します。制御指令は送りません。SIM を一時停止しても実時間で監視するため、入力が止まると STALE になります。S1 ドライバーの通信監視 `/sdk/watchdog` は別に動作します。プロセスの終了後は、そのプロセスからの配信も終了します。
 

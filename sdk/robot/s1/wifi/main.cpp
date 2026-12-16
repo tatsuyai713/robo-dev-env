@@ -137,11 +137,15 @@ int main() {
     if(geteuid()!=0 || !s1::hardware::prepare()) return 6;
     int guard=s1::guard::spawn();
     if(guard<0) return 8;
-    int camera=capture::start(true);
+    int preview[2];
+    if(socketpair(AF_UNIX,SOCK_DGRAM,0,preview)) return 5;
+    int camera=capture::start(true,preview[0],preview[1]);
+    close(preview[1]);
     int mic=capture::start(false,camera);
     if(camera<0 || mic<0 || !s1::hardware::start(camera,mic)) return 5;
     if(chdir("/data/s1-launcher/work")) return 1;
-    auto manager=s1::onboard::prepare();
+    auto manager=s1::onboard::prepare(preview[0]);
+    close(preview[0]);
     unsigned char key[32];
     if(!std::ifstream("../key",std::ios::binary).read((char*)key,32)) return 1;
     // Compile-time opt-in only. No remote command can grant a group.

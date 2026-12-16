@@ -231,6 +231,11 @@ def launcher_processes():
         path = '/proc/' + pid
         try:
             argv = open(path+'/cmdline','rb').read().split(bytes(1))[0]
+            if argv in (b's1_hw',b's1_camera',b's1_mic',b's1_telemetry',
+                        b'/data/s1-launcher/telemetry/s1_telemetry'):
+                if os.readlink(path+'/exe').split(' (deleted)')[0] == '/data/s1-launcher/telemetry/s1_telemetry':
+                    result[int(pid)] = 'publisher'
+                continue
             if argv != b'/data/s1-launcher/s1_wifi':
                 continue
             exe = os.readlink(path+'/exe').split(' (deleted)')[0]
@@ -478,7 +483,8 @@ with open('/dev/null','r+b') as null:
         usb.checked(f'rm -f {LOG}')
     if BASE in meta or source != restore_source:
         if HELPER in usb.inspect([HELPER]):
-            usb.checked(f'rm -rf {WORK}/projects {TELEMETRY} && rm -f {HELPER} {UNIT_ID} {WORK}/units.lock {WORK}/telemetry.log')
+            usb.checked(f'rm -rf {WORK}/projects {TELEMETRY} && rm -f {HELPER} {UNIT_ID} {WORK}/units.lock {WORK}/telemetry.log {WORK}/camera.log {WORK}/mic.log {WORK}/hw.log')
+            usb.shell('rmdir /tmp/s1-zenoh 2>/dev/null')
         usb.checked(f'rm -f {EXE} {KEY} {WORK}/user {WORK}/.stage {STAGE}/payload')
         require(not usb.inspect([EXE, KEY, WORK+'/user', WORK+'/.stage']), 'SDK cleanup incomplete')
         for path in (WORK,STAGE,BASE):

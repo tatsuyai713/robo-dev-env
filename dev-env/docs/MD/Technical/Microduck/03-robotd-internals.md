@@ -97,6 +97,8 @@ SDK の Zenoh 入力は、最後のコールバックから 250 ms たつと要�
 
 ## 05　Zenoh に接続する二つの経路
 
+以下の `microduck/sdk/…` は相対名です。SIM の完全名には `/sim/`、名前付き Yocto アプリでは `/duck_機体ID/` が付きます。対象の完全名は `duck topic list -t` で確認してください。
+
 純正 robotd 自体は、この構成では Zenoh に直接接続しません。接続を担うのは、開発環境の Python ブリッジと、lwrcl をリンクした C++ アプリです。観測だけであれば、機体に Zenoh を追加しなくても PC 側で変換できます。
 
 ![図5　緑は観測ブリッジ、青と橙はアプリの配信と指令受信](figures/robotd-zenoh.svg)
@@ -113,8 +115,8 @@ SDK の Zenoh 入力は、最後のコールバックから 250 ms たつと要�
 |---|---|
 | 観測側が読んだ状態 | `/microduck/robot_state` に通知の params を JSON で保存 |
 | 可視化用の計測値 | `/microduck/joint_states` と `/microduck/imu` |
-| アプリが読んだ状態 | `/microduck/sdk/state` は std_msgs/String に入れた JSON |
-| アプリへの入力 | `/microduck/sdk/cmd_vel` は geometry_msgs/Twist |
+| アプリが読んだ状態 | `microduck/sdk/state` は std_msgs/String に入れた JSON |
+| アプリへの入力 | `microduck/sdk/cmd_vel` は geometry_msgs/Twist |
 
 ### 片方の経路だけが動く場合
 

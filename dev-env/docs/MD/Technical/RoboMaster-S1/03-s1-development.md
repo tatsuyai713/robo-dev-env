@@ -21,7 +21,7 @@ SIM は標準で ROS Namespace `/sim` を使います。`io.yaml` には実機�
 | `setup` | USB と Wi-Fi の両方をつないだまま実行します。バックアップを検証してから機体の起動設定を変更し、Launcher を導入します。これにより純正カメラと画像認識が止まります。最後に Wi-Fi 接続と CPU 設定を検査します。 |
 | `list [--usb]`、`id` | 登録一覧と選択中の機体を表示します。`s1 list --usb` で登録済みの 1 台から機体シリアル番号を取得して更新します。 |
 | `select ID` | 登録済みの機体を選択します。選択はワークスペースに保存されます。`S1_ID` が設定済みならそちらが優先されます。 |
-| `info [ID]` | 登録情報と接続状態を照会します。実機用ブリッジの稼働中は ROS 2 のドメイン、ポート、見えているノードを表示します。ID を指定しても選択は変わりません。 |
+| `info [ID]` | 登録情報と機体の接続先、PC から見える ROS 2 グラフを照会します。 |
 | `shell [ID]` | 登録済みの S1 を USB で 1 台接続します。ID が一致すると Android の root シェルが開きます。`exit` で終了します。 |
 | `wifi-status [ID] [--watch --seconds N]` | Launcher に TLS で接続します。TLS paired と CPU の表示が出たら USB を抜き、もう一度実行して同じ表示を確かめます。watch を付けると N 秒間監視します。 |
 
@@ -40,41 +40,41 @@ PC の VS Code から Dev Containers で desktop に接続し、統合ターミ�
 | `project list --app`、`project info NAME` | 実行用の一覧と詳細を表示します。 |
 | `project list --training`、`project info NAME` | 学習用の一覧と詳細を表示します。 |
 | `project build NAME --sim` | 推論アプリを PC 用にコンパイルします。出力は `s1-sim/NAME/host/s1_policy` です。 |
-| `project deploy NAME --sim` | PC 内の `s1-sim/NAME/deployed/s1_policy` に実行用のコピーを置きます。 |
-| `project run NAME --sim [--live]` | 配置済みの推論アプリを仮想機体につなぎ、結果を `s1-sim/NAME/sil-日時/` に記録します。live を付けると Lichtblick が開きます。 |
-| `project build NAME` | app の C++ コードを実機の ARMv7 向けにコンパイルします。機体につながっていなくても実行できます。 |
-| `project deploy NAME` | 実機用に再ビルドし、登録済みの機体に USB で転送します。 |
-| `project run NAME` | USB 接続した機体で、転送済みのアプリを起動します。切断後も動作します。 |
-| `project stop NAME` | 同じ機体に USB で接続し、指定したアプリを停止します。 |
+| `project deploy NAME [--sim]` | ビルドして常駐登録。初回は起動と次回の自動起動を有効にします。 |
+| `project build NAME` | Android API 19 ARMv7 用にコンパイルします。 |
+| `project start / stop / restart NAME [--sim]` | 登録済みプロセスを起動、停止、再起動します。 |
+| `project enable / disable NAME [--sim] [--now]` | 次回起動の設定を変更。now 指定時は現在のプロセスにも反映します。 |
+| `project installed [--sim]`、`project status NAME [--sim]` | 登録一覧と個別の稼働状態を照会します。 |
+| `project remove NAME [--sim]` | 対象を停止し、登録と実行ファイルを削除します。 |
 | `train NAME [--engine mujoco] [--seed 43]` | 指定した学習用プロジェクトで学習を始めます。Isaac を使う場合は `--engine isaac` を付けます。seed は乱数の初期値です。結果は `s1-training/NAME/` に保存されます。 |
-| `project export NAME APPNAME` | 学習結果から新しい機体用 C++ プロジェクトを作ります。実行ターゲットは s1_policy です。以降の build、deploy、run は APPNAME に対して実行します。 |
+| `project export NAME APPNAME` | 学習結果から新しい機体用 C++ プロジェクトを作ります。実行ターゲットは s1_policy です。以降の build、deploy、start は APPNAME に対して実行します。 |
 
 ### 組み込みの往復サンプル
 
-`smooth-01` は desktop コンテナで動く組み込みの Python プログラムで、01 の動作確認と 09 の往復試験で使います。RUN には往復パッケージ名（例 `smooth-01`）を指定します。
+往復サンプル `smooth-01` は PC で学習し、C++ を実行先ごとにビルドします。以下の RUN はパッケージ名です。通常の C++ アプリと推論アプリも `sim` と `bench` で一度だけ実行できます。
 
 | s1 に続ける引数 | 処理と出力 |
 |---|---|
 | `train RUN` | MuJoCo で速度モデルを学習し、`s1-training/RUN/model.json` に保存します。同じ名前の有効な結果があれば再利用します。 |
 | `sim RUN [--live]` | 仮想機体を往復させます。live を付けると KDE の Lichtblick が開きます。 |
-| `bench RUN --raised --live` | **実機の四輪が回ります。** 四輪を浮かせて機体を固定し、周囲を空けてから実行します。映像とセンサー値は Wi-Fi で受け取ります。中断は Ctrl+C です。車輪が止まったことは目で見て確かめます。 |
+| `bench RUN --raised [--live]` | **実機の車輪が回ります。** 四輪を浮かせ機体を固定します。USB で一時配置し、機体内で実行。Wi-Fi で観測し、終了時に一時コピーを撤去します。 |
 
 記録先は `s1-training/RUN/` で、試験ごとのフォルダに report.json と recording が残ります。実機の往復試験で求めるのは、四輪の角度変化から計算した前後方向の仮想距離です。床の上を実際に動いた量は測れません。
 
-[起動スクリプト](../../../../../sdk/tools/s1-policy) は ROS 2 環境を読み込んでから、Python の実験プログラムを起動します。sim と bench では、専用の Zenoh ルーター、Foxglove ブリッジ、ROS 2 ドライバー、MCAP レコーダーも一緒に立ち上げます。bench ではさらに Wi-Fi ゲートウェイを起動し、ドライバーから機体へ速度を送ります。同じ機体に対して、別のゲートウェイを同時に起動しないでください。
+[起動スクリプト](../../../../../sdk/tools/s1-policy) は実験の準備を担当します。往復の速度を計算するのは各環境で動く C++ アプリです。実機では、PC は機体に Zenoh で接続し、計測値を MCAP に記録します。表示には読み取り専用の Foxglove ブリッジを使います。
 
 ### 映像、ROS 2、診断
 
 | s1 に続ける引数 | 処理 |
 |---|---|
 | `lichtblick prepare`、`lichtblick view` | prepare は表示用の URDF とメッセージを s1-lichtblick に準備し、view は表示画面を開きます。 |
-| `lichtblick real [ID] --seconds N` | 実機の映像とセンサーを N 秒間観測します。車輪への走行指令は送りません。記録先は s1-real-日時-番号です。 |
+| `lichtblick real [ID] --seconds N` | 実機のセンサーを N 秒間観測します。車輪への走行指令は送りません。記録先は s1-real-日時-番号です。 |
 | `lichtblick sim`、`lichtblick record`、`lichtblick test` | 順に、SIM の表示、記録のみ、接続試験です。sim と real では、`--no-record` で記録を、`--no-view` で画面の起動を省けます。 |
 | `ros2 build`、`ros2 sim` | build は colcon でビルドし、sim はシミュレーション用の ROS 2 ドライバーを起動します。ビルド先は KDE では s1-ros2-container-jazzy、ホストでは s1-ros2-jazzy です。 |
-| `ros2 router`、`ros2 topic list`、`ros2 ros2 ARGS` | 順に、Zenoh ルーターの起動、トピック一覧の表示、ROS 2 CLI の呼び出しです。ドメインとポートは観測対象と同じ値を指定します。 |
+| `ros2 router`、`ros2 topic list`、`ros2 ros2 ARGS` | 順に、Zenoh ルーターの起動、トピック一覧の表示、ROS 2 CLI の呼び出しです。ROS 2 の既定ドメインを使います。 |
 | `ros2 samples`、`ros2 check-samples`、`ros2 smoke` | 順に、サンプルの生成、その検査、起動試験です。サンプルの生成は、書き込みのできるホスト側で実行します。 |
 | `speaker [ID] play FILE`、`speaker [ID] stop` | 機体で FILE を再生し、stop で止めます。音量は `speaker [ID] volume N` で 0～80 を指定します。 |
-| `policy train RUN --engine mujoco`、`policy sil RUN` | ホストで目標追従モデルを学習し、検証します。結果は s1-training/RUN に保存されます。deploy は機体への転送、real は機体での推論です。 |
+| `policy train RUN --engine mujoco`、`policy sil RUN` | ホストで目標追従モデルを学習し、検証します。結果は s1-training/RUN に保存されます。機体への配布には project deploy を使います。 |
 
 ### 保守と USB ADB 経路
 
@@ -129,7 +129,8 @@ KDE に Lichtblick が開きます。機体は 3 秒待ってから、毎秒 6 c
 |---|---|
 | PC のセットアップ、シミュレーション、学習、記録の再生 | 機体への接続は不要。初回のダウンロードにはインターネットが必要 |
 | 初回の機体登録 | 先に S1 を Wi-Fi に接続。PC から機体に届く状態で USB もつなぎ、登録完了まで両方を維持 |
-| プロジェクトの転送・起動・停止 | 登録済みの機体を USB で接続。起動後は取り外し可能 |
+| 常駐登録・起動・停止 | USB。常駐アプリ起動後は取り外し可能 |
+| bench | 一時配置から撤去まで USB と Wi-Fi の両方を維持 |
 | 映像受信・ネットワーク上のピアとの通信 | Wi-Fi |
 | Launcher 更新・SDK 撤去 | 更新は USB と Wi-Fi、撤去は USB。microSD による起動抑止はどちらも不要 |
 
@@ -178,18 +179,18 @@ s1 ros2 sim rviz:=false
 ```bash
 # 端末 B
 s1 ros2 topic list -t
-s1 ros2 topic info /odom --verbose
-s1 ros2 topic echo /odom --once
-s1 ros2 topic echo /sdk/watchdog --once
-s1 ros2 interface show robomaster_msgs/msg/WheelSpeeds
+s1 ros2 topic info /sim/odom --verbose
+s1 ros2 topic echo /sim/odom --once
+s1 ros2 topic echo /sim/sdk/watchdog --once
+s1 ros2 ros2 interface show robomaster_msgs/msg/WheelSpeeds
 ```
 
 | 結果 | 判断と次の操作 |
 |---|---|
-| /odom が表示されない | 端末 A の起動ログ、ドメイン、ポート、名前空間を確認 |
+| /sim/odom が表示されない | 端末 A の起動ログ、ドメイン、ポート、名前空間を確認 |
 | 型は見えるが受信できない | publisher 数と QoS を比較。別の robomaster_msgs が混在していないか確認 |
 | watchdog が simulation | SIM に接続中。機体の通信状態とは独立 |
-| /odom が更新され位置が一定 | 静止中の正常な例。header.stamp と速度も確認 |
+| /sim/odom が更新され位置が一定 | 静止中の正常な例。header.stamp と速度も確認 |
 
 確かめ終わったら、端末 A を Ctrl+C で終了します。GUI で見たい場合は、端末 A の SIM と同時には起動せず、代わりに `s1 lichtblick sim` を使います。Live で観測しておき、後で MCAP を開いて同じ区間を比べます。
 
@@ -219,7 +220,7 @@ s1 project status myapp
 
 初回 deploy で起動と自動起動を有効にします。各プロジェクトの unit.json に登録状態を保存し、実行中は PID、開始時刻と実行ファイルを照合します。起動時に有効なものを順に起動します。Android の systemd デーモンは不要です。[操作と更新手順](../../User/RoboMaster-S1/02-project.md) を参照してください。
 
-機体内の `s1_telemetry` は Launcher からパイプで受信した JSON を `sdk/raw` に配信します。PC と機体内アプリは Zenoh peer として TCP 17677 に直接接続します。S1、Microduck、SIM は ROS 2 の既定ドメイン（0）を使います。`ROS_DOMAIN_ID` の設定は不要です。
+機体内の `s1_hw` は OS から読み取った JSON を `sdk/raw` に配信します。各配信プロセスは TCP 17674～17677 で接続を受け付けます。機体内アプリは Zenoh SHM を利用できます。S1、Microduck、SIM は ROS 2 の既定ドメイン（0）を使います。`ROS_DOMAIN_ID` の設定は不要です。
 
 ## 7　学習プロジェクトから推論アプリを生成し、SIM に配置する
 
@@ -276,33 +277,17 @@ s1 project info mycontroller
 
 上に挙げたのは主要なファイルです。入力に対する処理は control.hpp の `control()` に書きます。`model.predict(state)` がモデルを評価して速度を返すので、その値を制御関数の中で調整できます。SIM と実機の両方で RobotSDK::lwrcl にリンクします。両者は [YAML から生成した入出力設定](../../User/RoboMaster-S1/02-project.md) と control.hpp を共有します。
 
-### 7.3　コンパイル、配置、起動の境界
+### 7.3　ビルドと一時実行
 
 ```bash
 s1 project build mycontroller --sim
-s1 project deploy mycontroller --sim
-s1 project run mycontroller --sim --live
+s1 sim mycontroller --live
 ```
 
-3 行とも必ず `--sim` を付けてください。`--sim` を省くと、deploy は実機へ転送し、run は実機のアプリを起動します。通常の `project new NAME` で作ったプロジェクトでも同じ 3 操作が使えます。その場合、標準のターゲット名は my_app、結果は app-日時/ で、/sim/sdk/raw と /sim/odom の記録と正常終了を検査します。
+1 行目では PC 用のコンパイルだけを確認できます。2 行目は単独でも使えます。ビルドと一時配置を行い、仮想機体に接続して結果を記録します。終了すると一時コピーを削除します。`/workspace/artifacts/s1-sessions/mycontroller/sil-日時/` に残る `report.json`、`topics.json`、`recording/` を照合してください。
 
-1. build は CMake で推論ターゲットを PC 用にコンパイルし、RobotSDK::lwrcl とリンクします。通常の app も同じバックエンドを使います。
-2. deploy は、SIM が実行するファイルを配置します。ソースを修正したら build と deploy をやり直します。
-3. run は、配置済みのファイルを ROS 2 の仮想機体に接続します。`--live` を付けると、KDE の Lichtblick で映像とトピックを観測できます。
+### 7.4　実機に配置する
 
-```text
-/workspace/artifacts/s1-sim/mycontroller/
-├── host/s1_policy        コンパイラーが生成した PC 用実行ファイル
-├── deployed/s1_policy    SIM 実行用のコピー
-└── sil-日時/
-    ├── report.json       この試験の判定と測定値
-    └── recording/        ROS 2 の時系列記録
-```
-
-実行が終わったら、今回の日時に対応する report.json を開き、成功判定と、到達・位置情報途絶時の応答を照合します。機体で動かすときは、PC 用のファイルを流用せず、前述の `project build NAME`、`project deploy NAME`、`project run NAME` で ARMv7 用のビルドからやり直します。
-
-### 7.4　機体への転送
-
-手順 6 の `myapp` を `mycontroller` に置き換えます。新規の通常・推論アプリは同じ LWRCL の Zenoh バックエンドを使います。実機センサー・指令ブリッジには未接続です。入力の配信元と出力の購読先は、機体内または同じネットワークに接続したピアで用意してください。
+実機に一時配置するときは [初回の実機試験](../../User/RoboMaster-S1/01-drive.md)、常駐登録するときは [配布と観測](../../User/RoboMaster-S1/07-deploy.md) を参照してください。実機では機体内の `odom` を購読できます。目標値など、機体が配信しない入力は別途必要です。
 
 次は [04　S1 での C++ アプリの実行](04-robomaster-s1.md) に進みます。

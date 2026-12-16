@@ -127,6 +127,12 @@ services:
       PYTHONDONTWRITEBYTECODE: "1"
     init: true
     entrypoint: ["/workspace/scripts/s1-sim-runtime"]
+  duck-foxglove:
+    <<: *workspace
+    profiles: [robotd]
+    image: robot-dev-ros:jazzy
+    init: true
+    command: ["/opt/ros/jazzy/lib/foxglove_bridge/foxglove_bridge", "--ros-args", "-p", "port:=8765", "-p", "capabilities:=[connectionGraph]", "-p", "sysinfo:=false"]
   s1-foxglove:
     profiles: [s1-view]
     image: robot-dev-ros:jazzy
@@ -178,6 +184,7 @@ services:
       - ${ROBOT_HOST_WORKSPACE:-.}/../samples:/samples:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/config/desktop/robot-wallpaper.desktop:/etc/xdg/autostart/robot-wallpaper.desktop:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/config/desktop/s1-sim-services.desktop:/etc/xdg/autostart/s1-sim-services.desktop:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/config/desktop/duck-sim-services.desktop:/etc/xdg/autostart/duck-sim-services.desktop:ro
       - desktop-config:/config
       - desktop-x11:/tmp/.X11-unix
       - type: bind

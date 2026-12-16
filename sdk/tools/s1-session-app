@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -eo pipefail
+tools=$(cd "$(dirname "$0")" && pwd)
+name=$1 folder=$2
+shift 2
+mode=bench
+args=()
+for arg in "$@"; do
+  if [[ $arg == --sim ]]; then mode=sim; else args+=("$arg"); fi
+done
+exec "$tools/s1-policy" --package "$tools/s1_session.py" "$mode" "$name" "$folder" "${args[@]}"

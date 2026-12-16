@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Microduck simulation services
+Exec=/usr/bin/python3 -B /sdk/tools/duck_sim_units.py boot
+Terminal=false

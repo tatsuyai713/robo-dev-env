@@ -6,10 +6,9 @@ Windows に VS Code と Microsoft の **WSL**、**Dev Containers** 拡張機能�
 
 すでに WSL の VS Code で `robo-dev-env` を開いている場合は手順 3 に進みます。初回は先に [GUI のセットアップ](README.md) を済ませてください。
 
-1. GUI を起動した WSL のターミナルで次を実行します。保存先が異なる場合はパスを読み替えます。
+1. GUI を起動した WSL で、`sdk` と `dev-env` が並んでいるリポジトリ直下にターミナルを開きます。
 
    ```bash
-   cd ~/repos/robo-dev-env
    docker ps --filter label=com.docker.compose.service=desktop --format '{{.Names}}'
    code .
    ```
@@ -51,13 +50,13 @@ Windows に VS Code と Microsoft の **WSL**、**Dev Containers** 拡張機能�
 
 `duck` は Linux にも同名のツールがあるため、ホストの PATH は変更しません。上のタスクは SDK の絶対パスを使います。
 
-ほかに SDK の単体テスト、Microduck サンプルの SIM ビルド、S1 プロジェクト一覧、S1 アプリの SIM ビルドを選択できます。S1 は作成済みアプリの名前を入力します。Microduck のビルド結果は KDE の **Robot Control Center → Microduck → App SIL** で `microduck_sample` を選んで実行できます。
+**タスクの実行** から単体テストや機種別の SIM ビルドも選べます。
 
 ## 起動済みコンテナを直接選ぶ場合
 
 F1 → **Dev Containers: Attach to Running Container...** で手順 1 の docker ps で表示された名前（標準は `robot-dev-env-desktop-1`）を選びます。**ファイル → フォルダーを開く** で `/robo-dev-env` を指定します。
 
-Attach で root になる場合は、F1 → **Dev Containers: Open Container Configuration File** で `"remoteUser": "tatsuyai"`（WSL の `id -un` の結果に変更）と `"workspaceFolder": "/robo-dev-env"` を設定し、接続し直します。root で生成すると WSL 側から編集できないことがあります。
+Attach で root になる場合は、F1 → **Dev Containers: Open Container Configuration File** で `"remoteUser": "ユーザー名"`（WSL の `id -un` の結果に変更）と `"workspaceFolder": "/robo-dev-env"` を設定し、接続し直します。root で生成すると WSL 側から編集できないことがあります。
 
 コンテナが一覧にない場合は WSL ウィンドウのターミナルで `docker context show` と `docker ps` を確認し、起動時と同じ Docker に接続してください。Windows から直接 WSL の共有パスを開いた場合も左下の接続表示を確認します。
 

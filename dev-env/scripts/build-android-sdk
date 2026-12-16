@@ -21,7 +21,7 @@ tar -C vendor/lwrcl --exclude=.git --exclude=zenoh_build_android --exclude=build
 id=$(docker create -e ANDROID_API=19 --entrypoint bash robot-dev-s1-build:ndk-r23c -ec \
   'bash /tmp/build-s1-lwrcl; cd /tmp/lwrcl; bash /tmp/build-android-native')
 docker cp "$tmp/lwrcl.tar" "$id:/tmp/lwrcl.tar"
-for script in build-s1-lwrcl build-android-native; do docker cp "scripts/$script" "$id:/tmp/$script"; done
+for script in build-s1-lwrcl build-android-native s1-zenoh-shm; do docker cp "scripts/$script" "$id:/tmp/$script"; done
 docker start -a "$id"
 test "$(docker inspect -f '{{.State.ExitCode}}' "$id")" = 0
 docker cp "$id:/opt/android/zenoh" "$tmp/zenoh"

@@ -1,49 +1,17 @@
 #!/bin/sh
-# Sent over SSH by duck project run/stop. Discover local and Wi-Fi peers without a router.
+# This executable always runs in the unprivileged SSH user's environment.
 set -eu
 umask 077
-mode=$1 name=$2
-cd "$HOME/.microduck/zenoh/bin"
-pidfile="$name.pid"
-log="$name.log"
-running() {
-    test -f "$pidfile" || return 1
-    pid=$(cat "$pidfile")
-    case $pid in ''|*[!0-9]*|0|1) return 1 ;; esac
-    exe=$(readlink "/proc/$pid/exe") || return 1
-    test "$exe" = "$PWD/$name" || test "$exe" = "$PWD/$name (deleted)"
-}
-case "$mode" in
-    status)
-        if running; then echo "Running: $name ($pid)"
-        elif [ -x "$name" ]; then echo "Stopped: $name"
-        else echo "Not deployed: $name" >&2; exit 1; fi
-        exit 0 ;;
-    logs) exec tail -n "$3" "$log" ;;
-    run|stop) ;;
-    *) exit 2 ;;
-esac
-mkdir "$name.lock" || { echo "Busy: $name" >&2; exit 1; }
-trap 'rmdir "$name.lock"' EXIT
-if [ "$mode" = stop ]; then
-    if running; then
-        kill "$pid"
-        for n in 1 2 3 4 5; do running || break; sleep 1; done
-        if running; then echo "Still running: $name" >&2; exit 1; fi
-    fi
-    rm -f "$pidfile"
-    echo "Stopped: $name"
-    exit 0
-fi
-if running; then echo "Already running: $name ($pid)" >&2; exit 1; fi
-echo "$3  $name" | sha256sum -c -
-unset ZENOH_ROUTER ZENOH_SESSION_CONFIG_URI
+unset ZENOH_ROUTER ZENOH_SESSION_CONFIG_URI ZENOH_CONNECT ROS_DOMAIN_ID
+id=$(cut -c1-12 /etc/machine-id)
+case $id in ''|*[!0-9a-f]*) echo 'Missing valid /etc/machine-id' >&2; exit 1;; esac
+export DUCK_NAMESPACE="/duck_$id"
 # Bind only to loopback and assigned wireless IPv4 addresses. Discovery
 # must keep working offline even when the Yocto image has no ip command.
 interfaces=lo
 endpoints='"tcp/127.0.0.1:0"'
 if command -v ip >/dev/null; then
-    addresses=$(ip -4 addr show 2>/dev/null | awk '
+    addresses=$(ip -4 addr show | awk '
         /^[0-9]+:/ { wireless = ($2 ~ /^wl/) }
         wireless && $1 == "inet" {
             split($2, addr, "/")
@@ -51,15 +19,12 @@ if command -v ip >/dev/null; then
         }')
     for addr in $addresses; do
         interfaces="$interfaces,$addr"
-        endpoints="$endpoints,\"tcp/$addr:0\""
+        endpoints="$endpoints,\"tcp/$addr:${DUCK_PORT:-0}\""
     done
 fi
 echo "Zenoh discovery: $interfaces"
 export ZENOH_CONFIG_OVERRIDE="mode=\"peer\";scouting/multicast/enabled=true;scouting/multicast/interface=\"$interfaces\";listen/endpoints=[$endpoints]"
 export LD_LIBRARY_PATH="/opt/zenoh-libs/lib:/opt/zenoh/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export MICRODUCK_BACKEND=robotd MICRODUCK_SOCKET=/run/robotd.sock
-nohup "./$name" </dev/null >"$log" 2>&1 &
-echo "$!" > "$pidfile"
-sleep 1
-if ! running; then tail "$log" >&2; rm -f "$pidfile"; exit 1; fi
-echo "Started $name ($pid), log: $PWD/$log"
+echo "Namespace: $DUCK_NAMESPACE"
+exec "$1"

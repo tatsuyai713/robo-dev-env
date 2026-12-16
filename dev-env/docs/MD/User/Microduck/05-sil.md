@@ -13,19 +13,39 @@ duck project info myduck
 
 ホストの VS Code で Dev Container を開き、`/workspace/artifacts/microduck-projects/myduck/src/behavior.cpp` に処理を書きます。まずは初期状態で試します。`CMakeLists.txt` がビルド対象を決めます。
 
+### 1 回だけ起動して観測する
+
 ```bash
-duck project build myduck --sim
-duck project deploy myduck --sim
-duck project check myduck --sim
-duck project run myduck --sim --engine mujoco --live
+duck sim myduck --engine mujoco --live
 ```
 
-1. **build** は同じ C++ を PC 用にコンパイルし、`/workspace/artifacts/bin/yocto/x86_64/simapp_myduck` を作ります。
-2. **deploy** は実行用コピー `deployed_myduck` と SHA-256 を同じ場所に保存します。以後、ビルドだけでは実行用コピーは更新されません。
-3. **check** は実行権限とハッシュを確認します。失敗したらビルド結果を確認し、もう一度 deploy します。
-4. **run** はコピーを再検証し、SIM の robotd とアプリを起動します。端末の `joints=15` と `gyro_z`、終了時の MCAP 保存先を確認します。画面が不要なら `--no-live` を指定します。初期設定では移動指令を送らないため、速度ゼロで正常です。
+開発コンテナが C++ を PC 用にコンパイルし、仮想機体とアプリを起動します。`--engine mujoco` は物理エンジンを選び、`--live` は KDE 内で Lichtblick を開きます。標準のアプリは速度指令を送りません。端末の関節数や角速度の出力と、終了時の記録先を確認します。ソースの編集後は同じコマンドで再試験できます。常駐アプリとしては登録されません。
 
-編集を繰り返す間は `duck sim myduck --live` で毎回ビルドして直接起動できます。上の実行用コピーは更新しません。06 では同じソースを ARM64 用に再ビルドします。実機固有のドライバーやセンサー精度は別途確認してください。
+コンパイルだけを試すときは `duck project build myduck --sim` です。
+
+### 常駐アプリとして登録する
+
+別の SIM 試験が終了してから次を実行します。各行の `--sim` を省くと実機が対象になります。
+
+```bash
+duck project deploy myduck --sim
+duck project installed --sim
+duck project status myduck --sim
+duck project logs myduck --sim --lines 30
+duck project stop myduck --sim
+duck project start myduck --sim
+```
+
+`deploy` は常駐用にビルドし、初回は自動起動を有効にして起動します。`installed` で登録一覧、`status` で対象の状態、`logs` で直近のログを確認します。`stop` はプロセスだけを停止し、`start` で再開できます。次章の [起動管理](06-deploy.md) の各コマンドも、末尾に `--sim` を付けて仮想機体に適用できます。
+
+今回の登録を片付けるには `duck project remove myduck --sim` を実行します。SIM の全登録を初期化する場合に限り、次の 1 行目で対象を確認してから 2 行目を実行します。削除してよい場合だけ `Yes` と入力してください。
+
+```bash
+duck sim reset --dry-run
+duck sim reset
+```
+
+実機のアプリ、PC 上のソース、学習結果は変更しません。
 
 ## 学習済みの目標追従を試す
 

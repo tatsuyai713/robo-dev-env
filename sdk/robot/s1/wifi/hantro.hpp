@@ -29,6 +29,7 @@ class Hantro {
     std::vector<uint8_t> headers;
     std::unique_ptr<s1::gal::CameraScale> scale;
     bool reduced=false;
+    U interval=15;
     template<class F> F symbol(const char* name){
         auto fn=reinterpret_cast<F>(dlsym(lib,name));
         if(!fn) throw std::runtime_error(name);
@@ -56,7 +57,8 @@ public:
         }
         dlclose(lib);
     }
-    void init(bool small,bool vision){
+    void init(bool small,bool vision,U fps=15){
+        interval=fps;
         const U w=small?640:1280,h=small?360:720;
         reduced=small;
         const U pixels=w*h;
@@ -69,14 +71,14 @@ public:
         if(!ewl) throw std::runtime_error("EWLInit");
         allocate(raw,w*((h+15)&~15u)*(small?4:3)/2);
         allocate(out,2*1024*1024);
-        Config config{0,0,31,w,h,15,1,0,0,1};
+        Config config{0,0,31,w,h,fps,1,0,0,1};
         check("H264EncInit",&config,&enc);
         U pre[64]{},rate[64]{};
         check("H264EncGetPreProcessing",enc,pre);
         pre[0]=w; pre[1]=h; pre[4]=small?3:1; // packed YUY2 or NV12
         check("H264EncSetPreProcessing",enc,pre);
         check("H264EncGetRateCtrl",enc,rate);
-        rate[0]=1; rate[2]=0; rate[6]=small?800000:2400000; rate[9]=15;
+        rate[0]=1; rate[2]=0; rate[6]=small?800000:2400000; rate[9]=fps;
         check("H264EncSetRateCtrl",enc,rate);
         input.y=raw.bus;
         input.u=raw.bus+pixels;
@@ -103,7 +105,7 @@ public:
     std::vector<uint8_t> encode(const uint8_t* scaled,unsigned i){
         if(reduced) std::memcpy(raw.bytes,scaled,640*360*2);
         input.increment=i?1:0;
-        input.type=i%15?1:0;
+        input.type=i%interval?1:0;
         input.ipf=input.type?3:2;
         Output info{};
         int rc=symbol<int(*)(P,Input*,Output*,P,P)>("H264EncStrmEncode")(enc,&input,&info,nullptr,nullptr);

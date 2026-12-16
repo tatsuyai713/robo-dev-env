@@ -1,5 +1,7 @@
 """Run the compiled S1 policy against MuJoCo on an isolated ROS 2 Zenoh router."""
 import argparse
+from contextlib import contextmanager
+import sys
 import json
 import math
 import os
@@ -50,17 +52,42 @@ class World:
         return distance
 
 
-def run(node, args, report):
-    world = World(node, Point(x=args.x, y=args.y))
+@contextmanager
+def launch_policy(args):
+    if args.temporary:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[3]/'tools'))
+        import s1_once
+        with s1_once.launch(args.binary, None) as app:
+            try:
+                yield app
+            finally:
+                output = app.log()
+                (args.report.parent/'app.log').write_text(output)
+                print(output, flush=True)
+        return
     app = subprocess.Popen([str(args.binary.resolve())], env=dict(os.environ, S1_SIMULATION="1"))
+    try:
+        yield app
+    finally:
+        if app.poll() is None:
+            app.terminate()
+            try:
+                app.wait(timeout=2.)
+            except subprocess.TimeoutExpired:
+                app.kill()
+                app.wait()
+
+
+def run(node, args, report, app):
+    world = World(node, Point(x=args.x, y=args.y))
     try:
         start = time.monotonic()
         last_pose = 0.
         stopped = 0
         pause = None
         for _ in range(360):
-            if app.poll() is not None:
-                raise RuntimeError(f'Policy exited early with status {app.returncode}')
+            if (status := app.poll()) is not None:
+                raise RuntimeError(f'Policy exited early with status {status}')
             # Inject a real odometry dropout during motion. Keep advancing the
             # simulator and applying every command, including stale responses.
             distance = world.step(pause is None or report['stale_odom_zero'])
@@ -99,13 +126,6 @@ def run(node, args, report):
         report.update(commands=world.received, max_axis_m_s=world.max_axis,
                       x=world.sim.x, y=world.sim.y, sim_seconds=round(world.sim.elapsed, 3),
                       distance_m=math.hypot(args.x-world.sim.x, args.y-world.sim.y))
-        if app.poll() is None:
-            app.terminate()
-            try:
-                app.wait(timeout=2.)
-            except subprocess.TimeoutExpired:
-                app.kill()
-                app.wait()
 
 
 def attach_adapter(node, direction, topic, kind, wire):
@@ -138,6 +158,7 @@ def attach_adapter(node, direction, topic, kind, wire):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path)
+    parser.add_argument('--temporary', action='store_true')
     parser.add_argument('--adapters', type=json.loads, default={})
     parser.add_argument('--remap', action='append', default=[])
     parser.add_argument('--report', type=Path, required=True)
@@ -162,7 +183,8 @@ def main():
         try:
             for adapter in args.adapters.values():
                 attach_adapter(node, *adapter)
-            run(node, args, report)
+            with launch_policy(args) as app:
+                run(node, args, report, app)
         finally:
             node.close()
             rclpy.shutdown()

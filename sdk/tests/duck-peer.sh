@@ -9,6 +9,7 @@ image=robot-dev-lwrcl-native:local
 opts=(--rm -i --pull never -v "$PWD/sdk:/sdk:ro")
 docker run "${opts[@]}" --network none -v "$tmp:/out" \
   -v "$PWD/dev-env/vendor/lwrcl/lwrcl:/src:ro" "$image" bash -se <<'TEST'
+echo 123456789012345678901234567890ab >/etc/machine-id
 mkdir -p "$HOME/.microduck/zenoh/bin"
 cd "$HOME/.microduck/zenoh/bin"
 # Supply the test's node label from the binary name, as on the device.
@@ -20,19 +21,15 @@ g++ -std=c++17 -pthread -DZENOHCXX_ZENOHC -I/src/zenoh/lwrcl/include -I/src/comm
   -lstd_msgs -lrosgraph_msgs -lbuiltin_interfaces -lyaml-cpp -lzenohc -llwrcl_cdr -o first
 cp first /out/node
 cp first second
-peer() { sh /sdk/tools/duck-peer "$@"; }
-hash=$(sha256sum first | cut -d' ' -f1)
-peer run first "$hash"
-if peer run first "$hash"; then exit 1; fi
-peer run second "$hash"
-sleep 5
+sh /sdk/tools/duck-peer ./first >first.log 2>&1 &
+first=$!
+sh /sdk/tools/duck-peer ./second >second.log 2>&1 &
+second=$!
+wait "$first"
+wait "$second"
 for node in first second; do
   grep -E "^$node received=[1-9][0-9]+" "$node.log"
-  peer stop "$node"
 done
-peer run first "$hash"
-peer stop first
-test ! -f first.pid
 TEST
 
 # Each container has its own loopback, so success requires external discovery.
@@ -40,6 +37,7 @@ TEST
 docker network create "$network" >/dev/null
 remote_peer() {
   docker run "${opts[@]}" --network "$network" -v "$tmp:/out:ro" "$image" bash -se -- "$1" <<'TEST'
+echo 123456789012345678901234567890ab >/etc/machine-id
 mkdir -p "$HOME/.microduck/zenoh/bin"
 cd "$HOME/.microduck/zenoh/bin"
 cp /out/node "$1"
@@ -51,10 +49,8 @@ echo '2: wlan0: <UP,MULTICAST>'
 echo "    inet $(hostname -I | cut -d' ' -f1)/24"
 IP
 chmod +x /tmp/ip
-PATH="/tmp:$PATH" sh /sdk/tools/duck-peer run "$1" "$(sha256sum "$1" | cut -d' ' -f1)"
-sleep 5
+PATH="/tmp:$PATH" sh /sdk/tools/duck-peer "./$1" >"$1.log" 2>&1
 grep -E "^$1 received=[1-9][0-9]+" "$1.log"
-sh /sdk/tools/duck-peer stop "$1"
 TEST
 }
 remote_peer first &
