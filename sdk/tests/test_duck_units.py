@@ -73,8 +73,68 @@ class DuckServices(unittest.TestCase):
             second,port2,_=duck_peers.reserve(address,'two',False)
             self.assertNotEqual(port,port2)
             self.assertEqual(duck_peers.reserve(address,'one',False)[1],port)
-            self.assertIn(first.read_text(),units.peer_config(duck_only=True))
-            self.assertNotIn(second.read_text(),units.peer_config([]))
+            self.assertIn(duck_peers.load(first)[0],units.peer_config(duck_only=True))
+            self.assertNotIn(duck_peers.load(second)[0],units.peer_config([]))
+
+    def test_target_endpoints(self):
+        with patch.object(duck_peers,'ROOT',self.root), patch.object(duck_peers,'DEV',self.root):
+            one, moved, other = 'test@192.168.2.3', 'test@duck.local', 'test@192.168.2.4'
+            port = duck_peers.reserve(one,'one',False)[1]
+            legacy = duck_peers.endpoint(one,'two')
+            legacy.write_text('tcp/192.168.2.3:21002')
+            duck_peers.reserve(other,'one',False)
+            expected = sorted([f'tcp/192.168.2.3:{port}','tcp/192.168.2.3:21002'])
+            self.assertEqual(duck_peers.target_endpoints(one),expected)
+            # Redeploying an app records its target without moving the port.
+            self.assertEqual(duck_peers.reserve(one,'two',False)[1:],(21002,'tcp/192.168.2.3:21002'))
+            self.assertEqual(duck_peers.load(legacy),('tcp/192.168.2.3:21002',one))
+            with patch.object(duck_peers.socket,'gethostbyname',return_value='192.168.2.9'):
+                with self.assertRaisesRegex(ValueError,'deploy'):
+                    duck_peers.target_endpoints(moved)
+                duck_peers.write(legacy,'tcp/192.168.2.3:21002',moved)
+                self.assertEqual(duck_peers.target_endpoints(moved),['tcp/192.168.2.9:21002'])
+            config = duck_peers.peer_config(expected)
+            self.assertIn('multicast/enabled=false',config)
+            self.assertIn('gossip/autoconnect=[]',config)
+            with patch.object(units,'reachable_endpoints',return_value=[]), \
+                    self.assertRaisesRegex(RuntimeError,'No running application'):
+                duck_peers.running_endpoints(other)
+
+    def test_bench_session(self):
+        import contextlib
+        import io
+        import json
+        from observation import observe
+        script = 'cat >/dev/null; echo "Namespace: /duck_123456789abc"; exit '
+        def run(counts, code=0):
+            @contextlib.contextmanager
+            def recorder(path, peers, name):
+                self.assertEqual(peers,['tcp/192.168.2.3:21001'])
+                path.mkdir()
+                yield lambda: None
+            out = io.StringIO()
+            with patch.object(duck_peers,'DEV',self.root), patch.object(duck_peers,'recorder',recorder), \
+                    patch.object(observe,'counts',return_value=counts), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                try:
+                    duck_peers.bench('app','tcp/192.168.2.3:21001',['sh','-c',script+str(code)],b'app',False)
+                finally:
+                    folder = self.root/'artifacts/microduck-sessions/app'
+                    latest = max(folder.glob('bench-*'))
+                    self.report = json.loads((latest/'report.json').read_text())
+                    self.assertIn('Namespace',(latest/'app.log').read_text())
+            return out.getvalue()
+        topic = '/duck_123456789abc/microduck/imu'
+        self.assertIn('observe replay',run({topic:3}))
+        self.assertEqual((self.report['success'],self.report['counts']),(True,{topic:3}))
+        for counts in ({}, {topic:0}, {'/duck_aaaaaaaaaaaa/x':2}, {topic:1,'/duck_aaaaaaaaaaaa/x':2}):
+            with self.assertRaises(RuntimeError):
+                run(counts)
+            self.assertFalse(self.report['success'])
+        with self.assertRaises(subprocess.CalledProcessError) as failed:
+            run({topic:3},9)
+        self.assertEqual(failed.exception.returncode,9)
+        self.assertFalse(self.report['success'])
 
     @unittest.skipUnless(duck_kinematics.MODEL.exists(),'No Microduck MJCF checkout')
     def test_link_order(self):

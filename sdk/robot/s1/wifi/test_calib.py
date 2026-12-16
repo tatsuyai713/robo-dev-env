@@ -49,14 +49,75 @@ class Calibration(unittest.TestCase):
         self.assertAlmostEqual(data['fov_deg'][0], 72.05, delta=4)
         with self.assertRaises(ValueError):
             cli('save')
-        cli('on')
-        self.assertTrue((path/'undistort.on').exists())
-        with self.assertRaisesRegex(ValueError, 'off'):
-            cli('start')
-        cli('off')
-        self.assertFalse((path/'undistort.on').exists())
+        with self.assertRaisesRegex(ValueError, '1280x720'):
+            cli('on')
         cli('check')
         self.assertEqual(cv2.imread(str(path/'check.jpg')).shape, (360,1280,3))
+
+
+class Switch(unittest.TestCase):
+    """s1 calib on/off against a fake Launcher."""
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.uid = 'TEST12345678'
+        self.path = self.root/self.uid/'camera/1280x720'
+        self.path.mkdir(parents=True)
+        self.save()
+        self.enterContext(patch.object(calib.units, 'ROOT', self.root))
+        self.enterContext(patch('subprocess.check_output', return_value=self.uid))
+        self.enterContext(patch.object(calib, 'robot', self.robot))
+        self.state = 'OFF'
+        self.legacy = self.offline = False
+
+    def save(self, fx=960.):
+        (self.path/'camera.json').write_text(json.dumps(dict(
+            serial=self.uid, distortion_model='plumb_bob', width=1280, height=720,
+            k=[fx,0,651,0,947.2,353,0,0,1], d=[-.29,.09,.001,-.002,-.03])))
+
+    def robot(self, uid, command):
+        self.assertEqual(uid, self.uid)
+        if self.offline:
+            raise ConnectionRefusedError('offline')
+        if self.legacy:
+            return 'REJECTED'
+        if command != 'CALIB_STATUS':
+            self.state = command.split(' ', 1)[1]
+            return 'OK'
+        return self.state
+
+    def cli(self, *args):
+        out = io.StringIO()
+        with patch.object(sys, 'argv', ['calib', *args]), contextlib.redirect_stdout(out):
+            calib.main()
+        return out.getvalue()
+
+    def test_coefficients_reach_the_robot(self):
+        self.assertIn('undistortion OFF', self.cli('status'))
+        self.cli('on')
+        self.assertTrue(self.state.startswith('1280 960 947.2'))
+        self.assertIn('undistortion ON\n', self.cli('status'))
+        self.save(970.)
+        self.assertIn('other coefficients', self.cli('status'))
+        with self.assertRaisesRegex(ValueError, 'calib off'):
+            self.cli('start')
+        self.cli('off')
+        self.assertEqual(self.state, 'OFF')
+        self.assertFalse((self.path/'undistort.on').exists())
+
+    def test_never_reports_on_without_the_robot(self):
+        self.legacy = True
+        with self.assertRaisesRegex(ValueError, 's1 setup'):
+            self.cli('on')
+        self.legacy, self.offline = False, True
+        with self.assertRaises(OSError):
+            self.cli('on')
+        self.assertFalse((self.path/'undistort.on').exists())
+        self.assertIn('unknown', self.cli('status'))
+
+    def test_enabled_by_another_pc(self):
+        self.state = '1280 1000 1000 640 360 0 0 0 0 0'
+        with self.assertRaisesRegex(ValueError, 'calib off'):
+            self.cli('start')
 
 
 def compare_reference(payload):
@@ -94,3 +155,11 @@ class OnboardParity(unittest.TestCase):
             subprocess.run(['c++','-std=c++17','-O2','-pthread',str(Path(__file__).with_name('test_rectify.cpp')),
                             '-o',str(exe)], check=True)
             compare_reference(subprocess.check_output([exe]))
+
+    def test_onboard_file_and_outputs(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp)/'test'
+            subprocess.run(['c++','-std=c++17','-O2','-pthread',
+                            str(Path(__file__).with_name('test_calibration_store.cpp')),'-o',str(exe)], check=True)
+            subprocess.run([exe, tmp], check=True)

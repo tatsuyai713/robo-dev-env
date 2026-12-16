@@ -2,7 +2,7 @@
 #include "hantro.hpp"
 #include "../camera_frame.hpp"
 #include <sys/ioctl.h>
-#include "rectify.hpp"
+#include "calibration_store.hpp"
 #include <s1/vision/model.hpp>
 #include <cstdio>
 #include <s1/video_pattern.hpp>
@@ -152,7 +152,9 @@ inline bool handoff(int socket,int sync,int memory) {
     return ok;
 }
 
-inline bool live_frames(int preview,unsigned count) {
+// Raw pixels go to apps on the robot as the sensor saw them. Only the H.264
+// image for viewers is corrected, and only if s1 calib on stored coefficients.
+inline bool live_frames(int preview,unsigned count,const Calibration& profile) {
     using namespace s1::camera;
     int input=open(fifo,O_RDONLY|O_NOFOLLOW);
     if(input<0) return false;
@@ -169,18 +171,27 @@ inline bool live_frames(int preview,unsigned count) {
     close(memory); close(sync[1]); close(preview);
     auto& frame=*storage.frame;
     unsigned encoded=0;
+    std::unique_ptr<Rectifier> rectify;
+    std::vector<uint8_t> camera;
+    if(profile.width) {
+        rectify=std::make_unique<Rectifier>(profile);
+        camera.resize(nv12);
+    }
+    // With correction, read into cached memory and write the encoder input once.
+    uint8_t* const luma=rectify?camera.data():encoder.luma();
+    uint8_t* const chroma=rectify?camera.data()+plane:encoder.chroma();
     for(unsigned i=0;i<count;++i) {
         char demand;
         if(recv(sync[0],&demand,1,0)!=1) return false;
-        if(!read_plane(input,encoder.luma(),plane) ||
-           !read_plane(input,encoder.chroma(),plane/2)) return false;
+        if(!read_plane(input,luma,plane) || !read_plane(input,chroma,plane/2)) return false;
         auto now=std::chrono::system_clock::now().time_since_epoch();
         frame.stamp=std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
         frame.raw=demand=='R' || demand=='B';
-        if(frame.raw) memcpy(frame.pixels,encoder.luma(),nv12);
+        if(frame.raw) memcpy(frame.pixels,luma,nv12);
         frame.size=0;
         if(demand=='R') encoded=0;
         else {
+            if(rectify) rectify->nv12(luma,chroma,encoder.luma(),encoder.chroma());
             auto packet=encoder.encode(nullptr,encoded++);
             if(packet.size()>capacity) return false;
             memcpy(frame.packet,packet.data(),packet.size());
@@ -212,10 +223,14 @@ inline void broker(int fd,bool video,int preview) {
                 viewing=true;
             }
         }
-        if(viewing) count=60000;
+        Calibration profile{};
+        if(viewing) {
+            count=60000;
+            // Read for every session, so a change applies to the next one.
+            profile=load_calibration(std::string("work/")+live_calibration);
+        }
         else if(recv(fd,&count,sizeof count,MSG_WAITALL)!=sizeof count) break;
         if(!count) { if(!write_all(fd,"STOPPED\n")) break; continue; }
-        Calibration profile{};
         if(video && (count & 0x10000000u)) {
             count &= ~0x10000000u;
             if(recv(fd,&profile,sizeof profile,MSG_WAITALL)!=sizeof profile ||
@@ -253,7 +268,7 @@ inline void broker(int fd,bool video,int preview) {
             alarm(video?28+count/4:count+10);
             if(viewing) {
                 close(fd);
-                try { _exit(live_frames(preview,count)?0:1); }
+                try { _exit(live_frames(preview,count,profile)?0:1); }
                 catch(const std::exception& e) {
                     send(preview,e.what(),strlen(e.what()),MSG_NOSIGNAL);
                     _exit(2);

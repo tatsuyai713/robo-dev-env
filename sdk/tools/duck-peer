@@ -23,7 +23,24 @@ if command -v ip >/dev/null; then
     done
 fi
 echo "Zenoh discovery: $interfaces"
-export ZENOH_CONFIG_OVERRIDE="mode=\"peer\";scouting/multicast/enabled=true;scouting/multicast/interface=\"$interfaces\";listen/endpoints=[$endpoints]"
+# Apps on this robot exchange payloads through shared memory, TCP remains for
+# wlan. All of them must run under the same UID: segments are private to it.
+# Receivers mlock every sender's pool, and Zenoh silently loses messages when
+# the limit is too small. Without enough locked memory use TCP only.
+ulimit -S -l "$(ulimit -H -l)" 2>/dev/null || :
+locked=$(ulimit -S -l)
+shm='transport/shared_memory/enabled=false'
+if [ "$locked" != unlimited ] && [ "$locked" -lt 16384 ]; then
+    echo "Zenoh shared memory: off (locked memory limit $locked KiB, need 16384)"
+elif ! [ -d /dev/shm ] || ! [ -w /dev/shm ]; then
+    echo 'Zenoh shared memory: off (/dev/shm is not writable)'
+else
+    echo 'Zenoh shared memory: on'
+    opt='transport/shared_memory/transport_optimization'
+    shm="transport/shared_memory/enabled=true;transport/shared_memory/mode=\"lazy\""
+    shm="$shm;$opt/enabled=true;$opt/pool_size=1048576;$opt/message_size_threshold=512"
+fi
+export ZENOH_CONFIG_OVERRIDE="mode=\"peer\";scouting/multicast/enabled=true;scouting/multicast/interface=\"$interfaces\";listen/endpoints=[$endpoints];$shm"
 export LD_LIBRARY_PATH="/opt/zenoh-libs/lib:/opt/zenoh/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export MICRODUCK_BACKEND=robotd MICRODUCK_SOCKET=/run/robotd.sock
 echo "Namespace: $DUCK_NAMESPACE"

@@ -4,11 +4,16 @@ x-ros-env: &ros-env
   PYTHONPATH: /sdk
   ROS_DOMAIN_ID:
   ROS2CLI_NO_DAEMON: "1"
-  ZENOH_SESSION_CONFIG_URI: /workspace/config/session.json5
+  ZENOH_SESSION_CONFIG_URI: ${ROBOT_ZENOH_SESSION:-/workspace/config/zenoh-session.json5}
   ZENOH_ROUTER: tcp/router:7447
   HOME: /tmp/robot-home
   ROBOT_BUILD_ROOT: /workspace/artifacts/container-build
+# Zenoh locks every shared-memory pool it maps. With the 64 MiB default, a node that hears
+# more than three senders silently loses messages.
+x-ulimits: &ulimits
+  memlock: -1
 x-workspace: &workspace
+  ulimits: *ulimits
   user: "${ROBOT_UID:-1000}:${ROBOT_GID:-1000}"
   working_dir: /workspace
   volumes:
@@ -63,7 +68,7 @@ services:
       target: ros
     environment:
       <<: *ros-env
-      ZENOH_ROUTER_CONFIG_URI: /workspace/config/router.json5
+      ZENOH_ROUTER_CONFIG_URI: /workspace/config/zenoh-router.json5
     command: ["ros2", "run", "rmw_zenoh_cpp", "rmw_zenohd"]
     healthcheck:
       test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/7447"]
@@ -77,6 +82,7 @@ services:
       context: .
       dockerfile: containers/Dockerfile
       target: dev
+    shm_size: 512m
     depends_on:
       router:
         condition: service_healthy
@@ -124,8 +130,12 @@ services:
     environment:
       HOME: /tmp/s1-home
       ROS_DOMAIN_ID:
+      S1_SIM_CAMERA:
+      S1_SIM_LENS:
+      S1_ID:
       PYTHONDONTWRITEBYTECODE: "1"
     init: true
+    shm_size: 512m
     entrypoint: ["/workspace/scripts/s1-sim-runtime"]
   duck-foxglove:
     <<: *workspace
@@ -147,6 +157,7 @@ services:
       - ${ROBOT_HOST_WORKSPACE:-.}/scripts/s1-foxglove:/s1-foxglove:ro
     command: ["/s1-foxglove"]
   desktop:
+    ulimits: *ulimits
     profiles: [gui]
     image: robot-dev-desktop:kde
     hostname: ${ROBOT_DESKTOP_HOSTNAME:-robot-desktop}
@@ -299,6 +310,7 @@ services:
     profiles: [yocto]
     image: robot-dev-lwrcl:yocto
     platform: linux/arm64
+    ulimits: *ulimits
     shm_size: 512m
     volumes:
       - lwrcl-tools:/tools:ro
@@ -313,6 +325,7 @@ services:
       context: .
       dockerfile: containers/Dockerfile
       target: lwrcl
+    shm_size: 512m
     depends_on:
       router:
         condition: service_healthy
@@ -324,6 +337,7 @@ services:
     environment:
       <<: *ros-env
       ROBOT_BUILD_ROOT: /workspace/artifacts/container-build/microduck-observer
+    shm_size: 512m
     depends_on:
       router:
         condition: service_healthy

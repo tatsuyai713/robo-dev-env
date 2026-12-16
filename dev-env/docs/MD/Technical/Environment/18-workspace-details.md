@@ -51,7 +51,7 @@ Microduck 開発環境と SDK の技術解説は、[PDF](../../../PDF/Technical/
 
 - [`sdk/`](../../../../../sdk/README.md) に実機向け制御、ROS 2、ツールチェーンとシミュレーション・強化学習のソースがあります。
 - [`dev-env/`](../../../../README.md) に Web デスクトップ、Compose、コンテナ定義、セットアップと共通設定、取得済み依存、生成物があります。
-- [`samples/`](../../../../../samples/README.md) に公開 MCAP、Microduck の記録、画像、学習済みポリシーがあります。
+- [`samples/`](../../../../../samples/README.md) に S1 と Microduck の記録、画像、アプリのサンプルがあります。
 
 ## HTTPS とブラウザ
 
@@ -87,7 +87,7 @@ KDE/Selkies のベースには、tatsuyai713 の GHCR にある Ubuntu 24.04 amd
 
 KDE の **Microduck** フォルダから **Microduck SIL** を起動します。ホストの端末から `./scripts/run-dev microduck` を実行しても、KDE のデスクトップに MuJoCo のウィンドウが開きます。
 
-Lichtblick には、関節、シミュレーション時刻、制御出力がライブで配信されます。記録は `artifacts/` に MCAP として保存され、[MCAP Navigator](https://127.0.0.1:8081/) の左ペインから開けます。[rclone の接続設定](07-public-mcap.md#rclone-経由の読み取り) を追加すれば、クラウド上の録画も選べます。WebSocket で直接接続する方法やプロットの手順は、[SIL・GUI・MCAP](05-simulation.md#lichtblick-で-sil-をライブ観測)を見てください。
+Lichtblick には、関節、シミュレーション時刻、制御出力がライブで配信されます。記録は `artifacts/` に MCAP として保存され、[MCAP Navigator](https://127.0.0.1:8081/) の左ペインから開けます。[rclone の接続設定](07-mcap-navigator.md#rclone-経由の読み取り) を追加すれば、クラウド上の録画も選べます。WebSocket で直接接続する方法やプロットの手順は、[SIL・GUI・MCAP](05-simulation.md#lichtblick-で-sil-をライブ観測)を見てください。
 
 ### CMake で Microduck アプリを開発する
 
@@ -118,7 +118,7 @@ KDE の **Robot Control Center** は用途別に分かれています。**Develo
 
 | 作業 | 手順 |
 |---|---|
-| 公開 MCAP の取得元と再生確認 | [公開 MCAP サンプル](07-public-mcap.md) |
+| 記録の再生とストレージの設定 | [MCAP Navigator で記録を見る](07-mcap-navigator.md) |
 | SIL、ROS 2、MCAP、GUI | [シミュレーションと記録](05-simulation.md) |
 | MuJoCo PPO、Isaac Sim / Isaac Lab、学習 MCAP | [強化学習](06-learning.md) |
 | Android ARM64 | [クロスコンパイル](04-cross.md) |

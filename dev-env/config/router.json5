@@ -1,3 +1,4 @@
+// Plain TCP. For containers created before zenoh-router.json5. "run-dev gui" recreates them.
 {
   mode: "router",
   listen: { endpoints: ["tcp/0.0.0.0:7447"] },

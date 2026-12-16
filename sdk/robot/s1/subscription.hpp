@@ -94,10 +94,12 @@ class SensorSubscription {
         return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
     }
     int fd = -1, id = -1;
+    // command_lock covers numbering and sending, ack_lock the requests that wait for
+    // an acknowledgement. A slow reply must not delay a request from another thread.
+    struct Request { unsigned seq, op, peer; int status; };
     std::mutex command_lock, ack_lock;
     std::condition_variable ack_ready;
-    int ack_status=-1;
-    unsigned expected_seq=0, expected_op=0, expected_peer=0;
+    std::vector<Request*> waiting;
     std::array<unsigned,4> esc_time{};
     std::array<long long,4> esc_stamp{};
     std::uint16_t seq = static_cast<std::uint16_t>(1000 + getpid()%1000);  // wire width
@@ -142,10 +144,10 @@ class SensorSubscription {
             b[5]!=0xc9) return false;
         if (op==8 && b[9]==0x3f && (b[8]&128) && n>=14) {
             std::lock_guard<std::mutex> lock(ack_lock);
-            if (expected_seq==unsigned(b[6]+256*b[7]) && b[4]==expected_peer && b[10]==expected_op) {
-                ack_status=b[11];
-                ack_ready.notify_one();
-            }
+            for (auto* request : waiting)
+                if (request->seq==unsigned(b[6]+256*b[7]) && b[4]==request->peer && b[10]==request->op)
+                    request->status=b[11];
+            ack_ready.notify_all();
             return false;
         }
         // Push events: 0x02 armor hit (stock hit callback), 0x10 IR hit (public
@@ -170,17 +172,20 @@ class SensorSubscription {
     }
     int stock_command(Byte peer, Byte op, const Bytes& data, bool ack=true, Byte cmdset=0x3f) {
         if (id<0 || !worker.joinable()) return -1;
-        std::lock_guard<std::mutex> serial(command_lock);
+        // Held while sending, so that the reply cannot arrive before the wait.
         std::unique_lock<std::mutex> lock(ack_lock);
-        expected_seq=(seq+1)&65535;
-        expected_peer=peer;
-        expected_op=op;
-        ack_status=-1;
-        if (!send_request(op,data,false,peer,cmdset,ack)) return -2;
+        Request request{0,op,peer,-1};
+        {
+            std::lock_guard<std::mutex> serial(command_lock);
+            request.seq=(seq+1)&65535;
+            if (!send_request(op,data,false,peer,cmdset,ack)) return -2;
+        }
         if (!ack) return 0;
-        if (!ack_ready.wait_for(lock,std::chrono::milliseconds(65),[this]{return ack_status>=0;}))
-            return -3;
-        return ack_status;
+        waiting.push_back(&request);
+        const bool replied=ack_ready.wait_for(lock,std::chrono::milliseconds(65),
+                                              [&]{return request.status>=0;});
+        waiting.erase(std::find(waiting.begin(),waiting.end(),&request));
+        return replied ? request.status : -3;
     }
     bool bind_client() {
         fd=socket(AF_UNIX,SOCK_DGRAM,0);

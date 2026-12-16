@@ -1,3 +1,4 @@
+// Plain TCP. For root shells and containers created before zenoh-session.json5. "run-dev gui" recreates them.
 {
   mode: "client",
   connect: { endpoints: ["tcp/router:7447"] },

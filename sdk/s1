@@ -19,8 +19,11 @@ s1 bench NAME --raised [--live]  (physical robot, wheels raised, temporary USB d
 s1 project build NAME [--sim]
 s1 project deploy NAME [--sim]
 s1 project installed [--sim]
-s1 project start|stop|restart|status|remove NAME [--sim]
+s1 project start|stop|restart|status|remove|check NAME [--sim]
+s1 project logs NAME [-n N] [--sim]
 s1 project enable|disable NAME [--now] [--sim]
+s1 live [ID] [--sim]       (view running apps in Lichtblick until Ctrl+C)
+s1 record [ID] [--sim] [--seconds N] [--live]   (save MCAP from running apps)
 s1 topic list|info|echo [ARGS...] | s1 node list|info [ARGS...] (Wi-Fi peers)
 s1 train NAME [--engine mujoco|isaac] [--seed N] [--physics-generations N]
 s1 project export TRAINING APP [--io FILE]
@@ -133,6 +136,7 @@ case $action in
   demo) [[ $# == 0 ]] || { usage; exit 2; }; exec "$envdir/scripts/s1-desktop" demo ;;
   io) exec "$sdk/learn" io s1 "$@" ;;
   train|sim|bench) exec python3 -B "$sdk/tools/s1-project" --package "$action" "$@" ;;
+  live|record) exec python3 -B "$sdk/observe" s1 "$action" "$@" ;;
   config) exec python3 -B "$sdk/tools/robot_config.py" s1 "$@" ;;
   project) exec python3 -B "$sdk/tools/s1-project" "$action" "$@" ;;
   policy) exec "$sdk/tools/s1-policy" "$@" ;;

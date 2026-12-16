@@ -17,7 +17,7 @@ flowchart LR
   subgraph Compose["Docker Compose · 開発環境"]
     Gateway[TLS リバースプロキシ gateway]
     Browser[Google Chrome]
-    Setup["setup-tools<br/>固定リビジョンと公開データの取得"]
+    Setup["setup-tools<br/>固定リビジョンと公式モデルの取得"]
     KDE["desktop<br/>KDE / Selkies・Robot Control Center・RViz"]
     Dev["dev<br/>ROS 2 Jazzy・MuJoCo SIL・Isaac リレー"]
     Body["MuJoCo · body_server"] <-->|TCP 7801| Daemon["純正 robotd --sim"]
@@ -80,7 +80,6 @@ flowchart LR
   Browser -->|HTTPS / WSS| Gateway
   Browser -->|X11| KDE
   Setup --> Src
-  Setup -->|公開 MCAP| Files
   Src --> Dev
   Src --> Isaac
   Src --> RL
@@ -102,11 +101,11 @@ flowchart LR
 
 | コンテナ・構成 | 機能とソース |
 |---|---|
-| `setup-tools` | 学習用の外部依存を `config/sources.lock` のコミットで取得。Microduck の公式モデル、BAM を使う推論コード、公式 ONNX チェックポイントを `vendor/` に配置。公開 MCAP を取得元の SHA-256 付きで取得 |
+| `setup-tools` | 学習用の外部依存を `config/sources.lock` のコミットで取得。Microduck の公式モデル、BAM を使う推論コード、公式 ONNX チェックポイントを `vendor/` に配置 |
 | `dev` / `desktop` | Microduck の MuJoCo ビューアと 50 Hz の公式ポリシー実行、ROS 2 の試験指令、MCAP 記録・再生 |
 | `desktop` | KDE / Selkies ベースからユーザーイメージを構築。ベースは GHCR または同梱ソースから取得。開発用ターミナルや RViz を備え、GUI コンテナからシミュレーターを起動可能 |
 | `router` / `lwrcl` | ROS 2 Jazzy の `rmw_zenoh_cpp`、lwrcl の C++ 診断と Microduck 関節状態の検査。Microduck の MuJoCo 系と Isaac 系を別トピックで扱う |
-| `foxglove` / `lichtblick` / `mcap-navigator` | WebSocket によるライブ観測、tatsuyai713 の MCAP Navigator、Lichtblick の 3D・プロット表示、公開 MCAP の閲覧 |
+| `foxglove` / `lichtblick` / `mcap-navigator` | WebSocket によるライブ観測、tatsuyai713 の MCAP Navigator、Lichtblick の 3D・プロット表示、保存済み MCAP の閲覧 |
 | `lwrcl-sdk` / `lwrcl-arm64` | [Yocto クロスビルドと ARM64 実行](../Microduck/11-lwrcl-yocto.md) |
 | `microduck-app` | [自作アプリ](../Microduck/06-microduck-app.md)の x86_64・ARM64 ビルド、SSH 転送、実機起動と照合 |
 | `robotd` | [純正 SIL と実機観測](../Microduck/04-robotd.md)。MuJoCo、純正 Rust デーモン、ROS 2 ブリッジ、MCAP 収録 |
@@ -121,3 +120,28 @@ flowchart LR
 LeRobot は、取得できる外部ソースとして登録してあります。GPU 用の構成をどこまで検証したかは、[Microduck 手順](../Microduck/10-microduck.md) を見てください。
 
 実機の OS、センサー、歩行推論、サーボ制御については、[Microduck 純正実機の内部構成](../Microduck/02-microduck-internals.md) で説明しています。
+
+## ノード間通信の経路
+
+ROS 2 と LWRCL のノードは、どちらも Zenoh のピアとして直接つながります。同じ環境の中では共有メモリ（SHM）、外との間では TCP を使います。切り替えは Zenoh が接続ごとに自動で行います。
+
+| 範囲 | 経路 | 設定 |
+|---|---|---|
+| S1 実機の機体内 | SHM | [s1_project_device.py](../../../../../sdk/tools/s1_project_device.py) |
+| Microduck 実機の追加アプリ同士 | SHM。ロックできるメモリが 16 MiB 未満、または `/dev/shm` に書けない場合は TCP | [duck-peer](../../../../../sdk/tools/duck-peer) |
+| SIM の同じコンテナ内 | SHM | [zenoh-session.json5](../../../../config/zenoh-session.json5)、[zenoh.bash](../../../../../sdk/robot/s1/ros2/zenoh.bash) |
+| 別のコンテナ、Lichtblick への中継、実機と PC の間 | TCP | 同じ設定。コンテナごとに `/dev/shm` が分かれているため |
+| Microduck の SDK と純正 robotd | Unix ソケット | 純正の仕様 |
+
+[Compose のルーター](../../../../config/zenoh-router.json5) はピア同士を引き合わせ、外部クライアントを中継します。ピア間のデータは通りません。
+
+Zenoh 1.10.1 で共有メモリを使うときは、次の 2 点を守ります。どちらも実際のコンテナで再現した問題です。
+
+- **memlock を無制限にします。** 受信側は相手ごとのプール（16 MiB）をすべてメモリに固定します。Docker の既定値 64 MiB では、送信元が 4 つ以上になるとメッセージが警告なしに欠落します。Compose では `memlock: -1` を設定しています。
+- **同じ UID で実行します。** root と一般ユーザーを混ぜると、片方だけが共有メモリを開けてデータが壊れます。root の対話シェルは自動で TCP に切り替わりますが、`docker exec -u root` から直接 `ros2` を実行しないでください。
+
+動作は `sdk/tests/zenoh_shm/run.sh` で確認できます。専用のコンテナで、同じコンテナ内は SHM、別コンテナは TCP になること、欠落と破損がないことを調べます。
+
+### 画像のコピー回数
+
+S1 実機の `camera/image_raw` は、カメラのメモリから SHM 上の ROS 2 メッセージへ 1 回だけコピーします。[zero_copy.hpp](../../../../../sdk/robot/zero_copy.hpp) の `ImagePublisher` を使い、空きがなければ通常のメモリから送ります。受信側で画素のコピーも省く場合は、同じヘッダーの `ImageSubscription` を使います。コールバックは Zenoh のスレッドで動くので、処理は短くしてください。

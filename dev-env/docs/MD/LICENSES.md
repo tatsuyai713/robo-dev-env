@@ -21,15 +21,17 @@
 |---|---|---|
 | [lwrcl](https://github.com/tatsuyai713/lwrcl/tree/1289e7ef9cf4e6af54db2df1bce58e956785e659) | `1289e7ef` | Apache-2.0 |
 | [lwrclpy](https://github.com/tatsuyai713/lwrclpy/tree/b0325179711c36e118b1fcab3832d1e422f3bd6d) | `b0325179` | パッケージ別。各 LICENSE を参照 |
-| [mcap-navigator](https://github.com/tatsuyai713/mcap-navigator/tree/6ec688249f09f5fc240f106b69009316bf6d8a34) | `6ec68824` | 要確認 |
+| [mcap-navigator](https://github.com/tatsuyai713/mcap-navigator/tree/1dc6ce2631fc4256b93c4f0d8eea6354def3b716) | `1dc6ce26` | 要確認 |
 | [mcap_builder](https://github.com/tatsuyai713/mcap_builder/tree/d6f3662b7204341797eaeca5ff97b8f659d02bda) | `d6f3662b` | MIT |
 | [lwrclpy-web-node-editor](https://github.com/tatsuyai713/lwrclpy-web-node-editor/tree/5850eb8645c7d740a04570c6bcf6541cc596df2e) | `5850eb86` | 要確認 |
 | [ros2-bag-record-play-webapp](https://github.com/tatsuyai713/ros2-bag-record-play-webapp/tree/0c2c39d0a77b28cdafc267b92e76d27f63ed3204) | `0c2c39d0` | 要確認 |
 | [IsaacLab](https://github.com/isaac-sim/IsaacLab/tree/5c2ec81cb17532d32f7922dd7fcaae40d123b71a) | `5c2ec81c` | BSD-3-Clause。Mimic は Apache-2.0 |
 | [lerobot](https://github.com/huggingface/lerobot/tree/0b067df57d21d3a02d6c511f1609172fa39ac29b) | `0b067df5` | Apache-2.0 |
-| [microduck_rl](https://github.com/pollen-robotics/microduck_rl/tree/5cb94acc14fdaeca0e0e2b20e076b18761db0aaf) | `5cb94acc` | Apache-2.0。モデルは下記参照 |
+| [microduck_rl](https://github.com/pollen-robotics/microduck_rl/tree/5cb94acc14fdaeca0e0e2b20e076b18761db0aaf) | `5cb94acc` | Apache-2.0（下の行の 3D モデルを除く） |
+| [microduck_rl の 3D モデル](https://github.com/pollen-robotics/microduck_rl/blob/5cb94acc14fdaeca0e0e2b20e076b18761db0aaf/LICENSE-MODELS.md)（`robot/microduck/assets/*.stl`、`robot/xl330_test_bench/assets/*.stl`） | `5cb94acc` | CC BY-NC-SA 4.0、Pollen Robotics。営利目的の利用は不可。共有するときは出典、ライセンスへのリンク、変更の有無を示し、改変物も同じライセンスで配布 |
+| [microduck-policies](https://huggingface.co/pollen-robotics/microduck-policies/tree/236d1835b03ac7b45d962efbf2fe3a6940206112)（学習済みポリシーの ONNX。[使用する 6 件](../../config/robotd-policies.lock)） | `236d1835` | Apache-2.0、Pollen Robotics（モデルカードの `license` 欄で確認） |
 | [microduck](https://github.com/pollen-robotics/microduck/tree/0a42f5e62858fe7d13b7fad3398ff2d6ede2fafa) | `0a42f5e6` | Apache-2.0 |
-| [lichtblick](https://github.com/tatsuyai713/lichtblick-mcap-navigator/tree/204fe1a137b752ffb60cc7df32fb3c7fe212ba5c) | `204fe1a1` | MPL-2.0（BMW AG、Foxglove） |
+| [lichtblick](https://github.com/tatsuyai713/lichtblick-mcap-navigator/tree/de538ca68decd2dea6c408a046d3cbb9883aa9f3) | `de538ca6` | MPL-2.0（BMW AG、Foxglove） |
 
 ## SDK のビルドと Python 環境
 
@@ -49,9 +51,6 @@
 
 ## コードと利用条件が異なる配布物
 
-- microduck_rl の [対象 3D モデル](https://github.com/pollen-robotics/microduck_rl/blob/5cb94acc14fdaeca0e0e2b20e076b18761db0aaf/LICENSE-MODELS.md) は Pollen Robotics の CC BY-NC-SA 4.0 です。
-- [学習済みポリシー](../../config/robotd-policies.lock) の ONNX ファイルは利用・再配布条件が未確認です。
-- 公開 MCAP 4 件の出典と利用条件は、[公開 MCAP サンプル](Technical/Environment/07-public-mcap.md) にまとめています。
 - コンテナのビルドでは、このほかに PyTorch、xacro、OpenH264、Android NDK、Rust ツールチェーン、uv、s6-overlay、Selkies、NVIDIA CUDA のベースイメージ、lwrcl の Yocto イメージなどを取得します。それぞれの条件は各提供元を確かめてください。
 - PDF の生成には markdown-it-py、Playwright、PyMuPDF を使います。PyMuPDF は AGPL-3.0 または商用ライセンスです。これらはリポジトリには含めていません。
 - Isaac Sim には NVIDIA の利用条件が適用されます。Isaac Lab のライセンスとは別に確認してください。

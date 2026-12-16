@@ -20,6 +20,7 @@ duck config reset
 |---|---|---|
 | sim.engine | mujoco | 名前を指定した SIM に mujoco または isaac を使う |
 | sim.live | false | true で Lichtblick を開く。false でも MCAP は保存 |
+| sim.camera | robot | S1 の SIM カメラ。robot は選択中の機体の [レンズの測定値](RoboMaster-S1/01-drive.md) で歪ませる。pinhole は歪みなし |
 | train.engine | mujoco | 目標追従の学習で mujoco または isaac を使う |
 | train.seed | 43 | 目標追従の乱数シード。0 から 4294967295 |
 | train.physics_generations | 3 | S1 の目標追従で物理モデルを使う世代数。1 から 10000 |

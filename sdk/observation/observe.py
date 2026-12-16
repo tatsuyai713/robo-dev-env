@@ -1,6 +1,8 @@
 """Local CLI for the workspace's two ROS 2 graphs and MCAP Navigator."""
 import argparse
+from contextlib import contextmanager, ExitStack
 from datetime import datetime
+import fcntl
 import ipaddress
 import json
 import os
@@ -9,6 +11,7 @@ import re
 import runpy
 import signal
 import subprocess as sp
+import sys
 import time
 from tempfile import TemporaryDirectory
 from urllib.parse import quote, urlencode
@@ -25,6 +28,8 @@ DUCK = """/diagnostics /tf /tf_static /microduck/imu /microduck/clock /microduck
 /microduck/robot_state /microduck/ground_truth /microduck/sdk/state
 /microduck/sdk/policy /microduck/sdk/cmd_vel /microduck/control/sample
 /microduck/control/goal /microduck/control/health /microduck/control/trace""".split()
+BAG = ['ros2','bag','record','-s','mcap','--storage-config-file','/workspace/config/mcap.yaml',
+       '--disable-keyboard-controls']
 
 
 def output(*cmd):
@@ -54,11 +59,11 @@ def endpoint(port):
     return output('docker', 'port', gateway, f'{port}/tcp').splitlines()[0]
 
 
-def live_url(host, robot, robotd=False):
+def live_url(host, robot, robotd=False, path=None):
     if robotd and robot != 'microduck':
         raise ValueError('--robotd は Microduck 専用です。')
     params = {'robot': robot, 'openIn': 'web', 'ds': 'foxglove-websocket',
-              'ds.url': 'wss://' + host + ('/s1-live' if robot == 's1' else '/live')}
+              'ds.url': 'wss://' + host + (path or ('/s1-live' if robot == 's1' else '/live'))}
     if robotd:
         params['source'] = 'robotd'
     return f'https://{host}/?' + urlencode(params)
@@ -109,40 +114,41 @@ def has_recording(path):
     return any(f.is_file() and f.stat().st_size > 0 for f in path.glob('*.mcap'))
 
 
-def record(robot, seconds):
-    """Use an isolated recorder. Stop only this run's container, leaving the graph intact."""
-    domain_id = domain(robot)
-    name = datetime.now().strftime(robot+'-observe-%Y%m%d-%H%M%S-%f')
-    path = ART/name
+def inside(path):
+    return '/workspace/artifacts/'+str(Path(path).relative_to(ART))
+
+
+def counts(path):
+    """Messages per topic from the rosbag2 summary. Empty when nothing was saved."""
+    import yaml
+    if not has_recording(path):
+        return {}
+    info = yaml.safe_load((path/'metadata.yaml').read_text())['rosbag2_bagfile_information']
+    return {t['topic_metadata']['name']:t['message_count'] for t in info['topics_with_message_count']}
+
+
+@contextmanager
+def recorder(path, command, *, name, env=()):
+    """Own one recorder container, leaving the graph intact. Yield a check that raises when it stopped."""
     if path.exists():
         raise FileExistsError(path)
-    cmd = [WS, 'run', '--no-deps', '-T', '--pull','never', '-d', '--name', name,
-           '-e', 'ROS_DOMAIN_ID='+domain_id]
-    if robot == 's1':
-        lb = runpy.run_path(str(SDK/'tools/s1-lichtblick'))
-        topics = list(dict.fromkeys(lb['TOPICS'] + ['/sim/clock'] + list(map(lb['sim_topic'], lb['TOPICS']))))
-        cmd += ['s1-sim', 'record', name, *topics]
-    else:
-        cmd += ['dev','ros2','bag','record','-s','mcap','--storage-config-file',
-                '/workspace/config/mcap.yaml','--disable-keyboard-controls',
-                '--output','/workspace/artifacts/'+name,'--topics','/sim/clock',*DUCK,*('/sim'+t for t in DUCK)]
-    cid = output(*cmd).splitlines()[-1]
+    cid = output(WS,'run','--no-deps','-T','--pull','never','-d','--name',name,
+                 *(v for item in env for v in ('-e',item)),*command).splitlines()[-1]
     if not re.fullmatch('[0-9a-f]{12,64}',cid):
         raise RuntimeError(f'記録コンテナの ID を取得できません。{name}')
+
+    def check():
+        if output('docker','inspect','-f','{{.State.Running}}',cid) != 'true':
+            raise RuntimeError('記録が予期せず終了しました。')
     try:
         deadline = time.monotonic()+30
         while not list(path.glob('*.mcap')):
-            if time.monotonic() >= deadline or output('docker','inspect','-f','{{.State.Running}}',cid) != 'true':
+            check()
+            if time.monotonic() >= deadline:
                 raise RuntimeError('録画を開始できませんでした。')
             time.sleep(.25)
-        print('MCAP',path,'(Ctrl+C で保存)',flush=True)
-        start = time.monotonic()
-        while seconds is None or time.monotonic()-start < seconds:
-            if output('docker','inspect','-f','{{.State.Running}}',cid) != 'true':
-                raise RuntimeError('記録が予期せず終了しました。')
-            time.sleep(.5)
-    except KeyboardInterrupt:
-        pass
+        print('MCAP',path,flush=True)
+        yield check
     finally:
         sp.run(['docker','stop','--signal=SIGINT','--timeout=20',cid],check=True,stdout=sp.DEVNULL)
         status = output('docker','inspect','-f','{{.State.ExitCode}}',cid)
@@ -151,10 +157,208 @@ def record(robot, seconds):
         sp.run(['docker','rm',cid],check=True,stdout=sp.DEVNULL)
     if status != '0':
         raise RuntimeError('記録に失敗しました。')
-    if not has_recording(path):
-        raise RuntimeError(f'受信データがありません。{robot} の実行状態と ROS_DOMAIN_ID={domain_id} を確認してください。')
+
+
+def recording_path(robot):
+    return ART/datetime.now().strftime(robot+'-observe-%Y%m%d-%H%M%S-%f')
+
+
+def follow(seconds, check, running=lambda: True):
+    """Wait for Ctrl+C, the time limit or the end of the observed session."""
+    start = time.monotonic()
+    try:
+        while seconds is None or time.monotonic()-start < seconds:
+            check()
+            if not running():
+                print('SIM が終了しました。',flush=True)
+                break
+            time.sleep(.5)
+    except KeyboardInterrupt:
+        pass
+
+
+def saved(path):
     print('保存完了',path)
     print('./sdk/observe replay',path)
+
+
+def s1_sim_container():
+    """Router and bridge of a foreground S1 SIM. A physical S1 view has S1_NAMESPACE."""
+    ids = output('docker','ps','-q','--filter','label=com.docker.compose.project=robot-dev-env',
+                 '--filter','label=com.docker.compose.service=s1-foxglove').splitlines()
+    return next((cid for cid in ids if 'S1_NAMESPACE=/s1_' not in
+                 output('docker','inspect','-f','{{json .Config.Env}}',cid)),None)
+
+
+def held(path):
+    # flock is shared by the host and every container, unlike process IDs.
+    if not path.exists():
+        return False
+    with path.open() as lock:
+        try:
+            fcntl.flock(lock,fcntl.LOCK_SH|fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
+
+
+def sim_session(robot):
+    """The running SIM, or None. 'shared' SIMs use the desktop graph, 'isolated' their own router."""
+    if robot == 's1':
+        if s1_sim_container():
+            return 'isolated'
+        return 'shared' if held(ART/'s1-sim-services/driver.lock') else None
+    for name in ('robot-dev-duck-managed','robot-dev-robotd-session'):
+        cid = output('docker','ps','-q','--filter',f'name=^/{name}$')
+        # The same container name serves a physical robotd forwarded over SSH.
+        if cid and '--hardware' not in json.loads(output('docker','inspect','-f','{{json .Config.Cmd}}',cid)):
+            return 'shared'
+    return 'shared' if held(ART/'.microduck.lock') else None
+
+
+def sim_recorder(robot, path, graph):
+    if robot == 'microduck':
+        return recorder(path,['dev',*BAG,'--output',inside(path),'--topics','/sim/clock',*DUCK,*('/sim'+t for t in DUCK)],
+                        name=path.name,env=['ROS_DOMAIN_ID='+domain(robot)])
+    lb = runpy.run_path(str(SDK/'tools/s1-lichtblick'))
+    topics = list(dict.fromkeys(lb['TOPICS'] + ['/sim/clock', '/sim/sim/state', '/sim/sim/ack'] + list(map(lb['sim_topic'], lb['TOPICS']))))
+    if graph == 'isolated':
+        return recorder(path,['s1-sim','record',path.name,*topics],name=path.name,env=['ROS_DOMAIN_ID='+domain(robot)])
+    # The development image has no S1 message types. Use the same overlay as the bridge.
+    if not (ART/'s1-lichtblick/messages/share').is_dir():
+        sp.run([WS,'run','--rm','--no-deps','--pull','never','-T','s1-sim','prepare'],check=True)
+    return recorder(path,['dev','bash','-ec',
+        's1=/workspace/artifacts/s1-lichtblick/messages; export AMENT_PREFIX_PATH="$s1:$AMENT_PREFIX_PATH" '
+        'LD_LIBRARY_PATH="$s1/lib:${LD_LIBRARY_PATH:-}"; exec "$@"','record',
+        *BAG,'--output',inside(path),'--topics',*topics],name=path.name,env=['ROS_DOMAIN_ID=0'])
+
+
+def record(robot, seconds):
+    path = recording_path(robot)
+    domain_id = domain(robot)
+    with sim_recorder(robot,path,'isolated') as check:
+        print('Ctrl+C で保存します。',flush=True)
+        follow(seconds,check)
+    if not has_recording(path):
+        raise RuntimeError(f'受信データがありません。{robot} の実行状態と ROS_DOMAIN_ID={domain_id} を確認してください。')
+    saved(path)
+
+
+def sim_view(robot, graph):
+    desktop = output(WS,'ps','-q','desktop')
+    sp.run([WS,'up','-d','--no-recreate','--no-build','--pull','never','--wait','gateway','lichtblick',
+            *(['foxglove'] if graph == 'shared' else []),*(['browser'] if desktop else [])],check=True)
+    if robot == 's1' and graph == 'isolated':
+        sp.run([SDK/'s1','lichtblick','view'],check=True)
+        return
+    view = dict(robotd=robot == 'microduck',path='/live')
+    print(live_url(endpoint(8080),robot,**view),flush=True)
+    if desktop:
+        sp.run([WS,'exec','-T','-d','browser','/usr/bin/google-chrome',
+                '--app='+live_url('gateway:8080',robot,**view)],check=True)
+
+
+def attach_sim(robot, path, show, stack):
+    graph = sim_session(robot)
+    if not graph:
+        cli = 's1' if robot == 's1' else 'duck'
+        raise RuntimeError(f'実行中の SIM がありません。{cli} project deploy NAME --sim または {cli} sim NAME で起動してください。')
+    check = stack.enter_context(sim_recorder(robot,path,graph)) if path else lambda: None
+    if show:
+        sim_view(robot,graph)
+    return check, lambda: sim_session(robot) is not None
+
+
+def attach_s1(uid, path, show, stack):
+    lb = runpy.run_path(str(SDK/'tools/s1-lichtblick'))
+    from robot.s1.wifi import units
+    peers = units.robot_endpoints(uid)
+    if not units.reachable_endpoints(peers,2):
+        raise RuntimeError(f'S1 {uid} に接続できません（{", ".join(peers)}）。電源と Wi-Fi、s1 info を確認してください。')
+    lb['direct'](uid)
+    if show:
+        workers = stack.enter_context(lb['live_session'](lb['free_port'](),path,namespace=lb['namespace'](uid)))
+    else:
+        lb['build']()
+        workers = [stack.enter_context(lb['recorder'](path,namespace=lb['namespace'](uid)))]
+
+    def check():
+        if any(w.poll() is not None for w in workers):
+            raise RuntimeError('記録または配信が停止しました。')
+    deadline = time.monotonic()+30
+    while path and not list(path.glob('*.mcap')):
+        check()
+        if time.monotonic() > deadline:
+            raise RuntimeError('録画を開始できませんでした。')
+        time.sleep(.1)
+    return check, lambda: True
+
+
+def attach_duck(target, path, show, stack):
+    import duck_peers
+    peers = duck_peers.running_endpoints(target)
+    checks = []
+    if path:
+        checks.append(stack.enter_context(duck_peers.recorder(path,peers,path.name)))
+    if show:
+        checks.append(stack.enter_context(duck_peers.live(peers)))
+    return (lambda: [check() for check in checks]), lambda: True
+
+
+def own_topic(robot, topic, sim):
+    # The always-on LWRCL observer publishes its own status without any robot.
+    if sim:
+        return topic.startswith('/sim/') and topic != '/sim/microduck/lwrcl_status'
+    return topic.startswith('/s1_' if robot == 's1' else '/duck_')
+
+
+def attach(robot, argv, resolve):
+    """s1|duck live|record. Observe a running SIM or robot without changing its apps."""
+    action = argv[0]
+    p = argparse.ArgumentParser(prog=f'{"s1" if robot == "s1" else "duck"} {action}',description={
+        'live':'稼働中の SIM または実機を Lichtblick で表示します。Ctrl+C で終了します。アプリは変更しません。',
+        'record':'稼働中の SIM または実機を MCAP に保存します。Ctrl+C で確定します。アプリは変更しません。'}[action])
+    p.add_argument('target',nargs='?',metavar='ID' if robot == 's1' else 'USER@HOST',help='省略すると選択中の実機')
+    p.add_argument('--sim',action='store_true',help='稼働中の SIM を対象にする')
+    if action == 'record':
+        p.add_argument('--seconds',type=int,help='記録秒数。省略すると Ctrl+C まで')
+        p.add_argument('--live',action='store_true',help='Lichtblick も開く')
+    args = p.parse_args(argv[1:])
+    if args.sim and args.target:
+        p.error('--sim では実機を指定できません。')
+    seconds = getattr(args,'seconds',None)
+    if seconds is not None and seconds <= 0:
+        p.error('--seconds は正の整数です。')
+    signal.signal(signal.SIGTERM,signal.default_int_handler)
+    path = recording_path(robot) if action == 'record' else None
+    show = action == 'live' or args.live
+    try:
+        with ExitStack() as stack:
+            if args.sim:
+                check, running = attach_sim(robot,path,show,stack)
+            else:
+                check, running = (attach_s1 if robot == 's1' else attach_duck)(resolve(args.target),path,show,stack)
+            print('Ctrl+C で保存します。' if path else 'Ctrl+C で表示を終了します。',flush=True)
+            follow(seconds,check,running)
+        if path:
+            found = {t:n for t,n in counts(path).items() if n and own_topic(robot,t,args.sim)}
+            if not found:
+                raise RuntimeError(f'受信データがありません。アプリの実行状態と接続を確認してください。{path}')
+            print(f'{len(found)} トピック {sum(found.values())} 件')
+            saved(path)
+    except KeyboardInterrupt:
+        raise SystemExit(130)
+    except (OSError,RuntimeError,ValueError,sp.SubprocessError) as exc:
+        if path and has_recording(path):
+            print('途中までの記録',path,file=sys.stderr)
+        p.exit(1,f'{exc}\n')
+
+
+def s1_target(uid):
+    try:
+        return output(sys.executable,'-B',SDK/'robot/s1/wifi/units.py','resolve',*([uid] if uid else []))
+    except sp.CalledProcessError as exc:
+        raise SystemExit(exc.returncode) from None  # Its message is already on the terminal.
 
 
 def compare(args):
@@ -249,6 +453,8 @@ def session(args):
 
 
 def main():
+    if sys.argv[1:3] in (['s1','live'],['s1','record']):
+        return attach('s1',sys.argv[2:],s1_target)
     p = argparse.ArgumentParser(description='Lichtblick ライブ表示、MCAP 記録、再生、2 つの記録の比較')
     subs = p.add_subparsers(dest='command',required=True)
     live = subs.add_parser('live',help='稼働中のセッションの観測 URL を表示')

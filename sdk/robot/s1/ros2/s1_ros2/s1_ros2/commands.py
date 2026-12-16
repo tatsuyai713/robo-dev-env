@@ -1,15 +1,16 @@
-"""Translate RoboMaster ROS 2 input topics to the S1 gateway command API."""
+"""Commands that only the SIM accepts.
+
+cmd_vel, sdk/cmd_wheels, leds/color and cmd_gimbal belong to the robot: s1_onboard
+receives them here too, with the limits, time-outs and replies of onboard/controls.hpp.
+"""
 import math
 
-from geometry_msgs.msg import Twist
-from robomaster_msgs.msg import BlasterLED, GimbalCommand, LEDEffect, SpeakerCommand, WheelSpeeds
-from std_msgs.msg import ColorRGBA, Empty
+from robomaster_msgs.msg import BlasterLED, LEDEffect, SpeakerCommand, WheelSpeeds
+from std_msgs.msg import Empty
 
-# Match the onboard Mecanum defaults and the physical bench backend.
+# The same wheel radius and limit as on the robot.
 RADIUS = 0.05
-HALF_LENGTH_PLUS_WIDTH = 0.2
 MAX_RAD_S = 4.0
-MAX_GIMBAL_DPS = 180.0
 ZONES = {1: 'rear', 2: 'front', 4: 'left', 8: 'right', 16: 'upper_left', 32: 'upper_right'}
 EFFECTS = {0: 'off', 1: 'on', 2: 'breathe', 3: 'flash', 4: 'marquee'}
 NOTES = {0x104: 'success', 0x107: 'c', 0x10B: 'e', 0x10E: 'g'}
@@ -42,50 +43,31 @@ def _zones(mask, submask):
 class Commands:
     """Keep the real-time command policy and transport in the supplied send callback."""
 
-    def __init__(self, node, send, relay=None):
+    def __init__(self, node, send):
         self.send = send
         self.logger = node.get_logger()
         self.subscriptions = []
-        for message, topic, callback, wire_type, stop in (
-            (Twist, 'cmd_vel', self.velocity, 'CMD_VEL', 'stop'),
-            (WheelSpeeds, 'cmd_wheels', self.wheels, 'CMD_WHEELS', 'stop'),
-            (ColorRGBA, 'leds/color', self.color, 'LED_COLOR', 'stop'),
-            (LEDEffect, 'leds/effect', self.effect, None, 'stop'),
-            (SpeakerCommand, 'cmd_sound', self.sound, None, 'stop'),
-            (GimbalCommand, 'cmd_gimbal', self.gimbal, None, 'gimbal_stop'),
-            (BlasterLED, 'blaster_led', self.blaster_led, None, None),
-            # One message is one shot request. Gel needs the gateway's --blaster gel.
-            (Empty, 'blaster/fire_ir', lambda _: self.send('fire', kind='ir', count=1), None, None),
-            (Empty, 'blaster/fire_gel', lambda _: self.send('fire', kind='gel', count=1), None, None),
+        for message, topic, callback, stop in (
+            (WheelSpeeds, 'cmd_wheels', self.wheels, True),
+            (LEDEffect, 'leds/effect', self.effect, False),
+            (SpeakerCommand, 'cmd_sound', self.sound, False),
+            (BlasterLED, 'blaster_led', self.blaster_led, False),
+            # One message is one shot request. The SIM only counts them.
+            (Empty, 'blaster/fire_ir', lambda _: self.send('fire', kind='ir', count=1), False),
+            (Empty, 'blaster/fire_gel', lambda _: self.send('fire', kind='gel', count=1), False),
         ):
-            raw = relay is not None and wire_type is not None
-            if raw:
-                callback = lambda payload, kind=wire_type: relay(kind, payload)
             self.subscriptions.append(node.create_subscription(
-                message, topic, self._guard(topic, callback, stop), 1, raw=raw))
+                message, topic, self._guard(topic, callback, stop), 1))
 
-    def _guard(self, topic, callback, stop='stop'):
+    def _guard(self, topic, callback, stop):
         def receive(msg):
             try:
                 callback(msg)
             except (ValueError, TypeError, AttributeError, ArithmeticError) as exc:
                 if stop:
-                    self.send(stop)
+                    self.send('stop')
                 self.logger.warning(f'{topic} rejected ({exc})')
         return receive
-
-    def velocity(self, msg):
-        x, y, w = msg.linear.x, msg.linear.y, msg.angular.z
-        _finite(x, y, w, msg.linear.z, msg.angular.x, msg.angular.y)
-        if not (x or y or w):
-            return self.send('stop')
-        # The maximum absolute wheel rate is (|x|+|y|+k|w|)/r.
-        # Leave rounding room for the gateway's nine significant digits.
-        peak = abs(x) + abs(y) + HALF_LENGTH_PLUS_WIDTH * abs(w)
-        scale = max(1.0, abs(x)/.15, abs(y)/.15, abs(w)/.4,
-                    peak / (RADIUS * MAX_RAD_S * (1 - 1e-8)))
-        _finite(scale)
-        self.send('drive', vx=x/scale, vy=y/scale, wz=w/scale)
 
     def wheels(self, msg):
         # WheelSpeeds uses m/s, while the SDK takes rad/s in this same order.
@@ -96,10 +78,6 @@ class Commands:
             return self.send('stop')
         divisor = max(RADIUS, peak / MAX_RAD_S)
         self.send('wheels', rad_s=[v / divisor for v in values])
-
-    def color(self, msg):
-        rgb = _rgb(msg)
-        self.send('led', zone='all', rgb=rgb, mask=255, effect='on' if any(rgb) else 'off')
 
     def effect(self, msg):
         effect = EFFECTS.get(msg.effect)
@@ -118,17 +96,6 @@ class Commands:
         for zone in zones:
             mask = msg.submask if zone.startswith('upper') else 255
             self.send('led', zone=zone, rgb=rgb, effect=effect, mask=mask, flash_hz=hz)
-
-    def gimbal(self, msg):
-        # ROS rad/s: +yaw turns left (CCW), +pitch lowers the barrel (about +y).
-        # The SDK takes deg/s with +yaw right and +pitch up. Publish at 5 Hz or
-        # more: the robot stops the gimbal 300 ms after the last command.
-        yaw, pitch = -math.degrees(msg.yaw_speed), -math.degrees(msg.pitch_speed)
-        _finite(yaw, pitch)
-        if not (yaw or pitch):
-            return self.send('gimbal_stop')
-        scale = max(1.0, abs(yaw) / MAX_GIMBAL_DPS, abs(pitch) / MAX_GIMBAL_DPS)
-        self.send('gimbal', yaw=yaw / scale, pitch=pitch / scale)
 
     def blaster_led(self, msg):
         _finite(msg.brightness)

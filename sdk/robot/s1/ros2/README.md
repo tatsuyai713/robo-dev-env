@@ -63,27 +63,33 @@ s1 ros2 topic pub -r 20 -t 20 /sim/cmd_vel geometry_msgs/msg/Twist \
   '{linear: {x: 0.10}}'
 s1 ros2 topic pub -1 /sim/leds/color std_msgs/msg/ColorRGBA \
   '{g: 0.85, b: 1.0}'
+s1 ros2 topic pub -r 20 -t 40 /sim/cmd_gimbal robomaster_msgs/msg/GimbalCommand \
+  '{yaw_speed: 0.2}'
+s1 ros2 topic echo /sim/joint_states --once
 s1 ros2 topic echo /sim/odom --once
 ```
 
-車体は 4 m 四方の領域の中央から走り始めます。MuJoCo は 2 ms 刻みで、四輪の回転、メカナムの駆動力、車体の移動、壁との接触を計算します。通常の SIM は、IMU、オドメトリ、車輪とカメラの関節角を 50 Hz で配信します。車体が壁に接触すると、SIM は現在の駆動指令を解除し、`/sim/sdk/contact` に通知します。
+車体は 4 m 四方の領域の中央から走り始めます。MuJoCo は 2 ms 刻みで、四輪の回転、メカナムの駆動力、車体の移動、壁との接触を計算します。通常の SIM は、IMU、オドメトリ、車輪とジンバルの関節角を 50 Hz で配信します。`joint_states` には四輪に続いて `gimbal_joint`（左右）と `blaster_joint`（上下）が入ります。`cmd_gimbal` の `yaw_speed` は左、`pitch_speed` は砲身が下がる側が正で、単位は rad/s です。車体が壁に接触すると、SIM は現在の駆動指令を解除し、`/sim/sdk/contact` に通知します。
 
-カメラはジンバルの左右、上下の回転に追従し、640×360、10 fps で描画します。映像の処理には EGL と PyAV の libx264 が必要なので、既存の環境でも requirements.txt のインストールと ROS 2 ビルドをやり直してください。実機のカメラ校正、ローラー個々の接触、段差、転倒、センサー雑音は再現していません。バッテリーは簡易的な負荷モデルです。
+四輪、IMU、電池、マイク、OS の情報と、`cmd_vel` などの指令は、実機の配信プログラムを PC 用にビルドした `s1_onboard` が処理します。実機側のソースを変更したときは、`s1 ros2 build` で作り直してください。
+
+カメラはジンバルの左右、上下の回転に追従し、実機と同じ 1280×720、30 fps で描画します。起動前に `export S1_SIM_CAMERA=640x360@10` を設定すると負荷を下げられます。映像の処理には EGL と PyAV の libx264 が必要なので、既存の環境でも requirements.txt のインストールと ROS 2 ビルドをやり直してください。実機のカメラ校正、ローラー個々の接触、段差、転倒、センサー雑音は再現していません。バッテリーは簡易的な負荷モデルです。
 
 ## SIM の H.264 と ROS 2 の計測
 
 上の SIM を起動したまま、別の開発コンテナ端末で次を確認します。
 
 ```bash
-s1 ros2 topic type /sim/camera/image_color/ffmpeg
-s1 ros2 topic echo /sim/camera/image_color/ffmpeg --once --field encoding
-s1 ros2 topic echo /sim/camera/image_color --once --field width
+s1 ros2 topic type /sim/camera/image_color
+s1 ros2 topic echo /sim/camera/image_color --once --field format
+s1 ros2 topic echo /sim/camera/image_raw --once --field encoding
+s1 ros2 topic echo /sim/camera/image_decoded --once --field width
 s1 ros2 topic echo /sim/sdk/wheels --once
 s1 ros2 topic echo /sim/imu --once
 s1 ros2 topic echo /sim/diagnostics --once
 ```
 
-圧縮パケットは `ffmpeg_image_transport_msgs/msg/FFMPEGPacket` です。復号画像が出ない場合は `s1 ros2 run image_transport list_transports` で ffmpeg の購読プラグインを確認し、次のキーフレームを待ちます。車輪角は rad、角速度は rad/s です。
+`camera/image_color` は実機と同じ `foxglove_msgs/msg/CompressedVideo`（H.264）、`camera/image_raw` は NV12 です。SIM だけの `camera/image_decoded` は、購読している間だけ `camera/image_color/ffmpeg`（`ffmpeg_image_transport_msgs/msg/FFMPEGPacket`）を BGR8 に復号します。復号画像が出ない場合は `s1 ros2 run image_transport list_transports` で ffmpeg の購読プラグインを確認し、次のキーフレームを待ちます。車輪角は rad、角速度は rad/s です。
 
 ## 実機で計測する
 
@@ -95,7 +101,17 @@ s1 topic list -t
 s1 lichtblick real --seconds 60
 ```
 
-[機体のトピック一覧](../../../../dev-env/docs/MD/Technical/RoboMaster-S1/06-s1-topics.md) と照合し、選択した機体の `sdk/wheels`、`imu`、`odom` を確認します。SIM と実機では利用できるトピックが異なります。実機の標準ノードはカメラ画像や音声を配信しません。
+[機体のトピック一覧](../../../../dev-env/docs/MD/Technical/RoboMaster-S1/06-s1-topics.md) と照合し、選択した機体の `sdk/wheels`、`joint_states`、`imu`、`odom` を確認します。SIM と共通のトピックと、一方にしかないトピックも同じページにあります。
+
+## 実機と SIM の一致を確認する
+
+`s1 ros2 test` は、実機のソースからトピック、型、QoS、JSON の項目を読み取り、起動した SIM と比べます。実機には接続しません。
+
+実機と同じ LWRCL 版のプログラムも、PC 上で同じ検査にかけられます。Docker を使えるホストで実行してください。
+
+```bash
+bash sdk/robot/s1/ros2/s1_ros2/test/lwrcl_contract.sh
+```
 
 ## 実機と SIM で同じ C++ を試す
 

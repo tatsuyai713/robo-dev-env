@@ -145,6 +145,31 @@ def capture(uid, folder, size, headless):
                     break
 
 
+def robot(uid, command):
+    """One calibration request to the Launcher. Needs the S1 on Wi-Fi."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from robot.s1.wifi import client
+    with client.connection(uid) as agent:
+        return agent.request(command)
+
+
+def robot_profile(uid):
+    """Coefficients applied on the robot, or None. An older Launcher never corrects live video."""
+    reply = robot(uid, 'CALIB_STATUS')
+    return None if reply in ('OFF', 'REJECTED') else reply
+
+
+def switch(uid, command):
+    reply = robot(uid, command)
+    if reply == 'REJECTED':
+        raise ValueError('This Launcher cannot correct live video. Run s1 setup to update it, then restart the S1')
+    if reply != 'OK':
+        raise ValueError('S1 rejected the calibration: '+reply[:80])
+    expected = command.split(' ', 1)[1]
+    if (robot_profile(uid) or 'OFF') != expected:
+        raise ValueError('The S1 did not keep the calibration')
+
+
 def main():
     parser = argparse.ArgumentParser(prog='s1 calib')
     sub = parser.add_subparsers(dest='action', required=True)
@@ -171,27 +196,39 @@ def main():
     size = tuple(map(int, args.size.split('x')))
     print(uid, root, flush=True)
     enabled = root/'undistort.on'
+    if args.action in ('on', 'off') and args.size != video_options.FULL:
+        raise ValueError('Live video is 1280x720. Use s1 calib '+args.action+' without --size')
     if args.action == 'off':
+        switch(uid, 'CALIB OFF')
         enabled.unlink(missing_ok=True)
-        print('Onboard undistortion OFF')
+        print('Onboard undistortion OFF for the next camera session')
         return
     if args.action == 'on':
         if not target.is_file():
             raise ValueError('Run s1 calib save at the requested resolution first')
-        video_options.calibration_command(json.loads(target.read_text()), uid, args.size)
+        switch(uid, video_options.calibration_command(json.loads(target.read_text()), uid, args.size))
         enabled.touch(mode=0o600)
         print('Onboard undistortion ON for the next camera session')
+        print('camera/image_color (H.264) is corrected. camera/image_raw stays distorted.')
         return
     if args.action == 'start':
-        if enabled.exists():
-            raise ValueError(f'Use s1 calib off --size {args.size} before collecting raw images')
+        # The captures come from the H.264 image. Another PC may have enabled the correction.
+        if enabled.exists() or robot_profile(uid):
+            raise ValueError('Use s1 calib off before collecting images')
         if args.new and folder.exists():
             folder.rename(root/f'views-{time.time_ns()}')
         folder.mkdir(parents=True, exist_ok=True)
         return capture(uid, folder, size, args.headless)
     files = sorted(folder.glob('*.png'))
     if args.action == 'status':
-        print('Onboard undistortion', 'ON' if enabled.exists() else 'OFF')
+        try:
+            active = robot_profile(uid)
+            saved = target.exists() and args.size == video_options.FULL and \
+                video_options.calibration_command(json.loads(target.read_text()), uid, args.size).split(' ', 1)[1]
+            print('Onboard undistortion', 'OFF' if active is None else 'ON' if active == saved else
+                  'ON with other coefficients. Run s1 calib on to send the saved ones')
+        except OSError as exc:
+            print('Onboard undistortion unknown, S1 not reachable:', exc)
         print(f'{len(files)} views, minimum {MIN_VIEWS}, saved={target.exists()}')
         return
     if args.action == 'save':
@@ -205,6 +242,8 @@ def main():
         with tempfile.NamedTemporaryFile('w', dir=root, delete=False) as tmp:
             json.dump(data, tmp, indent=2, allow_nan=False)
         os.replace(tmp.name, target)
+        if enabled.exists():
+            print('The S1 still uses the previous values. Run s1 calib on to send the new ones.')
     if not target.exists():
         raise ValueError('No calibration yet. Run s1 calib start, then s1 calib save')
     data = json.loads(target.read_text())

@@ -41,4 +41,4 @@ inline robot::Velocity control(const robot::Policy& model,
 s1 project build controller01 --sim
 ```
 
-SIM と実機は同じ LWRCL ノードの `main.cpp` と制御関数を使います。追加信号の処理は `signal_control.hpp` に書きます。コンパイルが成功したら [06　SIL での動作確認](06-sil.md) に進みます。
+SIM と実機は同じ LWRCL ノードの `main.cpp` と制御関数を使います。追加信号の処理は `signal_control.hpp` に書きます。SIM と実機で使うコマンドの対応は [07 の一覧](07-deploy.md#sim-と実機のコマンド対応) にあります。コンパイルが成功したら [06　SIL での動作確認](06-sil.md) に進みます。

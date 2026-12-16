@@ -483,7 +483,7 @@ with open('/dev/null','r+b') as null:
         usb.checked(f'rm -f {LOG}')
     if BASE in meta or source != restore_source:
         if HELPER in usb.inspect([HELPER]):
-            usb.checked(f'rm -rf {WORK}/projects {TELEMETRY} && rm -f {HELPER} {UNIT_ID} {WORK}/units.lock {WORK}/telemetry.log {WORK}/camera.log {WORK}/mic.log {WORK}/hw.log')
+            usb.checked(f'rm -rf {WORK}/projects {TELEMETRY} && rm -f {HELPER} {UNIT_ID} {WORK}/units.lock {WORK}/camera.calib {WORK}/camera.calib.new {WORK}/telemetry.log {WORK}/camera.log {WORK}/mic.log {WORK}/hw.log')
             usb.shell('rmdir /tmp/s1-zenoh 2>/dev/null')
         usb.checked(f'rm -f {EXE} {KEY} {WORK}/user {WORK}/.stage {STAGE}/payload')
         require(not usb.inspect([EXE, KEY, WORK+'/user', WORK+'/.stage']), 'SDK cleanup incomplete')

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Microduck SDK. Create a C++ app, run it in SIM or use the learning tools."""
 import argparse
-from contextlib import nullcontext
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -114,12 +114,19 @@ def simulate(args, binary):
     return cfg.simulate('duck', engine, command)
 
 
-def remote(args, parser):
-    target = args.target
+def ssh_target(target):
     if not target and SELECTED.is_file():
         target = SELECTED.read_text().strip()
     if not target or not re.fullmatch(r'[a-zA-Z0-9_][a-zA-Z0-9_.-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*', target):
-        parser.error('Specify USER@HOST or run duck select USER@HOST first.')
+        raise ValueError('Specify USER@HOST or run duck select USER@HOST first.')
+    return target
+
+
+def remote(args, parser):
+    try:
+        target = ssh_target(args.target)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.action == 'select':
         save(TARGETS, '\n'.join(sorted(set(targets()) | {target})))
         save(SELECTED, target)
@@ -184,10 +191,12 @@ def remote(args, parser):
             digest = hashlib.sha256(payload).hexdigest()
             print(action,binary,'SHA256='+digest,flush=True)
             address, port, previous = duck_peers.reserve(target,args.name,action=='bench')
+            signal.signal(signal.SIGTERM,signal.default_int_handler)
             try:
                 remote_cmd = shlex.join(['sh','-c',script,'duck',action,binary,digest,str(port)])
-                viewer = duck_peers.live(address.read_text().strip()) if action=='bench' and args.live else nullcontext()
-                with viewer:
+                if action=='bench':
+                    duck_peers.bench(args.name,duck_peers.load(address)[0],[*cmd,remote_cmd],payload,args.live)
+                else:
                     subprocess.run([*cmd,remote_cmd],input=payload,check=True)
             except BaseException:
                 if previous:
@@ -214,6 +223,10 @@ def main(argv):
         os.execv(SDK / 'tools/peer-ros2', ['peer-ros2', 'duck', *argv])
     if argv and argv[0] == 'config':
         return cfg.main('duck', argv[1:])
+    if argv and argv[0] in ('live', 'record'):
+        sys.path.insert(1, str(SDK))
+        from observation import observe
+        return observe.attach('microduck', argv, ssh_target)
     if argv and argv[0] in LEGACY:
         os.execv(SDK / 'microduck', ['duck', *argv])
     if len(argv) > 1 and argv[0] == 'learn' and argv[1] in LEARNING:
@@ -224,6 +237,8 @@ def main(argv):
     sub = parser.add_subparsers(dest='action', required=True)
     sub.add_parser('topic', help='Wi-Fi peers: list, info or echo')
     sub.add_parser('node', help='Wi-Fi peers: list or info')
+    sub.add_parser('live', help='View a running robot, or SIM with --sim, in Lichtblick')
+    sub.add_parser('record', help='Save MCAP from a running robot, or SIM with --sim')
     sub.add_parser('list', help='List saved SSH targets (offline)')
     sub.add_parser('id', help='Show selected SSH target')
     for action in (*QUERIES, 'setup', 'services'):
@@ -274,10 +289,10 @@ def main(argv):
     train.add_argument('--engine', choices=['mujoco', 'isaac'])
     train.add_argument('--seed', type=int)
     train.add_argument('--io', type=Path, help='Initial signal selection YAML')
-    bench = sub.add_parser('bench',help='Build, stage, run and remove a temporary Yocto application')
+    bench = sub.add_parser('bench',help='Build, stage, run, record and remove a temporary Yocto application')
     bench.add_argument('name',type=name)
     bench.add_argument('target',nargs='?',metavar='USER@HOST')
-    bench.add_argument('--live',action='store_true',help='Open a read-only Lichtblick session')
+    bench.add_argument('--live',action='store_true',help='Also open a read-only Lichtblick session')
     sim = sub.add_parser('sim', help='Run an app or trained policy in SIM')
     sim.add_argument('name', type=name)
     sim.add_argument('--engine', choices=cfg.ENGINES)

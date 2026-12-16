@@ -16,6 +16,16 @@ duck bench myduck --live
 
 `select` で接続先を保存し、`id` で確認します。`bench` は [05](05-sil.md) で試した C++ を ARM64 用にビルドし、SSH で一時転送します。SHA-256 を検証してから機体上で実行し、終了時に一時ファイルを削除します。コマンドが終わるまで接続を維持します。起動登録は残りません。`--live` で PC の Lichtblick を開き、実機からの配信を観測します。
 
+`--live` の有無にかかわらず、`dev-env/artifacts/microduck-sessions/myduck/bench-日時/` に次のファイルを保存します。
+
+| 名前 | 内容 |
+|---|---|
+| `recording/` | この機体の配信を記録した MCAP |
+| `report.json` | 成否、実行ファイルの SHA-256、機体の名前空間、トピックごとの件数 |
+| `app.log` | 機体上のアプリの出力 |
+
+機体からのデータを 1 件も記録できなかった場合は、アプリが正常に終わっても失敗になります。記録は起動後に接続してから始まるため、最初の約 0.1 秒分は含まれないことがあります。
+
 ## 常駐アプリの起動管理
 
 同じ機体で `systemctl --user` が使えることを確認します。ログインせず機体起動時から自動起動させるには、対象のユーザーで linger が有効であることも必要です。
@@ -37,6 +47,33 @@ duck project logs myduck --lines 30
 | 自動起動を無効にして今すぐ停止 | `duck project disable myduck --now` |
 | 自動起動を有効にして今すぐ起動 | `duck project enable myduck --now` |
 | 停止して登録とアプリを撤去 | `duck project remove myduck` |
+
+### 動作中の機体を表示・記録する
+
+常駐アプリを起動したまま、開発コンテナの端末で実行します。
+
+```bash
+duck live
+duck record --seconds 30
+duck record --live
+```
+
+`live` は Lichtblick を開きます。`record` は機体の `/duck_` で始まる配信を MCAP に保存し、`--live` を付けると画面も開きます。`--seconds` を省略すると Ctrl+C まで続きます。終了しても機体のアプリは止まりません。別の機体は `duck live user@robot-host` のように指定します。
+
+この PC から `duck project deploy` で登録した全アプリの接続先を使います。別の PC から登録した機体では、この PC からも一度 `deploy` を実行してください。表示やデータの受信ができない場合は失敗として終了します。
+
+### SIM と実機のコマンド対応
+
+| 目的 | SIM | 実機 |
+|---|---|---|
+| ビルド | `duck project build 名前 --sim` | `duck project build 名前 --yocto` |
+| 1 回だけ実行して記録 | `duck sim 名前 --live` | `duck bench 名前 --live` |
+| 常駐登録 | `duck project deploy 名前 --sim` | `duck project deploy 名前` |
+| 状態 | `duck project status 名前 --sim` | `duck project status 名前` |
+| 照合 | `duck project check 名前 --sim` | `duck project check 名前` |
+| ログ | `duck project logs 名前 --sim` | `duck project logs 名前` |
+| 表示 | `duck live --sim` | `duck live` |
+| 記録 | `duck record --sim` | `duck record` |
 
 ### 機体とアプリを分けて診断する
 

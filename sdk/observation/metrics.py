@@ -3,6 +3,7 @@ from collections import Counter
 import json
 import math
 from pathlib import Path
+import re
 import sys
 
 SENSORS = {
@@ -97,7 +98,7 @@ def analyze(path):
     reader.open(StorageOptions(uri=str(path),storage_id='mcap'),ConverterOptions('cdr','cdr'))
     names = reader.get_all_topics_and_types()
     def logical(name):
-        return name[4:] if name.startswith('/sim/') else name
+        return re.sub(r'^/(sim|s1_\w+)/', '/', name)
     types = {logical(t.name):t.type for t in names}
     if len(types) != len(names):
         raise ValueError('SIM と実機の同名トピックが含まれています。記録を分けてください。')

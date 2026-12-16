@@ -26,6 +26,7 @@ def project_dir(key):
 
 
 S1 = SDK/'s1'
+DEVICE = ('start','stop','restart','status','remove','enable','disable','check','logs')
 DEFAULTS = dict(engine='mujoco', seed=43, physics_generations=3)
 
 
@@ -33,6 +34,13 @@ def name(value):
     if not re.fullmatch('[a-z][a-z0-9_-]{0,48}', value):
         raise argparse.ArgumentTypeError('Use 1-49 lowercase letters, digits, _ or -, starting with a letter')
     return value
+
+
+def lines(value):
+    count = int(value)
+    if not 1 <= count <= 500:
+        raise argparse.ArgumentTypeError('Expected 1..500 lines')
+    return count
 
 
 def write(path, obj):
@@ -129,13 +137,15 @@ def manage(argv):
     export.add_argument('app', type=name)
     export.add_argument('--io', type=Path)
     args = parser.parse_args(argv)
-    if getattr(args,'sim',False) and args.action in ('installed','start','stop','restart','status','remove','enable','disable'):
+    if getattr(args,'sim',False) and args.action in ('installed', *DEVICE):
         import s1_sim_units
-        return s1_sim_units.operation(args.action, getattr(args, 'name','all'), now=getattr(args,'now',False))
-    if args.action in ('installed','start','stop','restart','status','remove','enable','disable'):
+        return s1_sim_units.operation(args.action, getattr(args, 'name','all'), now=getattr(args,'now',False),
+                                      lines=getattr(args,'lines',100))
+    if args.action in ('installed', *DEVICE):
         import s1_onboard
         uid = subprocess.check_output([sys.executable, '-B', SDK/'robot/s1/wifi/units.py', 'resolve'], text=True).strip()
-        return s1_onboard.dispatch(args.action, getattr(args,'name','all'), None, uid, getattr(args,'now',False))
+        return s1_onboard.dispatch(args.action, getattr(args,'name','all'), None, uid, getattr(args,'now',False),
+                                   getattr(args,'lines',100))
     if args.action in ('build', 'deploy'):
         spec = load(args.name)
         if spec['type'] != 'app':
@@ -243,12 +253,15 @@ def app_commands(sub):
         command.add_argument('name', type=name)
         command.add_argument('--sim', action='store_true', help='Target the local simulator')
     sub.add_parser('installed', help='List installed apps, PID and boot state').add_argument('--sim', action='store_true')
-    for action in ('start','stop','restart','status','remove','enable','disable'):
-        cmd = sub.add_parser(action)
+    for action in DEVICE:
+        cmd = sub.add_parser(action, help={'check':'Compare installed files with the deployed SHA-256',
+                                          'logs':'Print recent application output'}.get(action))
         cmd.add_argument('name', type=name)
         cmd.add_argument('--sim', action='store_true')
         if action in ('enable','disable'):
             cmd.add_argument('--now', action='store_true')
+        if action == 'logs':
+            cmd.add_argument('-n', '--lines', type=lines, default=100, help='1..500, default 100')
 
 
 def execute_app(key, spec, args, parser):

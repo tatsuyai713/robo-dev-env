@@ -1,4 +1,6 @@
 """Check both project launchers in a private tree, without Docker or a device."""
+import hashlib
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -57,7 +59,6 @@ class AppCommands(unittest.TestCase):
                 self.assertTrue((art/item).is_file())
 
     def test_duck_sim_deployment(self):
-        import hashlib
         self.cli('duck', 'project', 'new', 'localtest')
         state = self.root/'dev-env/artifacts/duck-sim-services'
         folder = state/'projects/localtest/current'
@@ -76,6 +77,20 @@ class AppCommands(unittest.TestCase):
         self.assertTrue(app.exists())
         self.assertIn('restart',self.cli('duck','project','--help'))
         self.assertIn('stage',self.cli('duck','--help'))
+
+    def test_s1_sim_check_and_logs(self):
+        folder = self.root/'dev-env/artifacts/s1-sim-services/projects/localtest'
+        (folder/'current/bin').mkdir(parents=True)
+        (folder/'current/lib').mkdir()
+        app = folder/'current/bin/app'
+        app.write_bytes(b'original')
+        (folder/'current/sha256.json').write_text(json.dumps({'bin/app':hashlib.sha256(b'original').hexdigest()}))
+        (folder/'app.log').write_text('one\ntwo\n')
+        self.assertIn('localtest SHA256 OK',self.cli('s1','project','check','localtest','--sim'))
+        self.assertEqual(self.cli('s1','project','logs','localtest','-n','1','--sim'),'two\n')
+        self.cli('s1','project','logs','localtest','-n','501','--sim',ok=False)
+        app.write_bytes(b'changed')
+        self.cli('s1','project','check','localtest','--sim',ok=False)
 
     def test_duck_ssh_target(self):
         import os
@@ -138,7 +153,9 @@ printf '%s ' "${COMPREPLY[@]}"
         for prefix, expected in [('lis', 'list'), ('set', 'setup'), ('list --u', '--usb'),
                                  ('calib sav', 'save'), ('calib start --he', '--headless'),
                                  ('calib on --size 6', '640x360'), ('project b', 'build'),
-                                 ('lichtblick re', 'real record'), ('lichtblick rea', 'real'), ('usb a', 'auto'), ('res', 'restore')]:
+                                 ('lichtblick re', 'real record'), ('lichtblick rea', 'real'), ('usb a', 'auto'), ('res', 'restore'),
+                                 ('rec', 'record'), ('record --s', '--sim --seconds'), ('live --s', '--sim'),
+                                 ('project ch', 'check'), ('project logs myapp --l', '--lines')]:
             with self.subTest(prefix=prefix):
                 result = subprocess.check_output(['bash', '-c', script, 'bash', *prefix.split()],
                                                  cwd=self.root, text=True)

@@ -166,32 +166,39 @@ def duck_endpoints():
         sys.path.pop(0)
 
 
-def peer_config(ids=None, include_sim=False, *, snapshot=False, duck_only=False, app_port=None):
+def robot_endpoints(uid, app_port=None):
     import ipaddress
+    try:
+        address = (ROOT/uid/'address').read_text().strip()
+    except FileNotFoundError:
+        # A simultaneous restore or serial migration removed the entry.
+        return []
+    ip = ipaddress.IPv4Address(address)
+    if not ip.is_private or ip.is_multicast or ip.is_unspecified:
+        raise ValueError('Expected private S1 address')
+    ports = {17674, 17675, 17676, 17677}
+    if app_port is not None:
+        ports.add(app_port)
+    manifest = ROOT/uid/'app-ports.json'
+    if manifest.is_file():
+        ports.update(json.loads(manifest.read_text()).values())
+    return [f'tcp/{ip}:{p}' for p in sorted(ports) if 1024<=p<=65535]
+
+
+def peer_config(ids=None, include_sim=False, *, snapshot=False, duck_only=False, app_port=None):
     endpoints = duck_endpoints() if ids is None else []
     robots = peer_ids() if ids is None and not duck_only else ids or []
     for uid in robots:
-        try:
-            address = (ROOT/uid/'address').read_text().strip()
-        except FileNotFoundError:
-            # A simultaneous restore or serial migration removed the entry.
-            continue
-        ip = ipaddress.IPv4Address(address)
-        if not ip.is_private or ip.is_multicast or ip.is_unspecified:
-            raise ValueError('Expected private S1 address')
-        ports = {17674, 17675, 17676, 17677}
-        if app_port is not None:
-            ports.add(app_port)
-        manifest = ROOT/uid/'app-ports.json'
-        if manifest.is_file():
-            ports.update(json.loads(manifest.read_text()).values())
-        endpoints.extend(f'tcp/{ip}:{p}' for p in sorted(ports) if 1024<=p<=65535)
+        endpoints.extend(robot_endpoints(uid, app_port))
     if snapshot:
         endpoints = reachable_endpoints(endpoints)
+    autoconnect = '[]'
     if include_sim and os.getenv('ZENOH_ROUTER'):
         endpoints.insert(0, os.environ['ZENOH_ROUTER'])
+        # The router only introduces SIM peers, it does not relay between them.
+        autoconnect = '["router","peer"]'
     return ('mode="peer";listen/endpoints=["tcp/127.0.0.1:0"];scouting/multicast/enabled=false;'
-            'scouting/gossip/enabled=true;scouting/gossip/autoconnect=[];'
+            'scouting/gossip/enabled=true;scouting/gossip/autoconnect='+autoconnect+';'
             'open/return_conditions/connect_scouted=false;'
             'connect/timeout_ms=350;connect/exit_on_failure=false;'
             'connect/endpoints='+json.dumps(endpoints))

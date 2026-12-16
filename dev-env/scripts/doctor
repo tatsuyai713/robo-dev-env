@@ -30,6 +30,11 @@ check 'サーバー証明書（7 日以上有効）' 'dev-env/scripts/setup-gate
 for path in ../samples/s1/tour.mcap ../samples/microduck/robotd-walk-forward.mcap artifacts/s1-lichtblick/model/s1.urdf; do
   check "$path" 'サンプルとセットアップの状態を確認してください。' test -s "$path"
 done
+router=$(./scripts/workspace ps -q router)
+if [[ -n $router ]]; then
+  check 'ROS 2 の共有メモリー設定' "$base gui でコンテナを更新してください。" \
+    grep -q zenoh-router.json5 <(docker inspect -f '{{json .Config.Env}}' "$router")
+fi
 if [[ -n $(./scripts/workspace ps -q gateway) ]]; then
   if [[ -n $(./scripts/workspace ps -q desktop) ]]; then
     check 'KDE のショートカット' "$base gui で再同期してください。" ./scripts/check-desktop

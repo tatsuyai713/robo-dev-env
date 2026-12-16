@@ -1,0 +1,24 @@
+// Every ROS 2 / LWRCL process in the Compose project is a peer.
+// Same container: payloads go through POSIX shared memory.
+// Other container or host: each has its own /dev/shm, so Zenoh uses TCP for that link.
+{
+  mode: "peer",
+  connect: { endpoints: ["tcp/router:7447"] },
+  // Other containers connect directly, so loopback alone is not enough.
+  listen: { endpoints: ["tcp/0.0.0.0:0"] },
+  scouting: {
+    // Container-local discovery. Keeps local nodes connected while the router restarts.
+    multicast: { enabled: true, interface: "lo", ttl: 0 },
+    // The router introduces peers in other containers.
+    gossip: { enabled: true },
+  },
+  timestamping: { enabled: true },
+  transport: {
+    shared_memory: {
+      enabled: true,
+      mode: "lazy", // Allocate the pool on the first large message.
+      // A full or unavailable pool falls back to the socket without losing the message.
+      transport_optimization: { enabled: true, pool_size: 16777216, message_size_threshold: 512 },
+    },
+  },
+}

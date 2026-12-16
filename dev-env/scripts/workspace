@@ -130,4 +130,13 @@ s1_adb_dispatch() {
   done
 }
 s1_adb_dispatch "$@"
+# A router created before zenoh-router.json5 cannot introduce peers in different containers.
+# Use the matching client configuration until "run-dev gui" recreates it.
+if [[ " $* " == *" run "* && -z ${ROBOT_ZENOH_SESSION:-} ]]; then
+  router=$(docker ps -q --filter label=com.docker.compose.project=robot-dev-env \
+    --filter label=com.docker.compose.service=router --filter label=com.docker.compose.oneoff=False)
+  if [[ -n $router ]] && docker inspect -f '{{json .Config.Env}}' $router | grep -q '/config/router.json5"'; then
+    export ROBOT_ZENOH_SESSION=/workspace/config/session.json5
+  fi
+fi
 exec docker compose "$@"

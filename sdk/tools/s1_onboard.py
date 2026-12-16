@@ -35,8 +35,8 @@ def pack(bundle):
     return json.dumps(files).encode()+b'\n'+contents
 
 
-def dispatch(action, name, bundle, uid, now=False):
-    if action not in ('deploy','start','stop','restart','status','enable','disable','installed','remove') or not re.fullmatch('[a-z][a-z0-9_-]{0,48}', name):
+def dispatch(action, name, bundle, uid, now=False, lines=100):
+    if action not in ('deploy','start','stop','restart','status','enable','disable','installed','remove','check','logs') or not re.fullmatch('[a-z][a-z0-9_-]{0,48}', name):
         raise ValueError('Invalid S1 project command')
     if not re.fullmatch('s1-[a-f0-9]{12}|[A-Z0-9]{10,32}', uid):
         raise ValueError('Expected resolved S1 ID')
@@ -49,8 +49,12 @@ def dispatch(action, name, bundle, uid, now=False):
                 args += ' '+(addr or '-')
         if now:
             args += ' --now'
+        if action == 'logs':
+            args += ' - '+str(int(lines))
         output = usb.shell(command+' '+args)
         if not output.startswith('S1_OK '):
+            if action in ('check','logs') and output.startswith('Traceback '):
+                output = output.splitlines()[-1]
             raise RuntimeError(output or 'S1 project command failed')
         result, marker, snapshot = output[6:].rpartition('\nS1_PORTS ')
         if not marker:
@@ -62,7 +66,11 @@ def dispatch(action, name, bundle, uid, now=False):
                 for app, port in ports.items()):
             raise ValueError('Invalid S1 app port snapshot')
         provision.save(units.ROOT/uid/'app-ports.json', json.dumps(ports, sort_keys=True).encode())
+        if action == 'logs':
+            result = json.loads(result) or 'No log output: '+name
         print(result.rstrip())
+        if action == 'check' and usb.pull(provision.HELPER) != Path(__file__).with_name('s1_project_device.py').read_bytes():
+            print('The app manager used at boot is from another SDK version. Run s1 setup to update it.', file=sys.stderr)
 
 
 def wifi_address(usb):

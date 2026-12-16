@@ -139,16 +139,16 @@ def reset(dry_run):
     print('S1 SIM を初期化しました。')
 
 
-def operation(action, name, now=False, binary=None):
+def operation(action, name, now=False, binary=None, lines=100):
     if action == 'boot' and not ROOT.exists():
         return
     ART.mkdir(parents=True,exist_ok=True)
     with (ART/'.s1-sim.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_SH)
-        return _operation(action,name,now,binary)
+        return _operation(action,name,now,binary,lines)
 
 
-def _operation(action, name, now, binary):
+def _operation(action, name, now, binary, lines):
     if action == 'installed' and not ROOT.exists():
         print('SIM No installed apps')
         return
@@ -160,7 +160,7 @@ def _operation(action, name, now, binary):
         upload = io.BytesIO(header+b'\n'+content)
     with (STATE/'registry.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
-        result = units.service(str(ROOT),action,name,upload,now=now,runtime=environment)
+        result = units.service(str(ROOT),action,name,upload,now=now,runtime=environment,lines=lines)
         if action == 'remove':
             # Only remove the installed copy, retaining source, builds and recordings.
             path = ART/'s1-sim'/name/'deployed'
@@ -170,7 +170,10 @@ def _operation(action, name, now, binary):
             with (STATE/'driver.log').open('a') as log:
                 subprocess.Popen([sys.executable,'-B',__file__,'driver'],stdin=subprocess.DEVNULL,
                                  stdout=log,stderr=log,start_new_session=True)
-    print('SIM', result)
+    if action == 'logs':
+        print(result or 'No log output: '+name)
+    else:
+        print('SIM', result)
 
 
 if __name__ == '__main__':

@@ -2,7 +2,7 @@
 from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus, KeyValue
 
 MOTION_TIMEOUT = .150
-COMMAND_TIMEOUT = .180
+COMMAND_TIMEOUT = .200  # BenchDrive on the robot.
 OFFLINE_TIMEOUT = .500
 
 
@@ -23,12 +23,12 @@ class Watchdog:
     def online(self, now):
         return self.last_motion is not None and now - self.last_motion < OFFLINE_TIMEOUT
 
-    def arm(self, now):
+    def arm(self, now, timeout=COMMAND_TIMEOUT):
         self.last_command = now
         if self.mode == 'bench' and self.stale(now):
             self.trip('stale_motion')
             return False
-        self.deadline = now + COMMAND_TIMEOUT
+        self.deadline = now + timeout
         self.tripped = False
         return True
 
@@ -37,6 +37,12 @@ class Watchdog:
         self.trips += 1
         self.last_trip = reason
         self.tripped = True
+
+    def stopped(self, now):
+        """The wheels were stopped elsewhere: by a command, or by the robot's own time-out."""
+        if self.deadline is not None and now - self.last_command >= COMMAND_TIMEOUT - .01:
+            self.trip('command_timeout')
+        self.deadline = None
 
     def expired(self, now):
         if self.deadline is None:

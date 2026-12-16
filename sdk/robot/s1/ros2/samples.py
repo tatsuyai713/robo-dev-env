@@ -1,12 +1,12 @@
 """Record the isolated MuJoCo ROS graph; never connect to a robot gateway."""
 import argparse
 from collections import Counter
+import os
 from pathlib import Path
 import signal
 import subprocess
 from tempfile import TemporaryDirectory
 import time
-import uuid
 
 import rclpy
 from rclpy.serialization import deserialize_message
@@ -35,8 +35,9 @@ SCENES = {
              (1., -.12, 0., 0., 0., 0., (.1, .55, 1.), 3)],
 }
 TOPICS = """odom joint_states imu battery state diagnostics connected sdk/watchdog sdk/wheels
-sdk/wheel_speeds sdk/buttons sdk/chassis sdk/chassis_flags sdk/raw sdk/ack sdk/encoders sdk/display
-camera/image_color/ffmpeg camera/image_color camera/image_h264 sim/markers
+sdk/wheel_speeds sdk/buttons sdk/chassis sdk/chassis_flags sdk/raw sdk/inputs sdk/system sdk/services
+sdk/ack sdk/encoders sdk/display sim/state sim/ack tf tf_static
+camera/image_color/ffmpeg camera/image_color camera/image_h264 markers
 cmd_vel cmd_gimbal leds/effect""".split()
 
 
@@ -44,10 +45,8 @@ def record(node, name, directory):
     drive = node.create_publisher(Twist, 'cmd_vel', 5)
     pan = node.create_publisher(GimbalCommand, 'cmd_gimbal', 5)
     led = node.create_publisher(LEDEffect, 'leds/effect', 5)
+    # The names and frames of a live SIM: /sim/odom with sim/odom, like /s1_SERIAL/odom on the robot.
     paths = {key: node.resolve_topic_name(key) for key in TOPICS}
-    # Preserve the existing portable sample MCAP names, recording from the isolated graph.
-    paths.update(tf=node.resolve_topic_name('tf'), tf_static=node.resolve_topic_name('tf_static'))
-    paths['sim/markers'] = node.resolve_topic_name('markers')
     limit = time.monotonic()+15
     while True:
         types = dict(node.get_topic_names_and_types())
@@ -62,16 +61,17 @@ def record(node, name, directory):
     writer.open(bag.StorageOptions(uri=str(directory), storage_id='mcap',
                 storage_config_uri=str(ROOT/'dev-env/config/mcap.yaml')), bag.ConverterOptions('', ''))
     counts = Counter()
-    # Decoder and recorder join independently. Only commit complete video
+    # The three video topics join independently. Only commit complete
     # triplets, starting on the first independently decodable keyframe.
     pending = {}
     started = False
-    def callback(key, cls):
+    def callback(key, path, cls):
         def receive(raw):
             nonlocal started
             if key.startswith('camera/'):
                 msg = deserialize_message(raw, cls)
-                stamp = msg.header.stamp
+                # CompressedVideo has no std_msgs/Header.
+                stamp = msg.timestamp if key == 'camera/image_color' else msg.header.stamp
                 group = pending.setdefault((stamp.sec, stamp.nanosec), {})
                 group[key] = raw
                 if len(group) == 3:
@@ -82,29 +82,29 @@ def record(node, name, directory):
                     if started:
                         now = time.time_ns()
                         for topic, data in group.items():
-                            writer.write('/'+topic, data, now)
+                            writer.write(paths[topic], data, now)
                             counts[topic] += 1
                 if len(pending) > 10:
                     pending.pop(next(iter(pending)))
                 return
-            writer.write('/'+key, raw, time.time_ns())
+            writer.write(path, raw, time.time_ns())
             counts[key] += 1
         return receive
 
     for i, (key, path) in enumerate(paths.items()):
         typ, = types[path]
-        writer.create_topic(bag.TopicMetadata(id=i, name='/'+key, type=typ, serialization_format='cdr'))
+        writer.create_topic(bag.TopicMetadata(id=i, name=path, type=typ, serialization_format='cdr'))
         qos = QoSProfile(depth=30)
         if key in ('tf_static', 'connected'):
             qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
-        node.create_subscription(get_message(typ), path, callback(key, get_message(typ)), qos, raw=True)
+        node.create_subscription(get_message(typ), path, callback(key, path, get_message(typ)), qos, raw=True)
 
     def spin_until(t):
         while time.monotonic() < t:
             rclpy.spin_once(node, timeout_sec=max(0., min(.02, t-time.monotonic())))
 
     try:
-        while not all(counts[k] for k in ('tf_static','tf','imu','camera/image_color','sim/markers')):
+        while not all(counts[k] for k in ('tf_static','tf','imu','camera/image_color','markers')):
             if time.monotonic() > limit:
                 raise RuntimeError(counts)
             spin_until(time.monotonic()+.05)
@@ -119,22 +119,25 @@ def record(node, name, directory):
                 pan.publish(GimbalCommand(yaw_speed=yaw, pitch_speed=pitch))
                 spin_until(start+(tick+1)/20)
         spin_until(time.monotonic()+.2)
-        missing = set(paths)-counts.keys()
+        # A scene without motion sends only stops, and the robot does not answer those.
+        missing = set(paths)-counts.keys()-{'sdk/ack'}
         if missing:
             raise RuntimeError(missing)
     finally:
         writer.close()
-    print(name, counts['imu'], 'IMU samples,', counts['camera/image_color'], 'decoded frames')
+    print(name, counts['imu'], 'IMU samples,', counts['camera/image_color'], 'H.264 frames')
 
 
 def main(name, dest):
-    namespace = 'example_'+uuid.uuid4().hex
+    # s1 ros2 samples selects a free port, so this graph is separate from a running SIM.
+    # Keep the bundled files small, and independent of the selected robot's calibration.
+    env = dict(os.environ, S1_SIM_CAMERA='640x360@10', S1_SIM_LENS='pinhole')
     launch = subprocess.Popen(['ros2','launch','s1_ros2','s1.launch.py','sim:=true',
-                               'router:=true','namespace:='+namespace], start_new_session=True)
+                               'router:=true'], start_new_session=True, env=env)
     node = None
     try:
         rclpy.init()
-        node = rclpy.create_node('example_recorder', namespace=namespace)
+        node = rclpy.create_node('example_recorder', namespace='sim')
         with TemporaryDirectory(dir=dest) as tmp:
             directory = Path(tmp)/name
             record(node, name, directory)

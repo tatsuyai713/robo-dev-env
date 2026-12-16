@@ -44,6 +44,42 @@ s1 topic list -t
 
 `/s1_シリアル番号/` から始まるトピックを探します。機体の `s1_telemetry` が配信する `odom` と、別のアプリが配信する目標 `rl/goal` が、標準の推論例の入力です。推論値 `rl/cmd_vel` を出すだけでは車輪は動きません。ノードが動作中でも、入力が揃わなければ推論できません。
 
+### 動作中の機体を表示・記録する
+
+USB は不要です。常駐アプリを起動したまま実行します。
+
+```bash
+s1 live
+s1 record --seconds 30
+s1 record --live
+```
+
+`live` は Lichtblick を開きます。`record` は機体の配信を MCAP に保存し、`--live` を付けると画面も開きます。`--seconds` を省略すると Ctrl+C まで続きます。終了しても機体のアプリは止まりません。別の機体は `s1 live シリアル番号` のように指定します。終了時に保存先と再生コマンドが表示されます。何も受信できなかった場合は失敗として終了します。
+
+### 配布したファイルとログを調べる
+
+同じ S1 を USB で接続して実行します。
+
+```bash
+s1 project check controller01
+s1 project logs controller01 -n 30
+```
+
+`check` は機体内の実行ファイルとライブラリを、配布時の SHA-256 と照合します。この機能より前に配布したアプリには照合用の値がないため、`Deploy it again` と表示されます。もう一度 `s1 project deploy controller01` を実行してください。機体起動時に使う管理プログラムが古い場合は、`s1 setup` での更新を案内します。`logs` は 1〜500 行を指定でき、省略すると 100 行です。
+
+### SIM と実機のコマンド対応
+
+| 目的 | SIM | 実機 |
+|---|---|---|
+| ビルド | `s1 project build 名前 --sim` | `s1 project build 名前` |
+| 1 回だけ実行して記録 | `s1 sim 名前 --live` | `s1 bench 名前 --raised --live` |
+| 常駐登録 | `s1 project deploy 名前 --sim` | `s1 project deploy 名前` |
+| 状態 | `s1 project status 名前 --sim` | `s1 project status 名前` |
+| 照合 | `s1 project check 名前 --sim` | `s1 project check 名前` |
+| ログ | `s1 project logs 名前 --sim` | `s1 project logs 名前` |
+| 表示 | `s1 live --sim` | `s1 live` |
+| 記録 | `s1 record --sim` | `s1 record` |
+
 ## 4　停止と登録解除
 
 同じ S1 を USB で再接続し、目的に合う操作を選びます。

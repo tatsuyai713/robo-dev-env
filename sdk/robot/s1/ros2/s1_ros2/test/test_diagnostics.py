@@ -49,12 +49,25 @@ class TestWatchdog(TestCase):
                 watch = Watchdog(mode)
                 watch.last_motion = 30
                 self.assertTrue(watch.arm(30))
-                watch.last_motion = 30.17
-                self.assertFalse(watch.expired(30.179))
-                self.assertTrue(watch.expired(30.181))
-                self.assertFalse(watch.expired(30.182))
+                watch.last_motion = 30.19
+                self.assertFalse(watch.expired(30.199))
+                self.assertTrue(watch.expired(30.201))
+                self.assertFalse(watch.expired(30.202))
                 self.assertEqual(watch.trips, 1)
-                self.assertEqual(watch.status(30.182, 'S1').message, 'command_timeout')
+                self.assertEqual(watch.status(30.202, 'S1').message, 'command_timeout')
+
+    def test_stop_by_the_robot(self):
+        # BenchDrive reports its own time-out only as a stop 200 ms after the command.
+        watch = Watchdog('simulation')
+        watch.arm(10, .3)
+        watch.stopped(10.1)
+        self.assertEqual(watch.trips, 0)
+        watch.stopped(10.5)
+        self.assertEqual(watch.trips, 0)
+        watch.arm(11, .3)
+        watch.stopped(11.2)
+        self.assertEqual((watch.trips, watch.last_trip), (1, 'command_timeout'))
+        self.assertFalse(watch.expired(12))
 
     def test_stale_diagnostic_array(self):
         node = fake_node()
@@ -74,35 +87,18 @@ class TestWatchdog(TestCase):
 
 class TestTypedTelemetry(TestCase):
     def setUp(self):
-        with patch('s1_ros2.telemetry.TransformBroadcaster'):
-            self.telemetry = Telemetry(fake_node())
+        self.telemetry = Telemetry(fake_node())
         self.stamp = Time(sec=7)
 
-    def test_motion_order_signs_and_chassis(self):
-        value = {'chassis_valid': True, 'status_raw': 0x42,
-                 'esc': {'angle_raw': [8192,16384,0,4096], 'speed_raw':[60,-120,180,-240]}}
-        self.telemetry.handle('sensors/motion', {'value':value,'mono_ns':123}, self.stamp)
-        wheels = self.telemetry.wheels.publish.call_args.args[0]
-        self.assertEqual(wheels.header.stamp, self.stamp)
-        self.assertEqual(wheels.name[0], 'front_left_wheel_joint')
-        self.assertAlmostEqual(wheels.position[0], -tau/2)
-        self.assertAlmostEqual(wheels.position[1], tau/4)
-        for actual, expected in zip(wheels.velocity, (2,1,-3,-4)):
-            self.assertAlmostEqual(actual, tau*expected)
+    def test_chassis(self):
+        self.telemetry.motion({'status_raw': 0x42, 'esc': {'speed_raw': [60,-120,180,-240]}}, self.stamp)
         speeds = self.telemetry.speeds.publish.call_args.args[0]
         self.assertAlmostEqual(speeds.front_left, tau*.1)
         self.assertAlmostEqual(speeds.rear_right, -tau*.2)
-        self.assertEqual(self.telemetry.flags.publish.call_args.args[0].data, 0x42)
         status = self.telemetry.chassis.publish.call_args.args[0]
         self.assertTrue(status.up_hill and status.impact_x)
         self.assertFalse(status.is_static)
-
-    def test_invalid_motion_not_published(self):
-        value = {'chassis_valid': False, 'status_raw': 0,
-                 'esc': {'angle_raw':[0]*4,'speed_raw':[0]*4}}
-        self.telemetry.handle('sensors/motion', {'value':value}, self.stamp)
-        self.telemetry.wheels.publish.assert_not_called()
-        self.telemetry.flags.publish.assert_not_called()
+        self.assertEqual((status.header.stamp, status.header.frame_id), (self.stamp, 's1/base_link'))
 
     def test_buttons_absence_and_values(self):
         gpio = {'value':None, 'reason':'permission_denied'}

@@ -1,5 +1,6 @@
 from pathlib import Path
 import os
+import tempfile
 
 from s1_ros2.model import description as expand_model
 from ament_index_python.packages import get_package_share_directory
@@ -9,7 +10,7 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
-DEFAULTS = dict(external_sim_driver='false', mesh_materials='true', router=os.environ.get('S1_ROS_ROUTER', 'true'), sim='true', rviz='false', namespace='', tf_prefix='')
+DEFAULTS = dict(external_sim_driver='false', mesh_materials='true', router=os.environ.get('S1_ROS_ROUTER', 'true'), sim='true', rviz='false', namespace='')
 
 
 def nodes(context):
@@ -23,13 +24,11 @@ def nodes(context):
     simulation = args['sim'].lower() in ('true', '1')
     if not simulation:
         raise ValueError('The ROS 2 driver is SIM-only')
-    if simulation and not namespace.strip('/'):
-        namespace = '/sim'
-    tf = [('/tf', 'tf'), ('/tf_static', 'tf_static')] if simulation or namespace.strip("/") else []
+    namespace = '/'+(namespace.strip('/') or 'sim')
+    tf = [('/tf', 'tf'), ('/tf_static', 'tf_static')]
     rviz = args.pop('rviz')
     router = args.pop('router')
-    prefix = args['tf_prefix'].strip('/')
-    prefix = prefix + '/' if prefix else ''
+    prefix = namespace[1:]+'/'  # All frames start with the namespace, as on the robot.
     params = {k: ParameterValue(LaunchConfiguration(k), value_type=bool if k == 'sim' else str)
               for k, v in args.items()}
     params['model_xml'] = ParameterValue(xml, value_type=str)
@@ -50,8 +49,12 @@ def nodes(context):
         result.insert(0, Node(package='rmw_zenoh_cpp', executable='rmw_zenohd',
             additional_env={'ZENOH_CONFIG_OVERRIDE': f'listen/endpoints=["tcp/127.0.0.1:{port}"]'}))
     if rviz.lower() in ('true', '1'):
+        config = (share/'rviz/s1.rviz').read_text()
+        config = config.replace('Frame: sim/', 'Frame: '+prefix).replace('TF Prefix: sim', 'TF Prefix: '+prefix[:-1])
+        path = Path(tempfile.mkdtemp(prefix='s1-rviz-'))/'s1.rviz'
+        path.write_text(config)
         result.append(Node(package='rviz2', executable='rviz2', namespace=namespace, remappings=tf,
-                           arguments=['-d', str(share/'rviz/s1.rviz'), '-f', prefix+'odom']))
+                           arguments=['-d', str(path)]))
     return result
 
 

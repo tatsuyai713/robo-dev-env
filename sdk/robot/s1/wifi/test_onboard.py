@@ -1,4 +1,6 @@
 """Exercise S1 project management without connecting to a robot."""
+import ast
+import contextlib
 import io
 import json
 import os
@@ -74,6 +76,70 @@ class Onboard(unittest.TestCase):
             for port in device.PUBLISHERS.values():
                 self.assertIn('tcp/127.0.0.1:%d' % port,env['ZENOH_CONFIG_OVERRIDE'])
             self.assertIn('transport/shared_memory/enabled=true',env['ZENOH_CONFIG_OVERRIDE'])
+
+    def test_boot_needs_only_preloaded_modules(self):
+        # The launcher drops privileges first. Other stdlib modules cannot load then.
+        source = Path(device.__file__).read_text()
+        hook = Path(host.units.__file__).with_name('onboard.hpp').read_text()
+        ready = set(hook.split('R"PY(import ')[1].splitlines()[0].split(', '))
+        tree = ast.parse(source, feature_version=(3, 5))
+        needed = {a.name for n in tree.body if isinstance(n, ast.Import) for a in n.names}
+        self.assertFalse(needed-ready)
+        self.assertFalse([n for n in ast.walk(tree) if isinstance(n, ast.JoinedStr)])
+
+    def test_check_and_logs(self):
+        self.deploy('app')
+        folder = self.root/'projects/app'
+        def run(action, **kwargs):
+            return device.service(self.projects,action,'app',**kwargs)
+        self.assertIn('app SHA256 OK',run('check'))
+        self.assertEqual(run('logs'),'')
+        (folder/'app.log').write_bytes('一\n二\n'.encode()+b'bad \xff\n')
+        self.assertEqual(run('logs',lines=2),'二\nbad \ufffd')
+        for count in (0,501):
+            with self.assertRaises(ValueError):
+                run('logs',lines=count)
+        (folder/'current/bin/node').write_bytes(b'edit')
+        with self.assertRaisesRegex(ValueError,'mismatch: app bin/node'):
+            run('check')
+        self.deploy('app')
+        (folder/'current/lib/extra.so').write_bytes(b'')
+        with self.assertRaisesRegex(ValueError,'lib/extra.so'):
+            run('check')
+        (folder/'current'/device.HASHES).unlink()
+        with self.assertRaisesRegex(ValueError,'older SDK'):
+            run('check')
+        for action in ('check','logs'):
+            with self.assertRaisesRegex(ValueError,'Not installed'):
+                device.service(self.projects,action,'missing')
+
+    def test_host_check_and_logs(self):
+        from types import SimpleNamespace
+        replies = []
+        sent = []
+        manager = Path(device.__file__).read_bytes()
+        usb = SimpleNamespace(shell=lambda c: sent.append(c) or replies.pop(0), pull=lambda p: manager)
+        @contextlib.contextmanager
+        def stage(uid, payload, require_active=False):
+            self.assertFalse(require_active)
+            yield usb, 'helper'
+        uid = 's1-'+'a'*12
+        (self.root/uid).mkdir()
+        def run(action, reply, **kwargs):
+            replies.append(reply)
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                host.dispatch(action,'app',None,uid,**kwargs)
+            return out.getvalue(), err.getvalue()
+        with patch.object(host,'staging',stage), patch.object(host.units,'ROOT',self.root):
+            text = 'a\nS1_PORTS {}\n二'
+            self.assertEqual(run('logs','S1_OK '+json.dumps(text)+'\r\nS1_PORTS {}',lines=7)[0],text+'\n')
+            self.assertEqual(sent[-1],'helper logs app - 7')
+            self.assertEqual(run('check','S1_OK app SHA256 OK\nS1_PORTS {}'),('app SHA256 OK\n',''))
+            manager = b'old'
+            self.assertIn('s1 setup',run('check','S1_OK app SHA256 OK\nS1_PORTS {}')[1])
+            with self.assertRaisesRegex(RuntimeError,'^ValueError: No deployed SHA-256$'):
+                run('check','Traceback (most recent call last):\n  File x\nValueError: No deployed SHA-256')
 
     def test_wifi_discovery(self):
         cfg = device.config(17679, [17678], '192.0.2.9')

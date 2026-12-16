@@ -54,7 +54,7 @@ def make(p,browser):
   return 'href="https://pdf.local/'+os.path.relpath(t.resolve(),output.resolve())+'"'
  s=re.sub('href="([^"]+)"',link,s)
  book=p.stem.endswith('-workflow')
- fixed=book or re.sub(r"^\d+-","",p.stem) in ('robotd-internals','microduck-architecture','development-guide','microduck-development','capacity','s1-architecture','s1-topics') or p in (docs/"User/README.md",docs/"Technical/README.md")
+ fixed=book or re.sub(r"^\d+-","",p.stem) in ('robotd-internals','microduck-architecture','development-guide','microduck-development','capacity','s1-architecture') or p in (docs/"User/README.md",docs/"Technical/README.md")
  if fixed:
   if book:
    s=re.sub(r'(?=<h2>(システム|[AB][1-6]\.|試験結果)|<h3>(記録から|速度指令))','</section><section>',s)

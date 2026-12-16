@@ -178,7 +178,7 @@ def main():
             ros_args.extend(['-r', rule])
         rclpy.init(args=ros_args)
         root = Path(get_package_share_directory('robomaster_description'))
-        node = Driver(sil_model=description(root/'urdf/robomaster_s1.urdf.xacro'))
+        node = Driver(sil_model=description(root/'urdf/robomaster_s1.urdf.xacro'), ros_args=ros_args)
         node.timer.cancel()  # lockstep with the 20 Hz compiled policy
         try:
             for adapter in args.adapters.values():

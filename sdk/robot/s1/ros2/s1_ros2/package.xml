@@ -8,6 +8,7 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>ament_cmake_python</buildtool_depend>
   <depend>robomaster_msgs</depend>
+  <depend>foxglove_msgs</depend>
   <exec_depend>rmw_zenoh_cpp</exec_depend>
   <depend>image_transport</depend>
   <depend>rclcpp</depend>
@@ -15,11 +16,12 @@
   <exec_depend>ffmpeg_image_transport_msgs</exec_depend>
   <exec_depend>rosgraph_msgs</exec_depend>
   <exec_depend>rclpy</exec_depend>
-  <exec_depend>std_msgs</exec_depend>
+  <depend>std_msgs</depend>
   <exec_depend>diagnostic_msgs</exec_depend>
-  <exec_depend>geometry_msgs</exec_depend>
+  <depend>geometry_msgs</depend>
   <depend>sensor_msgs</depend>
-  <exec_depend>nav_msgs</exec_depend>
+  <depend>nav_msgs</depend>
+  <depend>tf2_msgs</depend>
   <exec_depend>tf2_ros</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>launch</exec_depend>

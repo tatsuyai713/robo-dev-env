@@ -1,0 +1,10 @@
+// Discovery for local peers and routing for external clients. Pair with zenoh-session.json5.
+{
+  mode: "router",
+  listen: { endpoints: ["tcp/0.0.0.0:7447"] },
+  // Alone in its IPC namespace: no other process could map its segments.
+  transport: { shared_memory: { enabled: false } },
+  // Peers do not see each other without gossip, and the router does not relay between them.
+  scouting: { multicast: { enabled: false }, gossip: { enabled: true } },
+  timestamping: { enabled: true },
+}

@@ -11,6 +11,9 @@ namespace s1 {
 
 // Camera orientation metadata for timestamped video. Preserve all original
 // coordinates; the two degree fields follow the Python feedback decoder.
+// DJI's public SDK orders raw as yaw and pitch against the ground, then yaw and
+// pitch against the chassis. pitch_deg is therefore the ground pitch, while the
+// joint angles in onboard/sensors.hpp use raw[2] and raw[3].
 struct CameraAttitude {
     std::array<std::int16_t, 4> raw{};
     std::uint8_t flags{};

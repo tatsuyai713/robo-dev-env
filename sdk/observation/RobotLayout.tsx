@@ -82,15 +82,16 @@ const data = {
 };
 
 // Both plot expressions and the 3D panel's topic keys contain ROS paths.
-function scopedLayout<T>(layout: T, prefix: string): T {
+// framed: coordinate frames start with the namespace too, as on every real S1.
+function scopedLayout<T>(layout: T, prefix: string, framed: boolean): T {
   const scope = (v: string) => v.startsWith("/") && !v.startsWith(prefix + "/") ? prefix + v : v;
   return JSON.parse(JSON.stringify(layout, (key, value: unknown) => {
     if (key === "topics" && value && typeof value === "object") {
       return Object.fromEntries(Object.entries(value).map(([topic, config]) => [scope(topic), config]));
     }
     if (typeof value !== "string") return value;
-    if (prefix.startsWith("/s1_") && key === "framePrefix") return prefix.slice(1) + "/";
-    if (prefix.startsWith("/s1_") && (key === "followTf" || key === "frameId")) {
+    if (framed && key === "framePrefix") return prefix.slice(1) + "/";
+    if (framed && (key === "followTf" || key === "frameId")) {
       return prefix.slice(1) + "/" + value;
     }
     return scope(value);
@@ -104,7 +105,11 @@ export function RobotLayout({ children, robotd = false, s1 = false, playback = f
     const topic = playerState.activeData?.topics.find(({ name }) => pattern.test(name));
     return topic ? "/" + topic.name.split("/")[1] : "";
   });
-  const name = (prefix === "/sim" ? "SIM • " : prefix ? prefix.slice(1) + (s1 ? " • 3D + Camera • " : " • ") : "") + "Diagnostics • " + (s1 ? (playback ? "RoboMaster S1 • MCAP" : "RoboMaster S1 • Live")
+  // SIM recordings made before its frames were prefixed have none of these topics.
+  const currentSim = useMessagePipeline(({ playerState }) => playerState.activeData?.topics.some(
+    ({ name }) => /^\/sim\/(sim\/state|audio|sdk\/(system|services))$/.test(name)) ?? false);
+  const framed = s1 && (prefix.startsWith("/s1_") || (prefix === "/sim" && (!playback || currentSim)));
+  const name = (prefix === "/sim" ? (framed ? "SIM • 3D + Camera • " : "SIM • ") : prefix ? prefix.slice(1) + (s1 ? " • 3D + Camera • " : " • ") : "") + "Diagnostics • " + (s1 ? (playback ? "RoboMaster S1 • MCAP" : "RoboMaster S1 • Live")
     : robotd ? "Microduck • robotd" : "Microduck • Kinematics and IMU");
   const manager = useLayoutManager();
   const { setSelectedLayoutId } = useCurrentLayoutActions();
@@ -120,9 +125,9 @@ export function RobotLayout({ children, robotd = false, s1 = false, playback = f
       } } : data;
       const layouts = await manager.getLayouts();
       const layout = layouts.find((item) => item.name === name) ??
-        await manager.saveNewLayout({ name, data: prefix ? scopedLayout(layoutData, prefix) : layoutData, permission: "CREATOR_WRITE" });
+        await manager.saveNewLayout({ name, data: prefix ? scopedLayout(layoutData, prefix, framed) : layoutData, permission: "CREATOR_WRITE" });
       if (started.current === name) setSelectedLayoutId(layout.id);
     })();
-  }, [ready, manager, setSelectedLayoutId, name, robotd, s1, prefix]);
+  }, [ready, manager, setSelectedLayoutId, name, robotd, s1, prefix, framed]);
   return <>{children}</>;
 }

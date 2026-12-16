@@ -38,6 +38,16 @@ duck project start myduck --sim
 
 `deploy` は常駐用にビルドし、初回は自動起動を有効にして起動します。`installed` で登録一覧、`status` で対象の状態、`logs` で直近のログを確認します。`stop` はプロセスだけを停止し、`start` で再開できます。次章の [起動管理](06-deploy.md) の各コマンドも、末尾に `--sim` を付けて仮想機体に適用できます。
 
+### 起動したまま表示・記録する
+
+```bash
+duck project check myduck --sim
+duck live --sim
+duck record --sim --seconds 30 --live
+```
+
+`check` は配置済みの実行ファイルを SHA-256 で照合します。`live` は Lichtblick を開き、`record` は MCAP を保存します。どちらも Ctrl+C で終わり、アプリと仮想機体は止まりません。`duck sim` の実行中にも使えます。実機では `--sim` を外します。[06 の対応表](06-deploy.md#sim-と実機のコマンド対応) を参照してください。
+
 今回の登録を片付けるには `duck project remove myduck --sim` を実行します。SIM の全登録を初期化する場合に限り、次の 1 行目で対象を確認してから 2 行目を実行します。削除してよい場合だけ `Yes` と入力してください。
 
 ```bash

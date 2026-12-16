@@ -26,10 +26,10 @@ ROS = [SDK / 's1', 'ros2']
 TOPICS = """
 /tf /tf_static /odom /joint_states /imu /battery /connected /state /diagnostics
 /sdk/watchdog /sdk/wheels /sdk/wheel_speeds /sdk/buttons /sdk/chassis /sdk/chassis_flags
-/user/hello /sdk/raw /sdk/ack /sdk/encoders /sdk/contact /sdk/impulse /sdk/display
+/user/hello /sdk/raw /sdk/inputs /sdk/system /sdk/services /sdk/ack /audio /sdk/encoders /sdk/contact /sdk/impulse /sdk/display
 /camera/image_color/ffmpeg /camera/image_color /camera/camera_info /camera/audio_raw /markers
 /vision/bright_region /vision/confidence /vision/inference_us /vision/frame_index
-/cmd_vel /cmd_gimbal /leds/color /leds/effect /camera/image_h264 /rl/cmd_vel /rl/goal /rl/distance /user/hello
+/cmd_vel /sdk/cmd_wheels /cmd_gimbal /leds/color /leds/effect /camera/image_h264 /rl/cmd_vel /rl/goal /rl/distance
 """.split()
 
 
@@ -168,7 +168,10 @@ def bridge(port, test):
 def session_lock():
     STAGE.mkdir(parents=True, exist_ok=True)
     with (STAGE/'session.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError('Another S1 live session is open. Close it with Ctrl+C first.') from None
         yield
 
 
@@ -182,7 +185,7 @@ def recording_topics(extra_topics=(), simulation=False, namespace=None):
         raise ValueError('A recording needs an S1 namespace')
     topics = [*TOPICS, *extra_topics]
     if simulation:
-        topics.append('/clock')
+        topics += ['/clock', '/sim/sim/state', '/sim/sim/ack']
     return list(dict.fromkeys(t if t.startswith(prefix+'/') else prefix+'/'+t.lstrip('/') for t in topics))
 
 

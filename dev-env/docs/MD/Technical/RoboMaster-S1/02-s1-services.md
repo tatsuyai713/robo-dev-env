@@ -102,7 +102,8 @@ CPU や温度の集計方法は [負荷の実測](../../Research/RoboMaster-S1/c
 | 純正 LAB の機能 | この SDK で確認できた範囲 |
 |---|---|
 | chassis_ctrl.get_attitude / get_position_based_power_on | 姿勢と位置の配信値を取得。純正関数と座標原点・軸・単位が一致するかは別途比較が必要 |
-| gimbal_ctrl.get_axis_angle | 角度の原値と換算値を公開。純正の基準角との照合が必要 |
+| gimbal_ctrl.get_axis_angle | `joint_states` の `gimbal_joint` と `blaster_joint` で車体基準の角度を配信。実機での符号とゼロ点の確認が必要。現在の角速度を返す API は確認できていないため、角速度は [角度の差から計算](06-s1-topics.md#ジンバルの角度) |
+| gimbal_ctrl のジンバル速度制御 | `cmd_gimbal` で左右と上下の角速度を指令。ベンチ試験中だけ有効で、[実機では未確認](06-s1-topics.md#ジンバルを動かす) |
 | chassis_ctrl.is_impact | 車体状態と加速度変化からの判定あり。純正と同じ判定条件かは未確認 |
 | vision_ctrl.get_marker_detection_info / get_line_detection_info | 純正のマーカー・ライン認識結果の受信経路は未実装 |
 | vision_ctrl.get_people_detection_info / get_car_detection_info / get_pose_detection_info | 人物・他の S1・ジェスチャーの純正認識結果は未実装 |

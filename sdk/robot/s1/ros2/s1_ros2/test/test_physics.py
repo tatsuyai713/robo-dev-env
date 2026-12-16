@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from s1_ros2.physics import Physics
+from s1_ros2.physics import Physics, mj
 
 
 class TestPhysics(unittest.TestCase):
@@ -17,6 +17,10 @@ class TestPhysics(unittest.TestCase):
         self.assertGreater(self.sim.y, .05)
         self.assertAlmostEqual(self.sim.x, 0., places=4)
         self.assertEqual(np.sign(self.sim.data.qvel[3:7]).tolist(), [-1, 1, 1, -1])
+
+    def test_render_size(self):
+        # Larger than the offscreen buffer in models/s1.xml.
+        self.assertEqual(self.sim.render(1280, 720).shape, (720, 1280, 3))
 
     def test_wall_contact(self):
         self.sim.data.qpos[0] = 1.82
@@ -37,3 +41,13 @@ class TestPhysics(unittest.TestCase):
         np.testing.assert_allclose(self.sim.gimbal, [9., 3.], atol=.15)
         self.sim.step(.5)
         np.testing.assert_allclose(self.sim.gimbal, [9., 3.], atol=.15)
+
+    def test_snapshot_moves_on_from_the_last_step(self):
+        # A 30 Hz camera falls between the 50 Hz steps.
+        self.sim.apply('drive', vx=.14, vy=0., wz=0.)
+        self.sim.step(1.)
+        data, start = mj.MjData(self.sim.model), self.sim.data.qpos[0]
+        for age, distance in ((0., 0.), (.01, .0014), (9., .0056), (-1., 0.)):
+            self.sim.snapshot(data, self.sim.stepped+age)
+            self.assertAlmostEqual(data.qpos[0]-start, distance, places=4)
+        self.assertEqual(self.sim.data.qpos[0], start)

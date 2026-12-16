@@ -98,6 +98,62 @@ class Observe(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(a,dict(robot='s1',metrics={'imu_hz':50}))
 
+    def test_counts(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertEqual(observe.counts(root),{})
+            (root/'test_0.mcap').write_bytes(b'example')
+            (root/'metadata.yaml').write_text(
+                'rosbag2_bagfile_information:\n  message_count: 4\n  topics_with_message_count:\n'
+                '    - topic_metadata:\n        name: /sim/odom\n      message_count: 4\n')
+            self.assertEqual(observe.counts(root),{'/sim/odom':4})
+
+    def test_observer_status_is_not_robot_data(self):
+        self.assertFalse(observe.own_topic('microduck','/sim/microduck/lwrcl_status',True))
+        self.assertTrue(observe.own_topic('microduck','/sim/microduck/imu',True))
+        self.assertTrue(observe.own_topic('microduck','/duck_0123456789ab/diagnostics',False))
+        self.assertFalse(observe.own_topic('s1','/sim/odom',False))
+
+    def test_attach(self):
+        from contextlib import redirect_stderr, redirect_stdout
+        import io
+        for robot in ('s1','microduck'):
+            calls = []
+            def session(*args):
+                calls.append(args)
+                return (lambda: None), (lambda: True)
+            def run(*argv, data=True):
+                with patch.object(observe,'attach_sim',session), patch.object(observe,'attach_s1',session), \
+                        patch.object(observe,'attach_duck',session), patch.object(observe,'follow') as follow, \
+                        patch.object(observe.signal,'signal'), redirect_stdout(io.StringIO()), \
+                        redirect_stderr(io.StringIO()), patch.object(observe,'counts',return_value={
+                            t:1 for t in ('/sim/x','/s1_A/x','/duck_0123456789ab/x') if data}):
+                    observe.attach(robot,list(argv),lambda target: target or 'selected')
+                    return calls[-1], follow.call_args.args[0]
+            (target, path, show, _), seconds = run('live')
+            self.assertEqual((target,path,show,seconds),('selected',None,True,None))
+            (target, path, show, _), seconds = run('record','other','--seconds','3')
+            self.assertEqual((target,show,seconds),('other',False,3))
+            self.assertTrue(path.name.startswith(robot+'-observe-'))
+            (target, path, show, _), _ = run('record','--sim','--live')
+            self.assertEqual((target,show),(robot,True))
+            for bad in (['live','other','--sim'],['record','--seconds','0'],['live','--seconds','1']):
+                with self.assertRaises(SystemExit):
+                    run(*bad)
+            for mode in ([],['--sim']):
+                with self.assertRaises(SystemExit) as failed:
+                    run('record',*mode,data=False)
+                self.assertEqual(failed.exception.code,1)
+
+    def test_sim_lock(self):
+        with TemporaryDirectory() as tmp:
+            lock = Path(tmp)/'driver.lock'
+            self.assertFalse(observe.held(lock))
+            with lock.open('w') as owner:
+                self.assertFalse(observe.held(lock))
+                observe.fcntl.flock(owner,observe.fcntl.LOCK_EX)
+                self.assertTrue(observe.held(lock))
+
     def test_kde_ssh_requires_host(self):
         with patch.object(observe, 'KDE', True), self.assertRaisesRegex(ValueError, 'ホスト'):
             observe.ssh_command(N(target='user@robot', port=22))

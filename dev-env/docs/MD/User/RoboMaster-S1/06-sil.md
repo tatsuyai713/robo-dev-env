@@ -20,6 +20,19 @@ Lichtblick で `/sim/odom`、`/sim/rl/goal`、`/sim/rl/cmd_vel` と [診断](../
 
 実行ごとに `/workspace/artifacts/s1-sessions/controller01/sil-日時/` が作られます。`report.json` で試験結果を確認し、`recording/` の記録を [08](08-review.md) で比較します。
 
+## 常駐アプリの SIM を観測する
+
+[02 の登録手順](02-project.md) で常駐させたアプリは、起動したまま次のコマンドで確認できます。
+
+```bash
+s1 project check controller01 --sim
+s1 project logs controller01 -n 30 --sim
+s1 live --sim
+s1 record --sim --seconds 30 --live
+```
+
+`check` は配置済みのファイルを、配置時に記録した SHA-256 と照合します。`logs` はアプリの出力の末尾を表示します。`live` は Lichtblick を開き、`record` は MCAP を保存します。どちらも Ctrl+C で終わり、アプリと仮想機体は止まりません。`s1 sim` を `--live` 付きで実行中の場合は、常駐アプリではなくその試験が対象になります。
+
 ## 実機向けにビルドする
 
 ```bash

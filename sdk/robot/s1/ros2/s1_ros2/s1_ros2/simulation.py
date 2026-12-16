@@ -95,6 +95,8 @@ class Simulation(Display):
         self.note = None
         # S1 feedback convention: +yaw right, +pitch up, degrees.
         self.gimbal = [0., 0.]
+        self.gimbal_speed = [0., 0.]
+        self.wheel_speed = _IDLE  # FL, FR, RL, RR in rad/s, measured.
         self._gimbal_rate = (0., 0.)
         self._gimbal_until = 0.
         self.blaster_led = 0
@@ -167,8 +169,10 @@ class Simulation(Display):
             raise ValueError('simulation step must be in (0, 3600] seconds')
         active = max(0., min(dt, self._gimbal_until - self.elapsed))
         yaw_rate, pitch_rate = self._gimbal_rate
+        previous = self.gimbal
         self.gimbal = [max(-_GIMBAL_YAW, min(_GIMBAL_YAW, self.gimbal[0] + yaw_rate*active)),
                        max(_GIMBAL_PITCH[0], min(_GIMBAL_PITCH[1], self.gimbal[1] + pitch_rate*active))]
+        self.gimbal_speed = [(new-old)/dt for new, old in zip(self.gimbal, previous)]
         self.elapsed += dt
         if self.elapsed >= self._gimbal_until:
             self._gimbal_rate = (0., 0.)
@@ -213,7 +217,7 @@ class Simulation(Display):
         return self._packet(status, wx, wy, vx, vy, wz, ax, ay)
 
     def _packet(self, status, wx, wy, vx, vy, wz, ax, ay, rates=None):
-        rates = self._rates if rates is None else rates
+        rates = self.wheel_speed = self._rates if rates is None else rates
         order = ((1, 1), (0, -1), (2, -1), (3, 1))
         angles = [round(sign*self._angles[i]*32768/math.tau) % 32768 for i, sign in order]
         speeds = [round(sign*rates[i]*60/math.tau) for i, sign in order]
@@ -226,4 +230,5 @@ class Simulation(Display):
                     esc=dict(angle_raw=angles, speed_raw=speeds, time_raw=[ms]*4, status_raw=[0]*4),
                     battery=dict(voltage_raw=round(9900+2700*self._charge), current_raw=-current,
                                  temp_raw=260, percent=round(100*self._charge), status_raw=0),
-                    status_raw=status, gimbal_deg=dict(yaw=self.gimbal[0], pitch=self.gimbal[1]))
+                    status_raw=status, gimbal_deg=dict(yaw=self.gimbal[0], pitch=self.gimbal[1]),
+                    gimbal_deg_s=dict(yaw=self.gimbal_speed[0], pitch=self.gimbal_speed[1]))

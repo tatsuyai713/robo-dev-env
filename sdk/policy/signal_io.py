@@ -80,7 +80,8 @@ def render(selected):
     members, setup, adapters = [], [], {}
     for name, (direction, topic, kind) in selected.items():
         package, _, message = kind.split('/')
-        if package in ('robomaster_msgs', 'ffmpeg_image_transport_msgs'):
+        native = kind == 'robomaster_msgs/msg/GimbalCommand'  # sdk/robot/robomaster_msgs has this type.
+        if not native and package in ('robomaster_msgs', 'ffmpeg_image_transport_msgs', 'foxglove_msgs'):
             # These IDLs are absent from the native LWRCL image.
             wire = 's1/io/' + name
             adapters[name] = [direction, topic, kind, wire]
@@ -90,7 +91,8 @@ def render(selected):
         snake = re.sub('([A-Z]+)([A-Z][a-z])', r'\1_\2', message)
         snake = re.sub('([a-z0-9])([A-Z])', r'\1_\2', snake).lower()
         includes.add(f'{package}/msg/{snake}.hpp')
-        libraries.add(package)
+        if not native:
+            libraries.add(package)
         typ = f'{package}::msg::{message}'
         if direction == 'inputs':
             members += [f'    {typ}::SharedPtr {name};', f'    std::shared_ptr<void> sub_{name};']

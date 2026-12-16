@@ -44,7 +44,7 @@ Microduck と RoboMaster S1 の構成、通信、SDK の仕様を掲載してい
 | [04　クロスコンパイル](Environment/04-cross.md) | [PDF](../../PDF/Technical/Environment/04-cross.pdf) |
 | [05　SIL、デスクトップ、MCAP](Environment/05-simulation.md) | [PDF](../../PDF/Technical/Environment/05-simulation.pdf) |
 | [06　強化学習](Environment/06-learning.md) | [PDF](../../PDF/Technical/Environment/06-learning.pdf) |
-| [07　ロボット学習の公開 MCAP サンプル](Environment/07-public-mcap.md) | [PDF](../../PDF/Technical/Environment/07-public-mcap.pdf) |
+| [07　MCAP Navigator で記録を見る](Environment/07-mcap-navigator.md) | [PDF](../../PDF/Technical/Environment/07-mcap-navigator.pdf) |
 | [08　robo-dev-env の概要](../../../../README.md) | [PDF](../../PDF/Technical/Environment/08-workspace.pdf) |
 | [09　開発環境のセットアップ](../../../README.md) | [PDF](../../PDF/Technical/Environment/09-dev-env.pdf) |
 | [10　SDK の使い方](../../../../sdk/README.md) | [PDF](../../PDF/Technical/Environment/10-sdk.pdf) |

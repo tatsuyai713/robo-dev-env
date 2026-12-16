@@ -5,7 +5,7 @@ _robot_sdk_complete() {
     local words='' groups='' key kind item
     COMPREPLY=()
     if (( n == 1 )); then
-        words='project train sim config io demo select shell topic node --help'
+        words='project train sim live record config io demo select shell topic node --help'
         if [[ $robot == s1 ]]; then
             words+=' list id info help setup restore reboot poweroff devices usb connect disconnect
                 calib bench lichtblick ros2 wifi-status speaker services policy
@@ -13,6 +13,13 @@ _robot_sdk_complete() {
                 snapshot deploy check run router zenoh exec observe test view stop'
         else
             words+=' bench setup list id info version status services logs monitor wifi-status wifi-scan pad-status policies'
+        fi
+    elif [[ $action == live || $action == record ]]; then
+        words='--sim'
+        if [[ $action == record ]]; then words+=' --seconds --live'; fi
+        if [[ $prev == --seconds ]]; then words=''
+        elif (( n == 2 )); then
+            if [[ $robot == s1 ]]; then words+=" $("$cmd" list --ids 2>/dev/null)"; else words+=" $("$cmd" list 2>/dev/null)"; fi
         fi
     elif [[ $robot == duck && $action == bench ]]; then
         if (( n == 2 )); then groups=app; elif (( n == 3 )); then words="$("$cmd" list) --live"; else words=--live; fi
@@ -58,11 +65,12 @@ _robot_sdk_complete() {
         case $n in
             2) words='get set reset' ;;
             3) words='sim.engine sim.live train.engine train.seed'
-               if [[ $robot == s1 ]]; then words+=' train.physics_generations'; else words+=' sim.backend'; fi ;;
+               if [[ $robot == s1 ]]; then words+=' sim.camera train.physics_generations'; else words+=' sim.backend'; fi ;;
             4) if [[ $op == set ]]; then
                    case $prev in
                        *.engine) words='mujoco isaac' ;;
                        sim.live) words='true false' ;;
+                       sim.camera) words='robot pinhole' ;;
                        sim.backend) words='robotd mujoco' ;;
                    esac
                fi ;;
@@ -70,7 +78,7 @@ _robot_sdk_complete() {
     elif [[ $action == project ]]; then
         if (( n == 2 )); then
             words='new list info build'
-            if [[ $robot == s1 ]]; then words+=' deploy start stop restart status installed enable disable remove export'; fi
+            if [[ $robot == s1 ]]; then words+=' deploy start stop restart status installed enable disable remove check logs export'; fi
             if [[ $robot == duck ]]; then words+=' deploy check start stop restart status installed enable disable remove logs'; fi
         elif (( n == 3 )); then
             case $op in
@@ -102,7 +110,8 @@ _robot_sdk_complete() {
                              if [[ " ${COMP_WORDS[*]} " != *' --training '* ]]; then words='--io'; fi
                          fi
                      fi ;;
-                start|stop|restart|status|remove|build|deploy) words='--sim' ;;
+                start|stop|restart|status|remove|build|deploy|check) words='--sim' ;;
+                logs) words='--sim --lines' ;;
                 export) if (( n > 4 )); then words='--io'; fi ;;
             esac
         fi
@@ -190,12 +199,18 @@ _robot_sdk_complete() {
 }
 complete -F _robot_sdk_complete s1 duck
 
+# Zenoh 1.10.1 corrupts payloads when only one side can open the other's shared memory, as with
+# root and the desktop user. Root therefore stays a plain TCP client of the router.
+if [[ $EUID == 0 && ${ZENOH_SESSION_CONFIG_URI:-} == /workspace/config/zenoh-session.json5 ]]; then
+    export ZENOH_SESSION_CONFIG_URI=/workspace/config/session.json5
+fi
+
 # Resolve paired S1 endpoints on each invocation, including after setup/restore.
 # Keep the desktop's SIM endpoint and leave explicitly sourced sessions alone.
-if [[ -r /sdk/robot/s1/wifi/units.py && ${ZENOH_SESSION_CONFIG_URI:-} == /workspace/config/session.json5 ]]; then
+if [[ -r /sdk/robot/s1/wifi/units.py && ${ZENOH_SESSION_CONFIG_URI:-} =~ ^/workspace/config/(zenoh-)?session\.json5$ ]]; then
     unset ROS_DOMAIN_ID
     ros2() (
-        if [[ ${ZENOH_SESSION_CONFIG_URI:-} == /workspace/config/session.json5 &&
+        if [[ ${ZENOH_SESSION_CONFIG_URI:-} =~ ^/workspace/config/(zenoh-)?session\.json5$ &&
               -z ${ZENOH_CONFIG_OVERRIDE:-} && -z ${S1_ROS_PORT:-} ]]; then
             local peers mode=--watch
             if [[ ${2:-} == list || ${2:-} == info ]]; then mode=--snapshot; fi

@@ -5,6 +5,7 @@
 #include <nav_msgs/msg/odometry.hpp>
 #include <tf2_msgs/msg/tf_message.hpp>
 #include <std_msgs/msg/u_int32.hpp>
+#include <algorithm>
 #include <cmath>
 #include <chrono>
 #include <cstring>
@@ -24,6 +25,32 @@ template<class T> T field(const uint8_t* body, int offset) {
     std::memcpy(&v,body+offset,sizeof v);
     return v;
 }
+// Angles of the gimbal relative to the chassis, in the units of the frame (0.1 deg).
+// The layout is GimbalPosSubject ('<hhhhB') of DJI's public SDK: yaw and pitch
+// against the ground, then yaw and pitch against the chassis. The frame carries no
+// gimbal rate, so it is the difference over up to five earlier frames: 100 ms at
+// 50 Hz, a resolution of 1 deg/s. A gap above 100 ms starts a new window.
+class GimbalJoints {
+    using Clock=std::chrono::steady_clock;
+    struct Sample { Clock::time_point time; int yaw,pitch; };
+    std::array<Sample,6> window{};
+    unsigned newest=0,count=0;
+public:
+    std::array<double,2> position{},velocity{}; // gimbal_joint, blaster_joint
+    void update(const uint8_t* body,Clock::time_point now=Clock::now()) {
+        // DJI: +yaw right, +pitch up. URDF: yaw about +z (left), pitch about +y (down).
+        constexpr double scale=-6.283185307179586/3600;
+        if(count && now-window[newest].time>std::chrono::milliseconds(100)) count=0;
+        newest=(newest+1)%window.size();
+        window[newest]={now,field<int16_t>(body,116),field<int16_t>(body,118)};
+        count=std::min<unsigned>(count+1,window.size());
+        const auto& last=window[newest];
+        const auto& first=window[(newest+window.size()+1-count)%window.size()];
+        const double dt=std::chrono::duration<double>(last.time-first.time).count();
+        position={scale*last.yaw,scale*last.pitch};
+        velocity={dt>0?scale*(last.yaw-first.yaw)/dt:0,dt>0?scale*(last.pitch-first.pitch)/dt:0};
+    }
+};
 struct Sensors {
     Pub<Imu> imu;
     Pub<Odometry> odom;
@@ -34,6 +61,7 @@ struct Sensors {
     std::string prefix;
     bool first=true;
     std::array<double,4> previous{};
+    GimbalJoints gimbal;
     Sensors(rclcpp::Node& n, std::string ns) :
         imu(n.create_publisher<Imu>("imu",1)),
         odom(n.create_publisher<Odometry>("odom",1)),
@@ -64,6 +92,11 @@ struct Sensors {
         }
         first=false;
         wheels->publish(j);
+        // The wheel indices are the same in both messages.
+        gimbal.update(b);
+        j.name.insert(j.name.end(),{"gimbal_joint","blaster_joint"});
+        j.position.insert(j.position.end(),gimbal.position.begin(),gimbal.position.end());
+        j.velocity.insert(j.velocity.end(),gimbal.velocity.begin(),gimbal.velocity.end());
         joints->publish(j);
         UInt32 status{};
         status.data=field<uint32_t>(b,108);

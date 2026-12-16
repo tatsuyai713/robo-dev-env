@@ -1,4 +1,9 @@
-"""Read each sample, decode every H.264 packet and check the recorded motion."""
+"""Read each sample, decode every H.264 packet and check the recorded motion.
+
+/camera/image_color is CompressedVideo, as on the robot. Samples recorded before
+that change hold decoded bgr8 images there, which are compared with the H.264.
+They also have no /sim prefix in topic and frame names.
+"""
 import json
 import av
 import numpy as np
@@ -15,12 +20,16 @@ def check(name):
     types = {t.name: get_message(t.type) for t in reader.get_all_topics_and_types()}
     decoder = av.CodecContext.create('h264', 'r')
     images, raw, packets, poses, joints, imu, colors = [], [], [], [], [], [], set()
-    seen = set()
-    annex_b = []
+    seen, frames = set(), set()
+    new = any(name.startswith('/sim/sdk/') for name in types)
+    annex_b, compressed = [], []
     while reader.has_next():
-        key, data, _ = reader.read_next()
+        topic, data, _ = reader.read_next()
+        msg = deserialize_message(data, types[topic])
+        key = topic.removeprefix('/sim')
         seen.add(key)
-        msg = deserialize_message(data, types[key])
+        if hasattr(msg, 'header') and msg.header.frame_id:
+            frames.add(msg.header.frame_id)
         if key == '/camera/image_color/ffmpeg':
             assert msg.encoding.startswith('h264;')
             packets.append(bytes(msg.data))
@@ -29,6 +38,9 @@ def check(name):
                 images.append(frame.to_ndarray(format='bgr24')[::12, ::12].copy())
         elif key == '/camera/image_h264':
             annex_b.append(bytes(msg.data))
+        elif key == '/camera/image_color' and hasattr(msg, 'format'):
+            assert msg.format == 'h264'
+            compressed.append(bytes(msg.data))
         elif key == '/camera/image_color':
             assert msg.encoding == 'bgr8'
             raw.append(np.frombuffer(msg.data, np.uint8).reshape(360,640,3)[::12, ::12].copy())
@@ -38,18 +50,26 @@ def check(name):
         elif key == '/odom':
             pose = msg.pose.pose
             poses.append((pose.position.x, pose.position.y, pose.orientation.z))
-        elif key == '/joint_states' and msg.name[0] == 'gimbal_joint':
-            joints.append(tuple(msg.position))
+        elif key == '/joint_states' and 'gimbal_joint' in msg.name:
+            joints.append(tuple(msg.position[msg.name.index(joint)] for joint in ('gimbal_joint', 'blaster_joint')))
         elif key == '/imu':
             a = msg.linear_acceleration
             imu.append((a.x, a.y, a.z, msg.angular_velocity.z))
-        elif key == '/sim/markers':
+        elif key == '/markers':
             assert len(msg.markers) == 24
             colors.add(tuple((m.action, m.color.r, m.color.g, m.color.b) for m in msg.markers[4:]))
     assert {'/tf_static','/tf','/sdk/wheels','/sdk/encoders','/sdk/watchdog','/battery'} <= seen
+    assert frames and all(name.startswith('sim/') == new for name in frames), frames
+    if new:
+        assert {'/sdk/raw','/sdk/system','/sdk/services','/sdk/inputs','/sim/state'} <= seen
+        assert raw == []
     assert packets == annex_b
-    assert len(images) >= 35 and len(images) == len(raw) == len(packets)
-    assert np.abs(np.subtract(images, raw, dtype=float)).mean() < 2
+    assert len(images) >= 35 and len(images) == len(packets)
+    if raw:
+        assert len(images) == len(raw) and not compressed
+        assert np.abs(np.subtract(images, raw, dtype=float)).mean() < 2
+    else:
+        assert compressed == packets
     assert len(imu) >= 4*len(images) and np.allclose(np.array(imu)[:,2], 9.81, atol=.01)
     assert len(colors) >= 2
     span = np.ptp(poses, axis=0)

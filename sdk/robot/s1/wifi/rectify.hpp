@@ -53,9 +53,10 @@ public:
             map[j*w+i]=(index<<10)|((Y&31)<<5)|(X&31);
         }
     }
-    template<int step,int n> void apply(uint8_t* pixels) {
+    template<int step,int n> void apply(uint8_t* pixels) { apply<step,n>(pixels,pixels); }
+    template<int step,int n> void apply(const uint8_t* source,uint8_t* pixels) {
         for(int row=0;row<h;row++) {
-            auto src=pixels+row*w*step;
+            auto src=source+row*w*step;
             auto dst=padded.data()+(row+1)*stride+n;
             if constexpr(step==n) std::memcpy(dst,src,w*n);
             else for(int i=0;i<w;i++) for(int c=0;c<n;c++) dst[i*n+c]=src[i*step+c*2];
@@ -76,9 +77,11 @@ public:
 struct Rectifier {
     Remap y,uv;
     explicit Rectifier(const Calibration& c):y(c,1,1,1),uv(c,2,c.width==640?1:2,2) {}
-    void nv12(uint8_t* luma,uint8_t* chroma) {
-        std::thread color([&]{ uv.apply<2,2>(chroma); });
-        y.apply<1,1>(luma);
+    void nv12(uint8_t* luma,uint8_t* chroma) { nv12(luma,chroma,luma,chroma); }
+    // Keep the source image, for consumers of the uncorrected pixels.
+    void nv12(const uint8_t* luma,const uint8_t* chroma,uint8_t* to_luma,uint8_t* to_chroma) {
+        std::thread color([&]{ uv.apply<2,2>(chroma,to_chroma); });
+        y.apply<1,1>(luma,to_luma);
         color.join();
     }
     void yuy2(uint8_t* packed) {

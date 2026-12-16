@@ -1,6 +1,8 @@
 """MuJoCo SIL. ROS coordinates internally, SDK wire conventions at the boundary."""
 import math
 import socket
+import threading
+import time
 import json
 import os
 from pathlib import Path
@@ -23,6 +25,8 @@ class Physics(Simulation):
         self.model = mj.MjModel.from_xml_path(str(path))
         self.data = mj.MjData(self.model)
         self.renderer = None
+        self.lock = threading.Lock()  # data, while a camera thread copies it
+        self.stepped = time.monotonic()
         self.physx = None
         if os.environ.get('ROBOT_ISAAC_SOCKET'):
             with socket.socket(socket.AF_UNIX) as sock:
@@ -31,20 +35,45 @@ class Physics(Simulation):
                 self.physx = sock.makefile('rwb')
         mj.mj_forward(self.model, self.data)
 
-    def render(self):
+    def snapshot(self, data, moment):
+        """Copy the pose into data, moved on from the last step to a monotonic time."""
+        with self.lock:
+            data.qpos[:], data.qvel[:] = self.data.qpos, self.data.qvel
+            age = moment-self.stepped
+        mj.mj_integratePos(self.model, data.qpos, data.qvel, min(max(age, 0.), .04))
+        mj.mj_forward(self.model, data)
+
+    def render(self, width=1280, height=720, fovy=None, data=None):
+        """data: another MjData than the physics one. Use one thread for all calls and close_renderer."""
+        if fovy is not None:
+            self.model.camera('rgb').fovy[:] = fovy
+        if self.renderer is not None and (self.renderer.width, self.renderer.height) != (width, height):
+            self.renderer.close()
+            self.renderer = None
         if self.renderer is None:
-            self.renderer = mj.Renderer(self.model, height=360, width=640)
-        self.renderer.update_scene(self.data, camera='rgb')
+            buffer = self.model.vis.global_
+            buffer.offwidth, buffer.offheight = max(width, buffer.offwidth), max(height, buffer.offheight)
+            self.renderer = mj.Renderer(self.model, height=height, width=width)
+        self.renderer.update_scene(self.data if data is None else data, camera='rgb')
         return self.renderer.render()
 
     def close(self):
         if self.physx:
             self.physx.close()
+        self.close_renderer()
+
+    def close_renderer(self):
         if self.renderer is not None:
             self.renderer.close()
             self.renderer = None
 
     def step(self, dt):
+        with self.lock:
+            packet = self._step(dt)
+            self.stepped = time.monotonic()
+        return packet
+
+    def _step(self, dt):
         m, d = self.model, self.data
         n = round(dt/m.opt.timestep)
         if n < 1 or not math.isclose(n*m.opt.timestep, dt):
@@ -85,6 +114,7 @@ class Physics(Simulation):
         self._display()
         self.x, self.y, self.yaw = d.qpos[:3].tolist()
         self.gimbal = (-np.degrees(d.qpos[7:9])).tolist()
+        self.gimbal_speed = (-np.degrees(d.qvel[7:9])).tolist()
         self._angles = d.qpos[3:7].tolist()
         status = int(max(abs(d.qvel[3:7])) < .01)
         self.contact = None

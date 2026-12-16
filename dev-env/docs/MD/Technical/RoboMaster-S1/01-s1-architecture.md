@@ -157,17 +157,21 @@ flowchart TB
  S --> D
  D --> M["MuJoCo 500 Hz"]
  M --> I["加速度・角速度・関節角・接触"]
- M --> C["カメラ 640×360 / 10 fps"]
+ M --> C["カメラ 1280×720 / 30 fps"]
  C --> H["PyAV / libx264"]
- H --> F["ffmpeg_image_transport"]
- I --> T["実機と共通のセンサー変換"]
+ C -->|NV12| R
+ H --> F["ffmpeg_image_transport<br/>購読中だけ復号"]
+ I -->|機体と同じ 151 バイトの通知| T["s1_onboard<br/>実機の配信プログラムを PC 用にビルド"]
  T --> R["ROS 2 Jazzy / rmw_zenoh"]
+ T -->|車輪・ジンバル・LED の指令| D
  D -->|表示灯| R
  H -->|H.264| R
  F -->|BGR8| R
  R --> L["Lichtblick / MCAP"]
  R -->|オドメトリ| P
 ```
+
+`s1_onboard` は、実機の `s1_telemetry`、`s1_hw`、`s1_mic` と同じソースを使います。`robomaster_driver` は機体のバスの代わりに応答し、起動時に三つのプロセスを開始して、終了時に止めます。実機側のソースを変更すると、次に SIM をビルドしたときに反映されます。カメラだけは機体のエンコーダーを使えないため、別に実装しています。
 
 ## 07　物理モデルと実機の差
 
@@ -177,13 +181,13 @@ flowchart TB
 |---|---|
 | MuJoCo の accelerometer と gyro | `/imu`。SDK の生値表現を経て ROS の前・左・上の軸へ変換 |
 | 四輪の角度と速度 | 1 回転 32768 カウントの ESC 表現。実機と同じ EncoderTracker を通して `/sdk/encoders` に出力 |
-| カメラの姿勢 | `/joint_states` と `/tf`。同じ関節姿勢で MuJoCo が描画 |
-| 実機映像 | `/s1_シリアル番号/camera/image_color` は H.264、同じ名前空間の `camera/image_raw` は NV12 |
-| SIM 映像 | `/camera/image_color/ffmpeg` と `/camera/image_h264`。復号後は `/camera/image_color` |
+| カメラの姿勢 | `/joint_states` の `gimbal_joint` と `blaster_joint`。`robot_state_publisher` がこの値から TF を計算し、MuJoCo は同じ関節姿勢で描画 |
+| 実機・SIM 共通の映像 | `camera/image_color` は H.264（CompressedVideo）、`camera/image_raw` は NV12。名前空間は実機が `/s1_シリアル番号`、SIM が `/sim` |
+| SIM だけの映像 | `/sim/camera/image_color/ffmpeg` と `/sim/camera/image_h264` は同じ H.264 を別の型で配信。`/sim/camera/image_decoded` は復号した BGR8 で、RViz などの画素を使う表示向け |
 | 表示灯 | `/sdk/display` は要求、`/sim/markers` は各時刻の色と表示状態 |
-| 診断 | `/sdk/watchdog` と `/diagnostics`。通常の SIM は走行指令が 180 ms 途切れると停止要求を発行 |
+| 診断 | `/sdk/watchdog` と `/diagnostics`。走行指令が 200 ms 途切れると、実機と同じ処理で停止 |
 
-センサーの取付誤差やノイズ、通信障害、マイク音声はモデル化していません。ボタンは、押されていない状態の固定値を返します。物理パラメーターはシミュレーション用に決めた値で、実機との誤差は校正していません。
+センサーの取付誤差やノイズ、通信障害はモデル化していません。マイクの音声は、モーターの回転と `cmd_sound` から合成した音です。ボタンは、押されていない状態の固定値を返します。物理パラメーターはシミュレーション用に決めた値で、実機との誤差は校正していません。
 
 
 起動時の依存関係と終了時の復元は、次の [02　S1 のサービス構成と映像処理](02-s1-services.md) で説明します。

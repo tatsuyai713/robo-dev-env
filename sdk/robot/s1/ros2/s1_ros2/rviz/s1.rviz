@@ -13,7 +13,7 @@ Visualization Manager:
   Name: root
   Global Options:
     Background Color: 55; 68; 81
-    Fixed Frame: odom
+    Fixed Frame: sim/odom
     Frame Rate: 30
   Displays:
     - Class: rviz_default_plugins/Grid
@@ -29,6 +29,7 @@ Visualization Manager:
     - Class: rviz_default_plugins/RobotModel
       Name: S1
       Description Source: Topic
+      TF Prefix: sim
       Description Topic:
         Value: robot_description
         Depth: 1
@@ -57,7 +58,7 @@ Visualization Manager:
     - Class: rviz_default_plugins/Image
       Name: Camera
       Topic:
-        Value: camera/image_color
+        Value: camera/image_decoded
         Reliability Policy: Best Effort
         Depth: 1
       Enabled: false
@@ -80,7 +81,7 @@ Visualization Manager:
       Near Clip Distance: 0.01
       Pitch: 0.48
       Yaw: 0.70
-      Target Frame: base_link
+      Target Frame: sim/base_link
       Value: Orbit (rviz)
 Window Geometry:
   Height: 800

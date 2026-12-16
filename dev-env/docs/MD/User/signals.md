@@ -13,6 +13,7 @@
 | S1 オドメトリ | `/odom` | `/sim/odom` |
 | S1 推論結果 | `/rl/cmd_vel` | `/sim/rl/cmd_vel` |
 | S1 車体速度指令 | `/cmd_vel` | `/sim/cmd_vel` |
+| S1 ジンバル速度指令 | `/cmd_gimbal` | `/sim/cmd_gimbal` |
 
 手動で ROS CLI から SIM を操作する場合は右列の完全名を使います。Namespace はアクセス制御ではありません。独自コードで絶対名を指定したり、実機宛てにリマップしたりすると、この区別を迂回できます。独自の Publisher でも `cmd_vel` のように相対名を使ってください。
 
@@ -115,4 +116,28 @@ s1 sim mycontroller
 
 `artifacts/s1-sessions/mycontroller/sil-日時/topics.json` で `/sim/user/hello` の件数を確認できます。追加出力は Publisher の作成だけでは送信されません。
 
-SIM 専用の `robomaster_msgs` と `ffmpeg_image_transport_msgs` は `/sim/s1/io/識別子` に JSON（std_msgs/msg/String）で渡します。実機は [標準トピック](../Technical/RoboMaster-S1/06-s1-topics.md) と追加ノードを使います。Microduck の stock ビルドにはこの機能はありません。
+S1 の `joints` は 6 関節です。先頭の 4 要素が左前、右前、左後、右後の車輪、続いて `gimbal_joint` と `blaster_joint` です。要素数を 4 と決めず、`name` で関節を探してください。以前の `joints_p` は削除しました。`io.yaml` で選んでいる場合は、その行を消して `joints` を使います。
+
+S1 の出力 `gimbal` は、ジンバルの角速度（rad/s）を送ります。`yaw_speed` は左、`pitch_speed` は砲身が下がる側が正です。実機ではまだ試していないため、使う前に [最初に動かす手順](../Technical/RoboMaster-S1/06-s1-topics.md#ジンバルを動かす) を確認してください。この型は SIM でも実機と同じ形で送信します。
+
+次は、`io.yaml` で入力の `joints` と出力の `gimbal` を選び、左へ約 0.3 rad 向いたところで止める例です。
+
+```cpp
+#include <algorithm>
+
+inline void on_signals(RobotSignals& signals) {
+    auto joints = std::atomic_load(&signals.joints);
+    if (!joints) return;
+    const auto found = std::find(joints->name.begin(), joints->name.end(), "gimbal_joint");
+    if (found == joints->name.end()) return;
+    const double yaw = joints->position.at(found - joints->name.begin());
+
+    robomaster_msgs::msg::GimbalCommand command;
+    command.yaw_speed = yaw < 0.3 ? 0.2 : 0.0;  // rad/s、左が正
+    signals.gimbal->publish(command);
+}
+```
+
+`on_signals` は 50 ms ごとに呼ばれます。送信が 300 ms 途切れると、ジンバルは止まります。実機では `s1 bench` で実行している間だけ動きます。
+
+SIM のほかの `robomaster_msgs`、`ffmpeg_image_transport_msgs`、`foxglove_msgs`（H.264 の `camera`）は `/sim/s1/io/識別子` に JSON（std_msgs/msg/String）で渡します。画像の画素を実機と SIM の両方で使うアプリでは、標準型の `camera_raw`（NV12）を選んでください。実機は [標準トピック](../Technical/RoboMaster-S1/06-s1-topics.md) と追加ノードを使います。Microduck の stock ビルドにはこの機能はありません。

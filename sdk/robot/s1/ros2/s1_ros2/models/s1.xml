@@ -1,7 +1,7 @@
 <mujoco model="S1 planar SIL">
   <compiler angle="radian"/>
   <option timestep="0.002" integrator="implicitfast"/>
-  <visual><headlight ambient=".42 .42 .42" diffuse=".65 .65 .65"/><global offwidth="640" offheight="360"/><quality offsamples="0"/><map znear=".003"/></visual>
+  <visual><headlight ambient=".42 .42 .42" diffuse=".65 .65 .65"/><global offwidth="1280" offheight="720"/><quality offsamples="0"/><map znear=".003"/></visual>
   <asset>
     <texture name="grid" type="2d" builtin="checker" rgb1=".24 .29 .34" rgb2=".55 .60 .64" width="256" height="256" mark="edge" markrgb=".1 .12 .15"/>
     <material name="tile" texture="grid" texrepeat="4 4"/>

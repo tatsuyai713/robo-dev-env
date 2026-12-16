@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 case ${1:-} in -h|--help)
-  printf '使い方  %s %s\n%s\n' "$0" 'microduck|isaac|tools|mcap|imitation|core|public-mcap' 'セットアップ用コンテナで実行します。ホストでは prepare-assets を使います。'
+  printf '使い方  %s %s\n%s\n' "$0" 'microduck|isaac|tools|mcap|imitation|core' 'セットアップ用コンテナで実行します。ホストでは prepare-assets を使います。'
   exit 0 ;;
 esac
 set -euo pipefail
@@ -8,6 +8,5 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 case "${1:-}" in
   microduck) exec ./containers/setup-microduck-assets ;;
   isaac|tools|mcap|imitation|core) exec ./scripts/fetch-sources "$1" ;;
-  public-mcap) exec ./scripts/fetch-public-mcap ;;
-  *) echo "Usage: $0 {microduck|isaac|tools|mcap|imitation|core|public-mcap}" >&2; exit 2 ;;
+  *) echo "Usage: $0 {microduck|isaac|tools|mcap|imitation|core}" >&2; exit 2 ;;
 esac

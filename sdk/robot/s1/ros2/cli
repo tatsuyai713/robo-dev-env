@@ -16,15 +16,20 @@ source "/opt/ros/$distro/setup.bash"
 action=${1:-help}
 shift || :
 if [[ "$action" == build || ! -e "$out/install/setup.bash" || ! -f "$out/install/foxglove_msgs/share/foxglove_msgs/msg/CompressedVideo.msg" ]] ||
-   ! compgen -G "$out/install/s1_ros2/lib/python*/site-packages/s1_sensors/package_graph.py" >/dev/null; then
+   ! compgen -G "$out/install/s1_ros2/lib/python*/site-packages/s1_sensors/package_graph.py" >/dev/null ||
+   [[ ! -e "$out/.built" || -n $(find "$sdk/robot/s1/ros2" "$sdk"/robot/s1/*.hpp "$sdk/robot/s1/onboard" \
+      \( -name '*.cpp' -o -name '*.h' -o -name '*.hpp' -o -name '*.msg' -o -name CMakeLists.txt \) -newer "$out/.built" -print -quit) ]]; then
+  # s1_onboard is compiled from the robot's own sources, so a change there needs a build too.
+  touch "$out/.building"
   (cd "$out" && CMAKE_BUILD_PARALLEL_LEVEL=${CMAKE_BUILD_PARALLEL_LEVEL:-4} colcon build \
     --base-paths "$sdk/robot/s1/ros2" --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release) || exit 1
+  mv "$out/.building" "$out/.built"
 fi
 source "$out/install/local_setup.bash"
 pyver=$(python3 -c 'import sys;print("python%d.%d"%sys.version_info[:2])')
 site="$dev/artifacts/s1-venv/lib/$pyver/site-packages"
 if [[ -d "$site" ]]; then export PYTHONPATH="$site:$PYTHONPATH"; fi
-if [[ "$action" == samples || "$action" == smoke ]]; then
+if [[ "$action" == samples || "$action" == smoke || "$action" == test ]]; then
   export S1_ROS_PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 fi
 if [[ -z ${S1_NAMESPACE:-} && -z ${S1_SHARED_SIM:-} ]]; then
@@ -33,7 +38,7 @@ fi
 case "$action" in
  router) export ZENOH_CONFIG_OVERRIDE="listen/endpoints=[\"tcp/127.0.0.1:$S1_ROS_PORT\"]"
          exec "$(ros2 pkg prefix rmw_zenoh_cpp)/lib/rmw_zenoh_cpp/rmw_zenohd" ;;
- build) exit 0 ;;
+ build|ensure) exit 0 ;;  # ensure only builds after a source change.
  sim) exec ros2 launch s1_ros2 s1.launch.py sim:=true "$@" ;;
  ros2) exec ros2 "$@" ;;
  topic|node|service|interface|run|launch) exec ros2 "$action" "$@" ;;

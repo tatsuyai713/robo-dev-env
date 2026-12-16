@@ -122,7 +122,7 @@ SDK の Zenoh 入力は、最後のコールバックから 250 ms たつと要�
 
 Lichtblick で IMU が見えていても、指令を受信するアプリが動いているとは限りません。実機の `robotd-live` は購読専用で、速度指令を中継しません。指令の経路は、SDK 側の受信、制御関数が返した速度、純正状態の `move.requested` と `move.applied` の順に調べて切り分けます。
 
-実装は [Python ブリッジ](../../../../../sdk/robot/microduck/bridge.py)、[lwrcl 通信](../../../../../samples/microduck-app/src/transport.cpp)、[セッション設定](../../../../config/session.json5) にあります。
+実装は [Python ブリッジ](../../../../../sdk/robot/microduck/bridge.py)、[lwrcl 通信](../../../../../samples/microduck-app/src/transport.cpp)、[セッション設定](../../../../config/zenoh-session.json5) にあります。
 
 ## 06　左膝の動きを実際の状態通知から読む
 

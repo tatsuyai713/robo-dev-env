@@ -1,4 +1,12 @@
 # Private loopback for isolated simulation tests only.
 export RMW_IMPLEMENTATION=rmw_zenoh_cpp
 export S1_ROS_PORT=${S1_ROS_PORT:-7448}
-export ZENOH_CONFIG_OVERRIDE="mode=\"client\";connect/timeout_ms=4000;connect/exit_on_failure=true;connect/endpoints=[\"tcp/127.0.0.1:$S1_ROS_PORT\"]"
+# The router only introduces the local nodes. Images and other large messages use shared memory.
+ZENOH_CONFIG_OVERRIDE="mode=\"peer\";connect/timeout_ms=4000;connect/exit_on_failure=true;connect/endpoints=[\"tcp/127.0.0.1:$S1_ROS_PORT\"];listen/endpoints=[\"tcp/127.0.0.1:0\"];scouting/gossip/enabled=true"
+# Zenoh locks every mapped pool. A receiver that cannot lock one silently loses messages.
+if [[ $(ulimit -l) == unlimited ]]; then
+  ZENOH_CONFIG_OVERRIDE+=';transport/shared_memory/enabled=true;transport/shared_memory/mode="lazy";transport/shared_memory/transport_optimization/enabled=true;transport/shared_memory/transport_optimization/pool_size=16777216;transport/shared_memory/transport_optimization/message_size_threshold=512'
+else
+  ZENOH_CONFIG_OVERRIDE+=';transport/shared_memory/enabled=false'
+fi
+export ZENOH_CONFIG_OVERRIDE

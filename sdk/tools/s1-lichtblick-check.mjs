@@ -2,7 +2,10 @@
 await new Promise((resolve) => setTimeout(resolve, 1500));
 const ws = new WebSocket(`ws://127.0.0.1:${process.argv[2]}/`, ["foxglove.websocket.v1", "foxglove.sdk.v1"]);
 const wanted = new Set(["/tf", "/tf_static", "/imu", "/camera/image_color",
-  "/camera/image_color/ffmpeg", "/diagnostics", "/sdk/wheel_speeds"].map(topic => "/sim" + topic));
+  "/camera/image_color/ffmpeg", "/diagnostics", "/sdk/wheel_speeds",
+  "/joint_states", "/audio", "/sdk/raw", "/sdk/system", "/sdk/services", "/sdk/inputs"].map(topic => "/sim" + topic));
+// The same type as the robot, so one Image panel decodes both.
+const video = "foxglove_msgs/msg/CompressedVideo";
 const ids = new Map();
 const timer = setTimeout(() => {
   console.error("Missing S1 topics:", [...wanted]);
@@ -20,6 +23,9 @@ ws.onmessage = ({ data }) => {
     const subscriptions = [];
     for (const ch of msg.channels) {
       if (wanted.has(ch.topic) && !ids.has(ch.id) && ch.encoding === "cdr") {
+        if (ch.topic === "/sim/camera/image_color" && ch.schemaName !== video) {
+          throw new Error(`Expected ${video}, got ${ch.schemaName}`);
+        }
         ids.set(ch.id, ch.topic);
         subscriptions.push({ id: ch.id, channelId: ch.id });
       }

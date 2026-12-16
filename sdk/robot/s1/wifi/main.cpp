@@ -59,6 +59,15 @@ void session(Channel& c,int camera,int mic) {
     std::string cmd;
     if(!c.command(cmd)) return;
     if(cmd=="CPU_STATUS") { c.send(cpu_profile+"\n"); return; }
+    if(cmd=="CALIB_STATUS") {
+        const auto saved=capture::read_calibration(capture::live_calibration);
+        c.send((saved.empty()?"OFF":saved)+"\n");
+        return;
+    }
+    if(cmd.rfind("CALIB ",0)==0) {
+        c.send(capture::store_calibration(capture::live_calibration,cmd.substr(6)));
+        return;
+    }
     if(cmd=="STATUS") { c.send("S1-WIFI-1 29051\n"); return; }
     if(cmd=="BENCH_KEEP") {
         do {

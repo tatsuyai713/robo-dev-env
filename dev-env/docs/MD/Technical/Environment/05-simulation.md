@@ -27,7 +27,7 @@ lwrcl と ROS 2 は、起動時に同じ router と ROS ドメインを使いま
 
 ## Lichtblick で MCAP を閲覧
 
-[MCAP Navigator](https://127.0.0.1:8081/) の左ペインから、保存済みの `.mcap` を選びます。ライブ画面を開いたままでも使えます。`artifacts/` は読み取り専用でマウントされています。別のポートを使うときは、`.env` の `LICHTBLICK_PORT` と `MCAP_NAVIGATOR_PORT` を変更します。外部の公開データで試したいときは、[公開 MCAP サンプル](07-public-mcap.md) を見てください。
+[MCAP Navigator](https://127.0.0.1:8081/) の左ペインから、保存済みの `.mcap` を選びます。ライブ画面を開いたままでも使えます。`artifacts/` は読み取り専用でマウントされています。別のポートを使うときは、`.env` の `LICHTBLICK_PORT` と `MCAP_NAVIGATOR_PORT` を変更します。ストレージの追加は [MCAP Navigator で記録を見る](07-mcap-navigator.md) を見てください。
 
 ## KDE / Selkies GUI
 

@@ -19,7 +19,9 @@ MCAP Navigator が開いたら、左側の SELECTED に出ているファイル�
 | 記録 | dev-env/artifacts 以下の場所 |
 |---|---|
 | 学習後の SIL | `robotd-sil-日時` |
-| 実機 | `robotd-hardware-日時` |
+| 純正 OS の実機 | `robotd-hardware-日時` |
+| `duck bench` | `microduck-sessions/名前/bench-日時/recording` |
+| `duck record`、`duck record --sim` | `microduck-observe-日時` |
 
 ## 2 回分の差を数値で調べる
 

@@ -72,7 +72,48 @@ def prepare_shm():
         raise RuntimeError('Unsafe Zenoh SHM directory')
 
 
+HASHES = 'sha256.json'
+
+
+def check(folder, name):
+    import hashlib
+    current = folder+'/current/'
+    if not os.path.isfile(current+HASHES):
+        raise ValueError('No deployed SHA-256 for '+name+'. It was installed by an older SDK. Deploy it again.')
+    with open(current+HASHES) as source:
+        expected = json.load(source)
+    actual = {}
+    for sub in ('bin', 'lib'):
+        for entry in os.listdir(current+sub):
+            path = sub+'/'+entry
+            digest = hashlib.sha256()
+            if os.path.islink(current+path) or not os.path.isfile(current+path):
+                raise ValueError('Invalid installed file: '+name+'/'+path)
+            with open(current+path, 'rb') as source:
+                for data in iter(lambda: source.read(65536), b''):
+                    digest.update(data)
+            actual[path] = digest.hexdigest()
+    changed = [p for p in sorted(set(expected) | set(actual)) if expected.get(p) != actual.get(p)]
+    if changed:
+        raise ValueError('SHA-256 mismatch: '+name+' '+' '.join(changed)+'. Deploy it again.')
+    return '\n'.join([name+' SHA256 OK']+[actual[p]+'  '+p for p in sorted(actual)])
+
+
+def tail(folder, lines):
+    if not 1 <= lines <= 500:
+        raise ValueError('Expected 1..500 lines')
+    if not os.path.isfile(folder+'/app.log'):
+        return ''
+    with open(folder+'/app.log', 'rb') as log:
+        log.seek(max(0, os.fstat(log.fileno()).st_size-262144))
+        return '\n'.join(log.read().decode('utf-8', 'replace').splitlines()[-lines:])
+
+
 def deploy(folder, upload):
+    # dispatch() loads this before dropping privileges. The boot entry point
+    # cannot import further modules, and never deploys.
+    import hashlib
+    hashes = {}
     entries = json.loads(upload.readline().decode())
     os.makedirs(folder, exist_ok=True)
     stage = tempfile.mkdtemp(dir=folder)
@@ -82,14 +123,19 @@ def deploy(folder, upload):
         for path, size in entries:
             if not re.fullmatch(r'(bin|lib)/[A-Za-z0-9_+.-]+',path) or path.split('/')[1] in ('.','..') or type(size) != int or size < 0:
                 raise ValueError('Invalid bundle entry')
+            digest = hashlib.sha256()
             with open(stage+'/'+path, 'wb') as output:
                 while size:
                     data = upload.read(min(size, 65536))
                     if not data:
                         raise ValueError('Incomplete S1 bundle')
                     output.write(data)
+                    digest.update(data)
                     size -= len(data)
+            hashes[path] = digest.hexdigest()
             os.chmod(stage+'/'+path, 0o700 if path.startswith('bin/') else 0o600)
+        with open(stage+'/'+HASHES, 'w') as output:
+            json.dump(hashes, output, sort_keys=True)
         current = folder+'/current'
         previous = os.readlink(current) if os.path.islink(current) else None
         pending = stage+'.link'
@@ -281,7 +327,7 @@ def status(root, name):
         process[0] if process else '-', process[2] if process and process[2] else '-', unit['version'])
 
 
-def service(root, action, name, upload=None, wifi=None, now=False, runtime=None):
+def service(root, action, name, upload=None, wifi=None, now=False, runtime=None, lines=100):
     os.makedirs(root, exist_ok=True)
     entries = names(root)
     if action == 'installed':
@@ -307,6 +353,10 @@ def service(root, action, name, upload=None, wifi=None, now=False, runtime=None)
     existing = name in entries
     if not existing and action != 'deploy':
         raise ValueError('Not installed: '+name)
+    if action == 'check':
+        return check(folder, name)
+    if action == 'logs':
+        return tail(folder, lines)
     unit = registration(folder)
     active = running(folder)
     if action == 'deploy':
@@ -362,7 +412,7 @@ def service(root, action, name, upload=None, wifi=None, now=False, runtime=None)
         if action != 'stop' and not running(folder):
             manage(root, 'start', name, wifi=wifi, runtime=runtime)
     elif action != 'status':
-        raise ValueError('Unknown action')
+        raise ValueError('Unknown action: '+action+'. Run s1 setup to update the on-device app manager')
     return status(root, name)
 
 
@@ -414,6 +464,8 @@ def once(folder, root, upload, wifi, requested=None):
 def dispatch():
     action, name = sys.argv[1:3]
     upload = open(BASE+'/.incoming/bundle', 'rb') if action in ('deploy','once') else None
+    if action in ('deploy', 'once', 'check'):
+        import hashlib  # noqa: F401  The app UID cannot list Android's stdlib.
     os.umask(0o077)
     if os.geteuid() == 0:
         os.setgroups([3003])
@@ -468,11 +520,13 @@ def dispatch():
         return once(folder, root, upload, wifi, int(sys.argv[4]) if len(sys.argv)>4 else None)
     with open(BASE+'/work/units.lock','a') as mutex:
         fcntl.flock(mutex, fcntl.LOCK_EX)
-        result = service(root, action, name, upload, wifi, '--now' in sys.argv)
+        result = service(root, action, name, upload, wifi, '--now' in sys.argv,
+                         lines=int(sys.argv[4]) if action == 'logs' else 100)
         ports = active_ports(root)
     reclaim_shm()
     if action != 'boot':
-        print('S1_OK '+result)
+        # ADB changes newlines and the device locale may be ASCII.
+        print('S1_OK '+(json.dumps(result) if action == 'logs' else result))
         print('S1_PORTS '+json.dumps(ports, sort_keys=True))
 
 

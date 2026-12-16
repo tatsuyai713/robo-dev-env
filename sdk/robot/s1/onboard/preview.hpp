@@ -1,6 +1,6 @@
 #pragma once
 #include "camera_frame.hpp"
-#include <sensor_msgs/msg/image.hpp>
+#include "zero_copy.hpp"
 #include "compressed_video.hpp"
 #include <poll.h>
 #include <cstring>
@@ -38,7 +38,7 @@ inline void preview(rclcpp::Node& node,const std::string& ns,bool (*running)(int
     if(!env || std::atoi(env)<3) throw std::runtime_error("missing camera control socket");
     const int fd=std::atoi(env);
     auto pub=node.create_publisher<foxglove_msgs::msg::CompressedVideo>("camera/image_color",10);
-    auto raw=node.create_publisher<sensor_msgs::msg::Image>("camera/image_raw",1);
+    robot::zero_copy::ImagePublisher raw(node,"camera/image_raw",rclcpp::QoS(1));
     foxglove_msgs::msg::CompressedVideo msg{};
     msg.frame_id=ns.substr(1)+"/camera_optical_link";
     msg.format="h264";
@@ -51,7 +51,7 @@ inline void preview(rclcpp::Node& node,const std::string& ns,bool (*running)(int
         auto tick=std::chrono::steady_clock::now();
         if(tick>=refresh) {
             bool video=pub->get_subscription_count()>0;
-            bool pixels=raw->get_subscription_count()>0;
+            bool pixels=raw.get_subscription_count()>0;
             demand=pixels?(video?'B':'R'):(video?'V':0);
             if(demand) send(fd,"V",1,MSG_DONTWAIT|MSG_NOSIGNAL);
             else source.reset();
@@ -73,16 +73,19 @@ inline void preview(rclcpp::Node& node,const std::string& ns,bool (*running)(int
         msg.timestamp.nanosec=frame.stamp%1000000000;
         if(frame.size>capacity) { source.reset(); continue; }
         if(frame.size) msg.data.assign(frame.packet,frame.packet+frame.size);
-        bool encoded=frame.size!=0, pixels=frame.raw;
-        if(pixels) {
+        bool encoded=frame.size!=0;
+        std::optional<robot::zero_copy::Loan> pixels;
+        if(frame.raw) {
             image.header.stamp=msg.timestamp;
             image.header.frame_id=msg.frame_id;
-            image.data.assign(frame.pixels,frame.pixels+nv12);
+            // The only copy on this robot: camera memory to the shared message.
+            pixels.emplace(raw.loan(image,nv12));
+            memcpy(pixels->pixels(),frame.pixels,nv12);
         }
         // Return ownership before publishing so H1 can process the next frame.
         if(send(source->sync,&demand,1,MSG_NOSIGNAL)!=1) source.reset();
         if(encoded) pub->publish(msg);
-        if(pixels) raw->publish(image);
+        if(pixels) raw.publish(std::move(*pixels));
     }
 }
 }

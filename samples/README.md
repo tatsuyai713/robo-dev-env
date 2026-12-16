@@ -5,9 +5,7 @@
 - [microduck-app](microduck-app) は制御、機体接続、Zenoh 通信、単体テストを分離した CMake プロジェクトです。
 - [lwrcl](lwrcl) は Cyclone DDS、Fast DDS、Zenoh のどれにも共通で使える CMake プロジェクトです。
 
-[公開 MCAP 4 件の内容と出典](../dev-env/docs/MD/Technical/Environment/07-public-mcap.md)は別のページにまとめています。取得し直すときは、リポジトリ直下で `./dev-env/scripts/prepare-assets public-mcap` を実行します。
-
-[MCAP Navigator](https://127.0.0.1:8081/) の `samples/` からは、公開データと、Microduck と S1 の走行例を開けます。新しく記録したものは `recordings/` に表示されます。
+[MCAP Navigator](https://127.0.0.1:8081/) の `samples/` からは、Microduck と S1 の走行例を開けます。新しく記録したものは `recordings/` に表示されます。
 
 
 ## RoboMaster S1 の MuJoCo 記録

@@ -31,9 +31,15 @@ const scene = {
 };
 const imu = (field: string, unit: string) => plot(["x", "y", "z"].map((axis): [string,string] =>
   [`/imu.${field}.${axis}`, `${axis} (${unit})`]));
-const wheels = plot(["front_left", "front_right", "rear_left", "rear_right"].map(
-  (id): [string,string] => [`/sdk/wheel_speeds.${id}`, `${id} (m/s)`],
+// SIM and the robot publish JointState in FL, FR, RL, RR order.
+const wheels = plot(["FL", "FR", "RL", "RR"].map(
+  (id, i): [string,string] => [`/sdk/wheels.velocity[${i}]`, `${id} (rad/s)`],
 ));
+// The robot and SIM append the two gimbal joints to the wheels (URDF signs: left and down).
+const gimbal = plot([
+  ["/joint_states.position[4]", "Yaw (rad)"], ["/joint_states.position[5]", "Pitch (rad)"],
+  ["/joint_states.velocity[4]", "Yaw (rad/s)"], ["/joint_states.velocity[5]", "Pitch (rad/s)"],
+]);
 const command = plot([
   ["/rl/cmd_vel.linear.x", "vx (m/s)"], ["/rl/cmd_vel.linear.y", "vy (m/s)"],
   ["/rl/cmd_vel.angular.z", "yaw (rad/s)"],
@@ -65,6 +71,7 @@ export const s1Layout = {
       activeTabIdx: 0,
       tabs: [
         { title: "Wheels", layout: "Plot!s1wheels" },
+        { title: "Gimbal", layout: "Plot!s1gimbal" },
         { title: "Goal", layout: "Plot!s1goal" },
         { title: "Velocity", layout: "Plot!s1command" },
         { title: "Vision", layout: "Plot!s1vision" },
@@ -77,7 +84,7 @@ export const s1Layout = {
     "Image!s1": { imageMode: { imageTopic: "/camera/image_color" } },
     "RawMessages!s1diagnostics": { topicPath: "/diagnostics", expansion: "all" },
     "DiagnosticSummary!s1": { topicToRender: "/diagnostics", sortByLevel: true, minLevel: 0, pinnedIds: [], hardwareIdFilter: "" },
-    "Plot!s1wheels": wheels, "Plot!s1gyro": imu("angular_velocity", "rad/s"),
+    "Plot!s1wheels": wheels, "Plot!s1gimbal": gimbal, "Plot!s1gyro": imu("angular_velocity", "rad/s"),
     "Plot!s1accel": imu("linear_acceleration", "m/s²"),
     "Plot!s1vision": plot([
       ["/vision/bright_region.point.x", "X (0–1)"], ["/vision/bright_region.point.y", "Y (0–1)"],
@@ -89,7 +96,6 @@ export const s1Layout = {
   globalVariables: {}, playbackConfig: { speed: 1 }, userNodes: {},
 };
 
-// The onboard node publishes JointState in FL, FR, RL, RR order.
 export const s1DeviceLayout = {
   ...s1Layout,
   layout: {
@@ -105,9 +111,6 @@ export const s1DeviceLayout = {
     ...s1Layout.configById,
     "RawMessages!s1battery": { topicPath: "/battery", expansion: "all" },
     "RawMessages!s1ack": { topicPath: "/sdk/ack", expansion: "all" },
-    "Plot!s1wheels": plot(["FL","FR","RL","RR"].map(
-      (id,i): [string,string] => [`/sdk/wheels.velocity[${i}]`, `${id} (rad/s)`],
-    )),
     "Plot!s1command": plot([["/cmd_vel.linear.x","vx (m/s)"],["/cmd_vel.angular.z","yaw (rad/s)"]]),
   },
 };

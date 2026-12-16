@@ -1,5 +1,11 @@
-"""Single ROS executor for S1 SDK telemetry and bounded chassis commands."""
+"""The simulated S1: MuJoCo, the robot's bus and the SIM-only topics.
+
+Every topic that the robot also has comes from its own sources (onboard.py), except the
+camera (sim_camera.py), whose hardware encoder has no equivalent on the PC.
+"""
+from collections import deque
 import json
+import sys
 import time
 
 import rclpy
@@ -9,54 +15,67 @@ from rclpy.qos import QoSProfile, DurabilityPolicy
 from std_msgs.msg import Bool, String
 from rosgraph_msgs.msg import Clock
 from robomaster_msgs.msg import ArmorHit
+from . import duss
 from .commands import Commands
-from .diagnostics import Diagnostics, Watchdog
+from .diagnostics import COMMAND_TIMEOUT, Diagnostics, Watchdog
+from .onboard import Onboard, remap_rules
 from .telemetry import Telemetry
 
 
 class Driver(Node):
-    def __init__(self, *, sil_model=None):
+    def __init__(self, *, sil_model=None, ros_args=None):
+        """sil_model: the caller owns the clock and calls sim_step() itself.
+
+        ros_args: the command line given to rclpy.init, for the robot's own processes.
+        """
         overrides = [] if sil_model is None else [
             rclpy.parameter.Parameter('sim', value=True),
             rclpy.parameter.Parameter('model_xml', value=sil_model)]
         super().__init__('robomaster_driver', parameter_overrides=overrides)
-        param = lambda key, default: self.declare_parameter(key,default).value
-        self.frame_prefix = param('tf_prefix','').strip('/')
-        self.sim = param('sim',False)
+        self.sim = self.declare_parameter('sim', False).value
         if not self.sim:
             raise ValueError('This driver only runs in SIM')
-        self.enabled = False
+        # The robot's rule: every frame starts with the namespace.
+        self.frame_prefix = self.get_namespace().strip('/')
+        if not self.frame_prefix:
+            raise ValueError('The SIM needs a namespace, as the robot does')
         self.telemetry = Telemetry(self)
         self.connected = self.create_publisher(Bool,'connected',
             QoSProfile(depth=1,durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.online = None
         self.hit = self.create_publisher(ArmorHit,'hit',10)
         self.extra = {key:self.create_publisher(String,key,10) for key in
-                      ('sdk/ack','sdk/raw','sdk/contact','sdk/impulse','sdk/display','sdk/encoders',
-                       'sdk/ir_hit')}
-        self.watchdog = Watchdog('simulation' if self.sim else 'bench' if self.enabled else 'preview')
+                      ('sdk/contact','sdk/impulse','sdk/display','sdk/encoders','sdk/ir_hit','sim/state','sim/ack')}
+        self.watchdog = Watchdog('simulation')
         self.diagnostics = Diagnostics(self)
         self.tick = 0
         from .world import World
         self.world = World(self)
-        if self.sim:
-            from .physics import Physics
-            from .sim_camera import SimCamera
-            from s1_sensors.encoder import EncoderTracker
-            self.encoder_tracker = EncoderTracker()
-            self.robot = Physics()
-            self.sim_clock = self.create_publisher(Clock, 'clock', 1)
-            self.camera = SimCamera(self)
-            self.set_online(True)
-        self.commands = Commands(self, self.send, None)
+        from .physics import Physics
+        from .sim_camera import SimCamera
+        from s1_sensors.encoder import EncoderTracker
+        self.encoder_tracker = EncoderTracker()
+        self.robot = Physics()
+        self.sim_clock = self.create_publisher(Clock, 'clock', 1)
+        # The robot's camera process has its own node. It has no parameters or services here.
+        self.camera_node = rclpy.create_node('s1_camera', namespace=self.get_namespace(),
+                                             start_parameter_services=False, enable_rosout=False)
+        self.camera = SimCamera(self.camera_node, self.tf_frame('camera_optical_link'))
+        self.requests = deque()
+        self.onboard = Onboard(self.get_namespace(), self.request,
+                               remap_rules(sys.argv if ros_args is None else ros_args))
+        self.set_online(True)
+        self.commands = Commands(self, self.send)
         from s1_sensors.package_graph import PackageGraph
         self.package_graph = PackageGraph(self, ('s1_app', 's1_policy', 's1_goal_policy'))
-        self.timer = self.create_timer(.02 if self.sim else .005, self.poll)
-        self.get_logger().info('S1 mode '+('simulation' if self.sim else
-                               'bench' if self.enabled else 'drive preview'))
+        self.lockstep = sil_model is not None
+        if not self.lockstep:
+            self.camera.start(self.robot)
+        self.timer = self.create_timer(1/self.onboard.bus.hz, self.poll)
+        self.get_logger().info('S1 mode simulation')
 
     def tf_frame(self,name):
-        return self.frame_prefix+'/'+name if self.frame_prefix else name
+        return self.frame_prefix+'/'+name
 
     def set_online(self,online):
         if self.online!=online:
@@ -64,50 +83,80 @@ class Driver(Node):
             self.connected.publish(Bool(data=online))
 
     def text(self,topic,value):
-        self.extra['sdk/'+topic].publish(String(data=json.dumps(value,allow_nan=False)))
+        self.extra[topic].publish(String(data=json.dumps(value,allow_nan=False)))
+
+    def request(self, receiver, group, op, payload):
+        """One command of s1_onboard, on the bus thread. The simulated firmware accepts all of them."""
+        self.requests.append((time.monotonic(), receiver, group, op, payload))
+        return 0
+
+    def apply_requests(self):
+        while self.requests:
+            now, receiver, group, op, payload = self.requests.popleft()
+            if (receiver, group, op) == (duss.CHASSIS, 0x3f, 0x20):
+                rates = duss.wheel_rates(payload)
+                if any(rates):
+                    # BenchDrive stops the wheels itself. This limit only covers its failure.
+                    self.watchdog.arm(now, COMMAND_TIMEOUT+.1)
+                    self.robot.apply('wheels', rad_s=rates)
+                else:
+                    self.watchdog.stopped(now)
+                    self.robot.apply('stop')
+            elif (receiver, group, op) == (duss.SENSORS, 0x3f, 0x33):
+                light = duss.led_command(payload)
+                self.robot.apply('led', **light)
+                self.text('sdk/display', light)
+            elif (receiver, group, op) == (duss.GIMBAL, 0x04, 0x0c):
+                yaw, _, pitch = (v/10 for v in duss.struct.unpack('<3h2x', payload))
+                self.robot.apply('gimbal', yaw=yaw, pitch=pitch)
 
     def send(self,op,**fields):
-        now=time.monotonic()
-        if op in ('drive','wheels'):
-            if not self.watchdog.arm(now):
-                self.get_logger().warning('No fresh chassis data, refusing motion')
-                return self.send('stop')
-        elif op=='stop':
-            self.watchdog.deadline=None
-        if self.sim:
-            self.robot.apply(op,**fields)
-            self.text('ack',dict(op=op,ok=True,sim=True))
-            if op=='led':
-                self.text('display',fields)
-            return
+        """A SIM-only command. Commands shared with the robot arrive through request()."""
+        if op == 'wheels':
+            self.watchdog.arm(time.monotonic())
+        elif op == 'stop':
+            self.watchdog.deadline = None
+        self.robot.apply(op,**fields)
+        if op == 'tone':
+            self.onboard.tone(fields['note'])
+        self.text('sim/ack',dict(op=op,ok=True))
+        if op == 'led':
+            self.text('sdk/display',fields)
 
-    def publish_buttons(self,inputs,received,stamp):
+    def publish_buttons(self,now,stamp):
+        # The same two released keys as in sdk/inputs.
+        inputs = {'comip-gpio-keys':{'value':{'264':False,'265':False}}}
         error = self.telemetry.buttons(inputs,stamp)
         self.diagnostics.input_error = error
         if not error:
-            self.diagnostics.last_buttons = received
+            self.diagnostics.last_buttons = now
 
     def sim_step(self, now, dt=.02, publish_odom=True):
-        interval = round(.1/dt)
+        """Advance by dt. publish_odom=False withholds the pose, so imu, odom and tf are missing."""
+        self.apply_requests()
         stamp=self.get_clock().now().to_msg()
         value=self.robot.step(dt)
         self.watchdog.last_motion=now
-        if self.tick%interval==0:
-            inputs={'comip-gpio-keys':{'value':{'264':False,'265':False}}}
-            self.publish_buttons(inputs,now,stamp)
-            self.text('raw',dict(seq=self.tick,mono_ns=time.monotonic_ns(),inputs=inputs,robot=value))
-        self.diagnostics.publish(self,now)
+        self.onboard.wheels(self.robot.wheel_speed)
+        if not self.onboard.bus.push(duss.sensor_payload(value, publish_odom), .5 if self.lockstep else .01):
+            self.onboard.check()
+            if self.lockstep:
+                raise RuntimeError('s1_telemetry did not publish the simulated sensors')
         ns = time.monotonic_ns()
-        self.telemetry.handle('sensors/motion', dict(value=value, mono_ns=ns), stamp,
-                              publish_odom=publish_odom)
+        if self.tick % round(.1/dt) == 0:
+            self.publish_buttons(now,stamp)
+            lens = self.camera.lens
+            self.text('sim/state',dict(seq=self.tick,mono_ns=ns,camera=lens.info() if lens else None,robot=value))
+        self.diagnostics.publish(self,now)
+        self.telemetry.motion(value, stamp)
         seq = self.tick % 65536
-        self.text('encoders', dict(seq=self.tick, wire_seq=seq, mono_ns=ns,
+        self.text('sdk/encoders', dict(seq=self.tick, wire_seq=seq, mono_ns=ns,
             value=self.encoder_tracker.update(value['esc'], seq, ns)))
         if self.robot.contact:
-            self.text('contact',self.robot.contact)
+            self.text('sdk/contact',self.robot.contact)
         self.world.update(self.robot,stamp)
-        if self.tick%interval==0:
-            self.camera.update(self.robot.render, stamp)
+        if self.lockstep:
+            self.camera.step(self.robot.render, stamp, self.robot.elapsed)
         # Publish the tick after sensor messages so a lockstep controller
         # can run its ROS timer even when wall time is paused or accelerated.
         tick = rclpy.time.Time(nanoseconds=round(self.robot.elapsed * 1e9))
@@ -118,18 +167,23 @@ class Driver(Node):
         now=time.monotonic()
         if self.watchdog.expired(now):
             self.send('stop')
-        self.sim_step(now)
+        self.sim_step(now, 1/self.onboard.bus.hz)
+        if self.tick % 50 == 0:
+            self.onboard.check()
 
     def close(self):
+        self.camera.close()
+        self.onboard.close()
         self.package_graph.close()
         self.robot.close()
         if rclpy.ok():
             self.set_online(False)
+        self.camera_node.destroy_node()
         self.destroy_node()
 
 
 def main():
-    # Keep teardown on the executor thread so STOP is sent before rcl shutdown.
+    # Keep teardown on the executor thread, so the robot's processes stop before rcl does.
     import signal
     from rclpy.signals import SignalHandlerOptions
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
