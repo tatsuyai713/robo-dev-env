@@ -24,7 +24,11 @@ OPTIONS = {
            'train.physics_generations': (3, (1, 10000), '目標追従の物理学習世代数'),
            'train.parallel': (16, (1, 4096), '学習で同時に進める車体の数'),
            'train.device': ('auto', ('auto', 'cpu', 'gpu'), '学習の計算に使う装置 (auto はエンジンと並列数で速いほう / CPU / NVIDIA GPU。GPU が使えない環境では自動で CPU)')},
-    'duck': {**COMMON, 'sim.backend': ('robotd', ('robotd', 'mujoco'), 'MuJoCo 接続方式 (robotd / 直接接続)')},
+    'duck': {**COMMON, 'sim.backend': ('robotd', ('robotd', 'mujoco'), 'MuJoCo 接続方式 (robotd / 直接接続)'),
+             'train.engine': ('mujoco', ('mujoco', 'surrogate', 'isaac'),
+                              '学習エンジン (MuJoCo の物理 / robotd SIM に合わせた近似モデル / Isaac は従来の固定学習だけ)'),
+             'train.parallel': (384, (1, 8192), '学習で同時に歩かせるダックの数'),
+             'train.device': ('auto', ('auto', 'cpu', 'gpu'), '学習の計算に使う装置 (auto はエンジンと並列数で速いほう / CPU / NVIDIA GPU。GPU が使えない環境では自動で CPU)')},
 }
 
 

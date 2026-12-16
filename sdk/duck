@@ -239,7 +239,16 @@ def main(argv):
     if argv and argv[0] in LEGACY:
         os.execv(SDK / 'microduck', ['duck', *argv])
     if len(argv) > 1 and argv[0] == 'learn' and argv[1] in LEARNING:
+        if argv[1] == 'train':
+            print('メモ: io.yaml とモデル（model.py）から学習するには duck project new NAME --training と duck train NAME を使います。'
+                  'duck learn train は以前の形式の学習（固定のネットワーク）です。', file=sys.stderr, flush=True)
         os.execv(SDK / 'learn', ['learn', argv[1], 'microduck', *argv[2:]])
+    if argv and argv[0] in ('project', 'train', 'sim') and '-h' not in argv and '--help' not in argv[:2]:
+        # Projects made from io.yaml (project.json version 2). Earlier forms continue below.
+        import duck_project
+        result = duck_project.route(argv, ssh_target)
+        if result is not duck_project.PASS:
+            return result
     parser = argparse.ArgumentParser(prog='duck', description=__doc__, epilog=
         'Existing CMake apps: duck new DIR, duck build DIR --target sil, duck sil BINARY. '
         'Other commands: nodes, deploy, check, run. Use duck help to list commands.')
@@ -270,9 +279,18 @@ def main(argv):
     sub.add_parser('config', help='List or change saved SIM and training settings')
     project = sub.add_parser('project', help='Manage applications and training projects')
     operations = project.add_subparsers(dest='operation', required=True)
-    new = operations.add_parser('new')
+    new = operations.add_parser('new', help='Create a project: --training [--example goal], --from TRAINING, --bridge, or a CMake app')
     new.add_argument('name', type=name, metavar='NAME')
-    new.add_argument('--training', action='store_true', help='Create a training project')
+    new.add_argument('--training', action='store_true', help='Create a training project (io.yaml, model.py, train.py)')
+    new.add_argument('--example', choices=['goal'], help='With --training: start from a complete sample')
+    new.add_argument('--from', dest='source', metavar='TRAINING', help='Inference app from a trained project')
+    new.add_argument('--io', type=Path, help='With --from: io.yaml of the app')
+    new.add_argument('--bridge', action='store_true', help='App on duck_bridge topics without a model (io.yaml)')
+    operations.add_parser('generate', help='Write code from io.yaml (USER CODE regions stay)').add_argument('name', type=name)
+    migrating = operations.add_parser('migrate', help='Update CMakeLists.txt of an io.yaml app to the current template')
+    migrating.add_argument('name', type=name)
+    migrating.add_argument('--dry-run', action='store_true')
+    migrating.add_argument('--replace', action='store_true')
     build = operations.add_parser('build', help='Build a named application for SIM or Yocto')
     build.add_argument('name', type=name)
     platform = build.add_mutually_exclusive_group()
@@ -294,18 +312,23 @@ def main(argv):
     filters.add_argument('--training', action='store_true')
     filters.add_argument('--app', action='store_true')
     operations.add_parser('info').add_argument('name', type=name)
-    train = sub.add_parser('train', help='Train a named goal policy with MuJoCo or Isaac')
+    train = sub.add_parser('train', help='Train a project: io.yaml projects with MuJoCo (GPU/CPU) or the surrogate; earlier packages with MuJoCo or Isaac')
     train.add_argument('name', type=name)
-    train.add_argument('--engine', choices=['mujoco', 'isaac'])
+    train.add_argument('--engine', choices=['mujoco', 'surrogate', 'isaac'])
     train.add_argument('--seed', type=int)
+    train.add_argument('--device', choices=['auto', 'gpu', 'cpu'], help='io.yaml projects only')
+    train.add_argument('--parallel', type=int, help='io.yaml projects only: ducks advanced together')
     train.add_argument('--io', type=Path, help='Initial signal selection YAML')
     bench = sub.add_parser('bench',help='Build, stage, run, record and remove a temporary Yocto application')
     bench.add_argument('name',type=name)
     bench.add_argument('target',nargs='?',metavar='USER@HOST')
     bench.add_argument('--live',action='store_true',help='Also open a read-only Lichtblick session')
-    sim = sub.add_parser('sim', help='Run an app or trained policy in SIM')
+    sim = sub.add_parser('sim', help='Run an app or trained policy in SIM (io.yaml apps: --x X --y Y --seconds T)')
     sim.add_argument('name', type=name)
     sim.add_argument('--engine', choices=cfg.ENGINES)
+    sim.add_argument('--x', type=float, help='io.yaml apps with target: goal X in metres')
+    sim.add_argument('--y', type=float, help='io.yaml apps with target: goal Y in metres')
+    sim.add_argument('--seconds', type=float, help='io.yaml apps: run time')
     sim.add_argument('--live', action=argparse.BooleanOptionalAction, help='Open Lichtblick in KDE')
     sub.add_parser('stock', help='Upstream workflow: train, export ONNX, robotd SIM, deploy (duck stock --help)')
     sub.add_parser('demo', help='Run the Microduck walking demo in SIM')
@@ -374,6 +397,9 @@ def main(argv):
     if args.action == 'train':
         if kind == 'app' or (folder.exists() and kind != 'training') or folder.is_symlink():
             parser.error(f'{args.name} is not a training package')
+        if args.device or args.parallel is not None or args.engine == 'surrogate':
+            parser.error('--device、--parallel と surrogate は io.yaml から作った学習用プロジェクト'
+                         '（duck project new NAME --training）だけで使えます')
         if run.exists() or run.is_symlink():
             parser.error('Training results already exist. Use duck sim NAME or choose a new name.')
         settings = json.loads(config.read_text()) if config.is_file() else DEFAULTS.copy()
@@ -385,7 +411,7 @@ def main(argv):
             if getattr(args, key) is not None:
                 settings[key] = getattr(args, key)
         if settings['engine'] not in ('mujoco', 'isaac') or type(settings['seed']) is not int or settings['seed'] < 0:
-            parser.error('Invalid engine or seed')
+            parser.error('engine は mujoco か isaac（以前の形式の学習）、seed は 0 以上にしてください')
         opts = ['--engine', settings['engine'], '--seed', str(settings['seed'])]
         io = args.io or folder/'io.yaml'
         if args.io or io.is_file():
@@ -401,6 +427,8 @@ def main(argv):
         if args.operation != 'build':
             return remote(args, parser)
         return build_app(folder, args.name,yocto=args.yocto,service=args.yocto)
+    if args.action == 'sim' and (args.x is not None or args.y is not None or args.seconds is not None):
+        parser.error('--x、--y、--seconds は io.yaml から作ったアプリ（duck project new APP --from TRAINING）だけで使えます')
     if kind == 'training':
         if args.action == 'project':
             if config.is_file():

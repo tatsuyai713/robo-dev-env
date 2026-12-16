@@ -291,8 +291,10 @@ def node_header(selected, timers, robot='s1'):
     return '\n'.join(lines), (libraries, headers), adapters
 
 
-def policy_header(selected, model, robot='s1'):
+def policy_header(selected, model, robot='s1', array_sizes=None):
+    """policy.hpp. array_sizes {signal: length} fixes the length of an array output (Microduck cmd_head is 4)."""
     ports = _ports(selected)
+    array_sizes = array_sizes or {}
     inputs, outputs = model['inputs'], model['outputs']
     lines = [f'// io.yaml の model から自動生成。このファイルに自分で書く場所はありません。{ROBOTS[robot]["cli"]} project generate のたびに作り直されます。',
              '//', '// 受信したメッセージと、学習済みモデル（model.hpp の model::forward）をつなぐコードです。',
@@ -334,7 +336,7 @@ def policy_header(selected, model, robot='s1'):
     for name in targets:
         for path in dict.fromkeys('.'.join(f.path) for f in outputs if f.signal == name and f.index is not None):
             size = 1 + max(f.index for f in outputs if f.signal == name and '.'.join(f.path) == path)
-            lines.append(f'    out.{name}.{path}.resize({size});')
+            lines.append(f'    out.{name}.{path}.resize({max(size, array_sizes.get(name, 0))});')
     for i, field in enumerate(outputs):
         lines.append(f'    out.{field.cpp(field.signal + ".")} = y[{i}];  // {field.text}')
     lines += ['    return out;', '}',
@@ -392,7 +394,7 @@ def app_header(selected, model, timers, robot='s1'):
     return '\n'.join(lines) + '\n'
 
 
-def generate_app(folder, check=False, robot='s1', template=TEMPLATE, extra=None):
+def generate_app(folder, check=False, robot='s1', template=TEMPLATE, extra=None, array_sizes=None):
     """Regenerate the code of an app from io.yaml, keeping user regions. check=True only compares.
 
     extra: more generated files {name: text} (Microduck adds its self-test)."""
@@ -414,7 +416,7 @@ def generate_app(folder, check=False, robot='s1', template=TEMPLATE, extra=None)
              'main.cpp': (template/'main.cpp').read_text(),
              'app.hpp': app_header(selected, model if inference else None, timers, robot)}
     if inference:
-        files[POLICY] = policy_header(selected, model, robot)
+        files[POLICY] = policy_header(selected, model, robot, array_sizes)
     if extra:
         files.update(extra(selected, model if inference else None, timers))
     changed = write_generated(folder, files, check, ROBOTS[robot]['cli'])

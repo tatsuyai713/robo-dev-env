@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "robot": "microduck",
+  "engine": "surrogate",
+  "seed": 43,
+  "parallel": 384,
+  "device": "cpu",
+  "requested_device": "cpu",
+  "device_reason": "device: cpu の指定",
+  "gpu": null,
+  "simulation": {
+    "physics": "surrogate (torch, CPU)",
+    "policy": "none (fitted response)",
+    "gpu": null
+  },
+  "learner": "torch (cpu)",
+  "randomize": null,
+  "train_seconds": 64.1,
+  "wall_seconds": 64.8,
+  "train_env_steps": 77264640,
+  "env_steps_per_second": 1205541,
+  "torch": "2.9.1+cu128",
+  "opset": 17,
+  "parameters": 60,
+  "io": {
+    "inputs": [
+      "odom.pose.pose.position.x",
+      "odom.pose.pose.position.y",
+      "odom.pose.pose.orientation.yaw",
+      "target.x",
+      "target.y"
+    ],
+    "outputs": [
+      "velocity.linear.x",
+      "velocity.angular.z",
+      "head.data.2",
+      "mouth.data"
+    ],
+    "timeout_ms": {
+      "odom": 300
+    }
+  },
+  "evaluation": {
+    "engine": "surrogate",
+    "episodes": 64,
+    "success_rate": 1.0,
+    "successes": 64,
+    "falls": 0,
+    "mean_distance": 0.1365296322536006,
+    "mean_seconds": 12.75625,
+    "stress_success_rate": 0.984375,
+    "stress_falls": 0,
+    "stress_mean_distance": 0.14899332990667213
+  },
+  "numpy": "2.4.1",
+  "python": "3.12.3",
+  "sources": {
+    "io.yaml": "50d363fc06f5e319480667c1c9d9988f745e9999d94046ae967c888faa5434bf",
+    "model.py": "043ba2d25f211313916b1dbda06bc62c81f7c1502c6d01bb3b38f16474a55d84",
+    "train.py": "e785bae82824290c0f4a6fa1f4d75cf93bd443fb9672d1c8312dab3b230c6109"
+  },
+  "files": {
+    "model.onnx": "e255d227db46ebf133bf8e507906e9b95c3b69f4c00165060b6d6d9f806a6dd5",
+    "reference.npz": "fd067a2ca0d090f1c7a078c708a035d467692b1f8a2ab796513cd27a08d5e5ae",
+    "model.pt": "a369d35931c9faaf875754f192fcff6d4249e2ba22056ed69f3aae0a7275d6df",
+    "io.yaml": "50d363fc06f5e319480667c1c9d9988f745e9999d94046ae967c888faa5434bf",
+    "model.py": "043ba2d25f211313916b1dbda06bc62c81f7c1502c6d01bb3b38f16474a55d84",
+    "train.py": "e785bae82824290c0f4a6fa1f4d75cf93bd443fb9672d1c8312dab3b230c6109"
+  }
+}

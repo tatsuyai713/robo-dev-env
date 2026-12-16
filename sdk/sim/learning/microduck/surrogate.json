@@ -1,0 +1,875 @@
+{
+ "parameters": {
+  "wake": 0.165,
+  "forward_a": 0.0281,
+  "forward_b": 0.409,
+  "tau_v": 0.3,
+  "start_delay": 0.3,
+  "yaw_drift": 0.0478,
+  "yaw_left": [
+   0.0921,
+   0.2206
+  ],
+  "yaw_right": [
+   0.1517,
+   0.2807
+  ],
+  "tau_w": 0.3,
+  "lateral_wake": 0.275,
+  "lateral_gain": 0.2466,
+  "tau_head": 0.12
+ },
+ "summary": {
+  "steps": 42,
+  "mean_rms_position_error": 0.054,
+  "max_final_position_error": 0.404,
+  "mean_final_yaw_error": 0.073
+ },
+ "steps": [
+  {
+   "command": [
+    0.05,
+    0.0,
+    0.0
+   ],
+   "measured": [
+    -0.0,
+    -0.001,
+    0.029
+   ],
+   "surrogate": [
+    0.0,
+    0.0,
+    -0.0
+   ],
+   "final_position_error": 0.001,
+   "rms_position_error": 0.002,
+   "final_yaw_error": 0.029
+  },
+  {
+   "command": [
+    0.1,
+    0.0,
+    0.0
+   ],
+   "measured": [
+    -0.0,
+    -0.001,
+    0.014
+   ],
+   "surrogate": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "final_position_error": 0.001,
+   "rms_position_error": 0.003,
+   "final_yaw_error": 0.014
+  },
+  {
+   "command": [
+    0.15,
+    0.0,
+    0.0
+   ],
+   "measured": [
+    -0.001,
+    -0.001,
+    0.012
+   ],
+   "surrogate": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "final_position_error": 0.002,
+   "rms_position_error": 0.006,
+   "final_yaw_error": 0.012
+  },
+  {
+   "command": [
+    0.2,
+    0.0,
+    0.0
+   ],
+   "measured": [
+    0.568,
+    0.143,
+    0.264
+   ],
+   "surrogate": [
+    0.604,
+    0.08,
+    0.266
+   ],
+   "final_position_error": 0.072,
+   "rms_position_error": 0.052,
+   "final_yaw_error": 0.002
+  },
+  {
+   "command": [
+    0.25,
+    0.0,
+    0.0
+   ],
+   "measured": [
+    0.724,
+    0.171,
+    0.261
+   ],
+   "surrogate": [
+    0.726,
+    0.098,
+    0.269
+   ],
+   "final_position_error": 0.073,
+   "rms_position_error": 0.053,
+   "final_yaw_error": 0.009
+  },
+  {
+   "command": [
+    0.3,
+    0.0,
+    0.0
+   ],
+   "measured": [
+    0.852,
+    0.197,
+    0.278
+   ],
+   "surrogate": [
+    0.844,
+    0.115,
+    0.271
+   ],
+   "final_position_error": 0.082,
+   "rms_position_error": 0.061,
+   "final_yaw_error": 0.007
+  },
+  {
+   "command": [
+    0.4,
+    0.0,
+    0.0
+   ],
+   "measured": [
+    1.112,
+    0.082,
+    0.171
+   ],
+   "surrogate": [
+    1.079,
+    0.147,
+    0.273
+   ],
+   "final_position_error": 0.073,
+   "rms_position_error": 0.066,
+   "final_yaw_error": 0.102
+  },
+  {
+   "command": [
+    -0.1,
+    0.0,
+    0.0
+   ],
+   "measured": [
+    -0.001,
+    -0.0,
+    -0.007
+   ],
+   "surrogate": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "final_position_error": 0.001,
+   "rms_position_error": 0.002,
+   "final_yaw_error": 0.007
+  },
+  {
+   "command": [
+    -0.2,
+    0.0,
+    0.0
+   ],
+   "measured": [
+    -0.0,
+    -0.0,
+    0.0
+   ],
+   "surrogate": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "final_position_error": 0.0,
+   "rms_position_error": 0.002,
+   "final_yaw_error": 0.0
+  },
+  {
+   "command": [
+    -0.3,
+    0.0,
+    0.0
+   ],
+   "measured": [
+    0.0,
+    0.001,
+    0.022
+   ],
+   "surrogate": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "final_position_error": 0.001,
+   "rms_position_error": 0.004,
+   "final_yaw_error": 0.022
+  },
+  {
+   "command": [
+    0.0,
+    0.1,
+    0.0
+   ],
+   "measured": [
+    -0.0,
+    -0.001,
+    0.016
+   ],
+   "surrogate": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "final_position_error": 0.001,
+   "rms_position_error": 0.001,
+   "final_yaw_error": 0.016
+  },
+  {
+   "command": [
+    0.0,
+    0.2,
+    0.0
+   ],
+   "measured": [
+    -0.0,
+    -0.0,
+    0.009
+   ],
+   "surrogate": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "final_position_error": 0.0,
+   "rms_position_error": 0.003,
+   "final_yaw_error": 0.009
+  },
+  {
+   "command": [
+    0.0,
+    0.3,
+    0.0
+   ],
+   "measured": [
+    0.096,
+    0.419,
+    0.397
+   ],
+   "surrogate": [
+    -0.053,
+    0.401,
+    0.262
+   ],
+   "final_position_error": 0.149,
+   "rms_position_error": 0.109,
+   "final_yaw_error": 0.135
+  },
+  {
+   "command": [
+    0.0,
+    -0.2,
+    0.0
+   ],
+   "measured": [
+    0.0,
+    -0.0,
+    0.01
+   ],
+   "surrogate": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "final_position_error": 0.0,
+   "rms_position_error": 0.001,
+   "final_yaw_error": 0.01
+  },
+  {
+   "command": [
+    0.0,
+    0.0,
+    0.2
+   ],
+   "measured": [
+    -0.0,
+    -0.0,
+    0.011
+   ],
+   "surrogate": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "final_position_error": 0.0,
+   "rms_position_error": 0.001,
+   "final_yaw_error": 0.011
+  },
+  {
+   "command": [
+    0.0,
+    0.0,
+    0.4
+   ],
+   "measured": [
+    -0.0,
+    -0.0,
+    0.005
+   ],
+   "surrogate": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "final_position_error": 0.0,
+   "rms_position_error": 0.002,
+   "final_yaw_error": 0.005
+  },
+  {
+   "command": [
+    0.0,
+    0.0,
+    0.7
+   ],
+   "measured": [
+    -0.0,
+    -0.0,
+    0.003
+   ],
+   "surrogate": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "final_position_error": 0.0,
+   "rms_position_error": 0.003,
+   "final_yaw_error": 0.003
+  },
+  {
+   "command": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "measured": [
+    0.0,
+    -0.0,
+    0.002
+   ],
+   "surrogate": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "final_position_error": 0.0,
+   "rms_position_error": 0.003,
+   "final_yaw_error": 0.002
+  },
+  {
+   "command": [
+    0.0,
+    0.0,
+    -0.4
+   ],
+   "measured": [
+    -0.0,
+    -0.0,
+    -0.013
+   ],
+   "surrogate": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "final_position_error": 0.0,
+   "rms_position_error": 0.0,
+   "final_yaw_error": 0.013
+  },
+  {
+   "command": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "measured": [
+    0.001,
+    0.002,
+    0.012
+   ],
+   "surrogate": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "final_position_error": 0.002,
+   "rms_position_error": 0.003,
+   "final_yaw_error": 0.012
+  },
+  {
+   "command": [
+    0.2,
+    0.0,
+    0.5
+   ],
+   "measured": [
+    0.45,
+    0.302,
+    0.848
+   ],
+   "surrogate": [
+    0.544,
+    0.238,
+    0.828
+   ],
+   "final_position_error": 0.114,
+   "rms_position_error": 0.085,
+   "final_yaw_error": 0.02
+  },
+  {
+   "command": [
+    0.3,
+    0.0,
+    -0.5
+   ],
+   "measured": [
+    0.869,
+    -0.298,
+    -0.69
+   ],
+   "surrogate": [
+    0.812,
+    -0.231,
+    -0.556
+   ],
+   "final_position_error": 0.088,
+   "rms_position_error": 0.076,
+   "final_yaw_error": 0.135
+  },
+  {
+   "command": [
+    0.25,
+    0.1,
+    0.0
+   ],
+   "measured": [
+    0.722,
+    0.26,
+    0.179
+   ],
+   "surrogate": [
+    0.726,
+    0.098,
+    0.269
+   ],
+   "final_position_error": 0.162,
+   "rms_position_error": 0.118,
+   "final_yaw_error": 0.091
+  },
+  {
+   "command": [
+    0.4,
+    0.0,
+    1.0
+   ],
+   "measured": [
+    0.39,
+    0.774,
+    2.136
+   ],
+   "surrogate": [
+    0.474,
+    0.777,
+    2.052
+   ],
+   "final_position_error": 0.084,
+   "rms_position_error": 0.063,
+   "final_yaw_error": 0.085
+  },
+  {
+   "command": [
+    0.16,
+    0.0,
+    0.0
+   ],
+   "measured": [
+    0.019,
+    0.004,
+    0.085
+   ],
+   "surrogate": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "final_position_error": 0.019,
+   "rms_position_error": 0.013,
+   "final_yaw_error": 0.085
+  },
+  {
+   "command": [
+    0.17,
+    0.0,
+    0.0
+   ],
+   "measured": [
+    0.349,
+    0.099,
+    0.269
+   ],
+   "surrogate": [
+    0.521,
+    0.067,
+    0.258
+   ],
+   "final_position_error": 0.176,
+   "rms_position_error": 0.143,
+   "final_yaw_error": 0.011
+  },
+  {
+   "command": [
+    0.18,
+    0.0,
+    0.0
+   ],
+   "measured": [
+    0.474,
+    0.097,
+    0.153
+   ],
+   "surrogate": [
+    0.551,
+    0.072,
+    0.262
+   ],
+   "final_position_error": 0.081,
+   "rms_position_error": 0.065,
+   "final_yaw_error": 0.109
+  },
+  {
+   "command": [
+    0.19,
+    0.0,
+    0.0
+   ],
+   "measured": [
+    0.519,
+    0.113,
+    0.193
+   ],
+   "surrogate": [
+    0.577,
+    0.076,
+    0.264
+   ],
+   "final_position_error": 0.069,
+   "rms_position_error": 0.05,
+   "final_yaw_error": 0.07
+  },
+  {
+   "command": [
+    0.22,
+    0.0,
+    0.0
+   ],
+   "measured": [
+    0.63,
+    0.114,
+    0.233
+   ],
+   "surrogate": [
+    0.653,
+    0.087,
+    0.267
+   ],
+   "final_position_error": 0.035,
+   "rms_position_error": 0.024,
+   "final_yaw_error": 0.034
+  },
+  {
+   "command": [
+    0.35,
+    0.0,
+    0.0
+   ],
+   "measured": [
+    0.995,
+    0.138,
+    0.244
+   ],
+   "surrogate": [
+    0.964,
+    0.132,
+    0.273
+   ],
+   "final_position_error": 0.031,
+   "rms_position_error": 0.04,
+   "final_yaw_error": 0.029
+  },
+  {
+   "command": [
+    0.2,
+    0.0,
+    -1.0
+   ],
+   "measured": [
+    0.219,
+    -0.522,
+    -2.399
+   ],
+   "surrogate": [
+    0.243,
+    -0.438,
+    -2.138
+   ],
+   "final_position_error": 0.087,
+   "rms_position_error": 0.073,
+   "final_yaw_error": 0.261
+  },
+  {
+   "command": [
+    0.2,
+    0.0,
+    -0.5
+   ],
+   "measured": [
+    0.646,
+    -0.193,
+    -0.63
+   ],
+   "surrogate": [
+    0.581,
+    -0.162,
+    -0.546
+   ],
+   "final_position_error": 0.072,
+   "rms_position_error": 0.055,
+   "final_yaw_error": 0.083
+  },
+  {
+   "command": [
+    0.2,
+    0.0,
+    0.25
+   ],
+   "measured": [
+    0.486,
+    0.244,
+    0.567
+   ],
+   "surrogate": [
+    0.589,
+    0.14,
+    0.47
+   ],
+   "final_position_error": 0.146,
+   "rms_position_error": 0.102,
+   "final_yaw_error": 0.097
+  },
+  {
+   "command": [
+    0.2,
+    0.0,
+    1.0
+   ],
+   "measured": [
+    0.201,
+    0.501,
+    2.001
+   ],
+   "surrogate": [
+    0.278,
+    0.432,
+    2.004
+   ],
+   "final_position_error": 0.104,
+   "rms_position_error": 0.078,
+   "final_yaw_error": 0.003
+  },
+  {
+   "command": [
+    0.3,
+    0.0,
+    1.0
+   ],
+   "measured": [
+    0.278,
+    0.671,
+    2.117
+   ],
+   "surrogate": [
+    0.375,
+    0.607,
+    2.041
+   ],
+   "final_position_error": 0.116,
+   "rms_position_error": 0.091,
+   "final_yaw_error": 0.076
+  },
+  {
+   "command": [
+    0.3,
+    0.0,
+    -1.0
+   ],
+   "measured": [
+    0.402,
+    -0.693,
+    -2.04
+   ],
+   "surrogate": [
+    0.324,
+    -0.615,
+    -2.177
+   ],
+   "final_position_error": 0.11,
+   "rms_position_error": 0.085,
+   "final_yaw_error": 0.136
+  },
+  {
+   "command": [
+    0.4,
+    0.0,
+    -1.0
+   ],
+   "measured": [
+    0.292,
+    -0.917,
+    -2.534
+   ],
+   "surrogate": [
+    0.409,
+    -0.787,
+    -2.186
+   ],
+   "final_position_error": 0.175,
+   "rms_position_error": 0.147,
+   "final_yaw_error": 0.348
+  },
+  {
+   "command": [
+    0.4,
+    0.0,
+    0.5
+   ],
+   "measured": [
+    0.902,
+    0.49,
+    0.83
+   ],
+   "surrogate": [
+    0.967,
+    0.435,
+    0.849
+   ],
+   "final_position_error": 0.085,
+   "rms_position_error": 0.06,
+   "final_yaw_error": 0.019
+  },
+  {
+   "command": [
+    0.2,
+    0.2,
+    0.0
+   ],
+   "measured": [
+    0.622,
+    0.283,
+    -0.07
+   ],
+   "surrogate": [
+    0.604,
+    0.08,
+    0.266
+   ],
+   "final_position_error": 0.203,
+   "rms_position_error": 0.153,
+   "final_yaw_error": 0.336
+  },
+  {
+   "command": [
+    0.2,
+    -0.2,
+    0.0
+   ],
+   "measured": [
+    0.659,
+    0.007,
+    0.615
+   ],
+   "surrogate": [
+    0.604,
+    0.08,
+    0.266
+   ],
+   "final_position_error": 0.092,
+   "rms_position_error": 0.082,
+   "final_yaw_error": 0.35
+  },
+  {
+   "command": [
+    0.0,
+    0.25,
+    0.0
+   ],
+   "measured": [
+    0.001,
+    0.0,
+    0.011
+   ],
+   "surrogate": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "final_position_error": 0.001,
+   "rms_position_error": 0.005,
+   "final_yaw_error": 0.011
+  },
+  {
+   "command": [
+    0.0,
+    -0.3,
+    0.0
+   ],
+   "measured": [
+    -0.0,
+    -0.0,
+    -0.0
+   ],
+   "surrogate": [
+    0.053,
+    -0.401,
+    0.262
+   ],
+   "final_position_error": 0.404,
+   "rms_position_error": 0.286,
+   "final_yaw_error": 0.262
+  }
+ ],
+ "measurements": [
+  "robotd-sim-1.json",
+  "robotd-sim-2.json"
+ ],
+ "window": "9.0 s per step (hold + rest)"
+}

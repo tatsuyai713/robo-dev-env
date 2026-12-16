@@ -14,11 +14,14 @@ class AppCommands(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         source = Path(__file__).resolve().parents[1]
-        for name in ['s1', 'duck', 'microduck', 'tools/s1-project', 'tools/s1_sim_units.py', 'tools/duck_sim_units.py', 'tools/duck-peer', 'tools/duck_peers.py', 'tools/duck-unit', 'tools/s1_project_device.py', 'tools/robot_config.py', 'policy/signal_io.py', 'policy/app_io.py', 'policy/signals.yaml', 'policy/s1_lwrcl/io.yaml', 'sim/learning/s1/train.py', 'sim/learning/s1/model_io.py', 'tools/robot-completion.bash']:
+        for name in ['s1', 'duck', 'microduck', 'tools/s1-project', 'tools/s1_sim_units.py', 'tools/duck_sim_units.py', 'tools/duck-peer', 'tools/duck_peers.py', 'tools/duck-unit', 'tools/s1_project_device.py', 'tools/robot_config.py', 'policy/signal_io.py', 'policy/app_io.py', 'policy/signals.yaml', 'policy/s1_lwrcl/io.yaml', 'sim/learning/s1/train.py', 'sim/learning/s1/model_io.py', 'tools/robot-completion.bash',
+                     'tools/duck_project.py', 'tools/duck-node-unit', 'tools/duck-bridge-bundle', 'policy/duck_app_io.py', 'policy/onnx_c.py',
+                     'sim/learning/microduck/duck_learning.py', 'sim/learning/microduck/control.py']:
             dest = self.root/'sdk'/name
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source/name, dest)
-        for name in ['sdk/robot/s1/template', 'sdk/policy/s1_app', 'samples/microduck-app', 'sdk/sim/learning/s1/packages']:
+        for name in ['sdk/robot/s1/template', 'sdk/policy/s1_app', 'sdk/policy/duck_app', 'samples/microduck-app',
+                     'sdk/sim/learning/s1/packages']:
             shutil.copytree(source.parent/name, self.root/name)
         for name in ['build', 'tools/s1-policy', 'tools/s1-session-app', '../dev-env/scripts/run-dev', 'learn']:
             path = self.root/'sdk'/name
@@ -341,9 +344,13 @@ printf '%s ' "${COMPREPLY[@]}"
         self.assertEqual(self.cli('duck', 'learn', 'build', 'test1').strip(), 'build microduck test1')
 
     def test_config_precedence(self):
-        self.cli('duck', 'project', 'new', 'training', 'gait')
+        # A training package of the earlier form (io.yaml catalog and training.json with engine and seed, no
+        # project.json). duck project new NAME --training now creates an io.yaml project (test_duck_io_projects),
+        # packages like this one keep training through sdk/learn.
         io = self.root/'workspace/microduck/training/gait/io.yaml'
-        self.assertTrue(io.is_file())
+        io.parent.mkdir(parents=True)
+        io.write_text('robot: microduck\n')
+        (io.parent/'training.json').write_text('{"engine": "mujoco", "seed": 43}\n')
         self.assertIn('--io ' + str(io), self.cli('duck', 'train', 'gait'))
         self.cli('duck', 'config', 'set', 'train.seed', '88')
         self.cli('duck', 'config', 'set', 'train.engine', 'Isaac')
@@ -354,6 +361,81 @@ printf '%s ' "${COMPREPLY[@]}"
         self.assertIn('--engine isaac --seed 43', self.cli('duck', 'train', 'gait'))
         self.cli('duck', 'config', 'reset')
         self.assertIn('--engine mujoco --seed 43', self.cli('duck', 'train', 'gait'))
+
+    def test_duck_io_projects(self):
+        """duck project new --training --example goal, duck train, --from, build, sim, migrate (no Docker)."""
+        import os
+        work = self.root/'workspace/microduck'
+        self.assertIn('duck train goal1', self.cli('duck', 'project', 'new', 'goal1', '--training', '--example', 'goal'))
+        folder = work/'training/goal1'
+        self.assertEqual(sorted(p.name for p in folder.iterdir()),
+                         ['io.yaml', 'model.py', 'project.json', 'train.py', 'training.json'])
+        self.assertEqual(json.loads((folder/'project.json').read_text())['robot'], 'microduck')
+        self.assertIn('goal1 training', self.cli('duck', 'project', 'list', '--training'))
+        self.assertIn('作成済み', self.cli('duck', 'project', 'new', 'goal1', '--training'))  # regenerates, keeps code
+        # duck train starts the training image with docker run. A stand-in docker prints its arguments.
+        stub = self.root/'stub'
+        stub.mkdir()
+        (stub/'docker').write_text('#!/bin/sh\necho docker "$@"\n')
+        (stub/'docker').chmod(0o755)
+        venv = self.root/'dev-env/artifacts/microduck-training-env/bin/python'
+        venv.parent.mkdir(parents=True)
+        venv.touch()
+        env = dict(os.environ, PATH=f'{stub}:{os.environ["PATH"]}')
+
+        def train(*args):
+            run = subprocess.run([self.root/'sdk/duck', 'train', 'goal1', *args], cwd=self.root, env=env,
+                                 capture_output=True, text=True)
+            return run.returncode, run.stdout + run.stderr
+        status, out = train('--engine', 'surrogate', '--device', 'cpu')
+        self.assertIn('--engine surrogate --seed 43 --parallel 384 --device cpu', out)
+        self.assertNotIn('--gpus', out)  # device cpu, and this docker has no NVIDIA runtime
+        self.assertIn('/robo-dev-env/workspace/microduck/training/goal1 --output '
+                      '/robo-dev-env/workspace/microduck/results/training/goal1', out)
+        self.assertNotEqual(status, 0)  # the stand-in docker wrote no manifest.json
+        self.cli('duck', 'config', 'set', 'train.parallel', '128')
+        self.assertIn('--parallel 128', train()[1])
+        self.assertIn('--parallel 8', train('--parallel', '8')[1])
+        self.cli('duck', 'config', 'reset', 'train.parallel')
+        for args in (('--engine', 'isaac'), ('--parallel', '0'), ('--device', 'cuda')):
+            status, out = train(*args)
+            self.assertNotEqual(status, 0)
+            self.assertNotIn('docker run', out)
+        settings = folder/'training.json'
+        settings.write_text('{"pass": {"min": {"success_rate": "high"}}}')
+        self.assertNotIn('docker run', train()[1])
+        settings.write_text('{"engine": "surrogate", "randomize": {"push": {"speed": [0.1, 0.2]}}}')
+        self.assertIn('--engine surrogate --seed 43 --parallel 384 --device auto', train()[1])
+        # An app from the trained result: the model becomes C code (onnx2c), the node is generated from io.yaml.
+        onnx2c = Path(__file__).resolve().parents[2]/'dev-env/artifacts/onnx2c/onnx2c'
+        if not onnx2c.is_file() or not shutil.which('gcc'):
+            return
+        os.environ['ONNX2C'] = str(onnx2c)
+        self.addCleanup(os.environ.pop, 'ONNX2C', None)
+        shutil.copytree(Path(__file__).resolve().parents[1]/'sim/learning/microduck/testdata/goal',
+                        work/'results/training/goal1')
+        self.cli('duck', 'project', 'new', 'app1', '--from', 'nothing', ok=False)
+        self.assertIn('onnx2c', self.cli('duck', 'project', 'new', 'app1', '--from', 'goal1'))
+        app = work/'app/app1'
+        for name in ('model.c', 'model_reference.hpp', 'app.hpp', 'node.hpp', 'policy.hpp', 'CMakeLists.txt'):
+            self.assertTrue((app/name).is_file(), name)
+        self.assertIn('app1 app', self.cli('duck', 'project', 'list', '--app'))
+        self.assertIn('--target sil -- -DDUCK_NAME=simapp_app1', self.cli('duck', 'project', 'build', 'app1'))
+        self.assertIn('--target yocto --backend zenoh -- -DDUCK_NAME=app_app1',
+                      self.cli('duck', 'project', 'build', 'app1', '--yocto'))
+        out = self.cli('duck', 'sim', 'app1', '--x', '1', '--y', '0.5', '--seconds', '30')
+        self.assertIn('robotd --program simapp_app1 --backend robotd --steps 1500 --goal 1.0 0.5', out)
+        self.cli('duck', 'sim', 'app1', '--seconds', '0', ok=False)
+        self.cli('duck', 'sim', 'goal1', ok=False)  # a training project has no node
+        self.assertIn('最新', self.cli('duck', 'project', 'migrate', 'app1'))
+        self.assertIn('変更はありません', self.cli('duck', 'project', 'generate', 'app1'))
+        (app/'model.c').write_text('changed')
+        self.cli('duck', 'project', 'build', 'app1', ok=False)  # the model must stay the trained one
+
+    def test_duck_learn_pointer(self):
+        run = subprocess.run([self.root/'sdk/duck', 'learn', 'train', 'old'], cwd=self.root, capture_output=True, text=True)
+        self.assertEqual(run.stdout.strip(), 'train microduck old')  # still runs the earlier trainer
+        self.assertIn('duck project new NAME --training', run.stderr)
 
     def test_sim_defaults(self):
         self.cli('s1', 'project', 'new', 'app', 'demoapp')

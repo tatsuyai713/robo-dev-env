@@ -76,6 +76,17 @@ ssh "$target" 'test -S /run/robotd.sock && echo ROBOTD_OK'
 | 今すぐ動かせる範囲 | モデル差し替え、SIL、計測、実機の読み取り | 関節 SIL、ONNX 推論、疑似 UART、ARM64 ビルド |
 | 追加開発 | 独自の観測形式なら変換が必要 | 機体別校正、独立した異常監視、起立・着座と歩行の検証 |
 
+### C. 学習したモデルを duck_bridge 経由で動かす
+
+A と B のほかに、robotd と純正の歩行ポリシーはそのまま使い、その上で「どこへ歩くか」を決めるモデルを学習する経路があります。モデルは io.yaml で選んだ duck_bridge のトピック（`microduck/odom`、`microduck/goal` など）を読み、`microduck/cmd_vel`、`cmd_head`、`cmd_mouth` を送ります。学習は `duck train`（MuJoCo を GPU か CPU で、または robotd SIM に合わせた surrogate）、アプリは onnx2c が生成した C のモデルを含む LWRCL のノードです。同じソースを SIM 用（x86_64）と機体用（aarch64）にビルドし、機体には duck_bridge と一緒に配ります。
+
+| 決めること | C. duck_bridge の上で学習したモデル |
+|---|---|
+| 速度指令から関節目標まで | robotd の walk スロット（純正の velstand.onnx） |
+| IMU・サーボ・停止処理 | robotd と duck_bridge（300 ms の指令切れで停止） |
+| 記録 | `duck sim` と `duck record` の MCAP |
+| 手順 | [User 02](../../User/Microduck/02-mujoco.md)、[04](../../User/Microduck/04-application.md)、[09](../../User/Microduck/09-robot.md) |
+
 ## 最初の試験
 
 初めて計測する場合は、A2 で同梱の velstand を選び、A5 まで進んでください。歩行モデルと設定のハッシュ、MCAP、集計結果は一組にして残します。

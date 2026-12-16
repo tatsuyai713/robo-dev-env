@@ -1,0 +1,6 @@
+{
+  "engine": "mujoco",
+  "device": "auto",
+  "parallel": 384,
+  "seed": 43
+}

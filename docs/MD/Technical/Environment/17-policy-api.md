@@ -33,11 +33,25 @@ auto obs = robot::observe(x, y, yaw, goal_x, goal_y);
 auto v = robot::step(model, obs, control);
 ```
 
+## io.yaml から生成するアプリ（S1 と Microduck）
+
+上の `robot::Policy` は、以前の形式の固定のネットワーク（2 入力、8 隠れ、2 出力）だけを扱います。io.yaml から作る学習用プロジェクトでは、利用者が PyTorch で書いた任意の形のモデルを ONNX に書き出し、onnx2c で C のコードに変換します。生成される `policy.hpp` の契約は両機種で同じです。
+
+| 関数 | 契約 |
+|---|---|
+| `policy::observe(app, x)` | io.yaml の `model.inputs` の順に `x` を埋める。未受信、`timeout_ms` より古い、数値でない入力があれば false |
+| `model::forward(x, y)` | onnx2c が生成した計算。C の数学関数だけを使う |
+| `policy::command(y)` | `model.outputs` の順の `y` から、送るメッセージを組み立てる |
+| `policy::step(app)` | 上の 3 つと送信。入力が揃わないか、出力に数値でない値があれば 0 を送る |
+
+Microduck のアプリは、`/microduck/odom`（duck_bridge のオドメトリ）や `/microduck/goal` を読み、`/microduck/cmd_vel`、`/microduck/cmd_head`、`/microduck/cmd_mouth` に送ります。速度の制限と指令切れの停止は duck_bridge が受け持ちます（vx ±0.4 m/s、vy ±0.3 m/s、wz ±1.0 rad/s、300 ms）。アプリを作るとき（`--from`）に、manifest.json の SHA-256 と model.onnx、reference.npz を照合し、C のモデルが PyTorch と同じ出力になるか（最大差の表示）を確かめます。ビルドしたノードの `--self-test` は、`model_reference.hpp` の入力で同じ照合を行い、rclcpp の初期化の前に終わります。実装は [duck_app_io.py](../../../../sdk/policy/duck_app_io.py) と [signal_io.py](../../../../sdk/policy/signal_io.py) にあります。
+
 ## rclcpp ノードと機体用の実装
 
 | 実行先 | 入力 | 出力 |
 |---|---|---|
-| Microduck SIL、Yocto | robotd の odom.position と yaw | robot.move、/microduck/sdk/state、/microduck/sdk/policy |
+| Microduck SIL、Yocto（以前の形式） | robotd の odom.position と yaw | robot.move、/microduck/sdk/state、/microduck/sdk/policy |
+| Microduck の io.yaml アプリ（SIM、Yocto、純正 OS） | duck_bridge の /microduck/odom、/microduck/goal | /microduck/cmd_vel、cmd_head、cmd_mouth |
 | Microduck 純正 OS | robotd ソケット | robot.move。PC で robot.state を購読 |
 | S1 LWRCL SIL | /odom と /rl/goal | /rl/cmd_vel |
 

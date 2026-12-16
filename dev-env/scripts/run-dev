@@ -199,6 +199,11 @@ case "${1:-start}" in
     fi
     if [[ ! -t 0 ]]; then mounts+=(-T); fi
     session=robot-dev-robotd-session
+    # Tests and parallel duck sim runs name their own session container.
+    if [[ -n ${ROBOTD_SESSION:-} ]]; then
+      [[ $ROBOTD_SESSION =~ ^robot-dev-robotd-session-[a-z0-9-]{1,40}$ ]] || { echo "ROBOTD_SESSION must be robot-dev-robotd-session-SUFFIX" >&2; exit 2; }
+      session=$ROBOTD_SESSION
+    fi
     if [[ $mode == robotd && ${1:-} == --managed ]]; then
       session=robot-dev-duck-managed
       mounts+=(--label "robot-dev.microduck.services=${ROBOT_HOST_WORKSPACE:-$PWD}")

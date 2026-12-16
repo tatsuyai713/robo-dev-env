@@ -21,6 +21,7 @@ microduck:
     odom: [/microduck/odom, nav_msgs/msg/Odometry, robotd のオドメトリ (duck_bridge)]
     applied: [/microduck/cmd_vel_applied, geometry_msgs/msg/Twist, robotd が実際に適用した速度 (move.applied)]
     robot_status: [/microduck/status, std_msgs/msg/String, duck_bridge の状態 JSON。mode・policy・fallen・picked_up・limited_by]
+    target: [/microduck/goal, geometry_msgs/msg/Point, 目標点 m。odom 座標系。配信元は自分で用意 (duck sim は自動で配信)]
   outputs:
     sdk_velocity: [/microduck/sdk/cmd_vel, geometry_msgs/msg/Twist, SDK・SIM 共通の速度指令]
     velocity: [/microduck/cmd_vel, geometry_msgs/msg/Twist, duck_bridge 経由の速度指令。robotd の安全層を通る]

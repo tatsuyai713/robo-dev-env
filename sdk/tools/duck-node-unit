@@ -1,0 +1,145 @@
+#!/bin/sh
+# Sent by `duck project deploy APP HOST` (and the other duck project actions) over SSH, run as the robot's
+# login user. Installs an app made with duck project new (io.yaml) as the systemd user unit
+# microduck-node-NAME.service, next to microduck-bridge.service:
+#   * the node uses duck_bridge topics only. Its launcher unsets the robotd socket variables, so it
+#     cannot reach robotd: every command passes the bridge's limits and watchdog;
+#   * the unit starts after the bridge and stops or restarts with it (PartOf). Stopping the node only
+#     ends its commands: the bridge's watchdog then stops the robot (300 ms);
+#   * the upload (tar of bin/, lib/, SHA256SUMS, GLIBC, the same bundle format as duck_bridge) is
+#     verified and its --self-test (loader, libraries, model check, no network) passes before the swap.
+set -eu
+umask 077
+action=$1 key=$2 arg=${3:-} port=${4:-}
+case "$key" in [a-z]*) ;; *) exit 2;; esac
+case "$key" in *[!a-z0-9_-]*) exit 2;; esac
+program="app_$key"
+root="$HOME/.microduck/nodes/$key"
+config="$HOME/.config/systemd/user"
+service="microduck-node-$key.service"
+unit="$config/$service"
+bridge=microduck-bridge.service
+ctl() { systemctl --user --no-pager "$@"; }
+write_peer() {
+    cat > "$1" <<'EOF_DUCK'
+# INSERT_PEER
+EOF_DUCK
+    chmod 700 "$1"
+}
+ctl show-environment >/dev/null || { echo 'A running systemd user manager is required.' >&2; exit 1; }
+if [ "$action" = installed ]; then
+    for entry in "$config"/microduck-node-*.service; do
+        test -f "$entry" || continue
+        grep -qx '# Microduck SDK node' "$entry" || continue
+        label=${entry##*/microduck-node-}
+        printf '%s ' "${label%.service}"
+        ctl show "${entry##*/}" -p ActiveState -p UnitFileState -p MainPID | tr '\n' ' '
+        echo
+    done
+    exit
+fi
+if [ -L "$unit" ] || { [ -f "$unit" ] && ! grep -qx '# Microduck SDK node' "$unit"; }; then
+    echo "Unmanaged unit: $unit" >&2
+    exit 1
+fi
+case "$action" in
+deploy)
+    case "$port" in 2[0-9][0-9][0-9][0-9]) ;; *) exit 2;; esac
+    test "$(uname -m)" = aarch64 || { echo 'Expected aarch64' >&2; exit 1; }
+    test -f "$config/$bridge" || { echo 'duck_bridge is not installed. Run duck bridge deploy first.' >&2; exit 1; }
+    mkdir -p "$root" "$config"
+    stage=$(mktemp -d "$root/.upload-XXXXXXXX")
+    trap 'rm -rf "$stage"' EXIT
+    trap 'exit 130' INT HUP TERM
+    cat > "$stage/upload.tar"
+    echo "$arg  $stage/upload.tar" | sha256sum -c - >/dev/null
+    mkdir "$stage/release"
+    tar -xf "$stage/upload.tar" -C "$stage/release" --no-same-owner
+    rm "$stage/upload.tar"
+    (cd "$stage/release" && sha256sum -c --quiet SHA256SUMS)
+    test -f "$stage/release/bin/$program" || { echo "Missing bin/$program in the upload" >&2; exit 1; }
+    need=$(cat "$stage/release/GLIBC")
+    have=$(getconf GNU_LIBC_VERSION 2>/dev/null | sed 's/^glibc //')
+    if [ -n "$have" ] && [ "$(printf '%s\n%s\n' "$need" "$have" | sort -V | tail -1)" != "$have" ]; then
+        echo "$program needs glibc $need, this robot has $have" >&2
+        exit 1
+    fi
+    cat > "$stage/release/bin/run" <<EOF
+#!/bin/sh
+# The bundled libraries come first, so every OS image runs the same bytes.
+# The node talks to duck_bridge only: robotd's socket is not offered to it.
+unset MICRODUCK_SOCKET MICRODUCK_BACKEND
+here=\$(dirname "\$(readlink -f "\$0")")
+export LD_LIBRARY_PATH="\$here/../lib\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
+exec "\$here/$program" "\$@"
+EOF
+    chmod 700 "$stage/release/bin/run" "$stage/release/bin/$program"
+    started=$(date +%s.%N)
+    "$stage/release/bin/run" --self-test || { echo "$program self-test failed" >&2; exit 1; }
+    echo "self-test took $(awk "BEGIN { printf \"%.2f\", $(date +%s.%N) - $started }") s"
+    write_peer "$stage/release/peer"
+    node=$(echo "$program" | tr - _)
+    cat > "$stage/service" <<EOF
+# Microduck SDK node
+[Unit]
+Description=Microduck app $key (duck_bridge topics only)
+After=$bridge
+Wants=$bridge
+PartOf=$bridge
+[Service]
+WorkingDirectory=%h/.microduck/nodes/$key/current
+Environment=DUCK_PORT=$port
+Environment=DUCK_PROJECT_NODE=$node
+ExecStart=%h/.microduck/nodes/$key/current/peer %h/.microduck/nodes/$key/current/bin/run
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=5
+[Install]
+WantedBy=default.target
+EOF
+    active=false fresh=true
+    if [ -f "$unit" ]; then
+        fresh=false
+        if ctl is-active --quiet "$service"; then active=true; fi
+    fi
+    release="$root/release-$(date +%s)-$$"
+    mv "$stage/release" "$release"
+    previous=$(readlink "$root/current" 2>/dev/null || :)
+    ln -sfn "$release" "$root/current.new"
+    mv -T "$root/current.new" "$root/current"
+    mv -f "$stage/service" "$unit"
+    ctl daemon-reload
+    if "$fresh"; then ctl enable --now "$service"
+    elif "$active"; then ctl restart "$service"; fi
+    if [ -n "$previous" ] && [ "$previous" != "$release" ]; then rm -rf "$previous"; fi
+    if ! loginctl show-user "$(id -u)" -p Linger 2>/dev/null | grep -qx 'Linger=yes'; then
+        echo 'Linger is off. The app starts at login, not during boot (sudo loginctl enable-linger USER).' >&2
+    fi
+    ;;
+bridge-sum)
+    # The installed bridge's checksums, compared with the PC's bundle to decide whether to update it.
+    if [ -f "$config/$bridge" ] && [ -f "$HOME/.microduck/bridge/current/SHA256SUMS" ]; then
+        cat "$HOME/.microduck/bridge/current/SHA256SUMS"
+    fi
+    exit ;;
+start|stop|restart|status|logs|enable|disable|remove|check)
+    test -f "$unit" || { echo "Not installed: $key" >&2; exit 1; }
+    case "$action" in
+    start|restart) ctl "$action" "$service" ;;
+    stop) ctl stop "$service" ;;
+    logs) exec journalctl --user --no-pager -u "$service" -n "$arg" ;;
+    enable|disable)
+        if [ "$arg" = now ]; then ctl "$action" --now "$service"; else ctl "$action" "$service"; fi ;;
+    check) (cd "$root/current" && sha256sum -c --quiet SHA256SUMS) && "$root/current/bin/run" --self-test ;;
+    remove)
+        ctl disable --now "$service" || :
+        rm -f "$unit"
+        rm -rf "$root"
+        ctl daemon-reload
+        echo "$key removed"
+        exit ;;
+    esac ;;
+*) exit 2 ;;
+esac
+echo "$key"
+ctl show "$service" -p ActiveState -p SubState -p UnitFileState -p MainPID -p NRestarts

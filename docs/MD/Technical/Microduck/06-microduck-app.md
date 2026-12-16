@@ -10,6 +10,21 @@ robotd の通信、サーボ、IMU、Zenoh 接続の仕組みは、[図解と仕
 
 この章の `duck` コマンドは開発コンテナのターミナルで実行します。プロジェクトを `/robo-dev-env/dev-env/my_duck` に置くとホストの `dev-env/my_duck` に保存されます。こうしておくと、KDE とホストの両方から同じソースを編集できます。
 
+## io.yaml から作るアプリ
+
+`duck project new 名前 --from 学習名`（学習済みモデル）と `duck project new 名前 --bridge`（モデルなし）は、S1 と同じ io.yaml の形式のアプリを作ります。この章の CMake アプリ（`src/behavior.cpp`）とは別の種類で、`project.json` の `version: 2` で見分けます。
+
+| 項目 | io.yaml から作るアプリ |
+|---|---|
+| 通信 | duck_bridge のトピックだけ（`/sim/microduck/…`、機体では `/duck_機体ID/microduck/…`）。robotd のソケットは開かない。起動時に `MICRODUCK_SOCKET` と `MICRODUCK_BACKEND` を消す |
+| 生成 | `node.hpp`、`policy.hpp`、`main.cpp`、`signals.cmake` は io.yaml から生成。`model.c` は onnx2c が model.onnx から生成 |
+| ビルド | `duck project build 名前`（x86_64、ctest で `--self-test`）、`duck project build 名前 --yocto`（aarch64、LWRCL の Zenoh） |
+| SIM | `duck sim 名前 --x X --y Y --seconds S`。robotd SIM、duck_bridge、ノードを起動し MCAP に記録。`--x`、`--y` は立ち上がった後に `microduck/goal` を 10 Hz で配信し、真値で判定した `.goal.json` を残す |
+| 機体 | `duck project deploy 名前 USER@HOST`。ユーザーサービス `microduck-node-名前.service`。`After=`、`Wants=`、`PartOf=microduck-bridge.service`。duck_bridge がないか古いときは先に配る。入れ替えの前に機体の上で `--self-test` |
+| 停止 | ノードは終了時に速度 0 を送らない。duck_bridge が 300 ms の指令切れで速度 0 を送る（代わりの環境で、最後の指令から 0.87 秒で速度 0） |
+
+実装は [duck_project.py](../../../../sdk/tools/duck_project.py)、[duck-node-unit](../../../../sdk/tools/duck-node-unit)、[duck_app_io.py](../../../../sdk/policy/duck_app_io.py)、[ひな形](../../../../sdk/policy/duck_app) にあります。機体なしで配布を試す arm64 の代わりの環境は [duck_standin.py](../../../../sdk/tools/duck_standin.py) です。qemu の上の systemd では、名前空間のサンドボックスと journald の資格情報が使えず（status 226、243）、補助グループを持つユーザーの sd-bus が `SO_PEERGROUPS` の `ERANGE` で止まらなくなるため、[Dockerfile](../../../../dev-env/containers/MicroduckSystemdRobot.Dockerfile) でそれらを外しています。
+
 ## 名前付きプロジェクトの実行先
 
 | 操作 | 実行場所 | 転送と後処理 |

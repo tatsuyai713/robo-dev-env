@@ -1,4 +1,8 @@
-# 03　Isaac Sim での学習（Microduck）
+# 03　Isaac Sim での学習（Microduck、以前の形式）
+
+> この章は、以前の SDK の形式の学習（前方 16～30 cm の目標に向かう速度を、交差エントロピー法で探す学習パッケージ）を Isaac Lab で行う手順です。io.yaml、model.py、train.py で自分のモデルを書く学習は [02](02-mujoco.md) で、MuJoCo か surrogate を使います。その形式で `--engine isaac` を指定すると、この章と [08](08-stock.md) を案内して終了します。
+>
+> この形式のパッケージは、まだない名前で `duck train 名前` を実行すると作られます。`duck project new 名前 --training` は新しい形式のプロジェクトを作るので、この章では使いません。
 
 Isaac のイメージは、[01 のセットアップ](01-drive.md) で作成済みです。02 の MuJoCo で学習を終えている場合は、この章を飛ばして [04](04-application.md) に進めます。
 
@@ -19,7 +23,6 @@ Isaac のイメージは、[01 のセットアップ](01-drive.md) で作成済�
 ```bash
 ACCEPT_EULA=Y ./dev-env/scripts/isaac import-microduck
 run=microduck-isaac-01
-duck project new "$run" --training
 ACCEPT_EULA=Y duck train "$run" --engine isaac --seed 43
 dir=workspace/microduck/results/training/$run
 cat "$dir/manifest.json"

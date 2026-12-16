@@ -26,8 +26,10 @@ KDE では **Robot Control Center → Development → New C++ App** から機種
 | 学習用の作成 | `s1 project new mytrain --training` | `duck project new mytrain --training` |
 | 学習用の一覧 | `s1 project list --training` | `duck project list --training` |
 | 学習の実行 | `s1 train mytrain` | `duck train mytrain` |
+| 推論アプリの作成 | `s1 project new drive --from mytrain` | `duck project new walk --from mytrain` |
+| SIM で動かす | `s1 sim drive --live` | `duck sim walk --x 1.0 --y 0.5 --live` |
 
-S1 は、作成したあと [io.yaml](signals.md) で信号とモデルの入出力を決め、`s1 project generate mytrain` でファイルを作ってから、`model.py` と `train.py` の `USER CODE BEGIN` から `USER CODE END` までの間にモデルと報酬を書きます。動くサンプルから始めるには、作成時に `--example goal` を付けます。学習後に `s1 project new drive --from mytrain` で独立した推論アプリを作り、`s1 project build drive --sim` でビルドします。Microduck は学習前に io.yaml を編集します。Microduck は `duck sim mytrain` で学習結果を検証できます。
+S1 は、作成したあと [io.yaml](signals.md) で信号とモデルの入出力を決め、`s1 project generate mytrain` でファイルを作ってから、`model.py` と `train.py` の `USER CODE BEGIN` から `USER CODE END` までの間にモデルと報酬を書きます。動くサンプルから始めるには、作成時に `--example goal` を付けます。学習後に `s1 project new drive --from mytrain` で独立した推論アプリを作り、`s1 project build drive --sim` でビルドします。Microduck も同じ順です。`duck project generate mytrain` のあと model.py と train.py の区画を書き、`duck train mytrain` で学習します。`--example goal` で動くサンプルから始められます。学習後に `duck project new walk --from mytrain` で推論アプリを作り、`duck sim walk --x 1.0 --y 0.5` で robotd SIM に目標を送って試します。手順は [Microduck の 02](Microduck/02-mujoco.md) と [04](Microduck/04-application.md) にあります。
 
 S1 の C++ アプリも同じ順で進めます。`s1 project new myapp` のあと io.yaml で信号を選び、`s1 project generate myapp` で生成された `app.hpp` の `USER CODE BEGIN control` から `USER CODE END control` までの間に自分のコードを書きます。生成し直しても、この間のコードは残ります。手順と制約は、作成したフォルダの README.md にあります。
 

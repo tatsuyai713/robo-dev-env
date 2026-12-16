@@ -28,7 +28,7 @@ root = sdk.parent
 ROS_TESTS = 'sdk/robot/s1/ros2/s1_ros2/test'
 FOLDERS = ('samples/robomaster-s1/tests', 'sdk/tests', 'sdk/robot/s1', 'sdk/robot/s1/wifi',
            'sdk/robot/s1/capacity', 'sdk/robot/s1/vision', 'sdk/sim/learning/s1',
-           'sdk/sim/microduck/isaac', ROS_TESTS)
+           'sdk/sim/learning/microduck', 'sdk/sim/microduck/isaac', ROS_TESTS)
 
 
 OPTIONAL_MODULES = {

@@ -4,8 +4,10 @@
 # same binary runs on a stock Debian robot that has no LWRCL runtime. glibc
 # and the dynamic loader stay the robot's: the bundle records the newest glibc
 # symbol version it needs and fails when that is newer than the given limit.
+# duck project deploy bundles an app node the same way, under its own name (4th argument).
 set -euo pipefail
-src=${1:?binary} out=${2:?output directory} limit=${3:-2.41}
+src=${1:?binary} out=${2:?output directory} limit=${3:-2.41} name=${4:-duck_bridge}
+[[ $name =~ ^[a-z][a-z0-9_-]{0,60}$ ]] || { echo "Invalid program name: $name" >&2; exit 2; }
 : "${OECORE_TARGET_SYSROOT:?Run in the Yocto SDK image}"
 search=("$OECORE_TARGET_SYSROOT/opt/zenoh-libs/lib" "$OECORE_TARGET_SYSROOT/opt/zenoh/lib"
         "$OECORE_TARGET_SYSROOT/usr/lib" "$OECORE_TARGET_SYSROOT/lib")
@@ -14,8 +16,8 @@ mkdir -p "$(dirname "$out")"
 stage=$(mktemp -d "$out.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/bin" "$stage/lib"
-cp "$src" "$stage/bin/duck_bridge"
-"$STRIP" "$stage/bin/duck_bridge"
+cp "$src" "$stage/bin/$name"
+"$STRIP" "$stage/bin/$name"
 declare -A seen=()
 bundle() {
     local dep dir found
@@ -34,7 +36,7 @@ bundle() {
         bundle "$stage/lib/$dep"
     done
 }
-bundle "$stage/bin/duck_bridge"
+bundle "$stage/bin/$name"
 need=$(for f in "$stage"/bin/* "$stage"/lib/*; do "$READELF" -V "$f"; done |
        grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)
 if [[ $(printf '%s\n%s\n' "$need" "$limit" | sort -V | tail -1) != "$limit" ]]; then

@@ -1,0 +1,65 @@
+# 各行の「# 」を外して選択。行頭の空白 2 個を残してください。
+# 入力は最新値を保持。出力は Publisher を作るだけで自動送信しません。
+# SIM の /sim は自動で付くため、ここでは SDK 共通名を使います。
+robot: microduck
+# robotd の関節順。実際の配列は配信元の name も確認してください。
+# left_hip_yaw left_hip_roll left_hip_pitch left_knee left_ankle
+# neck_pitch head_pitch head_yaw head_roll mouth
+# right_hip_yaw right_hip_roll right_hip_pitch right_knee right_ankle
+
+inputs:
+  # diagnostics: /diagnostics  # diagnostic_msgs/msg/DiagnosticArray  パッケージ診断・接続数・Watchdog
+  # imu: /microduck/imu  # sensor_msgs/msg/Imu  姿勢・角速度。加速度の有無は配信元による
+  # joints: /microduck/joint_states  # sensor_msgs/msg/JointState  関節名・位置・速度・effort
+  # pose: /microduck/base_pose  # geometry_msgs/msg/PoseStamped  胴体の位置・姿勢
+  # state: /microduck/robot_state  # std_msgs/msg/String  robotd JSON。joints / targets / velocities / currents_ma / imu / odom
+  # clock: /microduck/clock  # rosgraph_msgs/msg/Clock  時刻
+  # tf: /tf  # tf2_msgs/msg/TFMessage  リンク座標変換
+  # model: /microduck/model  # visualization_msgs/msg/MarkerArray  表示用メッシュ
+  # status: /microduck/lwrcl_status  # std_msgs/msg/String  LWRCL 観測状態
+  # sdk_state: /microduck/sdk/state  # std_msgs/msg/String  SDK 状態 JSON
+  # policy: /microduck/sdk/policy  # std_msgs/msg/String  目標距離・速度・到達判定 JSON
+  # sample: /microduck/control/sample  # std_msgs/msg/String  関節制御ノードの観測 JSON
+  # health: /microduck/control/health  # std_msgs/msg/String  バス状態 JSON
+  # trace: /microduck/control/trace  # std_msgs/msg/String  制御ログ JSON
+  # ground_truth: /microduck/ground_truth  # geometry_msgs/msg/PoseStamped  SIM の真値・評価用
+  # policy_step: /microduck/policy_step  # std_msgs/msg/String  MuJoCo の推論ログ
+  # joint_targets: /microduck/joint_targets  # sensor_msgs/msg/JointState  robotd の目標関節角 (duck_bridge)。Isaac 直接実行の記録は Float64MultiArray
+  odom: /microduck/odom  # nav_msgs/msg/Odometry  robotd のオドメトリ (duck_bridge)
+  # applied: /microduck/cmd_vel_applied  # geometry_msgs/msg/Twist  robotd が実際に適用した速度 (move.applied)
+  # robot_status: /microduck/status  # std_msgs/msg/String  duck_bridge の状態 JSON。mode・policy・fallen・picked_up・limited_by
+  target: /microduck/goal  # geometry_msgs/msg/Point  目標点 m。odom 座標系。配信元は自分で用意 (duck sim は自動で配信)
+
+outputs:
+  # sdk_velocity: /microduck/sdk/cmd_vel  # geometry_msgs/msg/Twist  SDK・SIM 共通の速度指令
+  velocity: /microduck/cmd_vel  # geometry_msgs/msg/Twist  duck_bridge 経由の速度指令。robotd の安全層を通る
+  head: /microduck/cmd_head  # std_msgs/msg/Float64MultiArray  頭の目標 4 値 (duck_bridge)
+  mouth: /microduck/cmd_mouth  # std_msgs/msg/Float32  口の開き 0..1 (duck_bridge)
+  # skill: /microduck/cmd_skill  # std_msgs/msg/String  robotd のスキル名 (duck_bridge)
+  # enable: /microduck/cmd_enable  # std_msgs/msg/Bool  robotd の有効化。false は先に速度 0 (duck_bridge)
+  # joint_goal: /microduck/control/goal  # std_msgs/msg/String  関節制御ノード用 JSON
+
+# タイマー。「関数名: 周期 ms」で書きます。アプリのノード（node.hpp）がその周期で関数を呼びます。
+# 関数の中身は、app.hpp の同じ名前の USER CODE 区画に書きます。
+# 行を増やすとタイマーが増えます（例  slow: 1000）。周期は 1〜60000 ms で、小数も書けます。
+# 学習済みモデルを使うアプリでは、最初のタイマーがモデルを呼びます（学習には使いません）。
+timers:
+  control: 100  # train.py の DT（0.1 s）と同じ周期でモデルを呼ぶ
+
+# モデル（NN）の入出力。モデルの入力 x と出力 y は、ここに書いた順に並びます。
+# 書式は「信号名.メッセージのフィールド」。上で選んだ信号だけ使えます。
+#   例  odom.pose.pose.position.x          duck_bridge のオドメトリの位置 x m
+#       odom.pose.pose.orientation.yaw     姿勢の四元数から求めたヨー角 rad（yaw は SDK が計算）
+#       odom.twist.twist.linear.x          前後の速度 m/s（機体座標）
+#       target.x                           /microduck/goal の x（目標点。train.py の envs.set で与える）
+#       imu.angular_velocity.z             角速度 rad/s
+#       joints.position.7                  関節角 rad。配列は最後に .番号（7 は head_yaw）
+#       velocity.linear.x                  出力: 前後の速度指令 m/s（duck_bridge が ±0.4 に制限）
+#       head.data.2                        出力: 頭のヨー rad（cmd_head の 4 値のうち 3 番目。ほかは 0 を送る）
+#       mouth.data                         出力: 口の開き 0〜1
+# 学習用 SIM が値を作る入力は odom、pose、imu、joints、applied です。target などほかの入力は train.py から envs.set() で与えます。
+# 学習用 SIM を動かせる出力は velocity、head、mouth です（どれも duck_bridge 経由。robotd の安全機能はそのまま働きます）。
+model:
+  inputs: [odom.pose.pose.position.x, odom.pose.pose.position.y, odom.pose.pose.orientation.yaw, target.x, target.y]
+  outputs: [velocity.linear.x, velocity.angular.z, head.data.2, mouth.data]
+  timeout_ms: {odom: 300}  # これより古いオドメトリでは推論せず、出力 0（停止）を送る

@@ -1,6 +1,8 @@
 """Supervise one robotd observation session and finalize its MCAP on exit."""
 import argparse
 import hashlib
+import json
+import math
 import os
 from pathlib import Path
 import re
@@ -136,6 +138,7 @@ def run(node, args, graph):
                     as (path, command, read_body, frames, protocol), \
                     (process([str(executable)], MICRODUCK_SOCKET=path, MICRODUCK_BACKEND=protocol,
                              **({"DUCK_FRAME_CLOCK": "1"} if protocol == "jsonl" else {}),
+                             DUCK_NAMESPACE=node.get_namespace(),
                              LD_LIBRARY_PATH="/tools/native:" + os.environ.get("LD_LIBRARY_PATH", ""))
                      if args.program else nullcontext()) as app:
                 print(f"Connected to {path}. Recording {bag}", flush=True)
@@ -152,6 +155,7 @@ def run(node, args, graph):
                         node.get_logger().error(f"duck_bridge did not start in the managed SIM: {exc}")
                     (state/'socket.tmp').replace(state/'socket')
                 start = time.monotonic()
+                goal = GoalTrial(node, args.goal, bag) if args.goal else None
                 # robotd paces the direct backends' frames. With robotd, this loop
                 # only adds SIM time, ground truth and the mesh at robotd's 50 Hz.
                 ticks = iter(frames) if frames is not None else paced(0.02)
@@ -172,6 +176,8 @@ def run(node, args, graph):
                         ns = round(body["sim_time"]*1e9) if protocol == "robotd" else state["t_ns"]
                         bridge.pub["clock"].publish(Clock(clock=rclpy.time.Time(nanoseconds=ns).to_msg()))
                         x, y, z = body["trunk"]
+                        if goal:
+                            goal.sample(body, tick)
                         bridge.pub[topic].publish(PoseStamped(
                             header=Header(stamp=stamp, frame_id="world"),
                             pose=Pose(position=Point(x=x, y=y, z=z),
@@ -189,10 +195,67 @@ def run(node, args, graph):
                 else:
                     if app and app.wait(timeout=3):
                         raise RuntimeError(f"Application exited with {app.returncode}")
+                if goal:
+                    goal.finish()
             time.sleep(.3)
     if recorder.returncode:
         raise RuntimeError(f"Recorder failed with {recorder.returncode}")
     print("MCAP", next(Path(bag).glob("*.mcap")), flush=True)
+
+
+class GoalTrial:
+    """duck sim --x X --y Y: publish the goal (odom frame) and judge the walk from MuJoCo's ground truth.
+
+    The goal is in the odom frame that duck_bridge publishes. In robotd SIM that frame starts at the world
+    origin with yaw 0 (measured: odom and ground truth both read 0, 0, 0 before the first step), so the goal
+    is also the world target. The report measures the distance with MuJoCo's ground truth, not with
+    robotd's odometry (which reads about 10 % long while walking): an odometry error shows as a miss."""
+    ARRIVED = 0.25   # m, same as the example's success radius
+    FALLEN_Z = 0.07  # m, trunk height of a duck lying on the floor
+    STANDING_Z = 0.095  # m, robotd SIM starts seated (about 0.06) and stands up first
+
+    def __init__(self, node, goal, bag):
+        self.node, self.goal, self.bag = node, goal, bag
+        self.pub = node.create_publisher(Point, "microduck/goal", 10)
+        self.start = None
+        self.samples = []
+        self.reached = None
+        self.fell = None
+
+    def sample(self, body, tick):
+        x, y, z = body["trunk"]
+        w, qx, qy, qz = body["imu"]["quat"]
+        yaw = math.atan2(2*(w*qz + qx*qy), 1 - 2*(qy*qy + qz*qz))
+        t = body["sim_time"]
+        if self.start is None and z < self.STANDING_Z:
+            return  # still rising from the seated start
+        if tick % 5 == 0:
+            self.pub.publish(Point(x=float(self.goal[0]), y=float(self.goal[1])))
+        if self.start is None:
+            self.start = dict(t=t, x=x, y=y, yaw=yaw)
+            self.target = (float(self.goal[0]), float(self.goal[1]))
+        distance = math.hypot(self.target[0] - x, self.target[1] - y)
+        if self.reached is None and distance <= self.ARRIVED:
+            self.reached = t - self.start["t"]
+        if self.fell is None and z < self.FALLEN_Z:
+            self.fell = t - self.start["t"]
+        if tick % 10 == 0:
+            self.samples.append([round(t - self.start["t"], 3), round(x, 4), round(y, 4), round(yaw, 4), round(z, 4),
+                                 round(distance, 4)])
+        self.last = dict(t=t - self.start["t"], x=x, y=y, yaw=yaw, z=z, distance=distance)
+
+    def finish(self):
+        if self.start is None:
+            return
+        report = dict(goal=list(self.target), start=self.start, final=self.last,
+                      final_distance=self.last["distance"], reached_seconds=self.reached, arrived_radius=self.ARRIVED,
+                      fell_seconds=self.fell, fallen=self.fell is not None,
+                      success=self.last["distance"] <= self.ARRIVED and self.fell is None,
+                      trajectory_columns=["t", "x", "y", "yaw", "z", "distance"], trajectory=self.samples)
+        path = Path(self.bag + ".goal.json")
+        path.write_text(json.dumps(report, indent=1) + "\n")
+        print("GOAL REPORT", path, json.dumps({k: report[k] for k in ("final_distance", "reached_seconds", "fallen",
+                                                                       "success")}), flush=True)
 
 
 def paced(period):
@@ -214,7 +277,11 @@ def main():
     parser.add_argument("--backend", choices=["robotd", "mujoco", "isaac"], default="robotd")
     parser.add_argument("--program", help="x86_64 executable name from /sdk/build yocto")
     parser.add_argument('--managed', action='store_true')
+    parser.add_argument("--goal", type=float, nargs=2, metavar=("X", "Y"),
+                        help="publish microduck/goal (odom frame, m) and write a report from the ground truth")
     args = parser.parse_args()
+    if args.goal and (args.hardware or args.backend != "robotd" or args.managed):
+        parser.error("--goal is for the robotd simulator")
     if args.managed and (args.hardware or args.program or args.backend!='robotd' or args.vx is not None):
         parser.error('--managed requires the robotd simulator without a foreground program')
     if args.backend in ("mujoco", "isaac") and not args.program:
