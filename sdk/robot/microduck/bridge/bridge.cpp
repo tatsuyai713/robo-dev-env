@@ -311,6 +311,10 @@ public:
             }
             state_link_.close();
             {
+                std::lock_guard<std::mutex> lock(gate_mutex_);
+                gate_.state_disconnected(mono_ns());
+            }
+            {
                 std::lock_guard<std::mutex> lock(snapshot_mutex_);
                 snapshot_.connected = false;
             }
@@ -337,6 +341,10 @@ public:
             }
             backoff = 100'000'000;
             buffer.clear();
+            {
+                std::lock_guard<std::mutex> lock(gate_mutex_);
+                gate_.disconnected();
+            }
             request("hello", "{\"api_version\":" + std::to_string(kApiVersion) + ",\"client\":\"duck_bridge\"}");
             std::int64_t next_poll = 0;
             bool alive = true;
@@ -576,7 +584,14 @@ private:
         Decision d;
         {
             std::lock_guard<std::mutex> lock(gate_mutex_);
-            d = gate_.on_cmd_vel(source, m.linear.x, m.linear.y, m.angular.z, now);
+            // Validate the unused axes too, before the planar command can arm or claim the gate.
+            if (!std::isfinite(m.linear.z) || !std::isfinite(m.angular.x) || !std::isfinite(m.angular.y)) {
+                gate_.count_rejected();
+                d.verdict = Verdict::Rejected;
+                d.reason = Reason::NonFinite;
+            } else {
+                d = gate_.on_cmd_vel(source, m.linear.x, m.linear.y, m.angular.z, now);
+            }
         }
         {
             std::lock_guard<std::mutex> lock(snapshot_mutex_);

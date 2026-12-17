@@ -341,6 +341,22 @@ def run(args):
             ok('NaN and inf cmd_vel never reach robotd (every move is exactly 0.1 or zero)',
                sent and not bad and not invalid, f'{len(sent)} moves, {len(bad)} bad, {len(invalid)} unparsable')
 
+            # Even unused Twist axes must not conceal a malformed command.
+            for axis, value in [('linear.z', math.nan), ('angular.x', math.inf), ('angular.y', -math.inf)]:
+                msg = Twist()
+                msg.linear.x = 0.17
+                vector, field = axis.split('.')
+                setattr(getattr(msg, vector), field, value)
+                started = now()
+                rejected = a.status['bridge']['rejected']
+                for _ in range(12):
+                    a.cmd.publish(msg)
+                    time.sleep(0.05)
+                leaks = [p for _, _, p in fake.moves(started) if nonzero(p)]
+                delta = a.status['bridge']['rejected'] - rejected
+                ok(f'non-finite {axis} blocks forward motion', not leaks and delta > 0,
+                   f'{len(leaks)} leaked, rejected +{delta}')
+
         if wanted('head'):
             # R6: head clamped to the joint ranges, exact values; mouth to 0..1.
             t4 = now()
@@ -390,6 +406,24 @@ def run(args):
             a.wait_status(lambda s: not s['fallen'], 2, 'fallen to clear')
             a.enable.publish(Bool(data=True))  # clear the latch for the next check
             a.wait_status(lambda s: s['motion_blocked'] == 'rearm', HOLDOFF + 2, 'rearm after fallen')
+            a.twist(0.0)
+            a.wait_status(lambda s: s['motion_blocked'] is None, 2, 'armed')
+
+        if wanted('limp'):
+            fake.safety['limp'] = True
+            a.wait_status(lambda s: s['motion_blocked'] == 'limp', 2, 'limp')
+            start = now()
+            for _ in range(8):
+                a.twist(0.2)
+                a.skill.publish(String(data='wave'))
+                a.head.publish(Float64MultiArray(data=[0., 0., 0., 0.1]))
+                a.mouth.publish(Float32(data=0.7))
+                time.sleep(0.05)
+            leaked = [m for _, _, m, p in fake.everything(start)
+                      if m in ('robot.head', 'robot.mouth', 'robot.do') or (m == 'robot.move' and nonzero(p))]
+            ok('limp blocks motion, head, mouth and skills', not leaked, str(leaked))
+            fake.safety['limp'] = False
+            a.wait_status(lambda s: s['motion_blocked'] == 'rearm', HOLDOFF + 2, 'rearm after limp')
             a.twist(0.0)
             a.wait_status(lambda s: s['motion_blocked'] is None, 2, 'armed')
 
@@ -467,8 +501,51 @@ def run(args):
                len(hellos) >= 2 and first and first[0][2] == 'hello' and not moves,
                f'{len(hellos)} hellos, {len(moves)} non-zero moves after reconnect, motion_blocked={a.blocked()}')
             a.stream_value = None
+            a.wait_status(lambda s: s['motion_blocked'] == 'rearm', HOLDOFF + 2, 'rearm after disconnect')
             a.twist(0.0)
             a.wait_status(lambda s: s['motion_blocked'] is None, HOLDOFF + 2, 'armed')
+
+        if wanted('restart'):
+            # Remove the listener as well as the connections. The replacement
+            # starts with no client identity, subscriptions or command history.
+            a.stream_value = 0.2
+            time.sleep(0.6)
+            assert any(nonzero(p) for _, _, p in fake.moves(now() - 0.4))
+            os.unlink(sock)
+            fake.server.close()
+            fake.drop_all()
+            a.wait_status(lambda s: not s['bridge']['connected'], 3, 'disconnected')
+            fake = FakeRobotd(sock)
+            a.wait_status(lambda s: s['motion_blocked'] == 'hold_off', 5, 'restart hold-off')
+            a.wait_status(lambda s: s['motion_blocked'] == 'rearm', HOLDOFF + 2, 'restart rearm')
+            time.sleep(0.5)
+            ok('fresh robotd requires rearm even under continuous input',
+               fake.calls('hello') and fake.calls('robot.subscribe') and not fake.calls('robot.enable')
+               and not any(nonzero(p) for _, _, p in fake.moves()))
+            a.stream_value = None
+            a.twist(0.0)
+            a.wait_status(lambda s: s['motion_blocked'] is None, 2, 'armed after restart')
+
+        if wanted('kill'):
+            a.stream_value = 0.2
+            time.sleep(0.6)
+            start = now()
+            moving = any(nonzero(p) for _, _, p in fake.moves(start - 0.4))
+            bridge.kill()
+            bridge.wait(timeout=5)
+            stopped = now()
+            time.sleep(0.6)
+            silent = not fake.moves(stopped)
+            bridge = stack.enter_context(bridge_process(args.bridge, log, **env))
+            a.wait_status(lambda s: s['motion_blocked'] == 'hold_off', 5, 'new bridge hold-off')
+            a.wait_status(lambda s: s['motion_blocked'] == 'rearm', HOLDOFF + 2, 'new bridge rearm')
+            time.sleep(0.5)
+            ok('SIGKILL interrupts a moving bridge; restarting does not resume the old stream',
+               moving and silent and fake.calls('hello', stopped)
+               and not any(nonzero(p) for _, _, p in fake.moves(stopped)))
+            a.stream_value = None
+            a.twist(0.0)
+            a.wait_status(lambda s: s['motion_blocked'] is None, 2, 'armed after bridge restart')
 
         if wanted('api'):
             # R10: API skew is reported, not refused; a missing safety field is.
@@ -517,7 +594,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('bridge')
     parser.add_argument('--only', nargs='*', default=[],
-                        help='stale pickup values head skill fallen enable sources watchdog disconnect api')
+                        help='stale pickup values head skill fallen limp enable sources watchdog disconnect restart kill api')
     raise SystemExit(run(parser.parse_args()))
 
 

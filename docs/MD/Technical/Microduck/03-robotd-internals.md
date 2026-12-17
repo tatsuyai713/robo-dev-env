@@ -153,11 +153,11 @@ BatteryState は Jazzy と同じ型ハッシュで配信するので、rosbag2 �
 5. 停止のあと（4 の状態、2 の古い状態、`cmd_enable false`、robotd との再接続）は、原因が消えてから 2 秒（`--holdoff-ms` 500〜30000、環境変数 `DUCK_BRIDGE_HOLDOFF_MS`）待ちます。そのあと、速度 0 の `cmd_vel` を 1 回受け取るか、300 ms 以上途絶えたあとに次の `cmd_vel` を受け取ると再開します（再武装）。途絶えるだけでは再開せず、途絶えたあとの最初の指令はそのまま転送されます。状態を見ずに速度を送り続けるノードは再開できません。`motion_blocked` は待ちの間 `hold_off`、再武装の前 `rearm` です。2 秒の根拠: robotd は持ち上げの停止を最短 0.3 秒続け、手を離して 80 ms で解除します。置いた直後の揺れで持ち上げと解除を繰り返すことがあり、脱力しながらの転倒は約 1 秒かけて進みます。2 秒は、これらが収まるまでの余裕です。待ちの間はスキルも送りません。
 6. `cmd_enable false` は速度 0 のあとに送り、動作を止めたままにします（`disabled`）。`cmd_enable true` で解除し、5 の再武装を待ちます。
 7. 頭の 4 値は関節の可動範囲（neck_pitch −1.571〜1.047、head_pitch ±1.571、head_yaw ±2.967、head_roll ±0.436 rad、MJCF の値）に、口は 0〜1 に制限します。robotd 自身は ±π にしか制限しません。
-8. 終了時（SIGINT、SIGTERM、systemd の停止）は、直前 1 秒以内に 0 でない速度を送っていれば、新しい接続で `hello` のあと速度 0 を送ります。送信は Zenoh を閉じる前に行います。起動の途中で届いた SIGTERM でも終了します。SIGKILL や停止（SIGSTOP）では何も送れないので、robotd の 500 ms の deadman だけが機体を止めます。
+8. 終了時（SIGINT、SIGTERM、systemd の停止）は、直前 1 秒以内に 0 でない速度を送っていれば、新しい接続で `hello` のあと速度 0 を送ります。送信は Zenoh を閉じる前に行います。起動の途中で届いた SIGTERM でも終了します。SIGKILL や停止（SIGSTOP）では何も送れないので、最後の指令から 500 ms を過ぎると robotd の deadman が速度の目標を 0 にします。状態の `move.limited_by` に `deadman` が現れ、`move.applied` の速度は徐々に 0 に近づきます。
 9. robotd との接続が切れると、100 ms から 2 秒までの間隔で再接続します。ソケットがない間は 20 ms ごとに確認します。
 10. 状態の配信は指令の処理を待ちません。
 11. 速度指令の送り元は一度に一つです。最初に届いた `cmd_vel` または `sdk/cmd_vel` が 300 ms の間だけ権利を持ち、もう一方は拒否して数えます。LWRCL は送信者を区別できないので、同じトピックに 2 つのノードが送る場合は検出できません。`cmd_vel` の Publisher が 2 つ以上あるときは、警告を出して `bridge.cmd_vel_publishers` に数を出します。
-12. NaN や無限大を含む指令は拒否して `bridge.rejected` に数えます。
+12. 速度は使わない軸を含む 6 成分を検査します。NaN や無限大を含む指令は拒否して `bridge.rejected` に数えます。
 13. robotd の `api_version` がブリッジの想定（78）と違うときは、警告を出して `status.api_mismatch` を true にし、転送は続けます。拒否しない理由: 安全判定に使う項目（`safety.picked_up` など）がなければ 2 の規則で止まるので、版の数字より項目の有無で判断する方が確実です。
 
 `status.bridge` には `commands`（`robot_only` か `network`）、`state_timeout_ms`、`holdoff_ms`、`safety_stops`（停止の回数）も出ます。

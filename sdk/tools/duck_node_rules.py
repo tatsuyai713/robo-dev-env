@@ -22,7 +22,7 @@ import time
 
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
-from geometry_msgs.msg import Point
+from geometry_msgs.msg import Point, Twist
 
 from tools.duck_bridge_bench import router
 from tools.duck_bridge_rules import FakeRobotd, nonzero
@@ -66,6 +66,14 @@ def run(app, bridge_binary):
             rclpy.init()
             pc = rclpy.create_node('pc', namespace='/sim')
             goal = pc.create_publisher(Point, 'microduck/goal', 10)
+            # The bridge watchdog can send its own zero, so observe the app separately.
+            commands = []
+
+            def command(msg):
+                moving = any(v != 0 for axis in (msg.linear, msg.angular) for v in (axis.x, axis.y, axis.z))
+                commands.append((now(), moving))
+
+            pc.create_subscription(Twist, 'microduck/cmd_vel', command, 10)
             ex = SingleThreadedExecutor()
             ex.add_node(pc)
             threading.Thread(target=ex.spin, daemon=True).start()
@@ -113,9 +121,13 @@ def run(app, bridge_binary):
             ms = fake.moves(stale)
             nz = [round(t - stale, 2) for t, _, p in ms if nonzero(p)]
             z = [round(t - stale, 2) for t, _, p in ms if not nonzero(p)]
-            ok('the goal stops arriving: the app stops within its 500 ms timeout, one zero, then nothing',
-               (not nz or nz[-1] < 0.7) and z and ms[-1][0] - stale < 1.0,
-               f'last non-zero at {nz[-1:]} s, zeros at {z} s')
+            sent = [(t - stale, moving) for t, moving in commands if t >= stale]
+            stops = [round(t, 3) for t, moving in sent if not moving]
+            # Allow one control period and transport jitter after the 500 ms input timeout.
+            ok('stale goal: one stop from the app, then silence',
+               len(stops) == 1 and stops[0] < 0.7 and not sent[-1][1] and nz and nz[-1] < 0.7
+               and z and z[0] < 0.7 and not nonzero(ms[-1][2]) and ms[-1][0] - stale < 1.0,
+               f'last non-zero at {nz[-1:]} s, app zeros at {stops} s, robotd zeros at {z} s')
 
             sending.set()
             time.sleep(1.5)
@@ -124,8 +136,11 @@ def run(app, bridge_binary):
             node.wait(timeout=10)
             time.sleep(0.2)
             z = [round((t - term) * 1000) for t, _, p in fake.moves(term) if not nonzero(p)]
+            final = [round((t - term) * 1000) for t, moving in commands if t >= term and not moving]
+            driving = any(moving and term - 0.3 < t < term for t, moving in commands)
             ok('SIGTERM to the app: it sends zero itself, before the bridge watchdog (300 ms)',
-               z and z[0] < 250 and node.returncode == 0, f'zero at {z[:2]} ms, rc={node.returncode}')
+               driving and final and final[0] < 250 and z and z[0] < 250 and node.returncode == 0,
+               f'app zero at {final} ms, robotd zeros at {z[:2]} ms, rc={node.returncode}')
             ex.shutdown()
         finally:
             for proc in (node, bridge):

@@ -374,6 +374,15 @@ static void test_gate_startup() {
 
 // State freshness: no frame for state_timeout -> one zero, motion held, hold-off after.
 static void test_gate_stale() {
+    {
+        Gate queued = armed_gate();
+        auto move = queued.on_cmd_vel(kCmdVel, 0.1, 0, 0, 3195 * ms);
+        queued.sent(move.twist, 3195 * ms);
+        CHECK(queued.on_cmd_vel(kCmdVel, 0.3, 0, 0, 3200 * ms).verdict == Verdict::Coalesce);
+        Twist due;
+        CHECK(!queued.due(3206 * ms, due));
+        CHECK(queued.tick(3206 * ms));
+    }
     Gate g = armed_gate();
     feed(g, 3020 * ms, 3101 * ms);  // last frame at 3100 ms
     auto d = g.on_cmd_vel(kCmdVel, 0.3, 0, 0, 3100 * ms);
@@ -523,9 +532,18 @@ static void test_gate_disconnect() {
     g.sent(d.twist, 3100 * ms);
     g.disconnected();
     CHECK(!g.tick(3120 * ms));  // nothing reaches a disconnected robotd
-    CHECK(blocked(g, 3200 * ms) == "rearm");  // a reconnect needs a deliberate restart
-    CHECK(g.on_cmd_vel(kCmdVel, 0.3, 0, 0, 3220 * ms).reason == Reason::NeedsRearm);
-    CHECK(g.on_cmd_vel(kCmdVel, 0, 0, 0, 3240 * ms).verdict == Verdict::Forward);
+    CHECK(blocked(g, 3120 * ms) == "no_state");
+    CHECK(g.on_cmd_vel(kCmdVel, 0.3, 0, 0, 3130 * ms).reason == Reason::Blocked);
+    feed(g, 3200 * ms, 5181 * ms);
+    CHECK(g.on_cmd_vel(kCmdVel, 0.3, 0, 0, 5190 * ms).reason == Reason::Blocked);
+    CHECK(blocked(g, 5199 * ms) == "hold_off");
+    CHECK(blocked(g, 5200 * ms) == "rearm");
+    CHECK(g.on_cmd_vel(kCmdVel, 0.3, 0, 0, 5200 * ms).reason == Reason::NeedsRearm);
+    CHECK(g.on_cmd_vel(kCmdVel, 0, 0, 0, 5220 * ms).verdict == Verdict::Forward);
+    g.sent({0.2, 0, 0}, 5230 * ms);
+    g.state_disconnected(5231 * ms);
+    CHECK(g.tick(5231 * ms));
+    CHECK(blocked(g, 5231 * ms) == "no_state");
 }
 
 static void test_gate_config() {

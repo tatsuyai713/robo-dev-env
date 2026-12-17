@@ -43,6 +43,16 @@ class Trigger(unittest.TestCase):
         model = app_io.parse_all(self.io(DUCK_IO), 'microduck')[1]
         self.assertEqual(set(app_io.describe(model)), {'inputs', 'outputs', 'timeout_ms'})
 
+    def test_invalid_timeout_cannot_silently_restore_defaults(self):
+        for source, robot in ((DUCK_IO, 'microduck'), (S1_IO, 's1')):
+            for value in ('0', 'false', '[]', 'null', '{default: 0}', '{default: true}'):
+                with self.subTest(robot=robot, value=value), self.assertRaisesRegex(ValueError, 'model.timeout_ms'):
+                    path = self.io(source)
+                    lines = [f'  timeout_ms: {value}' if line.startswith('  timeout_ms:') else line
+                             for line in path.read_text().splitlines()]
+                    path.write_text('\n'.join(lines))
+                    app_io.parse_all(path, robot)
+
     def app(self, source, robot, extra=''):
         folder = self.dir/'app'
         folder.mkdir(exist_ok=True)

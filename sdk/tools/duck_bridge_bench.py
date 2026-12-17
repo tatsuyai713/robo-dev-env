@@ -288,12 +288,14 @@ def check(args):
                         break
             else:
                 raise AssertionError('robotd did not confirm the first cmd_vel source')
-            end = time.monotonic() + 1
-            while time.monotonic() < end:
+            # The depth-one subscription keeps only the latest sample. Space the
+            # two messages on cmd_vel so a NaN cannot replace every valid heartbeat.
+            for _ in range(20):
                 probe.twist(0.1)
                 probe.twist(-0.3, sdk=True)
+                time.sleep(.025)
                 probe.twist(float('nan'))
-                time.sleep(.05)
+                time.sleep(.025)
             # Wait for the counters instead of a fixed sleep: a loaded machine delivers late.
             end = time.monotonic() + 3
             while time.monotonic() < end and probe.status()['bridge']['rejected'] - before < 30:

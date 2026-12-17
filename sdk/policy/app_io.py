@@ -192,7 +192,7 @@ def parse_all(path, robot='s1'):
                                  f'{group} の {field.signal} の行の「# 」を外してください')
         if len({f.text for f in model[group]}) != len(model[group]):
             raise ValueError(f'{path}: model.{group} に同じフィールドが 2 回あります')
-    timeouts = spec.get('timeout_ms') or {}
+    timeouts = spec.get('timeout_ms', {})
     used = {f.signal for f in model['inputs']} | {'default'}
     if not isinstance(timeouts, dict) or any(
             key not in used or type(value) is not int or not 0 < value <= 60000 for key, value in timeouts.items()):

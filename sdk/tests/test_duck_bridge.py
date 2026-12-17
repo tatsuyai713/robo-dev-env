@@ -384,7 +384,7 @@ class BridgeInSim(unittest.TestCase):
         """What reaches robotd: no state, stale state, hold-off and re-arm, pick-up flaps, NaN, head ranges,
         skills, enable while fallen, enable latch, two sources, watchdog, reconnect, API skew, SIGTERM."""
         self.assertEqual(self.build.returncode, 0)
-        self.assertEqual(self.bench(module='tools.duck_bridge_rules')['passed'], 23)
+        self.assertEqual(self.bench(module='tools.duck_bridge_rules')['passed'], 29)
 
     @unittest.skipUnless(os.environ.get('DUCK_NODE_RULES_APP'),
                          'set DUCK_NODE_RULES_APP=simapp_NAME (a built goal app) to check a generated app')

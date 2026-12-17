@@ -211,7 +211,11 @@ public:
     void relayed_one() { ++relayed_; }
 
     // A coalesced command that is due now, if any.
-    bool due(std::int64_t now, Twist& out) const {
+    bool due(std::int64_t now, Twist& out) {
+        // A queued move may outlive its state or its publisher.
+        if (!has_pending_) return false;
+        refresh(now);
+        if (now - last_cmd_ >= kWatchdogNs) return false;
         if (!has_pending_ || now - last_sent_ < kMinIntervalNs) return false;
         out = pending_;
         return true;
@@ -309,7 +313,13 @@ public:
     }
 
     void count_rejected() { ++rejected_; }
+    void state_disconnected(std::int64_t now) {
+        have_state_ = false;
+        refresh(now);  // drop queued commands and stop through the surviving control link
+    }
     void disconnected() {
+        have_state_ = false;
+        was_blocked_ = true;
         // Nothing reaches a disconnected robotd. Its deadman stops the robot.
         watch_ = false;
         holder_ = -1;
