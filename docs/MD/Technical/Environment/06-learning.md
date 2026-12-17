@@ -99,21 +99,25 @@ surrogate は、これらを点の位置と向きのモデルに当てはめた�
 
 ### 計算に使う装置と速さ
 
-`train.device` の `auto` は、PyTorch から CUDA を使えるとき、`mujoco` で並列数 128 以上、`surrogate` で 4096 以上なら GPU を選びます（`duck_learning.choose_device`）。GPU を選んだときも、4096 匹未満の surrogate は CPU で計算します（`Run.envs_device`。小さな surrogate は GPU に送るほうが遅いため）。閾値は次の測定から決めました。NVIDIA RTX A2000 Laptop GPU（8 GB）と 28 スレッドの CPU で、1 env-step はダック 1 匹を robotd の 1 周期（20 ms）進めることです。
+PyTorch から CUDA を使えるとき、`train.device` が `auto` なら、`mujoco` は並列数 128 以上、`surrogate` は 4096 以上で GPU を選びます（`duck_learning.choose_device`）。`auto` で GPU を選んだ学習でも、NumPy 配列を使う `surrogate` は 4096 匹未満なら CPU で動きます。`tensors=True` で作る環境と、`device: gpu` を明示して GPU が使える場合は、この切り替えを行いません（`Run.envs_device`）。
+
+次の表は NVIDIA RTX A2000 Laptop GPU（8 GB）と 28 スレッドの CPU で測った、1 秒あたりの env-step 数です。1 env-step はダック 1 匹を 20 ms 進めることです。`sdk/sim/learning/microduck/bench.py` は準備運転を 3 回行い、`observe()`、一定の速度指令を渡す `act()`、`step(0.1)` の繰り返しを計測します。1 回で 1 匹あたり 5 env-step 進みます。環境の初期化、モデルの推論、報酬の計算は含みません。
 
 | engine | 装置 | 16 匹 | 64 匹 | 128 匹 | 256 匹 | 1024 匹 | 2048 匹 |
 |---|---|---|---|---|---|---|---|
 | mujoco | GPU（mujoco_warp） | 3,500 | 11,400〜11,700 | 19,600 | 30,100〜30,500 | 51,100〜51,600 | 55,000〜55,700 |
 | mujoco | CPU（mujoco.rollout、28 スレッド） | 11,500 | 12,600〜19,600 | 14,600 | 23,000 | 44,000 | — |
 
-CPU の MuJoCo は、`mujoco.rollout` でダックをスレッドに分けて進めます（スレッドごとに MjData を 1 つ持ち、毎周期 warmstart を 0 から始めるので、同じ入力なら結果は毎回同じです）。以前の Python のループ（64 匹で 7,200 env-steps/s、1 周期 8.8 ms）より、64 匹で約 2.5 倍（1 周期 3.3〜3.6 ms）速くなりました。CPU の行は、別の作業と重なった時間に測ったので、実際より低めの可能性があります。CPU と GPU が並ぶのは 64〜128 匹の間なので、128 匹から GPU にしています。
+CPU の MuJoCo は、`mujoco.rollout` でダックをスレッドに分けて進めます（スレッドごとに MjData を 1 つ持ち、毎周期 warmstart を 0 から始めるので、同じ入力なら結果は毎回同じです）。この表では 64 匹で CPU、128 匹で GPU のほうが速く、128 匹を切り替えの目安にしています。CPU の測定は別の作業と重なったため、負荷が低いときには結果が変わる可能性があります。
 
 | engine | 装置 | 64 匹 | 256 匹 | 768 匹 | 4096 匹 | 16384 匹 | 65536 匹 |
 |---|---|---|---|---|---|---|---|
 | surrogate | GPU | 14.9 万 | 58.8 万 | 178 万 | 918 万 | 3,340 万 | 9,700 万 |
 | surrogate | CPU | 44.2 万 | 165 万 | 131 万 | 494 万 | 1,130 万 | 2,350 万 |
 
-学習の速さは、engine ごとに分けて、端末（「surrogate: … env-steps/s（CPU、768 匹、…）」）、`manifest.json` の `throughput`、`metrics.jsonl` に記録します。surrogate と MuJoCo を続けて使う学習の平均を 1 つの値にすると、どちらの速さも表さないためです。
+surrogate の 4096 匹は自動選択の目安です。表では 768 匹でも GPU が上回りますが、学習時には推論や報酬計算とデータ転送にも時間がかかるので、自分のモデルでは同じ条件で学習時間を比較してください。
+
+学習時に端末、`manifest.json` の `throughput`、`metrics.jsonl` に記録する速度は、エンジンごとの `envs.step()` 内の時間から計算します。`observe()` と `act()` は含まれないため、上の表とは測定範囲が異なります。
 
 mujoco の GPU は、最初の周期までに約 7.6 秒（64 匹、カーネルのコンパイルを含む）かかります。コンパイルした結果は `CUDA_CACHE_PATH`（`dev-env/artifacts/microduck-training-cache/cuda`、約 60 MB）に残るので、2 回目からは約 2.8 秒です。PyTorch のメモリの最大は 22 MiB 以下で、mujoco_warp の領域は含みません。mujoco の 8 seed の学習中に `nvidia-smi` を 5 秒ごとに 685 回記録したところ、学習のプロセスが使う GPU のメモリは 126〜258 MiB、GPU 全体の使用量は 4,595〜4,862 MiB（8,192 MiB 中。学習前は約 4,596 MiB）、使用率は中央値 90 %、最大 95 % でした（seed の間の準備の時間を含む平均は 70.6 %。GPU は画面の転送などと共有）。
 
