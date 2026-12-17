@@ -60,7 +60,27 @@ Microduck は [SSH の接続確認](Microduck/01-drive.md) を済ませてくだ
 ## 2　ソースを編集して保存する
 
 - **Microduck** は `workspace/microduck/app/myduck/src/behavior.cpp` の `control()` を編集します。標準設定では状態を配信し、車体への速度指令は無効です。テストは同じプロジェクトの `tests/behavior.cpp` です。
-- **S1** は `workspace/s1/app/myapp/main.cpp` の `greeting` を好きな文字列に変更します。
+- **S1** は、作成直後のフォルダに C++ のコードがまだありません（`README.md`、`io.yaml`、`CMakeLists.txt`、`project.json` だけ）。次の 3 つを行います。
+  1. `workspace/s1/app/myapp/io.yaml` で、機体の状態 `raw` と文字列の出力 `hello` の 2 行の先頭にある `#` と、その後ろの空白 1 個を消します。字下げの空白 2 個は残します。
+
+     ```yaml
+     inputs:
+       raw: /sdk/raw  # std_msgs/msg/String  温度・CPU・無線などの JSON
+     outputs:
+       hello: /user/hello  # std_msgs/msg/String  SDK サンプルの文字列
+     ```
+
+  2. `s1 project generate myapp` を実行します。`node.hpp`、`app.hpp`、`main.cpp`、`signals.cmake` ができます。
+  3. `app.hpp` の `USER CODE BEGIN control` から `USER CODE END control` までの間に、次の 4 行を書きます。文字列は好きなものに変えてかまいません。
+
+     ```cpp
+     if (!raw) return;                      // raw をまだ受信していない
+     std_msgs::msg::String msg;
+     msg.data = "Hello from myapp!";
+     hello->publish(msg);
+     ```
+
+  io.yaml を編集せずに `s1 sim myapp` を実行すると「node.hpp がまだありません」と表示されて止まります。詳しい説明は [S1 の 02 の 2 章](RoboMaster-S1/02-project.md) にあります。
 
 ソースと結果は、リポジトリ直下の `workspace/` に残ります。**このフォルダの中身は親リポジトリの Git 管理対象外です。** `dev-env/artifacts/` は作り直せるビルド結果とキャッシュだけで、自分のファイルは入りません。 残したいプロジェクトはフォルダごと別途バックアップするか、独立した Git リポジトリで管理してください。
 
@@ -73,7 +93,7 @@ Microduck は [SSH の接続確認](Microduck/01-drive.md) を済ませてくだ
 | 機種 | ビルドと実行 | 結果の確認 |
 |---|---|---|
 | Microduck | `duck sim myduck` | 端末のテスト結果と MCAP の保存先。記録から `/sim/microduck/sdk/state` を確認 |
-| S1 | `s1 sim myapp` | 端末に変更した文字列と `SIM OK`。記録から `/sim/user/hello` を確認 |
+| S1 | `s1 sim myapp` | 端末の最後に `"success": true`、`counts` の `"/sim/user/hello"`（10 秒でおよそ 180 件）と、`SIM OK` に続く report.json の場所 |
 
 映像やグラフも見るときは `--live` を付けます。例は `s1 sim myapp --live` です。KDE の **Run in SIM** でも保存済みのソースをビルドし、Lichtblick を開きます。過去の記録は **MCAP Navigator** で再生できます。
 

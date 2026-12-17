@@ -307,6 +307,17 @@ class Sim(unittest.TestCase):
         low = [(t, x, y, .03 if i > 500 else z) for i, (t, x, y, z) in enumerate(truth)]
         self.assertFalse(verdict.summarize(fallen, low, 'walk', .2)['stayed_up'])
 
+    def test_fake_up_keeps_a_running_fake_robot(self):
+        calls = []
+        def run(cmd, **kwargs):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, 'true\n' if cmd[:2] == ['docker', 'inspect'] else '', '')
+        with mock.patch.object(stock, 'docker_image', return_value=True), \
+                mock.patch.object(stock.subprocess, 'run', side_effect=run):
+            with self.assertRaisesRegex(RuntimeError, 'すでに起動'):
+                stock.fake_up(mock.Mock(port=0, rebuild=False))
+        self.assertFalse([c for c in calls if c[:2] == ['docker', 'rm']], calls)
+
 
 def fake_robot_unavailable():
     if stock.INSIDE:

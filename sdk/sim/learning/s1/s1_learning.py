@@ -766,6 +766,9 @@ def main(argv=None):
     import train as user_train
     if not (isinstance(getattr(user_model, 'Model', None), type) and issubclass(user_model.Model, torch.nn.Module)):
         sys.exit(f'model.py に class Model(torch.nn.Module) がありません。s1 project generate {project.name} を実行してください')
+    problem = app_io.check_model(user_model.Model, model, 's1', project.name)
+    if problem:
+        sys.exit(problem)
     out = args.output
     if args.engine != 'isaac' or not out.is_dir() or any(out.iterdir()):
         out.mkdir(parents=True, exist_ok=False)

@@ -4,7 +4,7 @@
 
 モデルが出すのは、duck_bridge に送る指令（前後の速度、旋回の速度、頭、口）です。関節を直接動かすモデルではありません。関節は、純正の歩行ポリシー（velstand.onnx）が robotd の中で動かします。モデルが読む値も、duck_bridge のトピック（`/microduck/odom` など）から `io.yaml` で選びます。
 
-コマンドは、ホスト PC の端末かブラウザの KDE の端末で、リポジトリ直下から実行します。学習は Docker の中で動くので、VS Code の開発コンテナの端末からは `duck train` を実行できません。
+コマンドは、ホスト PC の端末（リポジトリ直下）、ブラウザの KDE の端末、[接続済みの VS Code](../../../../dev-env/VSCode-WSL.md) の統合ターミナルのどれからでも実行できます。VS Code の開発コンテナは KDE と同じ desktop コンテナで、`duck train` はそこから学習用の別のコンテナを Docker で起動します。
 
 ## 実機なしで一度通して試す
 
@@ -125,6 +125,7 @@ io.yaml を検査して `x` と `y` の並びを表示し、model.py と train.p
 | 出力（4 個） | 前後の速度、旋回の速度、頭のヨー、口の開き |
 | モデルの形 | 特徴 3（目標の方角を機体から見た向きと、近さ）→ 隠れ層 8（tanh）→ 3。止まる距離の調整を含めて重みは 60 個 |
 | 不感帯の扱い | 前進の指令は「0（止まる）」か「0.20〜0.40 m/s」のどちらかにする |
+| 止まる距離 | odom で目標から `STOP`（0.05 m）＋学習する調整（0〜0.15 m）以内に来たら止まる。odom は robotd SIM で約 1.1 倍長く読むので、真の位置ではもっと手前で止まる。その分を見込んで `STOP` を小さくしてある |
 | 学習の方法 | 交差エントロピー法（勾配を使わない探索）。surrogate で 25 世代、続けて MuJoCo で 4 世代 |
 
 純正の歩行ポリシーは、前進の指令がおよそ 0.17 m/s 未満だと歩き出しません。その場で回ることも、後ろへ歩くこともできません。横へは上限の 0.3 m/s を指令したときだけ動きます（robotd SIM で測定。数値は [技術資料](../../Technical/Environment/06-learning.md)）。そのため、遅い指令で目標に寄せていくモデルは、目標の手前で止まったまま動かなくなります。サンプルでは、指令を不感帯の上か 0 のどちらかにして、向きは歩きながら変えます。
@@ -158,6 +159,8 @@ Isaac Lab は、この形式の学習では使えません。`--engine isaac` �
 
 ### 学習の設定（training.json）
 
+`duck project new 名前 --training` は次の training.json を作ります。`--example goal` のサンプルでは、これに `randomize`（5 章）が加わります。
+
 ```json
 {
   "engine": "mujoco",
@@ -176,7 +179,7 @@ Isaac Lab は、この形式の学習では使えません。`--engine isaac` �
 | `pass` | 合格の条件（任意） | `{"min": {"success_rate": 0.9}}`。満たさない学習結果は `.failed-日時` を付けた名前に移され、アプリは作れません |
 | `randomize` | ばらつき（任意） | 下の「ばらつきを入れて学習する」 |
 
-優先順位は、コマンドの指定、`duck config`、training.json の順です。いつも同じ装置を使うなら、`duck config train.device gpu`、`duck config train.parallel 768` のように保存できます。`gpu` を指定しても GPU が使えない環境では CPU で学習し、manifest.json の `device` と `device_reason` にその理由が残ります。
+優先順位は、コマンドの指定、`duck config`、training.json の順です。いつも同じ装置を使うなら、`duck config set train.device gpu`、`duck config set train.parallel 768` のように保存できます（`duck config reset train.device` で元に戻ります）。`gpu` を指定しても GPU が使えない環境では CPU で学習し、manifest.json の `device` と `device_reason` にその理由が残ります。
 
 ### 学習する
 
@@ -213,15 +216,21 @@ NVIDIA RTX A2000 Laptop GPU（8 GB）の PC で、サンプルを学習したと
 
 | 学習 | 装置 | 学習時間 | env-steps/s | 成功率（64 試行） | 転倒 | 乱れありの成功率 |
 |---|---|---|---|---|---|---|
-| `--engine surrogate --device cpu`、seed 1〜8 | CPU | 53.6〜73.0 s | 118 万〜126 万 | 0.922〜1.0（平均 0.980） | 0 | 0.844〜0.9375 |
-| `--engine surrogate --device gpu`、seed 1 | GPU | 141.2 s | 51.9 万 | 1.0 | 0 | 0.9375 |
-| `--engine mujoco --device gpu`、seed 1〜8 | GPU | 339.8〜440.2 s | 20.4 万〜22.8 万 | 0.922〜1.0（平均 0.965） | 0 | 0.781〜0.953 |
+| `--engine surrogate --device cpu`、seed 43、1 | CPU | 57.3〜68.8 s | 122 万〜132 万 | 1.0 | 0 | 0.984 |
+| `--engine surrogate --device gpu`、seed 1 | GPU | 133.6 s | 56.5 万 | 1.0 | 0 | 1.0 |
+| `--engine mujoco --device gpu`、seed 43、1、2、3 | GPU | 376.9〜441.9 s | 21.2 万〜24.2 万 | 0.922〜1.0（平均 0.953） | 0 | 0.875〜1.0 |
 
-MuJoCo の学習でも、時間の大半は surrogate の 25 世代ではなく MuJoCo の 4 世代に使います。成功率は、学習に使った engine での評価です。サンプルの並列数 768（16 候補 × 48 試行）では、surrogate は CPU のほうが速く、GPU が速くなるのは 4096 匹以上です。
+MuJoCo の学習でも、時間の大半は surrogate の 25 世代ではなく MuJoCo の 4 世代に使います。成功率は、学習に使った engine での評価です。サンプルの train.py は、surrogate の探索のダックの数を `16 候補 × 48 試行 = 768` と自分で決めて `run.envs('surrogate', 768)` を呼びます。training.json の `parallel`（384）と `--parallel` が決めるのは、MuJoCo で仕上げる `run.envs()` のダックの数だけです。そのため metrics.jsonl では、surrogate の世代が `"parallel": 768`、MuJoCo の世代が `"parallel": 384` になります。768 匹の surrogate は CPU のほうが速く、GPU が速くなるのは 4096 匹以上です。
 
 ## 5　ばらつきを入れて学習する
 
-学習用 SIM のダックは、何も指定しなければ毎回同じように動きます。実機や robotd SIM との違いに強くするには、training.json に `randomize` を書きます。既定では何も入りません。
+学習用 SIM のダックは、何も指定しなければ毎回同じように動きます。実機や robotd SIM との違いに強くするには、training.json に `randomize` を書きます。`duck project new 名前 --training` で作った training.json には何も入りません。`--example goal` のサンプルの training.json には、robotd SIM のオドメトリに合わせた次の 1 項目が入っています（理由と効果は 6 の表と [04](04-application.md) の測定値）。
+
+```json
+  "randomize": {"odometry_scale": [1.0, 1.1]}
+```
+
+全部の項目を書くと次のようになります。
 
 ```json
 {
@@ -261,7 +270,7 @@ train.py から `run.randomize(...)` や `run.envs(randomize=...)` で指定す�
 | 左右で曲がり方の違いが surrogate に出ない | 左旋回と右旋回で同じ係数を使っていた | 左右別に合わせた（`yaw_left`、`yaw_right`） |
 | MuJoCo を GPU で動かすと、メモリが足りずに止まる | mujoco_warp の既定では、接触と拘束の領域を大きく確保する | 1 匹あたり接触 24、拘束 128 に絞った（2048 匹で動作を確認） |
 | C のコードがビルドできない | 重みの 0 を `0f` と書き出していた | `0.000000000e+00f` の形で書き出すように直した |
-| robotd SIM では学習時より手前（約 0.2 m）で止まる | robotd SIM のオドメトリが約 1.1 倍に読み、モデルは着いたと判断する | `randomize` の `odometry_scale` で学習し、評価にも入れた |
+| robotd SIM では学習時より遠く（目標から約 0.2 m）で止まり、0.25 m を超える目標があった | robotd SIM のオドメトリが約 1.1 倍に読み、モデルは odom で着いたと判断して真値では手前で止まる | `randomize` の `odometry_scale` で学習し、評価にも入れた。止まる距離 `STOP` を 0.10 m から 0.05 m にした。seed 4 通り × 目標 5 つの 20 回とも 0.25 m 以内（[04](04-application.md) の測定値） |
 | surrogate を GPU で学習すると CPU より遅い | 768 匹では GPU の呼び出しの手間が計算より大きい | `device: auto` では、surrogate は 4096 匹以上のときだけ GPU を使う |
 
 ---

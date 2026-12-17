@@ -84,7 +84,8 @@ class BridgeUnit(unittest.TestCase):
         self.sock.bind(str(self.home / 'robotd.sock'))
         tools = self.home / 'tools'
         tools.mkdir()
-        for name, body in [('systemctl', 'echo "$*" >>"$HOME/ctl"; case "$*" in *is-active*) exit 0;; esac'),
+        for name, body in [('systemctl', 'echo "$*" >>"$HOME/ctl"; case "$*" in *is-active*) exit 0;; '
+                                         '*is-enabled*) echo enabled;; *restart*) [ -z "$FAIL_RESTART" ];; esac'),
                            ('loginctl', 'echo Linger=yes'), ('journalctl', 'echo "journal $*"'),
                            ('uname', '[ "$*" = -m ] && echo "${FAKE_ARCH:-aarch64}" || exec /usr/bin/uname "$@"'),
                            ('getconf', 'echo "glibc ${FAKE_GLIBC:-2.41}"')]:
@@ -143,6 +144,45 @@ class BridgeUnit(unittest.TestCase):
         self.assertIn('restart microduck-bridge.service', log)
         self.assertIn('disable --now microduck-bridge.service', log)
 
+    def test_commands_are_robot_only_unless_asked(self):
+        self.deploy()
+        unit = (self.home / '.config/systemd/user/microduck-bridge.service').read_text()
+        self.assertIn('Environment=DUCK_PEER_ROLE=bridge', unit)
+        self.assertNotIn('DUCK_REMOTE_COMMANDS', unit)
+        self.assertIn('Commands=robot-only', self.run_unit('status'))
+        peer = (self.home / '.microduck/bridge/current/peer').read_text()
+        self.assertIn('access_control={enabled:true', peer)
+        self.run_unit('deploy', hashlib.sha256(self.payload).hexdigest(), '21900', 'network', data=self.payload)
+        unit = (self.home / '.config/systemd/user/microduck-bridge.service').read_text()
+        self.assertIn('Environment=DUCK_REMOTE_COMMANDS=allow', unit)
+        self.assertIn('Commands=network', self.run_unit('status'))
+        self.run_unit('deploy', hashlib.sha256(self.payload).hexdigest(), '21900', 'everyone', data=self.payload, ok=False)
+
+    def test_failed_restart_restores_the_previous_release(self):
+        self.deploy()
+        first = (self.home / '.microduck/bridge/current').resolve()
+        self.deploy()  # running unit -> restart, which fails now
+        second = (self.home / '.microduck/bridge/current').resolve()
+        out = self.deploy(ok=False, FAIL_RESTART='1')
+        self.assertIn('previous release was restored', out)
+        self.assertEqual((self.home / '.microduck/bridge/current').resolve(), second)
+        releases = [p.name for p in (self.home / '.microduck/bridge').iterdir() if p.name.startswith('release-')]
+        self.assertEqual(len(releases), 1, releases)  # nothing orphaned
+        self.assertFalse(first.exists())
+
+    def test_remove_disables_apps_and_start_brings_them_back(self):
+        self.deploy()
+        units = self.home / '.config/systemd/user'
+        (units / 'microduck-node-demo.service').write_text('# Microduck SDK node\n[Unit]\n')
+        (units / 'other.service').write_text('[Unit]\n')
+        self.run_unit('restart')
+        self.assertIn('start microduck-node-demo.service', (self.home / 'ctl').read_text())
+        out = self.run_unit('remove')
+        self.assertIn('disabled microduck-node-demo.service', out)
+        log = (self.home / 'ctl').read_text()
+        self.assertIn('disable --now microduck-node-demo.service', log)
+        self.assertNotIn('other.service', log)
+
     def test_hung_self_test_is_retried(self):
         # Exit status 70 is the bridge's watchdog. The fixture hangs once, then passes.
         tries = self.home / 'tries'
@@ -166,6 +206,72 @@ class BridgeUnit(unittest.TestCase):
         unit.parent.mkdir(parents=True, exist_ok=True)
         unit.write_text('[Unit]\n')  # someone else's unit
         self.assertIn('Unmanaged unit', self.deploy(ok=False))
+
+
+def machine_id_missing():
+    try:
+        text = Path('/etc/machine-id').read_text()[:12]
+    except OSError:
+        return 'no /etc/machine-id'
+    return None if len(text) == 12 and all(c in '0123456789abcdef' for c in text) else 'invalid /etc/machine-id'
+
+
+@unittest.skipIf(machine_id_missing(), machine_id_missing())
+class PeerConfig(unittest.TestCase):
+    """The Zenoh settings duck-peer gives the robot's processes. A malformed ZENOH_CONFIG_OVERRIDE entry only
+    produces a warning in Zenoh and the session starts without it, so the access control is parsed here."""
+
+    def peer(self, **env):
+        with tempfile.TemporaryDirectory() as tmp:
+            probe = Path(tmp) / 'probe'
+            probe.write_text('#!/bin/sh\nexec python3 -c "import json, os; print(json.dumps(dict(os.environ)))"\n')
+            probe.chmod(0o755)
+            base = {k: v for k, v in os.environ.items() if k in ('PATH', 'HOME', 'LANG')}
+            out = subprocess.run(['sh', str(SDK / 'tools/duck-peer'), str(probe)], env=dict(base, **env),
+                                 capture_output=True, text=True, check=True).stdout
+        return json.loads(out.splitlines()[-1])
+
+    @staticmethod
+    def entries(override):
+        return dict(entry.split('=', 1) for entry in override.split(';'))
+
+    @staticmethod
+    def json5(text):
+        import re
+        return json.loads(re.sub(r'([{,\[])\s*([A-Za-z_]\w*)\s*:', r'\1"\2":', text))
+
+    def test_commands_only_from_loopback(self):
+        for role in ('bridge', 'node'):
+            env = self.peer(DUCK_PEER_ROLE=role, MICRODUCK_SOCKET='/x', ROBOTD_SOCKET='/x')
+            entries = self.entries(env['ZENOH_CONFIG_OVERRIDE'])
+            acl = self.json5(entries['access_control'])
+            self.assertEqual((acl['enabled'], acl['default_permission']), (True, 'allow'))
+            rules = {r['id']: r for r in acl['rules']}
+            keys = ['**/microduck/' + k + '/**' for k in ('cmd_vel', 'sdk/cmd_vel', 'cmd_enable', 'cmd_skill',
+                                                          'cmd_head', 'cmd_mouth')]
+            for rule_id, permission in (('remote_commands', 'deny'), ('local_commands', 'allow')):
+                rule = rules[rule_id]
+                self.assertEqual((rule['permission'], rule['flows'], sorted(rule['messages'])),
+                                 (permission, ['ingress'], ['delete', 'put']))
+                self.assertEqual(sorted(rule['key_exprs']), sorted(keys))
+            subjects = {s['id']: s for s in acl['subjects']}
+            self.assertEqual(subjects['loopback'].get('interfaces'), ['lo'])
+            self.assertNotIn('interfaces', subjects['anyone'])
+            policies = {tuple(p['rules']): p['subjects'] for p in acl['policies']}
+            self.assertEqual(policies, {('remote_commands',): ['anyone'], ('local_commands',): ['loopback']})
+            self.assertEqual(entries['scouting/gossip/autoconnect'], '[]')
+            if role == 'bridge':
+                self.assertEqual(env.get('MICRODUCK_SOCKET'), '/run/robotd.sock')
+                self.assertIn('"tcp/127.0.0.1:7449"', entries['listen/endpoints'])
+                self.assertEqual(entries['scouting/multicast/enabled'], 'true')
+            else:
+                self.assertFalse({'MICRODUCK_SOCKET', 'ROBOTD_SOCKET', 'MICRODUCK_BACKEND'} & set(env))
+                self.assertEqual(entries['connect/endpoints'], '["tcp/127.0.0.1:7449"]')
+                self.assertEqual(entries['scouting/multicast/enabled'], 'false')
+
+    def test_remote_commands_turn_the_access_control_off(self):
+        env = self.peer(DUCK_PEER_ROLE='bridge', DUCK_REMOTE_COMMANDS='allow')
+        self.assertNotIn('access_control', self.entries(env['ZENOH_CONFIG_OVERRIDE']))
 
 
 def images(*names):
@@ -193,7 +299,7 @@ class BridgeInSim(unittest.TestCase):
         cls.build = build
         cls.binary = ROOT / 'dev-env/artifacts/bin/yocto/x86_64/duck_bridge'
 
-    def bench(self, *args):
+    def bench(self, *args, module='tools.duck_bridge_bench'):
         with tempfile.TemporaryDirectory(prefix='duck-bridge-test-') as work:
             os.chmod(work, 0o777)
             run = subprocess.run([
@@ -203,7 +309,7 @@ class BridgeInSim(unittest.TestCase):
                 '-w', '/robo-dev-env/dev-env', '-v', f'{ROOT / "dev-env"}:/robo-dev-env/dev-env',
                 '-v', f'{SDK}:/sdk:ro', '-v', 'robot-dev-lwrcl-tools:/tools:ro',
                 '-v', f'{work}:/robo-dev-env/workspace', '--ulimit', 'memlock=-1', '--shm-size', '512m',
-                'robot-dev-robotd:local', 'python3', '-m', 'tools.duck_bridge_bench', *args,
+                'robot-dev-robotd:local', 'python3', '-m', module, *args,
                 '/robo-dev-env/dev-env/artifacts/bin/yocto/x86_64/duck_bridge'],
                 capture_output=True, text=True, timeout=600)
         lines = run.stdout.splitlines()
@@ -220,7 +326,23 @@ class BridgeInSim(unittest.TestCase):
     def test_safety_and_topics(self):
         """enable, walk through cmd_vel, odom advances, silence fires the watchdog, and the other rules."""
         self.assertEqual(self.build.returncode, 0)
-        self.assertGreaterEqual(self.bench('check')['passed'], 19)
+        self.assertGreaterEqual(self.bench('check')['passed'], 18)
+
+    def test_safety_rules_against_fake_robotd(self):
+        """What reaches robotd: no state, stale state, hold-off and re-arm, pick-up flaps, NaN, head ranges,
+        skills, enable while fallen, enable latch, two sources, watchdog, reconnect, API skew, SIGTERM."""
+        self.assertEqual(self.build.returncode, 0)
+        self.assertEqual(self.bench(module='tools.duck_bridge_rules')['passed'], 23)
+
+    @unittest.skipUnless(os.environ.get('DUCK_NODE_RULES_APP'),
+                         'set DUCK_NODE_RULES_APP=simapp_NAME (a built goal app) to check a generated app')
+    def test_generated_app_with_fake_robotd(self):
+        """A goal app made by duck project new: hold-off re-arm, pick-up, set-down, input timeout, SIGTERM."""
+        self.assertEqual(self.build.returncode, 0)
+        app = os.environ['DUCK_NODE_RULES_APP']
+        self.assertTrue((ROOT / 'dev-env/artifacts/bin/yocto/x86_64' / app).is_file(), app)
+        self.assertEqual(self.bench('/robo-dev-env/dev-env/artifacts/bin/yocto/x86_64/' + app,
+                                    module='tools.duck_node_rules')['passed'], 5)
 
     def test_observe_only_never_writes(self):
         """robotd-live runs the bridge with --observe next to a real robot."""

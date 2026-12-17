@@ -379,7 +379,6 @@ class Progress:
 
 def stream(cmd, log, on_line=None, sampler=None):
     """Run cmd, echo its output and keep it in log. Ctrl+C reaches the container (trainer saves)."""
-    print('+', shlex.join(map(str, cmd)), flush=True)
     peak = [0]
     stop = threading.Event()
     def sample():
@@ -484,12 +483,12 @@ def cmd_tasks(args):
 
 
 def cmd_setup(args):
-    call = lambda *c: (print('+', shlex.join(map(str, c)), flush=True), subprocess.run(c, check=True))
+    call = lambda what, *c: (print(what, flush=True), subprocess.run(c, check=True))
     if not RL.is_dir():
-        call(str(DEV / 'scripts/prepare-assets'), 'microduck')
+        call('純正の学習コード（microduck_rl）を取得します', str(DEV / 'scripts/prepare-assets'), 'microduck')
     if args.rebuild or not docker_image(IMAGE):
-        call(str(DEV / 'scripts/workspace'), '--profile', 'microduck-training', 'build', 'microduck-train')
-    call(str(DEV / 'scripts/workspace'), '--profile', 'microduck-training', 'run', '--rm', '--no-deps',
+        call(f'学習イメージ {IMAGE} を作ります', str(DEV / 'scripts/workspace'), '--profile', 'microduck-training', 'build', 'microduck-train')
+    call('学習用の Python 環境を uv sync で用意します', str(DEV / 'scripts/workspace'), '--profile', 'microduck-training', 'run', '--rm', '--no-deps',
          '--pull', 'never', '-T', 'microduck-train', 'uv', 'sync', '--locked')
     print('学習環境の準備ができました。duck stock train NAME --task Mjlab-Velocity-Flat-MicroDuck で学習します')
 
@@ -727,7 +726,6 @@ def cmd_play(args):
     cmd = train_container(folder(args.name), 'play', data['task'], '--checkpoint-file', container(ckpt),
                           '--num-envs', str(args.envs), '--viewer', 'viser', name=VIEW,
                           publish=f'127.0.0.1:{VIEW_PORT}:8080')
-    print('+', shlex.join(cmd), flush=True)
     proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL)
     url = f'http://{VIEW}:8080/'
     for _ in range(240):
@@ -947,7 +945,7 @@ def cmd_push(args, parser):
         env = dict(os.environ, PATH=f'{tmp}:{os.environ["PATH"]}')
         cmd = ['sh', str(source / 'scripts/dev-push.sh'), *(['--docker'] if args.docker else []),
                *(['--dry-run'] if args.dry_run else []), target]
-        print('+', shlex.join(cmd), flush=True)
+        print(f'純正の dev-push.sh で {target} に送ります', flush=True)
         raise SystemExit(subprocess.run(cmd, cwd=source, env=env).returncode)
 
 
@@ -967,6 +965,12 @@ def fake_up(args):
         subprocess.run(['docker', 'build', '-t', FAKE_IMAGE, '-f',
                         str(DEV / 'containers/MicroduckFakeRobot.Dockerfile'), empty], check=True)
         os.rmdir(empty)
+    # Never replace a running fake robot silently: someone may be deploying to it (--rebuild replaces it).
+    running = [name for name in (FAKE, FAKE_BODY) if subprocess.run(
+        ['docker', 'inspect', '-f', '{{.State.Running}}', name], capture_output=True, text=True).stdout.strip() == 'true']
+    if running and not args.rebuild:
+        raise RuntimeError(f'疑似機体はすでに起動しています（{", ".join(running)}）。'
+                           '作り直すときは duck stock fake-robot down のあとで up するか、--rebuild を付けてください')
     fake_down(None)
     FAKE_DIR.mkdir(parents=True, exist_ok=True)
     key = FAKE_DIR / 'id_ed25519'

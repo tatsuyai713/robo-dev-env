@@ -5,7 +5,7 @@
 # before anything is replaced. robotd itself is never touched.
 set -eu
 umask 077
-action=$1 arg=${2:-} port=${3:-}
+action=$1 arg=${2:-} port=${3:-} commands=${4:-robot}
 root="$HOME/.microduck/bridge"
 config="$HOME/.config/systemd/user"
 service=microduck-bridge.service
@@ -29,9 +29,17 @@ if [ -L "$unit" ] || { [ -f "$unit" ] && ! grep -qx '# Microduck SDK bridge' "$u
     echo "Unmanaged unit: $unit" >&2
     exit 1
 fi
+# Units of apps (duck-node-unit): they need the bridge and stop with it.
+node_units() {
+    for entry in "$config"/microduck-node-*.service; do
+        test -f "$entry" && grep -qx '# Microduck SDK node' "$entry" && echo "${entry##*/}"
+    done
+    :
+}
 case "$action" in
 deploy)
     case "$port" in 2[0-9][0-9][0-9][0-9]) ;; *) exit 2;; esac
+    case "$commands" in robot) remote= ;; network) remote='Environment=DUCK_REMOTE_COMMANDS=allow' ;; *) exit 2;; esac
     test "$(uname -m)" = aarch64 || { echo 'Expected aarch64' >&2; exit 1; }
     require_socket
     mkdir -p "$root" "$config"
@@ -74,6 +82,8 @@ Description=Microduck duck_bridge (robotd <-> ROS 2)
 [Service]
 WorkingDirectory=%h/.microduck/bridge/current
 Environment=DUCK_PORT=$port
+Environment=DUCK_PEER_ROLE=bridge
+$remote
 ExecStart=%h/.microduck/bridge/current/peer %h/.microduck/bridge/current/bin/run
 Restart=on-failure
 RestartSec=2
@@ -89,12 +99,31 @@ EOF
     release="$root/release-$(date +%s)-$$"
     mv "$stage/release" "$release"
     previous=$(readlink "$root/current" 2>/dev/null || :)
+    [ -f "$unit" ] && cp "$unit" "$stage/service.previous"
     ln -sfn "$release" "$root/current.new"
     mv -T "$root/current.new" "$root/current"
     mv -f "$stage/service" "$unit"
     ctl daemon-reload
-    if "$fresh"; then ctl enable --now "$service"
-    elif "$active"; then ctl restart "$service"; fi
+    started=true
+    if "$fresh"; then ctl enable --now "$service" || started=false
+    elif "$active"; then ctl restart "$service" || started=false; fi
+    if ! "$started"; then
+        # Roll back to the release that ran before, so no release is left behind and the
+        # robot keeps the bridge it had. A first install has nothing to return to.
+        if [ -n "$previous" ] && [ -d "$previous" ]; then
+            ln -sfn "$previous" "$root/current.new"
+            mv -T "$root/current.new" "$root/current"
+            mv -f "$stage/service.previous" "$unit"
+            ctl daemon-reload
+            if "$active"; then ctl restart "$service" || :; fi
+            rm -rf "$release"
+            echo 'duck_bridge did not start; the previous release was restored' >&2
+        else
+            echo 'duck_bridge did not start' >&2
+        fi
+        ctl --lines 20 status "$service" >&2 || :
+        exit 1
+    fi
     if [ -n "$previous" ] && [ "$previous" != "$release" ]; then rm -rf "$previous"; fi
     if ! loginctl show-user "$(id -u)" -p Linger 2>/dev/null | grep -qx 'Linger=yes'; then
         echo 'Linger is off. The bridge starts at login, not during boot (sudo loginctl enable-linger USER).' >&2
@@ -103,13 +132,25 @@ EOF
 start|stop|restart)
     test -f "$unit" || { echo 'duck_bridge is not installed' >&2; exit 1; }
     [ "$action" = stop ] || require_socket
-    ctl "$action" "$service" ;;
+    ctl "$action" "$service"
+    # Apps stop with the bridge (PartOf) but do not come back with it: start the enabled ones.
+    if [ "$action" != stop ]; then
+        for app in $(node_units); do
+            if [ "$(ctl is-enabled "$app" 2>/dev/null || :)" = enabled ]; then ctl start "$app" || :; fi
+        done
+    fi ;;
 logs)
     test -f "$unit" || { echo 'duck_bridge is not installed' >&2; exit 1; }
     exec journalctl --user --no-pager -u "$service" -n "$arg" ;;
 status)
     test -f "$unit" || { echo 'duck_bridge is not installed'; exit 3; } ;;
 remove)
+    # Apps cannot run without the bridge: disable and stop them too (their files stay;
+    # duck project remove deletes an app, duck project enable brings it back).
+    for app in $(node_units); do
+        ctl disable --now "$app" || :
+        echo "disabled $app (needs duck_bridge)"
+    done
     if [ -f "$unit" ]; then ctl disable --now "$service" || :; fi
     rm -f "$unit"
     rm -rf "$root"
@@ -119,4 +160,5 @@ remove)
 *) exit 2 ;;
 esac
 echo duck_bridge
+if grep -qx 'Environment=DUCK_REMOTE_COMMANDS=allow' "$unit"; then echo 'Commands=network'; else echo 'Commands=robot-only'; fi
 ctl show "$service" -p ActiveState -p SubState -p UnitFileState -p MainPID -p NRestarts

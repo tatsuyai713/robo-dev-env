@@ -98,8 +98,9 @@ def up(suffix='test', build=False):
         run('ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', comment, '-f', path)
     shutil.copy(keys/'id_ed25519.pub', keys/'authorized_keys')
     shutil.copy(DEV/'vendor/microduck/deploy/robotd.toml', keys/'robotd.toml')
+    # Private keys stay 0600: root in the containers reads them anyway (fake-robot-keys installs the host key).
     for path in keys.iterdir():
-        path.chmod(0o644 if path.name != 'id_ed25519' else 0o600)
+        path.chmod(0o600 if path.name in ('id_ed25519', 'ssh_host_ed25519_key') else 0o644)
     name = names(suffix)
     try:
         run('docker', 'run', '-d', '--name', name['body'], '--network', NETWORK, '--hostname', f'standin-{suffix}',
@@ -121,6 +122,9 @@ def up(suffix='test', build=False):
             '-v', f'{host_path(folder)}/keys:/keys:ro', '-v', f'{host_path(folder)}/shared:/shared',
             '-v', f'{host_path(SHIPPED)}:/opt/robot/policies/current:ro', '--entrypoint', 'sh', FAKE_IMAGE, '-c', script,
             stdout=subprocess.DEVNULL)
+        # --privileged stays: systemd as PID 1 needs a writable private cgroup tree (Docker mounts it read-only
+        # without it, and cgroupns=host with a rw bind would hand the host's tree over instead), and renaming
+        # eth0 needs NET_ADMIN. The board is a local test container on robot-dev-env_default, nothing else.
         run('docker', 'run', '-d', '--name', name['board'], '--platform', 'linux/arm64', '--privileged',
             '--cgroupns', 'private', '--tmpfs', '/run', '--tmpfs', '/run/lock', '--network', f'container:{name["body"]}',
             '-v', f'{host_path(folder)}/keys:/keys:ro', '-v', f'{host_path(folder)}/shared:/shared', BOARD_IMAGE,
@@ -133,9 +137,9 @@ def up(suffix='test', build=False):
             if ready.returncode == 0:
                 break
             if time.monotonic() > deadline:
+                log = folder/'shared/robotd.log'
                 raise RuntimeError('疑似ボードが起動しません:\n' + ready.stdout + ready.stderr
-                                   + (folder/'shared/robotd.log').read_text()[-2000:]
-                                   if (folder/'shared/robotd.log').exists() else '')
+                                   + (log.read_text()[-2000:] if log.exists() else ''))
             time.sleep(2)
         # duck-peer listens on wireless addresses only: present the board's network interface as wlan0.
         run('docker', 'exec', name['board'], 'sh', '-c',

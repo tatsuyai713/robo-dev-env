@@ -6,7 +6,7 @@
 
 ![機体外の PC、機体内 SDK、純正サービス間の接続](figures/architecture.svg)
 
-robotd の状態を ROS 2 と Zenoh に出すのは C++ の duck_bridge です。機体上では `duck bridge deploy` で常駐させ、PC の `duck live` と `duck record` が Wi-Fi で受け取ります。ROS 2 ノードからの速度指令も duck_bridge が robotd の安全層に渡します。機体に何も置かずに見るだけなら、SSH で純正ソケットを PC に転送し、PC 上の duck_bridge を読み取り専用で動かします。
+robotd の状態を ROS 2 と Zenoh に出すのは C++ の duck_bridge です。機体上では `duck bridge deploy` で常駐させ、PC の `duck live` と `duck record` が Wi-Fi で受け取ります。ROS 2 ノードからの速度指令も duck_bridge が robotd の安全層に渡します。指令を受け付けるのは既定では機体の上のプロセスだけで、Wi-Fi の PC は状態を読むだけです（`--remote-commands` で配布すると PC からも受け付けます。暗号化と認証はありません。詳しくは [03 の信頼モデル](03-robotd-internals.md#指令を受け付ける相手信頼モデル)）。機体に何も置かずに見るだけなら、SSH で純正ソケットを PC に転送し、PC 上の duck_bridge を読み取り専用で動かします。
 
 機体から配信するのは lwrcl 版で、Zenoh に接続します。stock 版は機体内で処理が完結します。純正 OS の詳細は [02](02-microduck-internals.md)、通信契約は [03](03-robotd-internals.md) で説明します。
 

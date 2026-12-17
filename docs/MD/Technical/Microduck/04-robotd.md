@@ -88,6 +88,15 @@ duck record --seconds 30             # /duck_機体ID 以下を MCAP に保存
 
 SSH ユーザーは `/run/robotd.sock` を読み書きできる必要があります。足りない場合、deploy は `usermod -aG` の例を出して止まります。duck_bridge は robotd を自分から有効化しません。安全規則は [03 の 05 節](03-robotd-internals.md#05zenoh-に接続する二つの経路) を見てください。
 
+指令トピックは、既定では機体の上のプロセスからだけ受け付けます。PC から直接歩かせる実験には `duck bridge deploy user@robot-host --remote-commands` を使います。同じネットワークの誰でも指令を送れるようになるので、閉じた信頼できるネットワークだけで使ってください。`duck bridge status` の最後の行に受け付け先が出ます。仕組みと限界は [03 の信頼モデル](03-robotd-internals.md#指令を受け付ける相手信頼モデル) にあります。
+
+`duck project deploy` で入れるアプリ（microduck-node-名前.service）は、duck_bridge のトピックだけを使います。
+
+- 起動スクリプトが robotd のソケットの環境変数を消し、ソケットのクライアントもリンクしません。
+- ユニットは `RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK` で Unix ソケットを禁止し、`NoNewPrivileges`、`LockPersonality`、`RestrictRealtime` も付けます。Debian 13（systemd 257）のユーザーユニットで Unix ソケットの作成が拒否され（errno 97）IPv4 の接続は通ること、systemd 255 のユーザーユニットでこの設定の生成アプリが Zenoh で duck_bridge とつながり機体を歩かせることを確かめました。qemu で動かす疑似ボードでは、この制限を外しています（qemu-user は seccomp を扱えないため）。
+- アプリは SSH ユーザーと同じユーザーで動きます。そのため、これはプロセスの約束を固めるもので、境界ではありません。同じユーザーで別のプログラムを動かせば、robotd のソケットに接続できます。アプリを境界の外に出すには、root で `robot` グループに属さない専用ユーザーを作り、そのユーザーのユニットとしてアプリを動かします（本 SDK の deploy は対応していません）。
+- アプリは 500 ms ごとに生存を記録し、10 秒（起動直後は 15 秒）止まると終了コード 70 で終わります。ユニットの `Restart=on-failure` が 2 秒後に起動し直します。
+
 ## 記録と検証
 
 `workspace/microduck/results/recordings/robotd-sil-*` または `workspace/microduck/results/recordings/robotd-hardware-*` に、MCAP と metadata.yaml が生成されます。各メッセージのスタンプには、純正の単調時計 `t_ns` を実時間に換算した値を使います。`t_ns` そのものは生の状態 JSON に残します。

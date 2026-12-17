@@ -16,7 +16,7 @@ _robot_sdk_complete() {
                 uart hdvt-audit new build firmware session probe inventory photo
                 snapshot deploy check run router zenoh exec observe test view stop'
         else
-            words+=' bench setup list id info version status services logs monitor wifi-status wifi-scan pad-status policies stock'
+            words+=' bench bridge setup list id info version status services logs monitor wifi-status wifi-scan pad-status policies stock'
         fi
     elif [[ $action == live || $action == record ]]; then
         words='--sim'
@@ -62,6 +62,23 @@ _robot_sdk_complete() {
                     fi ;;
             esac
         fi
+    elif [[ $robot == duck && $action == bridge ]]; then
+        if (( n == 2 )); then
+            words='deploy start stop restart status logs remove --help'
+        elif [[ $prev == --lines || $prev == -n ]]; then
+            words=''
+        else
+            words='--sim'
+            case $op in
+                logs) words+=' --lines' ;;
+                deploy) words+=' --rebuild --remote-commands' ;;
+            esac
+            if [[ " ${COMP_WORDS[*]} " == *' --sim '* ]]; then
+                words=${words/--sim/}
+            elif (( n == 3 )); then
+                words+=" $("$cmd" list 2>/dev/null)"
+            fi
+        fi
     elif [[ $robot == duck && $action == bench ]]; then
         if (( n == 2 )); then groups=app; elif (( n == 3 )); then words="$("$cmd" list) --live"; else words=--live; fi
     elif [[ $robot == duck && $action == logs && $n == 2 ]]; then
@@ -97,6 +114,10 @@ _robot_sdk_complete() {
     elif [[ $prev == --engine ]]; then
         words='mujoco isaac'
         if [[ $robot == duck && $action == train ]]; then words='mujoco surrogate isaac'; fi
+        # io.yaml apps run only in robotd SIM (MuJoCo)
+        if [[ $robot == duck && $action == sim ]] && "$cmd" project list --complete io-app 2>/dev/null | grep -qxF -- "$op"; then
+            words='mujoco'
+        fi
     elif [[ $prev == --device && ( $robot == s1 || $action == train ) ]]; then
         words=$(_robot_sdk_choices "$cmd" train.device)
     elif [[ $prev == --io || $prev == --output ]]; then
@@ -106,7 +127,11 @@ _robot_sdk_complete() {
     elif [[ $prev == --example ]]; then
         words='goal'
     elif [[ $prev == --from ]]; then
-        groups=training
+        if [[ $robot == duck && " ${COMP_WORDS[*]} " != *' --training '* ]]; then
+            words=$("$cmd" project list --complete from 2>/dev/null)  # trained io.yaml projects only
+        else
+            groups=training
+        fi
     elif [[ $action == config ]]; then
         case $n in
             2) words='get set reset' ;;
@@ -147,6 +172,7 @@ _robot_sdk_complete() {
                 fi
                 case $op in
                     enable|disable) words+=' --now' ;;
+                    deploy) [[ " ${COMP_WORDS[*]} " == *' --sim '* ]] || words+=' --remote-commands' ;;
                     logs) words+=' --lines' ;;
                 esac
             fi
@@ -174,7 +200,9 @@ _robot_sdk_complete() {
         words='--dry-run'
     elif [[ $action == train || $action == sim ]]; then
         if [[ $action == sim && $n == 2 ]]; then words='reset'; fi
-        if (( n == 2 )); then
+        if (( n == 2 )) && [[ $robot == duck ]]; then
+            words+=" $("$cmd" project list --complete "$action" 2>/dev/null)"
+        elif (( n == 2 )); then
             groups=training
             if [[ $action == sim ]]; then groups=sim; fi
         elif [[ $action == train ]]; then
@@ -182,6 +210,9 @@ _robot_sdk_complete() {
             if [[ $robot == s1 ]]; then words+=' --physics-generations'; else words+=' --io'; fi
         else
             words='--engine --live --no-live --x --y --seconds'
+            if [[ $robot == duck ]] && ! "$cmd" project list --complete io-app 2>/dev/null | grep -qxF -- "$op"; then
+                words='--engine --live --no-live'  # --x, --y and --seconds are for io.yaml apps
+            fi
         fi
     elif [[ $robot == s1 ]]; then
         case $action in

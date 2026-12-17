@@ -38,7 +38,7 @@ def path(robot):
 
 def parse(robot, key, value):
     if key not in OPTIONS[robot]:
-        raise ValueError(f'Unknown setting {key}. Run {robot} config')
+        raise ValueError(f'{key} という設定はありません。{robot} config で一覧を確認してください')
     default, choices, _ = OPTIONS[robot][key]
     raw = str(value).lower()
     if type(default) is int:
@@ -46,7 +46,7 @@ def parse(robot, key, value):
             return int(raw)
     elif raw in choices:
         return raw == 'true' if isinstance(default, bool) else raw
-    raise ValueError(f'{key}: expected {choices}')
+    raise ValueError(f'{key} に書ける値は ' + (f'{choices[0]}〜{choices[1]} の整数' if type(default) is int else '、'.join(choices)) + ' です')
 
 
 def read(robot):
@@ -55,15 +55,20 @@ def read(robot):
         return {}
     data = json.loads(file.read_text())
     if not isinstance(data, dict):
-        raise ValueError(f'Invalid {file}. Run {robot} config reset')
+        raise ValueError(f'{file} の形式が正しくありません。{robot} config reset で初期化してください')
     return {k: parse(robot, k, v) for k, v in data.items()}
 
 
 def main(robot, argv):
-    parser = argparse.ArgumentParser(prog=f'{robot} config')
-    sub = parser.add_subparsers(dest='op')
+    parser = argparse.ArgumentParser(prog=f'{robot} config', description='SIM と学習の設定を表示、変更します')
+    if argv and argv[0] in OPTIONS[robot]:
+        # A common slip: duck config train.device gpu (without set).
+        parser.error(f'{robot} config set {" ".join(argv) if len(argv) > 1 else argv[0] + " 値"} の形で指定してください'
+                     f'（表示は {robot} config get {argv[0]}）')
+    sub = parser.add_subparsers(dest='op', metavar='{list,path,get,set,reset}')
+    words = {'list': '一覧（省略時）', 'path': '保存先のファイル', 'get': '1 項目の値', 'set': '値を保存', 'reset': '保存した値を消す（KEY を省略すると全部）'}
     for op in ('list', 'path', 'get', 'set', 'reset'):
-        p = sub.add_parser(op)
+        p = sub.add_parser(op, help=words[op])
         if op in ('get', 'set', 'reset'):
             p.add_argument('key', nargs='?' if op == 'reset' else None)
         if op == 'set':
@@ -81,7 +86,7 @@ def main(robot, argv):
                 data[args.key] = parse(robot, args.key, args.value)
             elif args.key:
                 if args.key not in OPTIONS[robot]:
-                    parser.error('Unknown setting')
+                    parser.error(f'{args.key} という設定はありません')
                 data.pop(args.key, None)
             with tempfile.NamedTemporaryFile('w', dir=file.parent, delete=False) as tmp:
                 json.dump(data, tmp, indent=2, sort_keys=True)
@@ -90,7 +95,7 @@ def main(robot, argv):
     data = read(robot)
     if args.op == 'get':
         if args.key not in OPTIONS[robot]:
-            parser.error('Unknown setting')
+            parser.error(f'{args.key} という設定はありません')
         return print(json.dumps(data.get(args.key, OPTIONS[robot][args.key][0])).strip('"'))
     print(file)
     for key, (default, choices, description) in OPTIONS[robot].items():
@@ -109,9 +114,9 @@ def simulate(robot, engine, command):
     if engine == 'mujoco':
         os.execve(command[0], command, env)
     if env.get('ACCEPT_EULA') != 'Y':
-        raise SystemExit('Review the NVIDIA license. If accepted, run with ACCEPT_EULA=Y.')
+        raise SystemExit('Isaac Sim は NVIDIA の使用条件への同意が必要です。読んで同意する場合だけ、コマンドの前に ACCEPT_EULA=Y を付けて実行してください')
     if robot == 'duck' and not (DEV/'artifacts/isaac/microduck/microduck.usd').is_file():
-        raise SystemExit(f'Generate USD first: {DEV}/scripts/isaac import-microduck')
+        raise SystemExit(f'先に USD を作ってください: ACCEPT_EULA=Y {DEV}/scripts/isaac import-microduck')
     env.pop('ACCEPT_EULA', None)
     host = Path(env.get('ROBOT_HOST_WORKSPACE') or DEV)
     with tempfile.TemporaryDirectory(dir=DEV/'artifacts', prefix='ipc-') as tmp:
@@ -128,13 +133,13 @@ def simulate(robot, engine, command):
             deadline = time.monotonic() + 180
             while not (folder/'ready').exists():
                 if process.poll() is not None or time.monotonic() > deadline:
-                    raise SystemExit('Isaac SIM failed to start. Check the Isaac image, GPU and logs above.')
+                    raise SystemExit('Isaac SIM が起動しませんでした。Isaac のイメージ、GPU と上のログを確認してください')
                 time.sleep(.2)
             status = subprocess.call(command, env=env)
             if status:
                 raise SystemExit(status)
             if not (folder/'connected').exists():
-                raise SystemExit('SIM did not connect to Isaac')
+                raise SystemExit('SIM が Isaac に接続しませんでした')
         finally:
             if process.poll() is None:
                 subprocess.run(['docker', 'stop', '-t', '3', name], stdout=subprocess.DEVNULL)

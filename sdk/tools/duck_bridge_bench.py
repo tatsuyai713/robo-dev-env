@@ -242,6 +242,9 @@ def check(args):
             ok('status JSON', status['api_version'] >= 78 and status['mode'] == 'walk' and status['enabled']
                and status['bridge']['stamp'] == 'robotd', json.dumps(status)[:300])
 
+            # The bridge holds motion for 2 s after its first state; a first command after
+            # silence then re-arms it (safety.hpp).
+            probe.wait(lambda: probe.status()['motion_blocked'] in (None, 'rearm'), 10, 'the hold-off to end')
             # Walk forward through microduck/cmd_vel. Values beyond the trained range are clamped.
             x0 = probe.get('microduck/odom').pose.pose.position.x
             end = time.monotonic() + 5
@@ -270,8 +273,10 @@ def check(args):
             ok('status counts one watchdog stop', probe.status()['bridge']['watchdog_stops'] == 1,
                str(probe.status()['bridge']))
 
-            # Only one cmd_vel source within the watchdog window.
+            # Only one cmd_vel source within the watchdog window; NaN never reaches robotd.
             before = probe.status()['bridge']['rejected']
+            with probe.lock:
+                seen_from = len(probe.requested)
             end = time.monotonic() + 1
             while time.monotonic() < end:
                 probe.twist(0.1)
@@ -280,10 +285,16 @@ def check(args):
                 time.sleep(.05)
             time.sleep(.3)
             st = probe.status()
-            state = json.loads(probe.get('microduck/robot_state').data)
-            ok('second source and NaN are rejected and counted', st['bridge']['rejected'] - before >= 20,
-               f'rejected +{st["bridge"]["rejected"] - before}')
-            ok('legacy microduck/sdk/cmd_vel works as an alias', True)
+            with probe.lock:
+                requested = [r[2] for r in probe.requested[seen_from:]]
+            # Every value robotd was asked for in that second comes from one source: whichever
+            # topic Zenoh delivered first holds the robot (0.1 on cmd_vel or -0.3 on sdk/cmd_vel),
+            # plus zeros. Both values, or a NaN, would show up here. The other source and the NaN
+            # are rejected, 20 each (a few may be lost on the way).
+            ok('second source and NaN never reach robotd, and are counted',
+               requested and (set(requested) <= {0.0, 0.1} or set(requested) <= {0.0, -0.3})
+               and set(requested) & {0.1, -0.3} and st['bridge']['rejected'] - before >= 30,
+               f'requested {sorted(set(requested))}, rejected +{st["bridge"]["rejected"] - before}')
             time.sleep(.5)
             end = time.monotonic() + 1
             while time.monotonic() < end:
@@ -301,8 +312,8 @@ def check(args):
                 probe.mouth.publish(Float32(data=0.8))
                 time.sleep(.05)
             state = json.loads(probe.get('microduck/robot_state').data)
-            ok('cmd_head reaches robotd (head targets)', abs(state['head'][2] - 0.3) < 0.05 or
-               abs(state['head'][1] - 0.2) < 0.05, str(state['head']))
+            ok('cmd_head reaches robotd (head targets)', abs(state['head'][2] - 0.3) < 0.02 and
+               abs(state['head'][1] - 0.2) < 0.02 and abs(state['head'][0]) < 0.02, str(state['head']))
 
             # Skills outside robotd's list never reach robot.do.
             before = probe.status()['bridge']['rejected']

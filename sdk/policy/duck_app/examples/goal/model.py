@@ -36,7 +36,8 @@ WAKE = 0.20   # 歩くときの前進速度指令の下限 m/s（不感帯の少
 SPAN = 0.20   # 下限に足せる幅。指令は WAKE〜WAKE+SPAN（0.4 は duck_bridge の上限）
 TURN = 1.0    # 旋回の速度指令の上限 rad/s
 HEAD = 0.6    # 頭のヨーの上限 rad
-STOP = 0.10   # 目標からこの距離 m 以内で止まる。学習で 0〜0.15 m 足します（stop）
+STOP = 0.05   # 目標からこの距離 m（odom）以内で止まる。学習で 0〜0.15 m 足します（stop）。odom が長めに読むぶん、
+#               真の位置では手前に止まるので小さめにする（robotd SIM は約 1.1 倍。training.json の odometry_scale）
 SCALE = 1.0   # 目標までの距離をこの値 m で正規化
 # USER CODE END definitions
 

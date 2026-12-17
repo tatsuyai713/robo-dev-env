@@ -91,6 +91,7 @@ def duck_bridge(args, path, namespace):
 
 def run(node, args, graph):
     robotd = args.backend == "robotd"
+    goal = None
     # With robotd every state topic comes from duck_bridge; Python adds the mesh.
     bridge = Model(node) if robotd else Bridge(node)
     if not args.hardware:
@@ -201,6 +202,10 @@ def run(node, args, graph):
     if recorder.returncode:
         raise RuntimeError(f"Recorder failed with {recorder.returncode}")
     print("MCAP", next(Path(bag).glob("*.mcap")), flush=True)
+    if goal and goal.result is not None and not goal.result:
+        # The recording is complete; the goal test itself failed (duck sim APP --x X --y Y).
+        raise SystemExit(f"目標の試験は不合格です（終了時に目標から {GoalTrial.ARRIVED:g} m 以内にいないか、転倒）。"
+                         f"詳細: {bag}.goal.json")
 
 
 class GoalTrial:
@@ -221,6 +226,7 @@ class GoalTrial:
         self.samples = []
         self.reached = None
         self.fell = None
+        self.result = None  # success of finish(), None before the duck stood up
 
     def sample(self, body, tick):
         x, y, z = body["trunk"]
@@ -252,8 +258,11 @@ class GoalTrial:
                       fell_seconds=self.fell, fallen=self.fell is not None,
                       success=self.last["distance"] <= self.ARRIVED and self.fell is None,
                       trajectory_columns=["t", "x", "y", "yaw", "z", "distance"], trajectory=self.samples)
+        self.result = report["success"]
         path = Path(self.bag + ".goal.json")
-        path.write_text(json.dumps(report, indent=1) + "\n")
+        temp = path.with_name(path.name + ".tmp")  # replaced atomically: never a truncated report
+        temp.write_text(json.dumps(report, indent=1) + "\n")
+        temp.replace(path)
         print("GOAL REPORT", path, json.dumps({k: report[k] for k in ("final_distance", "reached_seconds", "fallen",
                                                                        "success")}), flush=True)
 
@@ -310,7 +319,8 @@ def main():
         pass
     finally:
         if args.managed:
-            Path('artifacts/duck-sim-services/socket').unlink(missing_ok=True)
+            for name in ('socket', 'socket.tmp'):
+                (Path('artifacts/duck-sim-services')/name).unlink(missing_ok=True)
         graph.close()
         node.destroy_node()
         rclpy.shutdown()

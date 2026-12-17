@@ -83,7 +83,35 @@ class AppCommands(unittest.TestCase):
         self.assertIn('duck-sim-services',self.cli('duck','sim','reset','--dry-run'))
         self.assertTrue(app.exists())
         self.assertIn('restart',self.cli('duck','project','--help'))
-        self.assertIn('stage',self.cli('duck','--help'))
+        self.assertIn('一時的な Yocto アプリ',self.cli('duck','--help'))  # duck bench
+
+    def test_duck_messages_and_completion(self):
+        # duck config without set: a Japanese hint with the right command
+        result = subprocess.run([self.root/'sdk/duck', 'config', 'train.device', 'gpu'], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('duck config set train.device gpu', result.stderr)
+        # no shell trace lines in normal output
+        out = self.cli('duck', 'project', 'new', 'localapp')
+        self.assertFalse([line for line in out.splitlines() if line.startswith('+ ')], out)
+        # a blank Microduck training project calls the model every DT (0.1 s) of its train.py
+        self.cli('duck', 'project', 'new', 'blank', '--training')
+        io_yaml = (self.root/'workspace/microduck/training/blank/io.yaml').read_text()
+        self.assertIn('  control: 100', io_yaml)
+        self.cli('duck', 'project', 'new', 'goal', '--training', '--example', 'goal')
+        example = json.loads((self.root/'workspace/microduck/training/goal/training.json').read_text())
+        self.assertEqual(example['randomize'], {'odometry_scale': [1.0, 1.1]})
+        # completion lists only names each command accepts
+        self.assertEqual(self.cli('duck', 'project', 'list', '--complete', 'from').split(), [])  # nothing trained
+        self.assertEqual(sorted(self.cli('duck', 'project', 'list', '--complete', 'train').split()), ['blank', 'goal'])
+        self.assertEqual(self.cli('duck', 'project', 'list', '--complete', 'sim').split(), ['localapp'])
+        script = (f'source {self.root}/sdk/tools/robot-completion.bash; export PATH={self.root}/sdk:$PATH\n'
+                  't(){ COMP_WORDS=("$@"); COMP_CWORD=$(( ${#COMP_WORDS[@]} - 1 )); _robot_sdk_complete; echo "${COMPREPLY[*]}"; }\n'
+                  't duck bridge ""; t duck bridge s; t duck sim ""; t duck project new x --from ""')
+        lines = subprocess.run(['bash', '-c', script], capture_output=True, text=True, check=True).stdout.splitlines()
+        self.assertEqual(lines[0].split(), ['deploy', 'start', 'stop', 'restart', 'status', 'logs', 'remove', '--help'])
+        self.assertEqual(lines[1].split(), ['start', 'stop', 'status'])
+        self.assertEqual(lines[2].split(), ['reset', 'localapp'])  # not the untrained training projects
+        self.assertEqual(lines[3].split(), [])
 
     def test_s1_sim_check_and_logs(self):
         folder = self.root/'dev-env/artifacts/s1-sim-services/projects/localtest'

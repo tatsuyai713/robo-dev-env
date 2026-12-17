@@ -188,10 +188,11 @@ def parse_all(path, robot='s1'):
         if len({f.text for f in model[group]}) != len(model[group]):
             raise ValueError(f'{path}: model.{group} に同じフィールドが 2 回あります')
     timeouts = spec.get('timeout_ms') or {}
-    used = {f.signal for f in model['inputs']}
+    used = {f.signal for f in model['inputs']} | {'default'}
     if not isinstance(timeouts, dict) or any(
             key not in used or type(value) is not int or not 0 < value <= 60000 for key, value in timeouts.items()):
-        raise ValueError(f'{path}: model.timeout_ms は「モデルの入力信号: ミリ秒（1〜60000）」で書いてください')
+        raise ValueError(f'{path}: model.timeout_ms は「モデルの入力信号: ミリ秒（1〜60000）」で書いてください'
+                         '（default はほかの入力すべての既定値）')
     model['timeout_ms'] = timeouts
     return selected, model, timers
 
@@ -209,19 +210,27 @@ def describe(model):
                 timeout_ms=model['timeout_ms'])
 
 
-def io_template(training, robot='s1', model_help=None):
+def io_template(training, robot='s1', model_help=None, timers=None):
+    """timers: lines under timers: as {name: 'ms  # note'}; DEFAULT_TIMERS when None."""
     text = signal_io.template(robot) + TIMER_HELP
     if training:
         text += '# 学習済みモデルを使うアプリでは、最初のタイマーがモデルを呼びます（学習には使いません）。\n'
-    text += 'timers:\n' + ''.join(f'  {name}: {ms}\n' for name, ms in DEFAULT_TIMERS.items())
+    text += 'timers:\n' + ''.join(f'  {name}: {ms}\n' for name, ms in (timers or DEFAULT_TIMERS).items())
     if training:
         text += (model_help or MODEL_HELP) + 'model:\n  inputs: []\n  outputs: []\n'
         text += '  # timeout_ms: {pose: 200}  # これより古い入力では推論せず、出力 0 を送る\n' if robot == 's1' else \
-            '  # timeout_ms: {odom: 200}  # これより古い入力では推論せず、出力 0 を送る\n'
+            (f'  timeout_ms: {{default: {DUCK_INPUT_TIMEOUT_MS}}}  # どの入力も、これより古いか未受信なら推論せず、'
+             '速度 0 を 1 回送って送信をやめる。信号ごとにも書ける（例 {default: 500, odom: 300}）\n')
     return text
 
 
 # ---------------------------------------------------------------- C++ for apps
+
+# Microduck: model inputs older than this (ms) stop inference unless io.yaml says otherwise. Five periods of
+# the 10 Hz goal topic and 25 odometry frames: a live input never comes near it, a dead one is noticed well
+# within a second.
+DUCK_INPUT_TIMEOUT_MS = 500
+
 
 def _ports(selected):
     return {name: signal_io.endpoint(name, *value) for name, value in selected.items()}
@@ -234,6 +243,26 @@ def node_header(selected, timers, robot='s1'):
     cli, namespace = ROBOTS[robot]['cli'], ROBOTS[robot]['namespace']
     includes = {'chrono', 'cmath', 'cstdint', 'memory', 'string', 'rclcpp/rclcpp.hpp'}
     public, private, setup = [], [], []
+    if robot == 'microduck':
+        includes.add('std_msgs/msg/string.hpp')
+        public += ['', '    // duck_bridge が動作指令を止めている理由（microduck/status の motion_blocked）。止めていないときは空。',
+                   '    // picked_up、fallen、limp、stale_state、disabled、hold_off、rearm など。status が 1 秒届かないときも空です。',
+                   '    std::string bridge_blocked() const {',
+                   '        if (bridge_blocked_.empty() || (now().nanoseconds() - bridge_status_ns_) / 1e6 > 1000) return {};',
+                   '        return bridge_blocked_;',
+                   '    }']
+        private += ['    rclcpp::Subscription<std_msgs::msg::String>::SharedPtr bridge_status_sub_;',
+                    '    std::string bridge_blocked_;  // 最後の status の motion_blocked',
+                    '    int64_t bridge_status_ns_ = 0;']
+        setup += ['        // duck_bridge の状態。止めている間は 0 だけを送るために読みます（policy.hpp の step）。',
+                  '        bridge_status_sub_ = create_subscription<std_msgs::msg::String>("microduck/status", 1,',
+                  '            [this](std_msgs::msg::String::SharedPtr msg) {',
+                  '                const std::string key = "\\"motion_blocked\\":\\"";',
+                  '                const auto at = msg->data.find(key);',
+                  '                const auto end = at == std::string::npos ? at : msg->data.find(\'"\', at + key.size());',
+                  '                bridge_blocked_ = end == std::string::npos ? std::string() : msg->data.substr(at + key.size(), end - at - key.size());',
+                  '                bridge_status_ns_ = now().nanoseconds();',
+                  '            });']
     for name, (group, _, kind) in selected.items():
         port = ports[name]
         typ, topic = port['type'], port['topic']
@@ -281,6 +310,8 @@ def node_header(selected, timers, robot='s1'):
                for name, ms in timers.items()),
              '};', '']
     libraries = {port['library'] for port in ports.values() if port['library']}
+    if robot == 'microduck':
+        libraries.add('std_msgs')  # microduck/status
     # a message package also needs the packages of the messages it contains
     for package in tuple(libraries):
         libraries.update(MESSAGE_DEPENDS.get(package, ()))
@@ -317,10 +348,13 @@ def policy_header(selected, model, robot='s1', array_sizes=None):
              '// 受信した値を model.inputs の順に x へ入れます。',
              '// 未受信の入力、timeout_ms より古い入力、数値でない値があるときは false を返します。',
              'inline bool observe(const App& app, float* x) {']
+    timeouts = dict(model['timeout_ms'])
+    default = timeouts.pop('default', DUCK_INPUT_TIMEOUT_MS if robot == 'microduck' else None)
     for name in dict.fromkeys(f.signal for f in inputs):
         lines.append(f'    if (!app.{name}) return false;  // {name} をまだ受信していない')
-        if name in model['timeout_ms']:
-            lines.append(f'    if (app.{name}_age_ms() >= {model["timeout_ms"][name]}) return false;  // {name} が古い（timeout_ms）')
+        limit = timeouts.get(name, default)
+        if limit:
+            lines.append(f'    if (app.{name}_age_ms() >= {limit}) return false;  // {name} が古い（timeout_ms）')
     for i, field in enumerate(inputs):
         value = field.cpp(f'app.{field.signal}->')
         if field.index is not None:
@@ -341,16 +375,62 @@ def policy_header(selected, model, robot='s1', array_sizes=None):
         lines.append(f'    out.{field.cpp(field.signal + ".")} = y[{i}];  // {field.text}')
     lines += ['    return out;', '}',
               'inline void publish(App& app, const Command& out) {',
-              *(f'    app.{name}->publish(out.{name});' for name in targets), '}', '',
-              '// 推論 1 回。入力が揃わない、または出力が数値でないときは 0 を送ります。',
+              *(f'    app.{name}->publish(out.{name});' for name in targets), '}', '']
+    if robot != 'microduck':
+        lines += ['// 推論 1 回。入力が揃わない、または出力が数値でないときは 0 を送ります。',
+                  'inline void step(App& app) {',
+                  '    float x[inputs], y[outputs] = {};',
+                  '    if (observe(app, x)) {',
+                  '        model::forward(x, y);',
+                  '        if (!std::all_of(y, y + outputs, [](float v) { return std::isfinite(v); }))',
+                  '            std::fill(y, y + outputs, 0.f);',
+                  '    }',
+                  '    publish(app, command(y));', '}', '}', '']
+        return '\n'.join(lines)
+    drives = [name for name in targets if name in DRIVES]
+    zero = [f'    app.{name}->publish({ports[name]["type"]}{{}});' for name in drives] or ['    (void)app;']
+    lines[lines.index('#include <cmath>')] = '#include <cmath>\n#include <iostream>'
+    lines += ['// 速度の出力だけに 0 を送ります（頭や口の出力はそのまま）。',
+              'inline void stop(App& app) {', *zero, '}', '',
+              '// 周期をまたいで覚えておく、送信の状態。',
+              'struct Guard {',
+              '    bool sending = false;     // 直前の周期で出力を送った',
+              '    bool held = false;        // duck_bridge が動作を止めている',
+              '    unsigned long errors = 0; // モデルの出力が数値でなかった回数',
+              '};',
+              'inline Guard& guard() { static Guard g; return g; }', '',
+              '// 推論 1 回。duck_bridge の安全規則と協調します。',
+              '//   duck_bridge が動作を止めている（status.motion_blocked）  速度 0 だけを送り、解除を待つ。',
+              '//       0 は duck_bridge が受け流し、止めた後の再開の合図（rearm）にもなります',
+              '//   入力が未受信か timeout_ms より古い  速度 0 を 1 回だけ送り、その後は送らない',
+              '//       古い値で歩き続けず、ほかのノードが指令を出せるように送り元の権利を手放します',
+              '//   モデルの出力が数値でない  0 を送り、回数を数えて知らせる',
               'inline void step(App& app) {',
-              '    float x[inputs], y[outputs] = {};',
-              '    if (observe(app, x)) {',
-              '        model::forward(x, y);',
-              '        if (!std::all_of(y, y + outputs, [](float v) { return std::isfinite(v); }))',
-              '            std::fill(y, y + outputs, 0.f);',
+              '    Guard& g = guard();',
+              '    const std::string blocked = app.bridge_blocked();',
+              '    if (!blocked.empty()) {',
+              '        if (!g.held) std::cerr << "duck_bridge が動作を止めています（" << blocked << "）。速度 0 を送って再開を待ちます\\n";',
+              '        g.held = true;',
+              '        g.sending = true;',
+              '        stop(app);',
+              '        return;',
               '    }',
-              '    publish(app, command(y));', '}', '}', '']
+              '    if (g.held) std::cerr << "duck_bridge が動作を許可しました。推論を再開します\\n";',
+              '    g.held = false;',
+              '    float x[inputs], y[outputs] = {};',
+              '    if (!observe(app, x)) {',
+              '        if (g.sending) stop(app);  // 1 回だけ',
+              '        g.sending = false;',
+              '        return;',
+              '    }',
+              '    model::forward(x, y);',
+              '    if (!std::all_of(y, y + outputs, [](float v) { return std::isfinite(v); })) {',
+              '        std::fill(y, y + outputs, 0.f);',
+              '        if (++g.errors == 1 || g.errors % 100 == 0)',
+              '            std::cerr << "モデルの出力が数値ではありません（" << g.errors << " 回目）。0 を送ります\\n";',
+              '    }',
+              '    publish(app, command(y));',
+              '    g.sending = true;', '}', '}', '']
     return '\n'.join(lines)
 
 
@@ -689,6 +769,28 @@ def generate_training(folder):
     selected, model = require_model(folder/'io.yaml')
     check_training(selected, model)
     return write_generated(folder, model_starters(model), False)
+
+
+def check_model(model_class, model, cli, name):
+    """Before training: the user's Model must have weights and its forward() must run on one row of zeros.
+    Returns an error message for the user, or None. An untouched skeleton gets the message of its own TODO."""
+    import torch
+    try:
+        net = model_class()
+    except NotImplementedError as error:
+        return str(error)
+    if not any(p.requires_grad for p in net.parameters()):
+        return (f'model.py の区画 layers に、学習する層がまだありません（例  self.hidden = torch.nn.Linear('
+                f'{len(model["inputs"])}, 8)）。区画 layers と compute にモデルを書いてから {cli} train {name} を実行してください')
+    try:
+        with torch.no_grad():
+            y = net(torch.zeros(1, len(model['inputs'])))
+    except NotImplementedError as error:
+        return f'{error}。書いてから {cli} train {name} を実行してください'
+    if not isinstance(y, torch.Tensor) or tuple(y.shape) != (1, len(model['outputs'])):
+        return (f'model.py の forward() は形 (N, {len(model["outputs"])}) のテンソルを返してください'
+                f'（入力 1 行で {tuple(getattr(y, "shape", ()))} でした）')
+    return None
 
 
 def check_training(selected, model):

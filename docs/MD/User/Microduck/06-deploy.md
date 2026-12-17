@@ -2,7 +2,7 @@
 
 ## Yocto の実機で 1 回だけ実行する
 
-[01 の SSH 接続確認](01-drive.md) を済ませ、PC と機体を信頼できる Wi-Fi につなぎます。USB は使いません。対象は ARM64 Yocto に、ビルドと互換の `/opt/zenoh`、`/opt/zenoh-libs`、robotd とそのソケット `/run/robotd.sock` がある機体です。純正 OS で学習済みポリシーを使う場合は後半に進みます。
+[01 の SSH 接続確認](01-drive.md) を済ませ、PC と機体を信頼できる Wi-Fi につなぎます。USB は使いません。この節の `duck bench` の対象は ARM64 Yocto に、ビルドと互換の `/opt/zenoh`、`/opt/zenoh-libs`、robotd とそのソケット `/run/robotd.sock` がある機体です。学習済みモデルのアプリ（[04](04-application.md)）を配る場合は、後半の「学習済みモデルのアプリを機体で動かす」に進みます。
 
 **自作の処理によっては機体が動きます。** 転倒しないよう固定し、周囲を空け、他の操作を止めます。標準の C++ テンプレートは速度転送を無効にしています。
 
@@ -67,12 +67,29 @@ duck bridge remove
 
 ### duck_bridge の安全動作
 
-- robotd を自分から有効化しません。歩かせる前に、純正の操作か `microduck/cmd_enable` で有効にします。
+- robotd を自分から有効化しません。歩かせる前に、純正の操作か `microduck/cmd_enable` で有効にします。転倒、持ち上げ、脱力の間は `cmd_enable true` を送りません。
+- robotd から新しい状態（200 ms 以内）が届いていない間は、速度を転送しません。起動直後も同じです。
 - `microduck/cmd_vel` が 300 ms 届かないと、速度 0 を 1 回送ります。robotd 自身も 500 ms で止めます。
-- 停止、再起動、削除のときは、終了前に速度 0 を送ります。
-- 持ち上げ、転倒、脱力の間は速度を転送せず、`microduck/status` の `motion_blocked` に理由を出します。
-- 速度は vx ±0.4 m/s、vy ±0.3 m/s、旋回 ±1.0 rad/s に制限し、NaN を含む指令は捨てます。
+- 停止、再起動、削除のときは、終了前に速度 0 を送ります。duck_bridge が強制終了された（SIGKILL）ときは送れないので、robotd の 500 ms の停止だけが働きます。
+- 持ち上げ、転倒、脱力の間は速度、スキル、頭、口の指令を転送せず、`microduck/status` の `motion_blocked` に理由を出します。
+- 止まったあとは、原因が消えてから 2 秒待ちます（`hold_off`）。そのあと、速度 0 を 1 回送るか、速度の送信を 300 ms 止めると再開します（`rearm`）。状態を見ずに速度を送り続けるノードは再開できません。`duck project new` で作るアプリは、この手順に自動で従います。
+- 速度は vx ±0.4 m/s、vy ±0.3 m/s、旋回 ±1.0 rad/s に、頭は関節の可動範囲に、口は 0〜1 に制限し、NaN を含む指令は捨てます。
 - 速度の送り元は一度に一つです。`cmd_vel` と `sdk/cmd_vel` が同時に来ると、後から来た方を拒否します。
+
+### 指令を受け付ける相手
+
+既定では、duck_bridge は速度、有効化、スキル、頭、口の指令を**機体の上のプロセスからだけ**受け付けます。Wi-Fi の PC からは、状態の表示と記録だけができます。同じネットワークの誰かが `ros2 topic pub` を打ち間違えても、機体は動きません。
+
+PC のノードから直接歩かせたいときは、次のように配布し直します。
+
+```bash
+duck bridge deploy user@robot-host --remote-commands
+duck project deploy mygoalapp user@robot-host --remote-commands   # アプリと一緒に配布する場合
+```
+
+配布時に警告が出ます。この設定では、同じネットワークの誰でも指令を送れます。通信の暗号化と認証はなく、duck_bridge は送り主を区別しません（速度の制限、見張り、持ち上げや転倒での停止は働きます）。閉じた、信頼できるネットワークだけで使ってください。`--remote-commands` を付けずに配布し直すと、既定に戻ります。今の設定は `duck bridge status` の最後の行に出ます。
+
+既定の設定でも、機体にログインできる人とプログラムはすべて信頼されます。状態は同じネットワークの誰でも読めます。仕組みと限界、暗号化（Zenoh の TLS）の考え方は [Technical 03](../../Technical/Microduck/03-robotd-internals.md#指令を受け付ける相手信頼モデル) にあります。
 
 初めて歩かせるときは、機体を持ち上げられる状態で、低い速度から試してください。
 
@@ -148,25 +165,38 @@ ros2 topic list -t --no-daemon --spin-time 2
 
 開発 PC は登録・実行時に保存した接続先へ TCP で直接接続します。機体側は `wl` で始まる無線インターフェースに IPv4 アドレスが必要です。[診断の見方](../diagnostics.md) を参照してください。試験が終わったら、常駐が不要なアプリを `duck project remove myduck` で撤去します。
 
-## 純正 OS で学習済みポリシーを動かす
+## 学習済みモデルのアプリを機体で動かす
 
-以下のコマンドも開発コンテナで実行します。
+[04](04-application.md) で作った推論アプリ（`duck project new mygoalapp --from mygoal`）は、SIM と同じソースを機体用（aarch64）にビルドし、duck_bridge と一緒に常駐させます。アプリが使うのは duck_bridge のトピックだけなので、純正 Debian 13 と Yocto で同じ手順です。
 
-配布と観測は Wi-Fi だけで行えるので、USB は使いません。接続先は、[01 の手順 4](01-drive.md) で確かめたものです。最初は、純正 OS と robotd の組み合わせで試します。SSH 公開鍵でログインできること、接続先のホスト鍵を確認して登録を済ませてあることが前提です。PC 側は、既定では `~/.ssh/id_ed25519` の鍵を使います。別の鍵を使う場合は `MICRODUCK_KEY` で指定してください。
+```bash
+duck project deploy mygoalapp user@robot-host
+duck project status mygoalapp
+```
 
-## 1　配布する
+機体に duck_bridge がなければ先にインストールし、古ければ更新してから、アプリを `microduck-node-mygoalapp.service` として登録します。目標の送り方、止めたときの動き、代わりの環境で確かめた結果は [09](09-robot.md) にあります。上の「常駐アプリの起動管理」の表のコマンドも、そのまま使えます。
 
-`user@robot-host` を実際の SSH 接続先に、実験名を 05 と同じ値に書き換えてから実行します。
+新しい版が起動しなかったときは、前の版に戻して止まります。アプリは robotd のソケットを使えないように登録します（ソケットの環境変数を消し、systemd で Unix ソケットを禁止します）。ただし、アプリは SSH ユーザーと同じユーザーで動くので、これは誤った使い方を防ぐ約束で、悪意のあるプログラムを防ぐ境界ではありません。詳しくは [Technical 04](../../Technical/Microduck/04-robotd.md#機体上で-duck_bridge-を常駐させる) にあります。
+
+## 以前の形式の学習パッケージを純正 OS で動かす
+
+> この節は、以前の SDK の形式の学習パッケージ（[03](03-isaac.md) の Isaac Lab での学習や、まだない名前で `duck train 名前` を実行して作ったもの）だけが対象です。[02](02-mujoco.md) と [04](04-application.md) の io.yaml の形式で作ったアプリは、上の `duck project deploy` を使います。以前の形式のパッケージは robotd のソケットを直接使い、duck_bridge を通りません。配布には、この節の `duck learn deploy` と `duck learn real` しか使えません。
+
+以下のコマンドも開発コンテナで実行します。配布と観測は Wi-Fi だけで行えるので、USB は使いません。接続先は、[01 の手順 4](01-drive.md) で確かめたものです。最初は、純正 OS と robotd の組み合わせで試します。SSH 公開鍵でログインできること、接続先のホスト鍵を確認して登録を済ませてあることが前提です。PC 側は、既定では `~/.ssh/id_ed25519` の鍵を使います。別の鍵を使う場合は `MICRODUCK_KEY` で指定してください。
+
+### 1　配布する
+
+`user@robot-host` を実際の SSH 接続先に、`run` を [05](05-sil.md) の「以前の形式の学習パッケージを試す」で SIL を通した名前に書き換えてから実行します。
 
 ```bash
 target=user@robot-host
-run=microduck-mujoco-01
+run=microduck-mujoco-01  # 03 の Isaac Lab で学習した場合は microduck-isaac-01
 duck learn deploy "$run" --host "$target"
 ```
 
-コマンドは、転送のあとに SHA-256 と robotd ソケットを検査します。`Ready` と表示されたら次に進みます。接続できない場合は、まず SSH で接続できるか、機体の `/run/robotd.sock` にアクセスする権限があるかを調べてください。
+コマンドは、転送のあとに SHA-256 と robotd ソケットを検査します。`Ready` と表示されたら次に進みます。05 の `duck sim "$run"` を今のソースで通していないと、`今のソースでの SIL の結果がありません` と表示して止まります。接続できない場合は、まず SSH で接続できるか、機体の `/run/robotd.sock` にアクセスする権限があるかを調べてください。
 
-## 2　先に観測を開始する
+### 2　先に観測を開始する
 
 次のコマンドは端末 A で実行します。機体から状態を受け取り、PC で Lichtblick と記録を開始するコマンドです。
 
@@ -176,7 +206,7 @@ duck learn deploy "$run" --host "$target"
 
 `Connected to` と表示され、関節と IMU の値が更新されていれば、観測できています。次の節に進む前に、機体の周囲と足元を空け、純正の停止操作ができる状態にしておきます。ほかの操作者が同時に指令を送らないようにもしてください。
 
-## 3　実行する
+### 3　実行する
 
 **注意｜次のコマンドを実行すると機体が動きます。** 端末 B でも target と run を設定します。機体が歩行できる姿勢になっていることと、robotd が有効になっていることを確かめてから実行してください。
 
@@ -186,7 +216,7 @@ duck learn real "$run" --host "$target" --drive
 
 アプリは最初の 7 秒間は速度ゼロを送り、その後、最大で約 5 秒間、前方 20 cm を目標にします。足が滑った場合は、位置の推定に誤差が出ます。機体が実際に止まったのを見届けてから、端末 A で Ctrl+C を押します。記録は `workspace/microduck/results/recordings/robotd-hardware-日時/` に残ります。
 
-## Yocto と Zenoh を使う場合
+### Yocto と Zenoh を使う場合
 
 robotd と LWRCL が入った Yocto 機では、配布と実行のコマンドに `--target yocto` を付けます。さらに、観測には `--zenoh` を、実行には `--router tcp/127.0.0.1:7447` を追加します。この場合は、純正 OS で観測できる状態に加えて、モデルの出力も購読できます。
 

@@ -50,7 +50,7 @@ cat "$dir/manifest.json"
 tail -n 3 "$dir/metrics.jsonl"
 ```
 
-学習は、Isaac の起動を含めて 1 分半ほどで終わります（初期設定の GPU での実測は 86 秒）。起動の途中に Isaac Sim の `[Warning]` の行がいくつか表示されますが、最後に次の 2 行が出ていれば成功です。
+学習そのものは、初期設定（`device: auto` で CPU、並列数 16）で約 14 秒です（下の「測った時間」）。これに Isaac の起動（約 7 秒）とコンテナの起動が加わります。GPU（`device: gpu`）で測ったときは、起動を含めた全体が 86 秒でした。起動の途中に Isaac Sim の `[Warning]` の行がいくつか表示されますが、最後に次の 2 行が出ていれば成功です。
 
 ```text
 model.onnx を保存しました。onnx2c で C に変換でき、PyTorch の出力と一致します（最大差 ...）

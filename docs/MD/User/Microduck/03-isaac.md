@@ -35,4 +35,4 @@ tail -n 3 "$dir/metrics.jsonl"
 
 ---
 
-[次へ　04　C++ 制御コードの編集とビルド](04-application.md)
+[次へ　04　学習結果から C++ アプリを作り、SIM で動かす](04-application.md)

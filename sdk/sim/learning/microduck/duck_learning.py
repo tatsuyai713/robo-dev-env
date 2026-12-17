@@ -575,6 +575,9 @@ def main(argv=None):
     user_train = _module(project/'train.py', 'train')
     if not (isinstance(getattr(user_model, 'Model', None), type) and issubclass(user_model.Model, torch.nn.Module)):
         sys.exit(f'model.py に class Model(torch.nn.Module) がありません。duck project generate {project.name} を実行してください')
+    problem = app_io.check_model(user_model.Model, model, 'duck', project.name)
+    if problem:
+        sys.exit(problem)
     out = args.output
     out.mkdir(parents=True, exist_ok=False)
     try:

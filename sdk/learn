@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Train, edit, test, and deploy a goal-following policy from the host or KDE terminal."""
+"""以前の形式の目標追従の学習パッケージを、学習、編集、SIM で試験し、配布します（ホストか KDE の端末で実行）。"""
 import argparse
 import fcntl
 import hashlib
@@ -24,7 +24,6 @@ source = sdk / 'sim/learning/s1'
 
 
 def call(*cmd):
-    print('+', *cmd, flush=True)
     sp.run(cmd, check=True)
 
 
@@ -39,29 +38,31 @@ def save(path, data):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, epilog='Edit RUN/control.hpp after train. Use a new RUN for each model.')
+    robot = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] in ('microduck', 's1') else None
+    parser = argparse.ArgumentParser(prog={'microduck': 'duck learn', 's1': 's1 learn'}.get(robot, 'learn'), description=__doc__,
+                                     epilog='学習のあと control.hpp を編集します。モデルごとに新しい名前（RUN）を使います。')
     parser.add_argument('mode', choices=['demo','io','train','init','build','sil','cross','deploy','real'])
     parser.add_argument('robot', choices=['microduck','s1'])
-    parser.add_argument('run', nargs='?',help='Experiment ID')
+    parser.add_argument('run', nargs='?',help='学習の名前')
     parser.add_argument('--engine', choices=['mujoco','isaac'], default='mujoco')
     parser.add_argument('--seed', type=int, default=43)
-    parser.add_argument('--live', action='store_true',help='Open Lichtblick for S1. Microduck SIL opens it when KDE is running.')
-    parser.add_argument('--host', help='Microduck SSH user@host')
-    parser.add_argument('--target', choices=['stock','yocto'], default='stock',help='Microduck runtime')
-    parser.add_argument('--router',help='Microduck Yocto Zenoh endpoint')
-    parser.add_argument('--drive', action='store_true',help='Required for real Microduck.')
-    parser.add_argument('--io', type=Path, help='input/output selection to copy into a new training run')
+    parser.add_argument('--live', action='store_true',help='Lichtblick を開く')
+    parser.add_argument('--host', help='Microduck の SSH の接続先 USER@HOST')
+    parser.add_argument('--target', choices=['stock','yocto'], default='stock',help='Microduck の実行環境')
+    parser.add_argument('--router',help='Microduck Yocto の Zenoh の接続先')
+    parser.add_argument('--drive', action='store_true',help='実機の Microduck を動かすときに必要')
+    parser.add_argument('--io', type=Path, help='新しい学習にコピーする信号の選択 YAML')
     a=parser.parse_args()
     sys.path.insert(0, str(templates))
     if a.mode == 'io':
         if a.run or a.io:
-            parser.error('Use learn io ROBOT > custom.yaml')
+            parser.error('信号の一覧は duck io > custom.yaml のように保存します')
         import signal_io
         print(signal_io.template(a.robot), end='')
         return
     if a.io:
         if a.mode != 'train':
-            parser.error('--io requires train')
+            parser.error('--io は train と一緒に指定します')
         try:
             if a.robot == 's1':
                 sys.path.insert(0, str(source))
@@ -73,44 +74,46 @@ def main():
         except (ValueError, OSError) as exc:
             parser.error(str(exc))
     if a.mode=='demo':
-        if a.run: parser.error('demo takes only the robot name')
+        if a.run: parser.error('demo には名前を指定しません')
         scripts=dev/'scripts'
         if a.robot=='microduck': call(scripts/'run-dev','robotd','--vx','0.2','--steps','800')
         else: call(scripts/'s1-desktop','demo')
         return
     if not a.run or not re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.-]{0,63}',a.run):
-        parser.error('Use a short, unique experiment ID')
+        parser.error('学習の名前を指定してください（英数字で始まる 64 文字以内）')
     is_s1 = a.robot=='s1'
     if is_s1 and a.mode in ('real', 'deploy'):
-        parser.error('Use s1 project new TRAINING --training, s1 train TRAINING, s1 project new NAME --from TRAINING, then s1 project deploy NAME and s1 project start NAME')
+        parser.error('S1 は s1 project new 学習名 --training、s1 train 学習名、s1 project new NAME --from 学習名、s1 project deploy NAME、s1 project start NAME の順に使います')
     if a.mode == 'real' and not a.drive:
-        parser.error('Microduck real requires --drive.')
+        parser.error('実機を動かす real には --drive を付けてください')
     if not is_s1 and a.mode in ('deploy','real') and not a.host:
-        parser.error('Provide --host user@host')
+        parser.error('--host USER@HOST で機体を指定してください')
     if is_s1 and (a.host or a.router or a.target!='stock'):
-        parser.error('--host, --router and --target yocto are Microduck options')
+        parser.error('--host、--router、--target yocto は Microduck 用のオプションです')
     if a.router and a.target!='yocto':
-        parser.error('--router requires Yocto')
+        parser.error('--router は --target yocto と一緒に指定します')
     base=work/('s1' if is_s1 else 'microduck')/'results/training'
     base.mkdir(parents=True,exist_ok=True)
     lock=(base/'.learn.lock').open('a')
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        parser.error(f'Another {a.robot} training or policy operation is running. Retry after it finishes.')
+        parser.error(f'ほかの {a.robot} の学習かポリシーの操作が実行中です。終わってからやり直してください')
     run=base/a.run
     # Results stay in run. The files the user edits live with the training settings.
     edit=run if is_s1 else work/'microduck/training'/a.run
     user=edit/'control.hpp'
     if a.mode=='train':
-        if run.exists(): parser.error('Experiment exists. Pick another name or use init.')
+        if run.exists(): parser.error(f'学習結果 {run} がすでにあります。別の名前を使うか、init を使ってください')
         if is_s1:
             call(s1,'policy','train',a.run,'--engine',a.engine,'--seed',str(a.seed))
         else:
             call(sdk/'sim/microduck/train-goal',a.engine,a.run,'--seed',str(a.seed))
     weights=run/'weights.hpp'
     if not weights.is_file() or not (run/'manifest.json').is_file():
-        parser.error('No trained model. Start with train.')
+        parser.error(f'{a.run} の学習結果（以前の形式）がありません。io.yaml から作ったプロジェクトは duck sim や duck project deploy を使います'
+                     if not is_s1 and (work/'microduck/training'/a.run/'project.json').is_file() else
+                     f'{a.run} の学習結果がありません。先に {"s1" if is_s1 else "duck"} train {a.run} で学習してください')
     io = edit/'io.yaml'
     hook = edit/'signal_control.hpp'
     edit.mkdir(parents=True,exist_ok=True)
@@ -123,15 +126,15 @@ def main():
             io.write_text(a.io.read_text() if a.io else signal_io.template(a.robot, legacy=True))
         if not hook.exists():
             shutil.copyfile(templates/hook.name, hook)
-        print('Edit',io, 'and', hook)
+        print('編集:', io, hook)
         if not user.exists(): shutil.copyfile(templates/'control.hpp',user)
-        print('Edit',user)
+        print('編集:', user)
         return
     if not is_s1:
         manifest = json.loads((run/'manifest.json').read_text())
         if not manifest.get('exported') or manifest.get('sha256')!=digest(run/'policy.npy'):
-            parser.error('Microduck model failed evaluation or its digest changed.')
-    if not user.is_file(): parser.error('Run init first to create control.hpp')
+            parser.error('Microduck のモデルが評価に合格していないか、学習後に変更されています')
+    if not user.is_file(): parser.error('先に init を実行して control.hpp を作ってください')
     inputs=[user,weights,run/'manifest.json',run/'policy.npy',source/'policy.hpp',templates/'robot_policy.hpp']
     if io.exists():
         inputs.append(io)
@@ -173,12 +176,12 @@ def main():
             call(sdk/'build',project,'--target','sil')
             if a.mode=='sil':
                 call(duck,'sil','goal_policy','--backend',os.environ.get('DUCK_SIM_BACKEND','robotd'))
-        if snapshot()!=hashes: parser.error('Sources changed during test. Repeat sil.')
+        if snapshot()!=hashes: parser.error('試験中にソースが変わりました。sil をやり直してください')
         if a.mode=='sil':
             save(proof,dict(inputs=hashes,project={p.name:digest(p) for p in project.iterdir() if p.is_file()}))
         return
     if not proof.exists() or json.loads(proof.read_text())!=dict(inputs=hashes,project={p.name:digest(p) for p in project.iterdir() if p.is_file()}):
-        parser.error('No matching SIL result. Repeat sil before cross or deploy.')
+        parser.error('今のソースでの SIL の結果がありません。cross や deploy の前に sil をやり直してください')
     if is_s1:
         call(sdk/'build',project,'--target','s1-zenoh')
         return
@@ -195,7 +198,7 @@ def main():
         save(deployed,dict(target=target,sha256=digest(image),proof=digest(proof)))
     else:
         if not deployed.exists() or json.loads(deployed.read_text())!=dict(target=target,sha256=digest(image),proof=digest(proof)):
-            parser.error('Repeat deploy for this robot, build and run')
+            parser.error('この機体、ビルド、実行方法では deploy をやり直してください')
         call(duck,'run',*target,*(['--router',a.router] if a.router else []))
 
 

@@ -67,7 +67,10 @@ def io():
 
 
 def write(path, obj):
-    path.write_text(json.dumps(obj, indent=2, ensure_ascii=False) + '\n')
+    # Replace atomically: an interrupted write must not leave a truncated project.json.
+    temp = path.with_name(f'.{path.name}.{os.getpid()}.tmp')
+    temp.write_text(json.dumps(obj, indent=2, ensure_ascii=False) + '\n')
+    os.replace(temp, path)
 
 
 def warn(text):
@@ -75,7 +78,6 @@ def warn(text):
 
 
 def call(*cmd, **kwargs):
-    print('+', shlex.join(map(str, cmd)), flush=True)
     return subprocess.run(list(map(str, cmd)), check=True, **kwargs)
 
 
@@ -334,8 +336,13 @@ def settings_of(key, args, parser):
         if getattr(args, field, None) is not None:
             config[field] = getattr(args, field)
     if config['engine'] == 'isaac':
-        parser.error('io.yaml から作る学習は mujoco か surrogate で学習します。Isaac Lab は以前の形式の学習'
-                     '（duck project new のあと io.yaml だけを編集したパッケージ、duck learn train）と duck stock で使えます')
+        saved_isaac = getattr(args, 'engine', None) is None
+        parser.error(('保存した設定 train.engine が isaac です。' if saved_isaac else '')
+                     + 'io.yaml から作った学習用プロジェクトは mujoco か surrogate で学習します（'
+                     + ('duck config reset train.engine で設定を戻すか、--engine mujoco を付けてください' if saved_isaac
+                        else '--engine mujoco か --engine surrogate を指定してください') + '）。Isaac Lab で学習できるのは、'
+                     'まだない名前で duck train 名前 --engine isaac を実行して作る以前の形式の学習パッケージ（03-isaac.md）と、'
+                     'duck stock（08-stock.md）です')
     if (config['engine'] not in ENGINES or type(config['seed']) is not int or config['seed'] < 0
             or type(config['parallel']) is not int or not PARALLEL[0] <= config['parallel'] <= PARALLEL[1]
             or config['device'] not in DEVICES):
@@ -416,8 +423,13 @@ def build(key, yocto=False, service=True):
     check_generated(key, 'duck project build')
     binary = ('app_' if yocto else 'simapp_') + key
     target = ['yocto', '--backend', 'zenoh'] if yocto else ['sil']
+    print(f'ビルド: {binary}（' + ('機体用 aarch64' if yocto else 'SIM 用 x86_64') + '）', flush=True)
     call(SDK/'build', folder_of(key), '--target', *target, '--', '-DDUCK_NAME=' + binary)
     return binary
+
+
+ISAAC_REASON = ('io.yaml から作ったアプリは duck_bridge のトピックだけを使い、duck_bridge は robotd につながるので、'
+                'robotd SIM（MuJoCo）でだけ動きます。Isaac を使えるのは以前の形式の学習パッケージと CMake アプリです')
 
 
 def sim(key, args, parser):
@@ -432,8 +444,13 @@ def sim(key, args, parser):
     seconds = args.seconds if args.seconds is not None else (60. if goal else 10.)
     if not 1 <= seconds <= 3600:
         parser.error('--seconds は 1〜3600 で指定してください')
-    binary = build(key)
     saved = cfg.read('duck')
+    if args.engine == 'isaac':
+        parser.error(f'{ISAAC_REASON}。--engine を付けずに実行してください')
+    if args.engine is None and saved.get('sim.engine') == 'isaac':
+        warn(f'メモ: 保存した設定 sim.engine は isaac ですが、{ISAAC_REASON}。robotd SIM（MuJoCo）で動かします'
+             '（この表示は duck config reset sim.engine で消えます）')
+    binary = build(key)
     live = saved.get('sim.live', False) if args.live is None else args.live
     os.environ['ROBOTD_NO_VIEW'] = '0' if live else '1'
     command = [str(SDK/'microduck'), 'sil', binary, '--backend', 'robotd', '--steps', str(round(seconds*50))]
@@ -448,6 +465,7 @@ def deploy_sim(key):
     import duck_sim_units
     check_generated(key, 'duck project deploy --sim')
     binary = 'simapp_' + key
+    print(f'ビルド: {binary}（SIM 用 x86_64）', flush=True)
     call(SDK/'build', folder_of(key), '--target', 'sil', '--', '-DDUCK_NAME=' + binary)
     return duck_sim_units.operation('deploy', key)
 
@@ -505,12 +523,15 @@ def robot(key, action, target, args, parser):
         return
     folder, binary = bundle(key)
     # duck_bridge first: installed when missing, updated when the robot's differs from this PC's bundle.
-    local = (duck_bridge.build_robot(False)/'SHA256SUMS').read_text()
+    # The bridge's command mode is part of what must match (--remote-commands, see duck bridge).
+    mode = duck_bridge.commands_mode(args)
+    local = (duck_bridge.build_robot(False)/'SHA256SUMS').read_text() + ('# commands=network\n' if mode == 'network' else '')
     installed = subprocess.run([*ssh, shlex.join(['sh', '-c', script, 'duck-node', 'bridge-sum', key])],
                                capture_output=True, text=True, check=True).stdout
     if installed != local:
         print('duck_bridge を' + ('更新' if installed else 'インストール') + 'します（アプリはブリッジのトピックだけを使うため）', flush=True)
-        duck_bridge.robot(argparse.Namespace(action='deploy', rebuild=False, lines=100), target, parser)
+        duck_bridge.robot(argparse.Namespace(action='deploy', rebuild=False, lines=100,
+                                             remote_commands=mode == 'network'), target, parser)
     else:
         print('duck_bridge は最新です', flush=True)
     payload = node_tar(folder, binary)
@@ -521,11 +542,14 @@ def robot(key, action, target, args, parser):
     try:
         subprocess.run([*ssh, shlex.join(['sh', '-c', script, 'duck-node', 'deploy', key, digest, str(port)])],
                        input=payload, check=True)
-    except BaseException:
+    except subprocess.CalledProcessError:
         if previous:
             duck_peers.write(address, previous.splitlines()[0], target)
         else:
             address.unlink(missing_ok=True)
+        raise
+    except BaseException:  # interrupted: the robot may have finished installing it
+        duck_bridge.settle_port(ssh, f'microduck-node-{key}.service', address, port, previous, target)
         raise
 
 
@@ -558,7 +582,8 @@ def route(argv, resolve_target):
         parser.add_argument('--y', type=float, help='目標点 Y m')
         parser.add_argument('--seconds', type=float, help='実行時間 秒（目標ありは 60、なしは 10）')
         parser.add_argument('--live', action=argparse.BooleanOptionalAction, help='Lichtblick で見る')
-        parser.add_argument('--engine', choices=['mujoco'], help='SIM は robotd SIM（MuJoCo）です')
+        parser.add_argument('--engine', choices=cfg.ENGINES,
+                            help='io.yaml から作ったアプリは mujoco（robotd SIM）だけです。isaac は以前の形式の学習パッケージと CMake アプリ用')
         args = parser.parse_args(argv[1:])
         return sim(args.name, args, parser)
     return PASS
@@ -591,7 +616,10 @@ def project(argv, resolve_target):
             if not source or source['type'] != 'training':
                 parser.error(f'{args.source} は io.yaml から作った学習用プロジェクトではありません')
             if not (RESULTS/args.source/'manifest.json').is_file():
-                parser.error(f'先に duck train {args.source} を実行してください')
+                failed = sorted(RESULTS.glob(f'{args.source}.failed-*'))
+                parser.error(f'{args.source} には使える学習結果がありません。前回の学習 {failed[-1].name} は training.json の pass'
+                             f'（合格基準）を満たさなかったので使えません。train.py か training.json を直して duck train {args.source} を'
+                             'やり直してください' if failed else f'先に duck train {args.source} を実行してください')
             return create(args.name, 'app', source=args.source, io_path=args.io)
         if args.training:
             return create(args.name, 'training', example=args.example)
@@ -629,12 +657,17 @@ def project(argv, resolve_target):
             parser.add_argument('--now', action='store_true')
         if operation == 'logs':
             parser.add_argument('-n', '--lines', type=int, default=100)
+        if operation == 'deploy':
+            parser.add_argument('--remote-commands', action='store_true',
+                                help='duck_bridge がネットワーク上の PC からの指令も受け付ける（既定は機体の上のプロセスだけ。認証なし）')
         args = parser.parse_args(argv[1:])
         if spec['type'] != 'app':
             parser.error(f'{key} は学習用プロジェクトです。duck project new APP --from {key} でアプリを作ってください')
         if args.sim:
             if args.target:
                 parser.error('Do not specify a robot with --sim')
+            if getattr(args, 'remote_commands', False):
+                parser.error('--remote-commands は機体への deploy にだけ指定できます')
             if operation == 'deploy':
                 return deploy_sim(key)
             import duck_sim_units

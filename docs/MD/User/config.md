@@ -18,7 +18,7 @@ duck config reset
 
 | キー | 初期値 | 用途 |
 |---|---|---|
-| sim.engine | mujoco | 名前を指定した SIM に mujoco または isaac を使う |
+| sim.engine | mujoco | 名前を指定した SIM に mujoco または isaac を使う。Microduck の io.yaml から作ったアプリ（`--from`、`--bridge`）は duck_bridge が robotd につながるので robotd SIM（MuJoCo）だけで動きます。isaac を保存していると、`duck sim` はその旨を表示して MuJoCo で動かします。`--engine isaac` はエラーになります |
 | sim.live | false | true で Lichtblick を開く。false でも MCAP は保存 |
 | sim.camera | robot | S1 の SIM カメラ。robot は選択中の機体の [レンズの測定値](RoboMaster-S1/01-drive.md) で歪ませる。pinhole は歪みなし |
 | train.engine | mujoco | 学習に使う SIM。S1 と Microduck の以前の形式の学習は mujoco または isaac。Microduck の io.yaml から作った学習（`duck project new 名前 --training`）は mujoco または surrogate（robotd SIM に合わせた近似モデル。物理ではありません） |
@@ -40,7 +40,7 @@ duck train walk01
 duck project new walkapp01 --from walk01
 duck sim walkapp01 --x 1.0 --y 0.5 --live
 
-s1 project new goal01 --training
+s1 project new goal01 --training --example goal
 s1 train goal01
 s1 project new drive01 --from goal01
 s1 sim drive01 --live
@@ -56,14 +56,14 @@ S1 の組み込み往復パッケージは `s1 train smooth-01` のあと `s1 si
 
 ```bash
 duck config set sim.engine isaac
-ACCEPT_EULA=Y duck sim walk01
+ACCEPT_EULA=Y duck sim walk00
 s1 config set sim.engine isaac
 ACCEPT_EULA=Y s1 sim smooth-01
 duck config reset sim.engine
 s1 config reset sim.engine
 ```
 
-学習のみ切り替える例は `duck config set train.engine isaac` です。次の学習時にも同意が必要です。Isaac の起動に失敗すると処理は停止します。
+Microduck で Isaac を使えるのは、上の以前の形式の学習パッケージ（`walk00`）と CMake アプリです。io.yaml から作ったアプリ（`walkapp01`）は Isaac では動きません。学習のみ切り替える例は `duck config set train.engine isaac` です。Microduck では以前の形式の学習パッケージだけが対象で、io.yaml から作った学習用プロジェクト（`walk01`）の `duck train` は、保存した isaac を理由とともに表示して止まります（`--engine mujoco` を付けるか、`duck config reset train.engine` を実行します）。次の学習時にも同意が必要です。Isaac の起動に失敗すると処理は停止します。
 
 - Microduck は USD の関節と接地を PhysX で計算し、歩行用 ONNX と接続します。MCAP は artifacts/isaac-sil-日時 に保存されます。
 - S1 の SIM（`s1 sim --engine isaac`）は PhysX で車体の平面並進を計算し、車輪、旋回、壁との接触、センサーと映像には MuJoCo を併用します。MuJoCo の依存パッケージも必要です。
@@ -75,7 +75,8 @@ s1 config reset sim.engine
 新しい LWRCL 推論テンプレートでは、MuJoCo と Isaac のどちらでも物理ステップの時刻を `/sim/clock` に配信します。S1 と Microduck の robotd 接続では LWRCL がこのトピックを購読します。Microduck の直接接続では受信順によるずれを防ぐため、状態に含まれる同じ時刻を LWRCL に渡します。グローバルな `/clock` は使いません。追加設定は不要です。
 
 - S1 は SIM 時刻で 50 ms ごとに推論します。SIM 時刻が止まると推論タイマーも止まります。実行後の report.json では、seconds が実時間、sim_seconds が SIM 内の経過時間です。往復パッケージの速度曲線にも SIM 時刻を使います。
-- Microduck の以前の形式の学習パッケージは、SIM 内で 7 秒後に目標追従を始め、12 秒後に終了します。io.yaml から作ったアプリは、`duck sim 名前 --x X --y Y` で立ち上がってから目標を配信し、`--seconds` の間動かします。目標に一度到達しても、終了時に目標から 5 cm を超えて離れていれば試験は失敗です。
+- Microduck の以前の形式の学習パッケージは、SIM 内で 7 秒後に前方 20 cm の目標追従を始め、12 秒後に終了します。目標に一度到達しても、終了時に目標から 5 cm を超えて離れていれば試験は失敗です。
+- io.yaml から作ったアプリは、`duck sim 名前 --x X --y Y` で立ち上がってから目標を配信し、`--seconds` の間動かします。判定には MuJoCo の真値を使い、終了時に目標から 0.25 m 以内で、転んでいなければ成功（`GOAL REPORT` の `"success": true`）です。途中で 0.25 m 以内に入っても、終了時に離れていれば失敗です。0.25 m は、学習のサンプル（train.py の `SUCCESS`）と同じ値です。
 - 機器との通信監視、処理のタイムアウト、実機は実時間を使います。長い停止では監視が試験を終了する場合があります。MCAP の記録時刻はホスト時刻です。物理時間は記録された `/sim/clock` で確認します。
 
 既存の S1 推論プロジェクトのソースは上書きされません。新しい名前で `s1 project new drive02 --from goal01` を実行し、独自の変更を移してください。Microduck は次回の `duck sim` で推論コードが再生成されます。

@@ -32,6 +32,7 @@
 #include <thread>
 #include <vector>
 #include <poll.h>
+#include <unistd.h>
 
 #include <nlohmann/json.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -57,16 +58,43 @@ std::int64_t mono_ns() {
 }
 // Liveness: each of the spin thread, the state loop and the control loop stamps its slot
 // at least every 2 s. If one stops for 10 s (15 s at startup), the process exits with 70
-// so systemd restarts it. A hung bridge must never sit next to robotd unnoticed.
+// so systemd restarts it. A hung bridge must never sit next to robotd unnoticed. The
+// startup hang this was first added for (a lost wakeup in LWRCL's Zenoh waitset, fixed
+// in LWRCL on branch fix/waitset-stop-race) is gone; the watchdog stays as defence in depth.
 enum Beat { kSpinBeat, kStateBeat, kControlBeat, kBeats };
 std::atomic<std::int64_t> g_beats[kBeats];
 void beat(Beat which) { g_beats[which].store(mono_ns(), std::memory_order_relaxed); }
+// SIGINT/SIGTERM before the bridge runs: LWRCL's own handler only sets a flag that
+// nothing reads until spin starts, so a stop request during startup would wait for the
+// watchdog or SIGKILL. No robotd connection exists yet, so exiting at once is safe.
+std::atomic<int> g_signal{0};
+std::atomic<bool> g_running{false};
+void (*g_previous_handler)(int) = nullptr;
+extern "C" void on_stop_signal(int sig) {
+    g_signal.store(sig, std::memory_order_relaxed);
+    if (g_previous_handler && g_previous_handler != SIG_DFL && g_previous_handler != SIG_IGN) g_previous_handler(sig);
+}
+void chain_stop_signals() {
+    for (int sig : {SIGINT, SIGTERM}) {
+        struct sigaction old{}, now{};
+        sigaction(sig, nullptr, &old);
+        if (!(old.sa_flags & SA_SIGINFO)) g_previous_handler = old.sa_handler;
+        now.sa_handler = on_stop_signal;
+        sigemptyset(&now.sa_mask);
+        sigaction(sig, &now, nullptr);
+    }
+}
 void start_watchdog() {
     for (auto& b : g_beats) b.store(mono_ns() + 5'000'000'000, std::memory_order_relaxed);
     std::thread([] {
         static const char* names[kBeats] = {"spin", "state loop", "control loop"};
         for (;;) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            if (g_signal.load(std::memory_order_relaxed) && !g_running.load(std::memory_order_relaxed)) {
+                static const char line[] = "[duck_bridge] stopped by a signal during startup\n";
+                (void)!::write(2, line, sizeof line - 1);
+                std::_Exit(0);
+            }
             const std::int64_t now = mono_ns();
             for (int i = 0; i < kBeats; ++i) {
                 if (now - g_beats[i].load(std::memory_order_relaxed) > 10'000'000'000) {
@@ -135,6 +163,9 @@ struct Options {
     std::string socket;
     std::string ns;
     int hz = 50;
+    int state_timeout_ms = 200;   // see Config::state_timeout_ns
+    int holdoff_ms = 2000;        // see Config::holdoff_ns
+    bool remote_commands = false; // DUCK_REMOTE_COMMANDS=allow: the launcher did not restrict commands to this host
     std::string skills;      // explicit allow-list, comma separated
     bool skills_given = false;
     std::string trace;
@@ -163,7 +194,7 @@ public:
     Bridge(std::shared_ptr<rclcpp::Node> node, Options options)
         : node_(std::move(node)), options_(std::move(options)),
           state_link_(options_.socket), control_link_(options_.socket),
-          health_(robot::diagnostics(node_)) {
+          health_(robot::diagnostics(node_)), gate_(gate_config(options_)) {
         constexpr std::uint16_t depth = 5;
         pub_joints_ = node_->create_publisher<Messages::JointState>("microduck/joint_states", depth);
         pub_targets_ = node_->create_publisher<Messages::JointState>("microduck/joint_targets", depth);
@@ -206,6 +237,18 @@ public:
             if (!trace_) log("cannot open trace file %s: %s", options_.trace.c_str(), std::strerror(errno));
         }
         status_.data.reserve(2048);
+        log("commands: %s; motion needs robot.state younger than %d ms and %d ms clear after a stop, then a re-arm",
+            options_.observe ? "observe only, never written"
+            : options_.remote_commands ? "accepted from the network (DUCK_REMOTE_COMMANDS=allow)"
+                                       : "accepted from processes on this host only",
+            options_.state_timeout_ms, options_.holdoff_ms);
+    }
+
+    static Config gate_config(const Options& o) {
+        Config c;
+        c.state_timeout_ns = static_cast<std::int64_t>(o.state_timeout_ms) * 1'000'000;
+        c.holdoff_ns = static_cast<std::int64_t>(o.holdoff_ms) * 1'000'000;
+        return c;
     }
 
     ~Bridge() {
@@ -333,10 +376,27 @@ public:
     // Called once after spin returns: robotd must not keep a velocity from us.
     void shutdown() {
         if (options_.observe) return;  // it never moved the robot
+        // Only when our last move was not zero, or recent enough for robotd to still hold it:
+        // otherwise a zero would overwrite another client's twist (pad, phone) on every restart.
+        const std::int64_t last = last_nonzero_sent_.load();
+        if (!last || mono_ns() - last > 1'000'000'000) {
+            log("shutdown: no recent non-zero move from the bridge, nothing to stop");
+            return;
+        }
         std::string error;
-        if (!control_link_.is_open() && !control_link_.open(error)) {
+        const bool fresh = !control_link_.is_open();
+        if (fresh && !control_link_.open(error)) {
             log("shutdown: robotd unreachable, its deadman stops the robot (%s)", error.c_str());
             return;
+        }
+        // A fresh connection says hello first, so robotd attributes the zero to duck_bridge. It is a
+        // notification (no id): robotd answers a request, and that answer fails once we have exited,
+        // which ends robotd's handler before it reads the zero (seen with robotd --sim: the robot kept
+        // walking until the deadman). Lines on one connection are handled in order.
+        if (fresh) {
+            const std::string hello = "{\"jsonrpc\":\"2.0\",\"method\":\"hello\",\"params\":{\"api_version\":" +
+                                      std::to_string(kApiVersion) + ",\"client\":\"duck_bridge\"}}\n";
+            control_link_.send(hello);
         }
         send_move({0, 0, 0}, true);
         for (int i = 0; i < 20 && control_link_.pending_output(); ++i) {
@@ -397,14 +457,21 @@ private:
         pub_clock_->publish(messages_.clock);
         health_.sent();
 
+        // Safety fields missing (an older robotd without picked_up, or a renamed field)
+        // mean "unknown", which blocks motion: the bridge never assumes "not held".
+        const bool known = state_.has_safety && state_.has_picked_up;
+        if (state_.has_safety && !state_.has_picked_up && unknown_log_.ready())
+            log("robot.state has no safety.picked_up: motion is held (robotd too old for this bridge?)");
         bool stop = false;
-        if (state_.has_safety) {
+        const char* why = nullptr;
+        {
             std::lock_guard<std::mutex> lock(gate_mutex_);
-            stop = gate_.on_safety(state_.fallen, state_.limp, state_.picked_up);
+            gate_.on_state(known, state_.fallen, state_.limp, state_.picked_up, mono);
+            stop = gate_.tick(mono);
+            why = block_text(gate_.block(mono));
         }
         if (stop) {
-            log("robot reports %s: motion commands are held, sent zero velocity",
-                state_.picked_up ? "picked_up" : state_.fallen ? "fallen" : "limp");
+            log("motion stopped (%s): sent zero velocity", why ? why : "watchdog");
             send_move({0, 0, 0}, false);
         }
         std::lock_guard<std::mutex> lock(snapshot_mutex_);
@@ -435,7 +502,11 @@ private:
                 const int api = result.value("api_version", 0);
                 std::lock_guard<std::mutex> lock(snapshot_mutex_);
                 if (api != snapshot_.api_version) {
-                    log("robotd api_version %d (bridge written for %d)", api, kApiVersion);
+                    if (api != kApiVersion)
+                        log("warning: robotd api_version %d, this bridge was written for %d. Commands are still "
+                            "relayed (robotd stays authoritative); motion is held whenever a safety field is missing",
+                            api, kApiVersion);
+                    else log("robotd api_version %d", api);
                     if (api && api < 24) log("robotd < v24 has no t_ns/imu; the bridge uses receipt time");
                 }
                 snapshot_.api_version = api;
@@ -453,21 +524,26 @@ private:
     // ---- commands -------------------------------------------------------
     bool gate_busy() {
         std::lock_guard<std::mutex> lock(gate_mutex_);
-        Twist pending;
-        return gate_.holder() >= 0 || gate_.due(INT64_MAX, pending);
+        return gate_.busy();
     }
 
     void tick(std::int64_t now) {
         Twist twist;
-        bool due = false, watchdog = false;
+        bool due = false, zero = false;
+        const char* why = nullptr;
+        std::uint64_t stops = 0;
         {
             std::lock_guard<std::mutex> lock(gate_mutex_);
             due = gate_.due(now, twist);
-            if (!due) watchdog = gate_.watchdog(now);
+            const auto before = gate_.watchdog_stops();
+            if (!due) zero = gate_.tick(now);
+            stops = gate_.watchdog_stops() - before;
+            why = block_text(gate_.block(now));
         }
         if (due) send_move(twist, false);
-        if (watchdog) {
-            log("watchdog: no cmd_vel for 300 ms, sent zero velocity");
+        if (zero) {
+            if (stops) log("watchdog: no cmd_vel for 300 ms, sent zero velocity");
+            else if (zero_log_.ready()) log("motion stopped (%s): sent zero velocity", why ? why : "retry");
             send_move({0, 0, 0}, false);
         }
     }
@@ -480,20 +556,22 @@ private:
         const auto sent = control_link_.send(std::string_view(line, static_cast<std::size_t>(n)));
         const bool ok = sent == Link::Sent::Ok || sent == Link::Sent::Queued;
         const std::int64_t written = trace_ ? real_ns() : 0;
+        const std::int64_t now = mono_ns();
         {
             std::lock_guard<std::mutex> lock(gate_mutex_);
-            if (ok) gate_.sent(t, mono_ns());
-            else if (!force) gate_.count_rejected();
+            if (ok) gate_.sent(t, now);
+            else if (!force) gate_.send_failed(t);
         }
+        if (ok && (t.vx != 0 || t.vy != 0 || t.wz != 0)) last_nonzero_sent_.store(now);
         if (ok && trace_) {  // measurement only (DUCK_BRIDGE_TRACE); written at exit
             std::lock_guard<std::mutex> lock(trace_mutex_);
-            if (trace_lines_.size() < 100000) trace_lines_.push_back({trace_received_, written, t});
+            if (trace_lines_.size() < 100000) trace_lines_.push_back({trace_received_.load(), written, t});
         }
         return ok;
     }
 
     void on_cmd_vel(int source, const geometry_msgs::msg::Twist& m) {
-        if (trace_) trace_received_ = real_ns();
+        if (trace_) trace_received_.store(real_ns());
         const auto now = mono_ns();
         Decision d;
         {
@@ -505,7 +583,7 @@ private:
             last_cmd_ = now;
         }
         if (d.verdict == Verdict::Forward) {
-            if (!send_move(d.twist, false)) reject_log(source_topic(source), Reason::Disconnected);
+            if (!send_move(d.twist, false)) reject_log(source_topic(source), Reason::Disconnected, false);
         } else if (d.verdict == Verdict::Rejected) {
             reject_log(source_topic(source), d.reason);
         }
@@ -513,15 +591,17 @@ private:
 
     void on_head(const std_msgs::msg::Float64MultiArray& m) {
         Decision d;
+        double head[4] = {0, 0, 0, 0};
+        for (std::size_t i = 0; i < 4 && i < m.data.size(); ++i) head[i] = m.data[i];
         {
             std::lock_guard<std::mutex> lock(gate_mutex_);
-            d = gate_.on_head(m.data.data(), m.data.size());
+            d = gate_.on_head(head, m.data.size(), mono_ns());
         }
         if (d.verdict != Verdict::Forward) return reject_log("microduck/cmd_head", d.reason);
         char line[256];
         const int n = std::snprintf(line, sizeof line,
             "{\"jsonrpc\":\"2.0\",\"method\":\"robot.head\",\"params\":{\"neck_pitch\":%.9g,\"head_pitch\":%.9g,\"head_yaw\":%.9g,\"head_roll\":%.9g}}\n",
-            m.data[0], m.data[1], m.data[2], m.data[3]);
+            head[0], head[1], head[2], head[3]);
         relay(std::string_view(line, static_cast<std::size_t>(n)), "microduck/cmd_head");
     }
 
@@ -530,7 +610,7 @@ private:
         Decision d;
         {
             std::lock_guard<std::mutex> lock(gate_mutex_);
-            d = gate_.on_mouth(open, value);
+            d = gate_.on_mouth(open, value, mono_ns());
         }
         if (d.verdict != Verdict::Forward) return reject_log("microduck/cmd_mouth", d.reason);
         char line[128];
@@ -548,7 +628,7 @@ private:
         Decision d;
         {
             std::lock_guard<std::mutex> lock(gate_mutex_);
-            d = gate_.on_skill(allowed);
+            d = gate_.on_skill(allowed, mono_ns());
         }
         if (d.verdict != Verdict::Forward) return reject_log("microduck/cmd_skill", d.reason);
         if (request("robot.do", "{\"skill\":\"" + name + "\"}")) {
@@ -558,17 +638,26 @@ private:
     }
 
     void on_enable(bool on) {
-        bool zero;
+        bool zero = false;
+        Decision d;
+        const char* why = nullptr;
         {
             std::lock_guard<std::mutex> lock(gate_mutex_);
-            zero = gate_.on_enable(on);
+            const auto now = mono_ns();
+            d = gate_.on_enable(on, now, zero);
+            why = block_text(gate_.condition(now));
+        }
+        if (d.verdict != Verdict::Forward) {
+            log("cmd_enable true refused: robot reports %s", why ? why : "a blocking condition");
+            return;
         }
         if (zero) send_move({0, 0, 0}, true);
         if (request("robot.enable", on ? "{\"on\":true}" : "{\"on\":false}")) {
             std::lock_guard<std::mutex> lock(gate_mutex_);
             gate_.relayed_one();
         }
-        log("cmd_enable %s relayed to robotd", on ? "true" : "false");
+        log("cmd_enable %s relayed to robotd%s", on ? "true" : "false",
+            on ? "; motion resumes after a zero cmd_vel (or a 300 ms pause)" : "; motion held until cmd_enable true");
     }
 
     void relay(std::string_view line, const char* topic) {
@@ -581,8 +670,8 @@ private:
         }
     }
 
-    void reject_log(const char* topic, Reason reason) {
-        if (reason == Reason::Disconnected) {
+    void reject_log(const char* topic, Reason reason, bool counted = true) {
+        if (reason == Reason::Disconnected && counted) {
             std::lock_guard<std::mutex> lock(gate_mutex_);
             gate_.count_rejected();
         }
@@ -696,18 +785,19 @@ private:
             s = snapshot_;
             last_cmd = last_cmd_;
         }
-        std::uint64_t relayed, rejected, stops;
+        std::uint64_t relayed, rejected, stops, safety_stops;
         const char* blocked;
         int holder;
+        const auto now = mono_ns();
         {
             std::lock_guard<std::mutex> lock(gate_mutex_);
             relayed = gate_.relayed();
             rejected = gate_.rejected();
             stops = gate_.watchdog_stops();
-            blocked = gate_.blocked();
+            safety_stops = gate_.safety_stops();
+            blocked = options_.observe ? nullptr : block_text(gate_.block(now));
             holder = gate_.holder();
         }
-        const auto now = mono_ns();
         const bool enabled = s.have_state && !s.limp && !(s.policy == "held") && !(s.policy == "rest") && s.policy.size;
         auto& out = status_.data;
         out.clear();
@@ -753,6 +843,7 @@ private:
         }
         out += "]";
         integer("api_version", s.api_version);
+        flag("api_mismatch", s.api_version && s.api_version != kApiVersion);
         text("motion_blocked", blocked ? std::string_view(blocked) : std::string_view(), true);
         field("bridge");
         out += "{";
@@ -760,6 +851,10 @@ private:
         auto ifield = [&](const char* key) { out += out.size() > inner ? ",\"" : "\""; out += key; out += "\":"; };
         ifield("connected"); out += s.connected ? "true" : "false";
         ifield("observe_only"); out += options_.observe ? "true" : "false";
+        ifield("commands"); out += options_.observe ? "\"none\"" : options_.remote_commands ? "\"network\"" : "\"robot_only\"";
+        ifield("state_timeout_ms"); std::snprintf(number, sizeof number, "%d", options_.state_timeout_ms); out += number;
+        ifield("holdoff_ms"); std::snprintf(number, sizeof number, "%d", options_.holdoff_ms); out += number;
+        ifield("safety_stops"); std::snprintf(number, sizeof number, "%llu", static_cast<unsigned long long>(safety_stops)); out += number;
         ifield("state_age_ms");
         if (s.last_state) { std::snprintf(number, sizeof number, "%lld", static_cast<long long>((now - s.last_state) / 1000000)); out += number; }
         else out += "null";
@@ -798,12 +893,13 @@ private:
     std::array<std::pair<std::int64_t, const char*>, 64> pending_{};
     std::atomic<std::int64_t> next_id_{100};
     std::mutex log_mutex_;
-    Throttle reject_throttle_, invalid_log_;
+    Throttle reject_throttle_, invalid_log_, unknown_log_, zero_log_{1'000'000'000};
+    std::atomic<std::int64_t> last_nonzero_sent_{0};
     FILE* trace_ = nullptr;
     struct TraceLine { std::int64_t received, written; Twist twist; };
     std::mutex trace_mutex_;
     std::vector<TraceLine> trace_lines_;
-    std::int64_t trace_received_ = 0;
+    std::atomic<std::int64_t> trace_received_{0};
 
     template <class T> using Pub = std::shared_ptr<rclcpp::Publisher<T>>;
     template <class T> using Sub = std::shared_ptr<rclcpp::Subscription<T>>;
@@ -827,8 +923,10 @@ private:
 void usage() {
     std::fprintf(stderr,
         "Usage: duck_bridge [--socket PATH] [--namespace NS] [--hz N] [--skills a,b] [--trace FILE] [--observe]\n"
+        "                   [--state-timeout-ms 50..400] [--holdoff-ms 500..30000]\n"
         "       duck_bridge --self-test | --version\n"
-        "Environment: MICRODUCK_SOCKET or ROBOTD_SOCKET, DUCK_NAMESPACE, DUCK_BRIDGE_SKILLS, DUCK_BRIDGE_TRACE\n");
+        "Environment: MICRODUCK_SOCKET or ROBOTD_SOCKET, DUCK_NAMESPACE, DUCK_BRIDGE_SKILLS, DUCK_BRIDGE_TRACE,\n"
+        "             DUCK_BRIDGE_STATE_TIMEOUT_MS, DUCK_BRIDGE_HOLDOFF_MS, DUCK_REMOTE_COMMANDS=allow (status only)\n");
 }
 
 }  // namespace
@@ -845,6 +943,9 @@ int main(int argc, char** argv) {
     options.ns = ns && *ns ? ns : ROBOT_NODE_NAMESPACE;
     if (const char* skills = std::getenv("DUCK_BRIDGE_SKILLS")) { options.skills = skills; options.skills_given = true; }
     if (const char* trace = std::getenv("DUCK_BRIDGE_TRACE")) options.trace = trace;
+    if (const char* v = std::getenv("DUCK_BRIDGE_STATE_TIMEOUT_MS"); v && *v) options.state_timeout_ms = std::atoi(v);
+    if (const char* v = std::getenv("DUCK_BRIDGE_HOLDOFF_MS"); v && *v) options.holdoff_ms = std::atoi(v);
+    if (const char* v = std::getenv("DUCK_REMOTE_COMMANDS")) options.remote_commands = std::string_view(v) == "allow";
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
         auto value = [&]() -> std::string {
@@ -856,6 +957,8 @@ int main(int argc, char** argv) {
         else if (arg == "--hz") options.hz = std::atoi(value().c_str());
         else if (arg == "--skills") { options.skills = value(); options.skills_given = true; }
         else if (arg == "--trace") options.trace = value();
+        else if (arg == "--state-timeout-ms") options.state_timeout_ms = std::atoi(value().c_str());
+        else if (arg == "--holdoff-ms") options.holdoff_ms = std::atoi(value().c_str());
         else if (arg == "--self-test") options.self_test = true;
         else if (arg == "--observe") options.observe = true;
         else if (arg == "--version") { std::puts(kVersion); return 0; }
@@ -864,6 +967,14 @@ int main(int argc, char** argv) {
         else { usage(); return 2; }
     }
     if (options.hz < 1 || options.hz > 1000) { usage(); return 2; }
+    // The freshness window must close well before robotd's 500 ms deadman, and must
+    // cover at least three frames at the subscribed rate.
+    if (options.state_timeout_ms < 50 || options.state_timeout_ms > 400 ||
+        options.state_timeout_ms * options.hz < 3000) {
+        std::fprintf(stderr, "duck_bridge: --state-timeout-ms must be 50..400 and cover 3 frames at --hz\n");
+        return 2;
+    }
+    if (options.holdoff_ms < 500 || options.holdoff_ms > 30000) { usage(); return 2; }
     // Zenoh batches small messages for up to 1 ms by default. Measured in SIM, that
     // batching alone put the publish->receive p95 at 1.1 ms instead of 0.25 ms, so
     // the bridge turns it off unless the user already chose a batching setting.
@@ -889,15 +1000,17 @@ int main(int argc, char** argv) {
     }
     try {
         rclcpp::init(argc, argv);
+        chain_stop_signals();  // after LWRCL installed its own handlers, which still run
         auto node = std::make_shared<rclcpp::Node>("duck_bridge", options.ns);
         if (options.self_test) {
             Bridge bridge(node, options);
             std::printf("%s self-test OK: node %s, robotd socket %s\n", kVersion,
                         std::string(node->get_fully_qualified_name()).c_str(), options.socket.c_str());
             std::fflush(stdout);
-            // Loader, libraries and node creation are proven. Skip the Zenoh teardown: under
-            // qemu-user it hangs in about half of the runs (never natively), and the install
-            // check must not depend on it.
+            // Loader, libraries and node creation are proven, which is all the install check
+            // needs. Exit without tearing the Zenoh session down: that teardown proves nothing
+            // and only adds time under qemu-user. (The hangs once seen here were in node
+            // creation, LWRCL's waitset lost wakeup, not in teardown; LWRCL fixes that.)
             std::_Exit(0);
         }
         log("%s starting: node %s, robotd %s", kVersion, std::string(node->get_fully_qualified_name()).c_str(),
@@ -905,6 +1018,7 @@ int main(int argc, char** argv) {
         Bridge bridge(node, options);
         std::thread state([&] { bridge.state_loop(); });
         std::thread control([&] { bridge.control_loop(); });
+        g_running.store(true);
         rclcpp::spin(node);  // returns on SIGINT/SIGTERM, which also ends both loops
         control.join();
         state.join();

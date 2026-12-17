@@ -59,6 +59,7 @@ struct State {
     std::array<double, 4> head{};
     Text<32> policy;
     bool fallen = false, limp = false, picked_up = false;
+    bool has_picked_up = false;  // absent from a robotd without the pick-up detector
     int gain = -1;  // absent or null
     std::array<double, 3> gravity{};
     double loop_hz = 0;
@@ -296,10 +297,11 @@ inline void parse_safety(Scanner& s, State& out) {
     bool first = true, fallen = false, limp = false;
     out.gain = -1;
     out.picked_up = false;
+    out.has_picked_up = false;
     while (s.next_key(key, first)) {
         if (key == "fallen") { out.fallen = s.boolean(); fallen = true; }
         else if (key == "limp") { out.limp = s.boolean(); limp = true; }
-        else if (key == "picked_up") out.picked_up = s.boolean();
+        else if (key == "picked_up") { out.picked_up = s.boolean(); out.has_picked_up = true; }
         else if (key == "gravity") s.vector(out.gravity, false);
         else if (key == "gain") {
             if (!s.null()) {
@@ -355,7 +357,7 @@ inline void parse_loop(Scanner& s, State& out) {
 
 inline void parse_state(Scanner& s, State& out) {
     out.has_joints = out.has_targets = out.has_velocities = out.has_currents = false;
-    out.has_odom = out.has_imu = out.has_move = out.has_safety = false;
+    out.has_odom = out.has_imu = out.has_move = out.has_safety = out.has_picked_up = false;
     out.t_ns = 0;
     out.t = 0;
     out.policy.clear();

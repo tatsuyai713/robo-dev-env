@@ -47,6 +47,13 @@ def load(path):
             return value.strip(), target[0].strip() if target else None
 
 
+def replace_text(path, text):
+    """Write text atomically (temporary file in the same folder, then rename)."""
+    with tempfile.NamedTemporaryFile(mode='w',dir=path.parent,prefix=f'.{path.name}.',delete=False) as temp:
+        temp.write(text)
+    os.replace(temp.name,path)
+
+
 def write(path, value, target):
     with tempfile.NamedTemporaryFile(mode='w',dir=ROOT,delete=False) as temp:
         temp.write(f'{value}\n{target}\n')
@@ -177,9 +184,9 @@ def bench(name, address, command, payload, show):
         raise
     finally:
         text = json.dumps(result,indent=2)+'\n'
-        (run/'report.json').write_text(text)
+        replace_text(run/'report.json',text)
         if result['success']:
-            (folder/'bench.json').write_text(text)
+            replace_text(folder/'bench.json',text)
         print(text,end='',flush=True)
         print('Session',run,file=sys.stdout if result['success'] else sys.stderr,flush=True)
     print('./sdk/observe replay',run/'recording')

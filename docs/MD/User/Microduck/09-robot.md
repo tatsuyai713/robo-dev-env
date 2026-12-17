@@ -19,7 +19,7 @@ duck project deploy mygoalapp user@robot-host
 3. アプリを転送して SHA-256 を照合し、機体の上で C のモデルの自己試験（`--self-test`）を行う。失敗したときは、前のアプリをそのまま残す。
 4. systemd のユーザーサービス `microduck-node-mygoalapp.service` として登録し、起動する。
 
-アプリのサービスは `After=`、`Wants=`、`PartOf=` で `microduck-bridge.service` の後に並びます。duck_bridge が先に起動し、duck_bridge を止めるとアプリも止まります。アプリは robotd のソケットを開きません。使うのは duck_bridge のトピックだけです。
+アプリのサービスは `After=`、`Wants=`、`PartOf=` で `microduck-bridge.service` の後に並びます。duck_bridge が先に起動し、duck_bridge を止めるとアプリも止まります。アプリは robotd のソケットを開きません。使うのは duck_bridge のトピックだけです。アプリが固まって 10 秒進まなくなると自分で終わり、systemd が 2 秒後に起動し直します。新しい版が起動しなかったときは、前の版に戻します。
 
 ## 2　管理する
 
@@ -31,11 +31,18 @@ duck project deploy mygoalapp user@robot-host
 | 転送したファイルの照合 | `duck project check mygoalapp` |
 | 撤去 | `duck project remove mygoalapp` |
 
-**止めたときの機体の動き**　アプリを止めると、速度指令が届かなくなります。duck_bridge は 300 ms 指令が届かないと速度 0 を送り、robotd が歩行を止めます。アプリ自身が速度 0 を送ってから終わるわけではないので、止まるまでに 1 秒弱かかり、その間に数 cm 進みます。
+**止めたときの機体の動き**　アプリは終了するときに速度 0 を送ります（偽の robotd を使った試験で、SIGTERM から 1 ms）。アプリが強制終了されて速度 0 を送れなかったときも、duck_bridge が 300 ms 後に速度 0 を送り、robotd が歩行を止めます。
+
+**アプリが速度を送らない場合**　アプリは次のとき、速度 0 を 1 回送ってから送信をやめます。
+
+- 入力（目標や odom）が 500 ms 以上届かないとき。io.yaml の `timeout_ms: {default: 500}` で変えられます。
+- 推論の結果が数値でない（NaN や無限大）とき。エラーとして数え、ログに出します。
+
+**持ち上げたときと置いたとき**　持ち上げ、転倒、脱力の間、duck_bridge は速度を転送しません。アプリは `microduck/status` の `motion_blocked` を見て速度 0 を送り続けます。置いてから 2 秒たつと duck_bridge が再開を許し、アプリは推論を再開します。偽の robotd で試したところ、持ち上げてから 7 ms で速度 0 が届き、置いてから 2.2 秒で歩き出しました。
 
 ## 3　目標を送る
 
-アプリは `/duck_機体ID/microduck/goal`（`geometry_msgs/msg/Point`、odom 座標 m）を購読します。機体 ID は `duck id` で確かめます。目標は、同じネットワークの PC から ROS 2 のノードで配信します。odom の原点は robotd が決めます。robotd SIM と下の代わりの環境では出発点が原点でしたが、実機では確かめていません。
+アプリは `/duck_機体ID/microduck/goal`（`geometry_msgs/msg/Point`、odom 座標 m）を購読します。機体 ID は `duck id` で確かめます。目標は、同じネットワークの PC から ROS 2 のノードで配信します。目標は指令ではないので、[06](06-deploy.md#指令を受け付ける相手) の既定の設定（指令は機体の上のプロセスからだけ）のままで届きます。odom の原点は robotd が決めます。robotd SIM と下の代わりの環境では出発点が原点でしたが、実機では確かめていません。
 
 ```bash
 ros2 topic pub -r 10 /duck_機体ID/microduck/goal geometry_msgs/msg/Point "{x: 1.0, y: 0.0, z: 0.0}"
@@ -59,9 +66,12 @@ ros2 topic pub -r 10 /duck_機体ID/microduck/goal geometry_msgs/msg/Point "{x: 
 | 機体の上の自己試験 | 16 組の入力で最大差 1.2e-07、0.13 秒で合格 |
 | 目標 (1.6, −0.4) m を PC から配信、60 秒 | 真値で (0.79, 0.40) から (1.69, −0.45) まで歩き、目標まで 0.108 m で止まった。0.25 m 以内に入ったのは配信開始の約 10 秒後。胴体の高さは最低 0.113 m で転倒なし。`/duck_機体ID/` 以下を MCAP に記録 |
 | 作り直したイメージの新しい代わりの環境で、目標 (1.0, 0.5) m を 45 秒 | (0.00, 0.00) から (0.79, 0.39) まで歩き、目標まで 0.238 m で止まった。0.25 m 以内に入ったのは配信開始の約 8 秒後で、転倒なし。robotd SIM で同じアプリを動かしたとき（0.226 m）とほぼ同じ位置 |
-| 歩行中に `duck project stop goalapp` | 最後の指令から 0.28 秒は同じ速度、0.31 秒から duck_bridge が減速、0.87 秒で速度 0。止まるまでに進んだのは 0.081 m |
+| 歩行中に `duck project stop goalapp`（アプリが終了時に速度 0 を送るようにする前の版） | 最後の指令から 0.28 秒は同じ速度、0.31 秒から duck_bridge が減速、0.87 秒で速度 0。止まるまでに進んだのは 0.081 m |
+| 指令の受け付けを機体の上に限った版（2026-12-17）で、目標 (1.0, 0.5) m を 40 秒 | odom で目標から 1.24 m の位置から歩き、最初の指令の 6.6 秒後に 0.25 m 以内に入り、0.14 m で止まった。転倒なし |
+| 同じ版で、ボードと同じネットワークの別のコンテナ（PC の代わり）から `cmd_vel` と `cmd_enable` を配信 | 既定では robotd に 1 件も届かず、状態（status、odom）は受け取れた。`--remote-commands` で配り直すと届いた。どちらの設定でも、ボードの上のアプリは歩かせることができた |
+| 同じ版で、duck_bridge の自己診断を 100 回 | 止まった回数 0（以前の版は 30 回中 6 回止まった） |
 
-この環境で確かめていないことは次のとおりです。実機のボード、実機の robotd とその udev とグループの設定、実機の IMU とモータ、Wi-Fi での遅れ。代わりの環境は qemu で arm64 を動かすので、systemd の一部のサンドボックスと、補助グループを持つユーザーの D-Bus 接続を外してあります。duck_bridge の自己診断が qemu の上でまれに止まることがあり、そのときは `duck project deploy` をもう一度実行すると通りました。実機では、この現象は確かめていません。
+この環境で確かめていないことは次のとおりです。実機のボード、実機の robotd とその udev とグループの設定、実機の IMU とモータ、Wi-Fi での遅れ。代わりの環境は qemu で arm64 を動かすので、systemd の一部のサンドボックスと、補助グループを持つユーザーの D-Bus 接続を外してあります。以前の版では duck_bridge の自己診断が qemu の上でまれに止まりました。原因は LWRCL の起動時の競合で、直した版では 100 回中 0 回です。持ち上げと転倒は、この環境の機体シミュレーターでは起こせないので、偽の robotd で確かめました。
 
 ---
 

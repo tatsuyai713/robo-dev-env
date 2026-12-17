@@ -133,10 +133,10 @@ SIM では `robotd_session.py` が x86_64 版を子プロセスとして起動�
 | `microduck/robot_state` | std_msgs/String | 配信。`robot.state` の params をそのまま |
 | `microduck/clock`、`tf`、`/diagnostics` | Clock、TFMessage、DiagnosticArray | 配信。時刻、16 個の座標変換、ノード診断 |
 | `microduck/cmd_vel`、`microduck/sdk/cmd_vel` | geometry_msgs/Twist | 購読 → `robot.move`。vx ±0.4、vy ±0.3、wz ±1.0 に制限 |
-| `microduck/cmd_head` | std_msgs/Float64MultiArray | 購読 → `robot.head`。4 値 |
+| `microduck/cmd_head` | std_msgs/Float64MultiArray | 購読 → `robot.head`。4 値を関節の可動範囲に制限 |
 | `microduck/cmd_mouth` | std_msgs/Float32 | 購読 → `robot.mouth`。0〜1 に制限 |
 | `microduck/cmd_skill` | std_msgs/String | 購読 → `robot.do`。robotd が報告したスキル名だけ |
-| `microduck/cmd_enable` | std_msgs/Bool | 購読 → `robot.enable`。false の前に速度 0 を送る |
+| `microduck/cmd_enable` | std_msgs/Bool | 購読 → `robot.enable`。false の前に速度 0 を送る。true は転倒、持ち上げ、脱力の間は送らない |
 
 Yocto 版のサンプルアプリ（`DUCK_ONBOARD`）は `imu`、`joint_states`、`base_pose`、`tf` を同じ名前空間に配信します。duck_bridge と同時に動かすと、この 4 トピックは配信元が 2 つになります。
 
@@ -144,14 +144,44 @@ BatteryState は Jazzy と同じ型ハッシュで配信するので、rosbag2 �
 
 ### duck_bridge の安全規則
 
-1. 実機で robotd を自分から有効化しません。`cmd_enable` を受け取ったときだけ `robot.enable` を送ります。
-2. `cmd_vel` が 300 ms 途絶えると速度 0 を 1 回送り、そのあとは何も送りません。robotd の 500 ms の deadman より先に止めます。
-3. 終了時（SIGINT、SIGTERM、systemd の停止）に速度 0 を送ります。送信は Zenoh を閉じる前に行います。
-4. `picked_up`、`fallen`、`limp` の間は動作指令を転送しません。理由は `status.motion_blocked` に出ます。
-5. robotd との接続が切れると、100 ms から 2 秒までの間隔で再接続します。ソケットがない間は 20 ms ごとに確認します。
-6. 状態の配信は指令の処理を待ちません。
-7. 速度指令の送り元は一度に一つです。最初に届いた `cmd_vel` または `sdk/cmd_vel` が 300 ms の間だけ権利を持ち、もう一方は拒否して数えます。LWRCL は送信者を区別できないので、同じトピックに 2 つのノードが送る場合は検出できません。`cmd_vel` の Publisher が 2 つ以上あるときは、警告を出して `bridge.cmd_vel_publishers` に数を出します。
-8. NaN や無限大を含む指令は拒否して `bridge.rejected` に数えます。
+規則の判定は [safety.hpp](../../../../sdk/robot/microduck/bridge/safety.hpp) の `Gate` にまとめてあり、単体テスト（test_bridge.cpp）がすべての遷移を確かめます。偽の robotd に実際に届いた要求で確かめる試験は `python3 -m tools.duck_bridge_rules`（23 項目、`python3 -B sdk/test` から実行）です。
+
+1. 実機で robotd を自分から有効化しません。`cmd_enable` を受け取ったときだけ `robot.enable` を送ります。`cmd_enable true` は `fallen`、`picked_up`、`limp` の間は送らず、ログに理由を出します。
+2. 新しい `robot.state` がない間は動作指令を転送しません。既定では 200 ms より古い状態を古いとみなします（`--state-timeout-ms` 50〜400、環境変数 `DUCK_BRIDGE_STATE_TIMEOUT_MS`。50 Hz で 3 フレーム分以上）。起動して最初の状態が届くまでも同じです。動いている間に状態が古くなると、速度 0 を 1 回送ります。`safety.picked_up` を含まない状態（古い robotd）では、持ち上げを判定できないので動作を止めたままにします（`safety_unknown`）。
+3. `cmd_vel` が 300 ms 途絶えると速度 0 を 1 回送り、そのあとは何も送りません。robotd の 500 ms の deadman より先に止めます。速度 0 の送信に失敗したときは、届くまで 20 ms ごとに送り直します。
+4. `picked_up`、`fallen`、`limp` の間は、速度、スキル、頭、口の指令を転送しません。理由は `status.motion_blocked` に出ます。
+5. 停止のあと（4 の状態、2 の古い状態、`cmd_enable false`、robotd との再接続）は、原因が消えてから 2 秒（`--holdoff-ms` 500〜30000、環境変数 `DUCK_BRIDGE_HOLDOFF_MS`）待ちます。そのあと、速度 0 の `cmd_vel` を 1 回受け取るか、`cmd_vel` が 300 ms 途絶えると再開します（再武装）。状態を見ずに速度を送り続けるノードは再開できません。`motion_blocked` は待ちの間 `hold_off`、再武装の前 `rearm` です。2 秒の根拠: robotd は持ち上げの停止を最短 0.3 秒続け、手を離して 80 ms で解除します。置いた直後の揺れで持ち上げと解除を繰り返すことがあり（試験では 6 回）、脱力しながらの転倒は約 1 秒かけて進みます。2 秒は、これらが収まるまでの余裕です。待ちの間はスキルも送りません。
+6. `cmd_enable false` は速度 0 のあとに送り、動作を止めたままにします（`disabled`）。`cmd_enable true` で解除し、5 の再武装を待ちます。
+7. 頭の 4 値は関節の可動範囲（neck_pitch −1.571〜1.047、head_pitch ±1.571、head_yaw ±2.967、head_roll ±0.436 rad、MJCF の値）に、口は 0〜1 に制限します。robotd 自身は ±π にしか制限しません。
+8. 終了時（SIGINT、SIGTERM、systemd の停止）は、直前 1 秒以内に 0 でない速度を送っていれば、新しい接続で `hello` のあと速度 0 を送ります。送信は Zenoh を閉じる前に行います。起動の途中で届いた SIGTERM でも終了します。SIGKILL や停止（SIGSTOP）では何も送れないので、robotd の 500 ms の deadman だけが機体を止めます。
+9. robotd との接続が切れると、100 ms から 2 秒までの間隔で再接続します。ソケットがない間は 20 ms ごとに確認します。
+10. 状態の配信は指令の処理を待ちません。
+11. 速度指令の送り元は一度に一つです。最初に届いた `cmd_vel` または `sdk/cmd_vel` が 300 ms の間だけ権利を持ち、もう一方は拒否して数えます。LWRCL は送信者を区別できないので、同じトピックに 2 つのノードが送る場合は検出できません。`cmd_vel` の Publisher が 2 つ以上あるときは、警告を出して `bridge.cmd_vel_publishers` に数を出します。
+12. NaN や無限大を含む指令は拒否して `bridge.rejected` に数えます。
+13. robotd の `api_version` がブリッジの想定（78）と違うときは、警告を出して `status.api_mismatch` を true にし、転送は続けます。拒否しない理由: 安全判定に使う項目（`safety.picked_up` など）がなければ 2 の規則で止まるので、版の数字より項目の有無で判断する方が確実です。
+
+`status.bridge` には `commands`（`robot_only` か `network`）、`state_timeout_ms`、`holdoff_ms`、`safety_stops`（停止の回数）も出ます。
+
+### 指令を受け付ける相手（信頼モデル）
+
+実機の duck_bridge は、指令トピック（`cmd_vel`、`sdk/cmd_vel`、`cmd_enable`、`cmd_skill`、`cmd_head`、`cmd_mouth`）を**機体の上のプロセスからだけ**受け付けます。状態のトピックは Wi-Fi の PC からも読めます。仕組みは Zenoh 1.10 のアクセス制御で、[duck-peer](../../../../sdk/tools/duck-peer) が機体の全プロセスに設定します。
+
+- 指令のキーへの put と delete は、ループバック（`lo`）以外のリンクから届くと捨てます。Wi-Fi、有線、USB のリンクはすべて拒否側です。
+- duck_bridge は `127.0.0.1:7449` で待ち受け、機体のノードはマルチキャスト探索を使わずにそこへ接続します。探索を使うと、ノードがブリッジの Wi-Fi 側の住所を選ぶことがあり、そのリンクは外からのリンクと同じ扱いになるためです。
+- 機体の全プロセスが同じ設定を持つので、ノードが外からの指令をブリッジへ中継することもありません。
+- `duck bridge deploy HOST --remote-commands`（`duck project deploy APP HOST --remote-commands` も同じ）で配布すると、この制限を外します。同じネットワークの誰でも指令を送れるようになるので、配布時に警告を出します。`duck bridge status` に現在の受け付け先が出ます。
+
+この仕組みが守るもの: 同じ Wi-Fi にいる PC やアプリの誤った配信、他人の実験、`ros2 topic pub` の打ち間違いで機体が動くこと。
+
+守らないもの:
+
+- 通信の暗号化と認証はありません。状態のトピックは同じネットワークの誰でも読めます。
+- 機体にログインできる人とプロセスは、すべて信頼されます（同じ機体上の別ユーザーも含む）。
+- 拒否した指令は黙って捨てられ、送った側にはエラーが返りません。
+- `ZENOH_CONFIG_OVERRIDE` の書式が壊れていると、Zenoh は警告を出すだけで制限なしで動きます。duck-peer が作る設定は、単体テスト（test_duck_bridge.py の `PeerConfig`）で構文と内容を確かめています。
+- 新しい指令トピックを足すときは、duck-peer のキー一覧にも足す必要があります。
+
+暗号化と認証が必要な場合は、Zenoh の TLS（`tls/` のリンク）と相互認証（mTLS、`transport/link/tls/enable_mtls`）を使います。機体と PC に証明書を配り、duck-peer の `listen/endpoints` と PC 側の `connect/endpoints` を `tls/住所:ポート` に変えます。本 SDK では試験していません。
 
 ### 遅延と CPU（SIM の実測）
 
@@ -166,6 +196,8 @@ BatteryState は Jazzy と同じ型ハッシュで配信するので、rosbag2 �
 | ブリッジの CPU（1 コアに対する %） | 6.8〜7.4 | 1.4〜1.9 |
 
 `t_ns` から配信までの大半は robotd 自身の送信待ちで、ブリッジの解析と変換は 1 件あたり約 0.02 ms です。指令の遅延は 50 Hz の制御周期で決まり、ブリッジ内の処理は 0.01 ms 程度です。Zenoh の送信バッチ（最大 1 ms 待つ）を既定で切っており、これを有効にしたままだと配信 → 受信の p95 は約 1.1 ms でした。
+
+安全規則（新しい状態の確認、待ちと再武装、頭の制限）を足した版と前の版を、同じ時間帯に交互に 3 回ずつ測っても差はありませんでした（2026-12-17、ほかの作業で負荷平均 21〜25）。CPU は前の版 1.77〜1.90 %、新しい版 1.70〜1.97 %、指令の受信 → 書き込みの p50 はどちらも 0.011〜0.012 ms、`cmd_vel` → robotd の周期の p50 は 10.9〜11.6 ms と 10.6〜11.5 ms です。
 
 | 確認したいもの | トピックと意味 |
 |---|---|

@@ -82,8 +82,13 @@ TRAIN_BODY = """    torch.manual_seed(run.seed)  # 同じ seed なら最初の�
 
 # ------------------------------------------------------------------ io.yaml and training starters
 
+# The model of a training project is called every DT of train.py (duck_app/train.py: 0.1 s), so its
+# first timer starts at the same period. Apps without a model keep the common default.
+TRAINING_TIMERS = {'control': '100  # train.py の DT（0.1 s）と同じ周期でモデルを呼ぶ'}
+
+
 def io_template(training):
-    return app_io.io_template(training, ROBOT, MODEL_HELP)
+    return app_io.io_template(training, ROBOT, MODEL_HELP, TRAINING_TIMERS if training else None)
 
 
 def parse(path):

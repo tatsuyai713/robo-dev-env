@@ -136,6 +136,7 @@ def main():
     if any(path.parent == root/ROS_TESTS for path in files):
         ros_env = ros_environment(env)
     total = dict(ok=0, skip=0, fail=0, tests=0, skipped_tests=0)
+    uncovered = []  # (file, why): whole files and individual tests that did not run
     for path in files:
         name = path.relative_to(root)
         try:
@@ -159,12 +160,14 @@ def main():
         if 'skip' in report:
             total['skip'] += 1
             print(f'SKIP  {name} ({report["skip"]})', flush=True)
+            uncovered.append((name, 'whole file: ' + report['skip']))
             continue
         total['tests'] += report.get('ran', 0)
         note = f'{report.get("ran", 0)} test' + ('s' if report.get('ran') != 1 else '')
         total['skipped_tests'] += report.get('skips', 0)
         if report.get('skips'):
             note += f', {report["skips"]} skipped: ' + '; '.join(report['skipped'])
+            uncovered.append((name, f'{report["skips"]} of {report.get("ran", 0)} tests: ' + '; '.join(report['skipped'])))
         if report.get('ok'):
             total['ok'] += 1
             print(f'ok    {name} ({note})', flush=True)
@@ -176,6 +179,11 @@ def main():
             print(detail, end='', flush=True)
     print(f'Files: {total["ok"]} passed, {total["skip"]} skipped, {total["fail"]} failed '
           f'({len(files)} total). Tests: {total["tests"]} run, {total["skipped_tests"]} skipped.')
+    if uncovered:
+        # A skip is not a pass: say plainly what this run did not check (exit status stays 0).
+        print(f'Not covered by this run ({len(uncovered)} files):')
+        for name, why in uncovered:
+            print(f'  {name}: {why}')
     sys.exit(1 if total['fail'] else 0)
 
 

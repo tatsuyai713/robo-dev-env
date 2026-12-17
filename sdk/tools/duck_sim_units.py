@@ -118,10 +118,10 @@ def operation(action, name='all', *, now=False, lines=100):
         if action=='boot' and not any(units.registration(str(ROOT/k))['enabled'] for k in entries):
             return
         if action=='installed' and not entries:
-            print('No installed apps')
+            print('常駐登録したアプリはありません')
             return
         if action not in ('deploy','boot','installed') and name not in entries:
-            raise ValueError('Not installed: '+name)
+            raise ValueError(f'{name} は SIM に常駐登録されていません（duck project deploy {name} --sim）')
         if action=='check':
             print('SIM SHA256 OK:',verify(name))
             return
@@ -143,7 +143,8 @@ def operation(action, name='all', *, now=False, lines=100):
             listing=in_container(cid,'installed','all','0',capture=True)
             import duck_bridge
             if not any(' active ' in line for line in listing.splitlines()) and not duck_bridge.keeps_sim(cid):
-                subprocess.run(['docker','stop','-t','30',cid],check=True)
+                print('動いている常駐アプリがなくなったので、Microduck の SIM（常駐用のコンテナ）を止めます',flush=True)
+                subprocess.run(['docker','stop','-t','30',cid],check=True,stdout=subprocess.DEVNULL)
 
 
 def run_shared(binary, live):
@@ -196,23 +197,29 @@ def reset(dry_run):
     with LOCK.open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         if not STATE.exists():
-            print('Microduck SIM services are empty.')
+            print('Microduck の SIM は空です。')
             return
         if STATE.is_symlink():
             raise ValueError('Invalid SIM directory')
-        print('Stop Microduck SIM services and remove applications, logs and settings:',STATE)
+        print('Microduck の SIM の常駐アプリと仮想機体を停止し、以下を削除します。')
+        print(STATE)
+        print('ソース、学習結果、記録（workspace/microduck/results）と実機の登録は残ります。')
         if dry_run:
+            print('（--dry-run なので削除していません）')
             return
         try:
-            if input('Continue? Type Yes [No] > ') != 'Yes':
+            if input('削除するには Yes と入力してください [デフォルト No] > ') != 'Yes':
+                print('中止しました。')
                 return
         except EOFError:
+            print('中止しました。')
             return
         cid=container()
         if cid:
             in_container(cid,'shutdown','all','0')
-            subprocess.run(['docker','stop','-t','30',cid],check=True)
+            subprocess.run(['docker','stop','-t','30',cid],check=True,stdout=subprocess.DEVNULL)
         shutil.rmtree(STATE)
+        print('Microduck の SIM を初期化しました。')
 
 
 if __name__=='__main__':

@@ -133,6 +133,9 @@ def session(args, source, weights=None):
         if result['success']:
             (folder/(args.mode+'.json')).write_text(text+'\n')
         print(text,flush=True)
+        if result['success'] and not bench:
+            # The same closing line as the inference apps' goal sessions (machine-readable marker).
+            print('SIM OK',run/'report.json',flush=True)
 
 
 if __name__=='__main__':

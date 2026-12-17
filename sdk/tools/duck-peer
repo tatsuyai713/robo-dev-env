@@ -1,15 +1,31 @@
 #!/bin/sh
 # This executable always runs in the unprivileged SSH user's environment.
+# DUCK_PEER_ROLE=bridge (set by microduck-bridge.service) or node (the app units).
 set -eu
 umask 077
 unset ZENOH_ROUTER ZENOH_SESSION_CONFIG_URI ZENOH_CONNECT ROS_DOMAIN_ID
 id=$(cut -c1-12 /etc/machine-id)
 case $id in ''|*[!0-9a-f]*) echo 'Missing valid /etc/machine-id' >&2; exit 1;; esac
 export DUCK_NAMESPACE="/duck_$id"
+# Commands may only come from processes on this robot (see the access control below).
+# duck_bridge listens on a fixed loopback port and every other process here connects to
+# it there, without multicast discovery: its link to the bridge is then always a
+# loopback link, which the access control trusts. With discovery it could pick the
+# bridge's wireless locator instead (Zenoh tries a peer's locators in hash order), and
+# that link is treated like a remote one.
+bridge_local="tcp/127.0.0.1:${DUCK_BRIDGE_LOCAL_PORT:-7449}"
+case "${DUCK_PEER_ROLE:-node}" in
+    bridge)
+        endpoints="\"$bridge_local\""
+        discovery='scouting/multicast/enabled=true' ;;
+    *)
+        endpoints='"tcp/127.0.0.1:0"'
+        discovery="scouting/multicast/enabled=false;connect/endpoints=[\"$bridge_local\"]"
+        discovery="$discovery;connect/timeout_ms=-1;connect/exit_on_failure=false" ;;
+esac
 # Bind only to loopback and assigned wireless IPv4 addresses. Discovery
 # must keep working offline even when the Yocto image has no ip command.
 interfaces=lo
-endpoints='"tcp/127.0.0.1:0"'
 if command -v ip >/dev/null; then
     addresses=$(ip -4 addr show | awk '
         /^[0-9]+:/ { wireless = ($2 ~ /^wl/) }
@@ -40,8 +56,35 @@ else
     shm="transport/shared_memory/enabled=true;transport/shared_memory/mode=\"lazy\""
     shm="$shm;$opt/enabled=true;$opt/pool_size=1048576;$opt/message_size_threshold=512"
 fi
-export ZENOH_CONFIG_OVERRIDE="mode=\"peer\";scouting/multicast/enabled=true;scouting/multicast/interface=\"$interfaces\";listen/endpoints=[$endpoints];$shm"
+# Zenoh access control (zenoh 1.10): samples on the command topics are dropped when
+# they arrive on any link that is not loopback, so a PC on the Wi-Fi reads every
+# state topic but cannot drive, enable, or trigger skills. Across subjects any
+# allow wins, so "lo" is allowed and everything else (wlan, Ethernet, USB, a link
+# with no interface) is denied. Every process started here carries it, so none of
+# them can relay a remote command to the bridge either.
+# DUCK_REMOTE_COMMANDS=allow (duck bridge deploy --remote-commands) turns it off.
+acl=
+if [ "${DUCK_REMOTE_COMMANDS:-}" != allow ]; then
+    keys='"**/microduck/cmd_vel/**","**/microduck/sdk/cmd_vel/**","**/microduck/cmd_enable/**",'
+    keys="$keys"'"**/microduck/cmd_skill/**","**/microduck/cmd_head/**","**/microduck/cmd_mouth/**"'
+    rule='messages:["put","delete"],flows:["ingress"]'
+    acl=";access_control={enabled:true,default_permission:\"allow\",rules:["
+    acl="$acl{id:\"remote_commands\",$rule,permission:\"deny\",key_exprs:[$keys]},"
+    acl="$acl{id:\"local_commands\",$rule,permission:\"allow\",key_exprs:[$keys]}],"
+    acl="${acl}subjects:[{id:\"anyone\"},{id:\"loopback\",interfaces:[\"lo\"]}],"
+    acl="${acl}policies:[{rules:[\"remote_commands\"],subjects:[\"anyone\"]},"
+    acl="$acl{rules:[\"local_commands\"],subjects:[\"loopback\"]}]}"
+    echo 'Commands: accepted from processes on this robot only'
+else
+    echo 'Commands: accepted from the network too (DUCK_REMOTE_COMMANDS=allow)'
+fi
+export ZENOH_CONFIG_OVERRIDE="mode=\"peer\";$discovery;scouting/multicast/interface=\"$interfaces\";scouting/gossip/autoconnect=[];listen/endpoints=[$endpoints];$shm$acl"
 export LD_LIBRARY_PATH="/opt/zenoh-libs/lib:/opt/zenoh/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-export MICRODUCK_BACKEND=robotd MICRODUCK_SOCKET=/run/robotd.sock
+if [ "${DUCK_PEER_ROLE:-node}" = bridge ]; then
+    export MICRODUCK_BACKEND=robotd MICRODUCK_SOCKET=/run/robotd.sock
+else
+    # Apps talk to duck_bridge only: no robotd socket is offered to them.
+    unset MICRODUCK_BACKEND MICRODUCK_SOCKET ROBOTD_SOCKET
+fi
 echo "Namespace: $DUCK_NAMESPACE"
 exec "$1"

@@ -179,16 +179,21 @@ static void test_invalid() {
     CHECK(parse_line("", s).kind == Kind::Invalid);
 
     // Optional fields: empty measurements, no IMU, null gain, unknown fields.
-    Frame f = parse_line(state_line(minimal_state(R"(,"velocities":[],"currents_ma":[],"future":{"x":[1,{"y":"}"}]})")), s);
+    // The line must outlive f: f.params is a view into it.
+    const std::string optional = state_line(minimal_state(R"(,"velocities":[],"currents_ma":[],"future":{"x":[1,{"y":"}"}]})"));
+    Frame f = parse_line(optional, s);
     CHECK(f.kind == Kind::State);
     CHECK(!s.has_velocities && !s.has_currents && !s.has_imu && !s.has_odom && s.gain == -1);
     Messages m;
     m.fill(s, Stamp{}, f.params);
     CHECK(m.joints.velocity.empty() && m.joints.effort.empty());
     CHECK(m.pose.pose.orientation.w == 1.0);
-    f = parse_line(state_line(minimal_state(R"(,"imu":{"gyro":[0,0,0],"quat":[0,0,0,0]})")), s);
+    CHECK(m.raw.data == std::string(f.params) && Json::parse(m.raw.data)["future"]["x"][1]["y"] == "}");
+    const std::string zero_quat = state_line(minimal_state(R"(,"imu":{"gyro":[0,0,0],"quat":[0,0,0,0]})"));
+    f = parse_line(zero_quat, s);
     CHECK(f.kind == Kind::State && s.has_imu);
     m.fill(s, Stamp{}, f.params);
+    CHECK(Json::parse(m.raw.data)["imu"]["quat"][0] == 0);
     CHECK(m.imu.orientation_covariance[0] == -1);  // zero quaternion: orientation unknown
     // Escaped strings in identifiers are decoded.
     f = parse_line(state_line(replaced(minimal_state(), R"("applied":[0,0,0])",
@@ -232,79 +237,336 @@ static void test_line_buffer() {
     CHECK(buffer.next(line, overflow) && line == "{}");
 }
 
-static void test_gate() {
-    constexpr std::int64_t ms = 1000000;
+constexpr std::int64_t ms = 1000000;
+
+// robotd state frames every 20 ms (50 Hz) over [from, to), with the given flags.
+static void feed(Gate& g, std::int64_t from, std::int64_t to, bool fallen = false, bool limp = false,
+                 bool picked_up = false, bool known = true) {
+    for (std::int64_t t = from; t < to; t += 20 * ms) g.on_state(known, fallen, limp, picked_up, t);
+}
+static std::string blocked(Gate& g, std::int64_t now) {
+    const char* b = block_text(g.block(now));
+    return b ? b : "";
+}
+// Brings a fresh gate to "armed" at 3000 ms: state from 1000 ms, hold-off, then a zero.
+static Gate armed_gate() {
     Gate g;
+    feed(g, 1000 * ms, 3001 * ms);
+    auto d = g.on_cmd_vel(kCmdVel, 0, 0, 0, 3000 * ms);
+    CHECK(d.verdict == Verdict::Forward);
+    g.sent(d.twist, 3000 * ms);
+    CHECK(blocked(g, 3000 * ms).empty());
+    return g;
+}
+
+static void test_gate_values() {
+    Gate g = armed_gate();
     // Clamping to the trained ranges and NaN rejection.
-    auto d = g.on_cmd_vel(kCmdVel, 1.0, -1.0, 3.0, 1000 * ms);
+    feed(g, 3001 * ms, 6000 * ms);
+    auto d = g.on_cmd_vel(kCmdVel, 1.0, -1.0, 3.0, 3100 * ms);
     CHECK(d.verdict == Verdict::Forward && d.clamped);
     CHECK(d.twist.vx == 0.4 && d.twist.vy == -0.3 && d.twist.wz == 1.0);
-    g.sent(d.twist, 1000 * ms);
-    CHECK(g.on_cmd_vel(kCmdVel, NAN, 0, 0, 1020 * ms).verdict == Verdict::Rejected);
-    CHECK(g.on_cmd_vel(kCmdVel, 0, INFINITY, 0, 1021 * ms).verdict == Verdict::Rejected);
-    CHECK(g.rejected() == 2);
+    g.sent(d.twist, 3100 * ms);
+    const auto rejected = g.rejected();
+    CHECK(g.on_cmd_vel(kCmdVel, NAN, 0, 0, 3120 * ms).verdict == Verdict::Rejected);
+    CHECK(g.on_cmd_vel(kCmdVel, 0, INFINITY, 0, 3121 * ms).reason == Reason::NonFinite);
+    CHECK(g.on_cmd_vel(kCmdVel, 0, 0, -INFINITY, 3122 * ms).reason == Reason::NonFinite);
+    CHECK(g.rejected() == rejected + 3);
     // Rate limit: a command 5 ms after the last write is coalesced.
-    d = g.on_cmd_vel(kCmdVel, 0.1, 0, 0, 1030 * ms);
+    d = g.on_cmd_vel(kCmdVel, 0.1, 0, 0, 3130 * ms);
     CHECK(d.verdict == Verdict::Forward);
-    g.sent(d.twist, 1030 * ms);
-    d = g.on_cmd_vel(kCmdVel, 0.2, 0, 0, 1035 * ms);
+    g.sent(d.twist, 3130 * ms);
+    d = g.on_cmd_vel(kCmdVel, 0.2, 0, 0, 3135 * ms);
     CHECK(d.verdict == Verdict::Coalesce);
     Twist due;
-    CHECK(!g.due(1036 * ms, due));
-    CHECK(g.due(1041 * ms, due) && due.vx == 0.2);
-    g.sent(due, 1041 * ms);
-    CHECK(!g.due(1060 * ms, due));
+    CHECK(!g.due(3136 * ms, due));
+    CHECK(g.due(3141 * ms, due) && due.vx == 0.2);
+    g.sent(due, 3141 * ms);
+    CHECK(!g.due(3160 * ms, due));
     // Only one source within the watchdog window.
-    d = g.on_cmd_vel(kSdkCmdVel, 0.1, 0, 0, 1100 * ms);
+    d = g.on_cmd_vel(kSdkCmdVel, 0.1, 0, 0, 3200 * ms);
     CHECK(d.verdict == Verdict::Rejected && d.reason == Reason::OtherSource);
     CHECK(g.holder() == kCmdVel);
-    // Watchdog: exactly one stop 300 ms after the last cmd_vel, then silence.
-    CHECK(!g.watchdog(1334 * ms));
-    CHECK(g.watchdog(1335 * ms));
-    CHECK(!g.watchdog(1400 * ms));
-    CHECK(!g.watchdog(5000 * ms));
+    // Watchdog: exactly one zero 300 ms after the last accepted cmd_vel, then silence.
+    CHECK(!g.tick(3434 * ms));
+    CHECK(g.tick(3435 * ms));
+    g.sent({}, 3435 * ms);
+    CHECK(!g.tick(3500 * ms));
+    CHECK(!g.tick(5000 * ms));
     CHECK(g.watchdog_stops() == 1 && g.holder() == -1);
-    // After the watchdog released it, another source may take over.
+    // A watchdog stop is silence, which is itself a re-arm: a new stream may start.
+    CHECK(blocked(g, 5000 * ms).empty());
     d = g.on_cmd_vel(kSdkCmdVel, 0.1, 0, 0, 5000 * ms);
     CHECK(d.verdict == Verdict::Forward);
-    g.sent(d.twist, 5000 * ms);
-    CHECK(g.moving());
-    // Robot safety: picked up while moving -> one zero move, motion held.
-    CHECK(g.on_safety(false, false, true));
-    CHECK(std::string(g.blocked()) == "picked_up");
-    CHECK(!g.on_safety(false, false, true));
-    d = g.on_cmd_vel(kSdkCmdVel, 0.1, 0, 0, 5050 * ms);
-    CHECK(d.verdict == Verdict::Rejected && d.reason == Reason::Blocked);
-    double head[4] = {0, 0, 0, 0};
-    CHECK(g.on_head(head, 4).reason == Reason::Blocked);
-    double mouth;
-    CHECK(g.on_mouth(0.5, mouth).reason == Reason::Blocked);
-    CHECK(g.on_skill(true).reason == Reason::Blocked);
-    CHECK(!g.watchdog(6000 * ms));  // the safety stop already stopped it
-    CHECK(!g.on_safety(true, false, false) && std::string(g.blocked()) == "fallen");
-    CHECK(!g.on_safety(false, true, false) && std::string(g.blocked()) == "limp");
-    CHECK(!g.on_safety(false, false, false) && g.blocked() == nullptr);
-    // Not moving when blocked -> nothing to stop.
-    CHECK(!g.on_safety(true, false, false));
-    g.on_safety(false, false, false);
-    // Head, mouth, skill validation.
-    CHECK(g.on_head(head, 3).reason == Reason::BadShape);
-    head[2] = NAN;
-    CHECK(g.on_head(head, 4).reason == Reason::NonFinite);
-    head[2] = 0.3;
-    CHECK(g.on_head(head, 4).verdict == Verdict::Forward);
-    CHECK(g.on_mouth(1.7, mouth).verdict == Verdict::Forward && mouth == 1.0);
-    CHECK(g.on_mouth(-1, mouth).verdict == Verdict::Forward && mouth == 0.0);
-    CHECK(g.on_skill(false).reason == Reason::NotAllowed);
-    // Disable: always a zero move first, and the holder is released.
-    d = g.on_cmd_vel(kCmdVel, 0.1, 0, 0, 7000 * ms);
-    CHECK(d.verdict == Verdict::Forward);
-    CHECK(g.on_enable(false));
-    CHECK(g.holder() == -1);
-    CHECK(!g.on_enable(true));
     // No negative zero on the wire.
-    d = g.on_cmd_vel(kCmdVel, -0.0, 0, 0, 8000 * ms);
+    d = g.on_cmd_vel(kSdkCmdVel, -0.0, 0, 0, 5050 * ms);
     CHECK(!std::signbit(d.twist.vx));
+    // Head: shape, NaN, then the joint ranges of the MJCF, exactly.
+    double head[4] = {1e300, -50, 3e10, 0};
+    d = g.on_head(head, 4, 5100 * ms);
+    CHECK(d.verdict == Verdict::Forward && d.clamped);
+    CHECK(head[0] == kHeadRanges[0].hi && head[1] == kHeadRanges[1].lo && head[2] == kHeadRanges[2].hi && head[3] == 0);
+    double inside[4] = {0.1, -0.2, 0.3, -0.4};
+    d = g.on_head(inside, 4, 5100 * ms);
+    CHECK(d.verdict == Verdict::Forward && !d.clamped && inside[3] == -0.4);
+    double roll[4] = {0, 0, 0, -1};
+    CHECK(g.on_head(roll, 4, 5100 * ms).clamped && roll[3] == kHeadRanges[3].lo);
+    CHECK(g.on_head(head, 3, 5100 * ms).reason == Reason::BadShape);
+    double nan_head[4] = {0, 0, NAN, 0};
+    CHECK(g.on_head(nan_head, 4, 5100 * ms).reason == Reason::NonFinite);
+    double mouth;
+    CHECK(g.on_mouth(1.7, mouth, 5100 * ms).verdict == Verdict::Forward && mouth == 1.0);
+    CHECK(g.on_mouth(-1, mouth, 5100 * ms).verdict == Verdict::Forward && mouth == 0.0);
+    CHECK(g.on_mouth(NAN, mouth, 5100 * ms).reason == Reason::NonFinite);
+    CHECK(g.on_skill(false, 5100 * ms).reason == Reason::NotAllowed);
+    CHECK(g.on_skill(true, 5100 * ms).verdict == Verdict::Forward);
+}
+
+// Startup: nothing moves before a fresh state, then the hold-off, then a re-arm.
+static void test_gate_startup() {
+    Gate g;
+    CHECK(blocked(g, 0) == "no_state");
+    const auto before = g.rejected();
+    auto d = g.on_cmd_vel(kCmdVel, 0.3, 0, 0, 10 * ms);
+    CHECK(d.verdict == Verdict::Rejected && d.reason == Reason::Blocked);
+    d = g.on_cmd_vel(kCmdVel, 0, 0, 0, 20 * ms);
+    CHECK(d.verdict == Verdict::Absorbed);  // zero is absorbed, never counted
+    CHECK(g.rejected() == before + 1);
+    CHECK(!g.tick(30 * ms));  // never moved: nothing to stop
+    double head[4] = {0, 0, 0, 0}, mouth;
+    CHECK(g.on_head(head, 4, 30 * ms).reason == Reason::Blocked);
+    CHECK(g.on_mouth(0.5, mouth, 30 * ms).reason == Reason::Blocked);
+    CHECK(g.on_skill(true, 30 * ms).reason == Reason::Blocked);
+    bool zero_first = true;
+    CHECK(g.on_enable(true, 30 * ms, zero_first).reason == Reason::Blocked && !zero_first);
+    // First frame: hold-off for 2 s of continuous fresh state.
+    feed(g, 1000 * ms, 2999 * ms);
+    CHECK(blocked(g, 2980 * ms) == "hold_off");
+    CHECK(g.on_cmd_vel(kCmdVel, 0.3, 0, 0, 2980 * ms).reason == Reason::Blocked);
+    CHECK(g.on_skill(true, 2980 * ms).reason == Reason::Blocked);  // skills wait for the hold-off too
+    CHECK(g.on_head(head, 4, 2980 * ms).verdict == Verdict::Forward);  // the head does not
+    CHECK(g.on_enable(true, 2980 * ms, zero_first).verdict == Verdict::Forward);
+    feed(g, 3000 * ms, 3100 * ms);
+    CHECK(blocked(g, 3000 * ms) == "rearm");
+    CHECK(g.on_skill(true, 3000 * ms).verdict == Verdict::Forward);
+    // A stream that has been running (no 300 ms gap) must pass through zero.
+    d = g.on_cmd_vel(kCmdVel, 0.3, 0, 0, 3010 * ms);
+    CHECK(d.verdict == Verdict::Rejected && d.reason == Reason::NeedsRearm);
+    d = g.on_cmd_vel(kCmdVel, 0, 0, 0, 3020 * ms);
+    CHECK(d.verdict == Verdict::Forward && d.twist.vx == 0);
+    g.sent(d.twist, 3020 * ms);
+    CHECK(blocked(g, 3030 * ms).empty());
+    d = g.on_cmd_vel(kCmdVel, 0.3, 0, 0, 3040 * ms);
+    CHECK(d.verdict == Verdict::Forward && d.twist.vx == 0.3);
+
+    // Re-arm by silence: a first command after >= 300 ms without any cmd_vel.
+    Gate s;
+    feed(s, 1000 * ms, 4000 * ms);
+    CHECK(s.on_cmd_vel(kCmdVel, 0.2, 0, 0, 2500 * ms).reason == Reason::Blocked);    // during the hold-off
+    CHECK(s.on_cmd_vel(kCmdVel, 0.2, 0, 0, 2800 * ms).reason == Reason::Blocked);
+    CHECK(s.on_cmd_vel(kCmdVel, 0.2, 0, 0, 3050 * ms).reason == Reason::NeedsRearm); // 250 ms gap: one stream
+    CHECK(s.on_cmd_vel(kCmdVel, 0.2, 0, 0, 3299 * ms).reason == Reason::NeedsRearm); // 249 ms gap
+    CHECK(s.on_cmd_vel(kCmdVel, 0.2, 0, 0, 3599 * ms).verdict == Verdict::Forward);  // 300 ms gap: a new stream
+    Gate stale;
+    feed(stale, 1000 * ms, 3400 * ms);
+    CHECK(stale.on_cmd_vel(kCmdVel, 0.2, 0, 0, 3700 * ms).reason == Reason::Blocked); // quiet, but state is stale
+}
+
+// State freshness: no frame for state_timeout -> one zero, motion held, hold-off after.
+static void test_gate_stale() {
+    Gate g = armed_gate();
+    feed(g, 3020 * ms, 3101 * ms);  // last frame at 3100 ms
+    auto d = g.on_cmd_vel(kCmdVel, 0.3, 0, 0, 3100 * ms);
+    CHECK(d.verdict == Verdict::Forward);
+    g.sent(d.twist, 3100 * ms);
+    for (std::int64_t t = 3150; t <= 3300; t += 50) {
+        CHECK(g.on_cmd_vel(kCmdVel, 0.3, 0, 0, t * ms).verdict != Verdict::Rejected);
+        Twist due;
+        if (g.due(t * ms, due)) g.sent(due, t * ms);
+        CHECK(!g.tick(t * ms));
+    }
+    CHECK(blocked(g, 3300 * ms).empty());  // exactly 200 ms: still fresh
+    CHECK(g.tick(3301 * ms));              // 201 ms: stale, one zero
+    CHECK(blocked(g, 3301 * ms) == "stale_state");
+    // The zero could not be written (robotd's queue full): retried every 20 ms until it is.
+    g.send_failed({});
+    CHECK(!g.tick(3310 * ms));
+    CHECK(g.tick(3322 * ms));
+    g.sent({}, 3322 * ms);
+    CHECK(!g.tick(3400 * ms) && !g.tick(4000 * ms));
+    CHECK(g.on_cmd_vel(kCmdVel, 0.3, 0, 0, 3350 * ms).reason == Reason::Blocked);
+    CHECK(g.safety_stops() == 1);
+    // State comes back: hold-off from the first fresh frame, then a re-arm.
+    feed(g, 5000 * ms, 7100 * ms);
+    CHECK(blocked(g, 6990 * ms) == "hold_off");
+    CHECK(blocked(g, 7000 * ms) == "rearm");
+}
+
+// Each robot condition blocks everything that moves, with its own name.
+static void test_gate_conditions() {
+    struct Case { bool fallen, limp, picked_up, known; const char* name; };
+    const Case cases[] = {{true, false, false, true, "fallen"}, {false, true, false, true, "limp"},
+                          {false, false, true, true, "picked_up"}, {false, false, false, false, "safety_unknown"},
+                          {true, true, true, true, "picked_up"}};
+    for (const auto& c : cases) {
+        Gate g = armed_gate();
+        feed(g, 3001 * ms, 3100 * ms);
+        auto d = g.on_cmd_vel(kCmdVel, 0.2, 0, 0, 3050 * ms);
+        CHECK(d.verdict == Verdict::Forward);
+        g.sent(d.twist, 3050 * ms);
+        g.on_state(c.known, c.fallen, c.limp, c.picked_up, 3100 * ms);
+        CHECK(blocked(g, 3100 * ms) == c.name);
+        CHECK(g.tick(3100 * ms));        // moving -> one zero now
+        g.sent({}, 3100 * ms);
+        CHECK(!g.tick(3120 * ms));       // ...and only one
+        g.on_state(c.known, c.fallen, c.limp, c.picked_up, 3120 * ms);
+        CHECK(g.on_cmd_vel(kCmdVel, 0.2, 0, 0, 3120 * ms).reason == Reason::Blocked);
+        CHECK(g.on_cmd_vel(kCmdVel, 0, 0, 0, 3121 * ms).verdict == Verdict::Absorbed);
+        double head[4] = {0, 0, 0, 0}, mouth;
+        CHECK(g.on_head(head, 4, 3120 * ms).reason == Reason::Blocked);
+        CHECK(g.on_mouth(0.5, mouth, 3120 * ms).reason == Reason::Blocked);
+        CHECK(g.on_skill(true, 3120 * ms).reason == Reason::Blocked);
+        bool zero_first = false;
+        CHECK(g.on_enable(true, 3120 * ms, zero_first).reason == Reason::Blocked);  // not relayed while fallen etc.
+        CHECK(g.on_enable(false, 3120 * ms, zero_first).verdict == Verdict::Forward && zero_first);  // disable always
+        CHECK(blocked(g, 3120 * ms) == c.name);  // the condition is reported before the latch
+    }
+    // Not moving when blocked -> nothing to stop.
+    Gate g = armed_gate();
+    g.on_state(true, true, false, false, 3010 * ms);
+    CHECK(!g.tick(3010 * ms));
+}
+
+// A flapping detector never releases motion; a blind stream never restarts the robot.
+static void test_gate_flap_and_blind_stream() {
+    Gate g = armed_gate();
+    std::int64_t t = 3001 * ms;
+    int forwarded = 0, zeros = 0;
+    auto step = [&](bool held) {
+        g.on_state(true, false, false, held, t);
+        auto d = g.on_cmd_vel(kCmdVel, 0.3, 0, 0, t);  // the blind node: 0.3 m/s, 50 Hz, forever
+        if (d.verdict == Verdict::Forward || d.verdict == Verdict::Coalesce) {
+            ++forwarded;
+            g.sent(d.twist, t);
+        }
+        if (g.tick(t)) { ++zeros; g.sent({}, t); }
+        t += 20 * ms;
+    };
+    for (int i = 0; i < 50; ++i) step(false);        // walking for 1 s
+    CHECK(forwarded == 50 && zeros == 0);
+    forwarded = 0;
+    for (int i = 0; i < 25; ++i) step(true);         // picked up
+    CHECK(zeros == 1 && forwarded == 0);
+    for (int k = 0; k < 6; ++k) {                    // 6 blips of 2 frames, 0.5 s apart
+        step(false); step(false);
+        for (int i = 0; i < 25; ++i) step(true);
+    }
+    CHECK(forwarded == 0 && zeros == 1);
+    for (int i = 0; i < 99; ++i) step(false);        // put down: 1.98 s clear
+    CHECK(blocked(g, t) == "hold_off");
+    for (int i = 0; i < 500; ++i) step(false);       // 10 s more of the same blind stream
+    CHECK(forwarded == 0);
+    CHECK(blocked(g, t) == "rearm");
+    // The cooperating node: sees status.motion_blocked, sends zero, then resumes.
+    auto d = g.on_cmd_vel(kCmdVel, 0, 0, 0, t);
+    CHECK(d.verdict == Verdict::Forward);
+    g.sent(d.twist, t);
+    t += 20 * ms;
+    g.on_state(true, false, false, false, t);
+    d = g.on_cmd_vel(kCmdVel, 0.3, 0, 0, t);
+    CHECK(d.verdict == Verdict::Forward);
+}
+
+// cmd_enable false latches; only cmd_enable true (with a fresh, clear state) ends it,
+// and motion then waits for a re-arm.
+static void test_gate_enable() {
+    Gate g = armed_gate();
+    feed(g, 3001 * ms, 9000 * ms);
+    auto d = g.on_cmd_vel(kCmdVel, 0.3, 0, 0, 3100 * ms);
+    CHECK(d.verdict == Verdict::Forward);
+    g.sent(d.twist, 3100 * ms);
+    bool zero_first = false;
+    d = g.on_enable(false, 3150 * ms, zero_first);
+    CHECK(d.verdict == Verdict::Forward && zero_first && g.holder() == -1);
+    CHECK(blocked(g, 3150 * ms) == "disabled");
+    // A publisher that keeps going is not relayed, however long it waits.
+    CHECK(g.on_cmd_vel(kCmdVel, 0.3, 0, 0, 3200 * ms).reason == Reason::Blocked);
+    CHECK(g.on_cmd_vel(kCmdVel, 0.3, 0, 0, 6000 * ms).reason == Reason::Blocked);  // even after a pause
+    CHECK(g.on_cmd_vel(kCmdVel, 0, 0, 0, 6010 * ms).verdict == Verdict::Absorbed);
+    CHECK(blocked(g, 6010 * ms) == "disabled");
+    // Enable while picked up: refused, still disabled.
+    g.on_state(true, false, false, true, 6020 * ms);
+    CHECK(g.on_enable(true, 6020 * ms, zero_first).reason == Reason::Blocked && !zero_first);
+    feed(g, 6040 * ms, 9000 * ms);
+    for (std::int64_t t = 7000; t < 8100; t += 30)  // the node never stopped publishing
+        CHECK(g.on_cmd_vel(kCmdVel, 0.3, 0, 0, t * ms).reason == Reason::Blocked);
+    CHECK(blocked(g, 8050 * ms) == "disabled");  // hold-off is over, the latch is not
+    // Enable on a clear robot: relayed, then a re-arm is needed.
+    CHECK(g.on_enable(true, 8100 * ms, zero_first).verdict == Verdict::Forward && !zero_first);
+    CHECK(blocked(g, 8100 * ms) == "rearm");
+    CHECK(g.on_cmd_vel(kCmdVel, 0.3, 0, 0, 8110 * ms).reason == Reason::NeedsRearm);
+    d = g.on_cmd_vel(kCmdVel, 0, 0, 0, 8120 * ms);
+    CHECK(d.verdict == Verdict::Forward);
+    g.sent(d.twist, 8120 * ms);
+    CHECK(g.on_cmd_vel(kCmdVel, 0.3, 0, 0, 8140 * ms).verdict == Verdict::Forward);
+    // A repeated enable on an enabled, armed robot changes nothing.
+    CHECK(g.on_enable(true, 8160 * ms, zero_first).verdict == Verdict::Forward);
+    CHECK(blocked(g, 8160 * ms).empty());
+    // Enable with stale state is refused too.
+    CHECK(g.on_enable(true, 9300 * ms, zero_first).reason == Reason::Blocked);
+}
+
+static void test_gate_disconnect() {
+    Gate g = armed_gate();
+    feed(g, 3001 * ms, 9000 * ms);
+    auto d = g.on_cmd_vel(kCmdVel, 0.3, 0, 0, 3100 * ms);
+    g.sent(d.twist, 3100 * ms);
+    g.disconnected();
+    CHECK(!g.tick(3120 * ms));  // nothing reaches a disconnected robotd
+    CHECK(blocked(g, 3200 * ms) == "rearm");  // a reconnect needs a deliberate restart
+    CHECK(g.on_cmd_vel(kCmdVel, 0.3, 0, 0, 3220 * ms).reason == Reason::NeedsRearm);
+    CHECK(g.on_cmd_vel(kCmdVel, 0, 0, 0, 3240 * ms).verdict == Verdict::Forward);
+}
+
+static void test_gate_config() {
+    Config c;
+    c.holdoff_ns = 500 * ms;
+    c.state_timeout_ns = 100 * ms;
+    Gate g(c);
+    feed(g, 1000 * ms, 1600 * ms);
+    CHECK(blocked(g, 1499 * ms) == "hold_off");
+    CHECK(blocked(g, 1580 * ms) == "rearm");
+    CHECK(blocked(g, 1681 * ms) == "stale_state");
+    Gate limits(Limits{0.1, 0.1, 0.1});
+    feed(limits, 0, 3001 * ms);
+    auto d = limits.on_cmd_vel(kCmdVel, 0.3, 0, 0, 3000 * ms);  // first command after silence
+    CHECK(d.verdict == Verdict::Forward && d.twist.vx == 0.1);
+}
+
+static void test_gate() {
+    test_gate_values();
+    test_gate_startup();
+    test_gate_stale();
+    test_gate_conditions();
+    test_gate_flap_and_blind_stream();
+    test_gate_enable();
+    test_gate_disconnect();
+    test_gate_config();
+}
+
+// The parser keeps "absent" apart from "false" for picked_up.
+static void test_safety_fields() {
+    State s;
+    const std::string with = state_line(minimal_state());
+    CHECK(parse_line(with, s).kind == Kind::State && s.has_safety && !s.has_picked_up);
+    std::string held = minimal_state();
+    held.replace(held.find(R"("limp":false})"), 13, R"("limp":false,"picked_up":true})");
+    const std::string line = state_line(held);
+    CHECK(parse_line(line, s).kind == Kind::State && s.has_picked_up && s.picked_up);
+    std::string none = minimal_state();
+    none.replace(none.find(R"("safety":{"fallen":false,"limp":false},)"), 39, "");
+    const std::string bare = state_line(none);
+    CHECK(parse_line(bare, s).kind == Kind::State && !s.has_safety && !s.has_picked_up);
 }
 
 int main(int argc, char** argv) {
@@ -316,6 +578,7 @@ int main(int argc, char** argv) {
     test_other_frames();
     test_line_buffer();
     test_gate();
+    test_safety_fields();
     std::printf("duck_bridge tests: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

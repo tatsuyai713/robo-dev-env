@@ -35,26 +35,59 @@ DISABLED = STATE / 'bridge-removed'
 PINNED = STATE / 'bridge-pinned'
 PEER_KEY = ':bridge'  # never a valid app name, so it cannot collide with one
 ACTIONS = ('deploy', 'start', 'stop', 'restart', 'status', 'logs', 'remove')
+HELP = ('duck_bridge を robotd の隣で動かします。機体では systemd のユーザーユニット microduck-bridge.service、'
+        '--sim ではこの PC の SIM のコンテナ（robot-dev-duck-managed）のサービスです。'
+        'io.yaml から作ったアプリは duck_bridge の ROS 2 トピックだけを使います。')
 
 
 def call(*cmd, **kwargs):
-    print('+', *map(str, cmd), flush=True)
     return subprocess.run(list(map(str, cmd)), check=True, **kwargs)
 
 
+LWRCL = DEV / 'vendor/lwrcl/lwrcl'
+IMAGES = {SIL: 'robot-dev-lwrcl-native:local', YOCTO: 'robot-dev-lwrcl-cross:local'}
+
+
+def image_id(name):
+    run = subprocess.run(['docker', 'image', 'inspect', '--format', '{{.Id}}', name],
+                         capture_output=True, text=True)
+    return run.stdout.strip() if run.returncode == 0 else ''
+
+
+def inputs_stamp(binary):
+    return binary.with_name('.' + binary.name + '.inputs')
+
+
 def stale(binary):
-    """True when a source of the bridge is newer than the built binary."""
+    """True when an input of the bridge changed since the binary was built: its sources, the SDK
+    headers it includes, LWRCL (compiled from source into it), or the build image, which carries
+    zenoh-c, the message libraries and the toolchain (and, for the robot, the bundled libraries)."""
     if not binary.is_file():
         return True
     built = binary.stat().st_mtime
     sources = [*SOURCE.rglob('*.[ch]pp'), SOURCE / 'CMakeLists.txt', SDK / 'robot/microduck/links.inc',
-               SDK / 'robot/zero_copy.hpp', SDK / 'robot/diagnostics.hpp', SDK / 'robot/package_health.hpp']
-    return any(p.stat().st_mtime > built for p in sources if p.is_file())
+               SDK / 'robot/zero_copy.hpp', SDK / 'robot/diagnostics.hpp', SDK / 'robot/package_health.hpp',
+               SDK / 'cmake/Lwrcl.cmake', SDK / 'cmake/RobotSDKConfig.cmake']
+    for backend in ('common', 'zenoh'):
+        sources += [p for p in (LWRCL / backend).rglob('*') if p.suffix in ('.hpp', '.cpp', '.inc', '.h')]
+    if any(p.stat().st_mtime > built for p in sources if p.is_file()):
+        return True
+    stamp = inputs_stamp(binary)
+    return binary in IMAGES and (not stamp.is_file() or stamp.read_text().strip() != image_id(IMAGES[binary]))
+
+
+def built(binary):
+    """Records the build image the binary came from (see stale)."""
+    if binary in IMAGES:
+        stamp = inputs_stamp(binary)
+        stamp.write_text(image_id(IMAGES[binary]) + '\n')
 
 
 def build_sil(force=False):
     if force or stale(SIL):
+        print('duck_bridge（SIM 用 x86_64）をビルドします', flush=True)
         call(SDK / 'build', SOURCE, '--target', 'sil')
+        built(SIL)
     return SIL
 
 
@@ -71,7 +104,9 @@ def host_path(path):
 def build_robot(force=False):
     """aarch64 Yocto build plus its runtime libraries for stock Debian."""
     if force or stale(YOCTO):
+        print('duck_bridge（機体用 aarch64）をビルドします', flush=True)
         call(SDK / 'build', SOURCE, '--target', 'yocto', '--backend', 'zenoh')
+        built(YOCTO)
     if force or not (BUNDLE / 'SHA256SUMS').is_file() or YOCTO.stat().st_mtime > (BUNDLE / 'SHA256SUMS').stat().st_mtime:
         call('docker', 'run', '--rm', '--pull', 'never', '--user', f'{os.getuid()}:{os.getgid()}',
              '-v', f'{host_path(ART)}:/artifacts', '-v', f'{host_path(SDK)}:/sdk:ro',
@@ -107,7 +142,7 @@ def ssh_command(target, parser):
     """Same SSH options as the other duck robot commands."""
     port = os.environ.get('MICRODUCK_PORT', '22')
     if not re.fullmatch('[0-9]{1,5}', port) or not 1 <= int(port) <= 65535:
-        parser.error('Expected MICRODUCK_PORT in 1..65535')
+        parser.error('MICRODUCK_PORT は 1〜65535 で指定してください')
     home = Path.home() / 'host_home' if SDK == Path('/sdk') else Path.home()
 
     def ssh_path(variable, filename):
@@ -116,7 +151,7 @@ def ssh_command(target, parser):
         if SDK == Path('/sdk') and host and path.is_relative_to(host) and not path.is_relative_to(home):
             path = home / path.relative_to(host)
         if not path.is_file():
-            parser.error(f'Missing {path}. Check {variable}.')
+            parser.error(f'{path} がありません。{variable} を確認してください')
         return str(path)
     return ['ssh', '-F', '/dev/null', '-p', port, '-i', ssh_path('MICRODUCK_KEY', 'id_ed25519'),
             '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=8',
@@ -129,29 +164,81 @@ def remote_script():
         '# INSERT_PEER', (SDK / 'tools/duck-peer').read_text())
 
 
+REMOTE_WARNING = (
+    '警告: --remote-commands を付けると、この機体と同じネットワークにいる誰でも、duck_bridge に速度（cmd_vel）、'
+    '有効化（cmd_enable）、スキル、頭、口の指令を送れます。認証も暗号化もありません。'
+    'duck_bridge の安全規則（速度の制限、見張り、持ち上げや転倒での停止と再開の手順）は働きますが、'
+    '誰が送ったかは区別しません。閉じた、信頼できるネットワークだけで使ってください。'
+    '付けずに配布し直すと、機体の上のプロセスからの指令だけに戻ります。')
+
+
+def commands_mode(args):
+    return 'network' if getattr(args, 'remote_commands', False) else 'robot'
+
+
+def settle_port(ssh, unit, address, port, previous, target):
+    """After an interrupted deploy: make this PC's endpoint record match what the robot installed.
+    The remote script keeps running once the upload is complete, so it may have finished."""
+    import duck_peers
+    try:
+        installed = subprocess.run([*ssh, shlex.join(['sed', '-n', 's/^Environment=DUCK_PORT=//p',
+                                                       f'.config/systemd/user/{unit}'])],
+                                   capture_output=True, text=True, timeout=15).stdout.strip()
+    except (subprocess.SubprocessError, OSError, KeyboardInterrupt):
+        installed = None
+    if installed == str(port):
+        return  # the new record is right
+    if installed and previous and previous.splitlines()[0].endswith(':' + installed):
+        duck_peers.write(address, previous.splitlines()[0], target)
+    elif installed == '':
+        address.unlink(missing_ok=True)  # nothing installed on the robot
+    elif installed is None:
+        print(f'中断しました。機体で {unit} が入ったか確認できませんでした。もう一度 deploy してください', file=sys.stderr)
+    else:
+        duck_peers.write(address, f'tcp/{duck_peers.robot_ip(target)}:{installed}', target)
+
+
 def robot(args, target, parser):
     import duck_peers
     ssh = ssh_command(target, parser)
     script = remote_script()
     if args.action == 'deploy':
+        mode = commands_mode(args)
+        if mode == 'network':
+            print(REMOTE_WARNING, file=sys.stderr, flush=True)
         payload = bundle_tar(build_robot(args.rebuild))
         digest = hashlib.sha256(payload).hexdigest()
         print('deploy duck_bridge', 'SHA256=' + digest, f'({len(payload) // 1024} KiB)', flush=True)
         address, port, previous = duck_peers.reserve(target, PEER_KEY, False)
         signal.signal(signal.SIGTERM, signal.default_int_handler)
         try:
-            subprocess.run([*ssh, shlex.join(['sh', '-c', script, 'duck-bridge', 'deploy', digest, str(port)])],
+            subprocess.run([*ssh, shlex.join(['sh', '-c', script, 'duck-bridge', 'deploy', digest, str(port), mode])],
                            input=payload, check=True)
-        except BaseException:
+        except subprocess.CalledProcessError:
             if previous:
                 duck_peers.write(address, previous.splitlines()[0], target)
             else:
                 address.unlink(missing_ok=True)
             raise
+        except BaseException:
+            settle_port(ssh, 'microduck-bridge.service', address, port, previous, target)
+            raise
         print(f'duck_bridge listens on tcp/{duck_peers.robot_ip(target)}:{port}. '
               'View with duck live, record with duck record.', flush=True)
+        print('指令（速度・有効化・スキル・頭・口）を受け付ける相手: ' +
+              ('ネットワーク上のすべて（--remote-commands）' if mode == 'network' else
+               'この機体の上のプロセスだけ（PC からは状態の表示と記録だけ）'), flush=True)
         return
     option = str(args.lines) if args.action == 'logs' else '-'
+    if args.action == 'status':
+        out = subprocess.run([*ssh, 'sh', '-s', '--', args.action, option], input=script, text=True,
+                             stdout=subprocess.PIPE).stdout
+        print(out, end='')
+        if 'Commands=network' in out:
+            print('指令の受け付け: ネットワーク上のすべて（--remote-commands で配布。認証なし）')
+        elif 'Commands=robot-only' in out:
+            print('指令の受け付け: この機体の上のプロセスだけ（既定。PC からは状態の表示と記録だけ）')
+        return
     subprocess.run([*ssh, 'sh', '-s', '--', args.action, option], input=script, text=True, check=True)
     if args.action == 'remove':
         duck_peers.endpoint(target, PEER_KEY).unlink(missing_ok=True)
@@ -232,7 +319,7 @@ def sim(args):
         cid = duck_sim_units.container()
         if args.action == 'logs':
             log = ROOT / NAME / 'app.log'
-            return subprocess.run(['tail', '-n', str(args.lines), log], check=True) if log.is_file() else print('No log')
+            return subprocess.run(['tail', '-n', str(args.lines), log], check=True) if log.is_file() else print('ログはまだありません')
         if not cid:
             if args.action in ('stop', 'status', 'remove'):
                 installed = (ROOT / NAME / 'current').exists()
@@ -242,8 +329,8 @@ def sim(args):
                     DISABLED.parent.mkdir(parents=True, exist_ok=True)
                     DISABLED.touch()
                     PINNED.unlink(missing_ok=True)
-                    return print('duck_bridge removed from SIM')
-                return print(f'{NAME} {"inactive" if installed else "not deployed"} (no SIM running)')
+                    return print('SIM の duck_bridge を削除しました')
+                return print(f'{NAME} {"inactive" if installed else "not deployed"}（SIM は動いていません）')
             if args.action == 'deploy':
                 DISABLED.unlink(missing_ok=True)
             # Starting the managed SIM boots the bridge (and enabled apps) by itself.
@@ -277,26 +364,30 @@ def sim_busy(cid):
 
 
 def main(argv, resolve_target=None):
-    parser = argparse.ArgumentParser(prog='duck bridge', description=__doc__,
+    parser = argparse.ArgumentParser(prog='duck bridge', description=HELP,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('action', choices=ACTIONS)
-    parser.add_argument('target', nargs='?', metavar='USER@HOST', help='Defaults to duck select USER@HOST')
-    parser.add_argument('--sim', action='store_true', help='Use the managed SIM container')
-    parser.add_argument('-n', '--lines', type=int, default=100, help='logs: number of lines (1..500)')
-    parser.add_argument('--rebuild', action='store_true', help='deploy: rebuild even when up to date')
+    parser.add_argument('target', nargs='?', metavar='USER@HOST', help='省略時は duck select で選んだ機体')
+    parser.add_argument('--sim', action='store_true', help='この PC の SIM（常駐用のコンテナ）で動かす')
+    parser.add_argument('-n', '--lines', type=int, default=100, help='logs: 表示する行数（1〜500）')
+    parser.add_argument('--rebuild', action='store_true', help='deploy: 最新でもビルドし直す')
+    parser.add_argument('--remote-commands', action='store_true',
+                        help='deploy: ネットワーク上の PC からの指令も受け付ける（既定は機体の上のプロセスだけ。認証なし）')
     args = parser.parse_args(argv)
     if not 1 <= args.lines <= 500:
-        parser.error('Expected 1..500 lines')
+        parser.error('行数は 1〜500 で指定してください')
+    if args.remote_commands and (args.sim or args.action != 'deploy'):
+        parser.error('--remote-commands は機体への deploy にだけ指定できます')
     if args.sim:
         if args.target:
-            parser.error('Do not specify a robot with --sim')
+            parser.error('--sim のときは機体（USER@HOST）を指定しません')
         return sim(args)
     try:
         target = resolve_target(args.target) if resolve_target else args.target
     except ValueError as exc:
         parser.error(str(exc))
     if not target:
-        parser.error('Specify USER@HOST or run duck select USER@HOST first.')
+        parser.error('機体を USER@HOST で指定するか、先に duck select USER@HOST を実行してください')
     return robot(args, target, parser)
 
 

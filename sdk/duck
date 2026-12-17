@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Microduck SDK. Create a C++ app, run it in SIM or use the learning tools."""
+"""Microduck SDK。C++ アプリの作成、SIM での実行、学習、実機への配布を行います。"""
 import argparse
 import hashlib
 import json
@@ -31,12 +31,11 @@ LEARNING = ('train', 'init', 'build', 'sil', 'cross', 'deploy', 'real')
 
 def name(value):
     if not re.fullmatch('[a-z][a-z0-9_-]{0,48}', value):
-        raise argparse.ArgumentTypeError('Use 1–49 lowercase letters, digits, _ or -, starting with a letter.')
+        raise argparse.ArgumentTypeError('英小文字で始まる 1〜49 文字の英小文字・数字・_・- で指定してください')
     return value
 
 
 def call(*cmd, **kwargs):
-    print('+', *cmd, flush=True)
     subprocess.run(cmd, check=True, **kwargs)
 
 
@@ -85,14 +84,14 @@ def save(path, value):
 def lines(value):
     count = int(value)
     if not 1 <= count <= 500:
-        raise argparse.ArgumentTypeError('Expected 1..500 lines')
+        raise argparse.ArgumentTypeError('行数は 1〜500 で指定してください')
     return count
 
 
 def sim_project(args, parser):
     import duck_sim_units
     if args.target:
-        parser.error('Do not specify a robot with --sim')
+        parser.error('--sim のときは機体（USER@HOST）を指定しません')
     if args.operation == 'deploy':
         build_app(package_dir(args.name),args.name,service=True)
     return duck_sim_units.operation(args.operation,args.name,now=getattr(args,'now',False),
@@ -121,7 +120,7 @@ def ssh_target(target):
     if not target and SELECTED.is_file():
         target = SELECTED.read_text().strip()
     if not target or not re.fullmatch(r'[a-zA-Z0-9_][a-zA-Z0-9_.-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*', target):
-        raise ValueError('Specify USER@HOST or run duck select USER@HOST first.')
+        raise ValueError('機体を USER@HOST で指定するか、先に duck select USER@HOST を実行してください')
     return target
 
 
@@ -133,17 +132,17 @@ def remote(args, parser):
     if args.action == 'select':
         save(TARGETS, '\n'.join(sorted(set(targets()) | {target})))
         save(SELECTED, target)
-        print('Selected:', target)
+        print('選択しました:', target)
         return
     port = os.environ.get('MICRODUCK_PORT', '22')
     if not re.fullmatch('[0-9]{1,5}', port) or not 1 <= int(port) <= 65535:
-        parser.error('Expected MICRODUCK_PORT in 1..65535')
+        parser.error('MICRODUCK_PORT は 1〜65535 で指定してください')
     if args.action in ('project','bench'):
         binary = 'app_' + args.name
         if args.action == 'project' and args.operation == 'check':
             return call(SDK / 'microduck','check',binary,target,'--target','yocto')
     elif args.action == 'shell' and (not sys.stdin.isatty() or not sys.stdout.isatty()):
-        parser.error('duck shell requires an interactive terminal.')
+        parser.error('duck shell は対話できる端末で実行してください')
     home = Path.home() / 'host_home' if SDK == Path('/sdk') else Path.home()
     def ssh_path(variable, filename):
         path = Path(os.environ.get(variable, home/'.ssh'/filename))
@@ -151,7 +150,7 @@ def remote(args, parser):
         if SDK == Path('/sdk') and host and path.is_relative_to(host) and not path.is_relative_to(home):
             path = home / path.relative_to(host)
         if not path.is_file():
-            parser.error(f'Missing {path}. Check {variable}.')
+            parser.error(f'{path} がありません。{variable} を確認してください')
         return str(path)
     key = ssh_path('MICRODUCK_KEY', 'id_ed25519')
     known = ssh_path('MICRODUCK_KNOWN_HOSTS', 'known_hosts')
@@ -187,10 +186,10 @@ def remote(args, parser):
             binary = build_app(package_dir(args.name),args.name,service=action=='deploy',yocto=True)
             path = DEV/'artifacts/bin/lwrcl/zenoh'/binary
             if not path.is_file() or path.is_symlink():
-                parser.error(f'Missing Yocto app: {binary}')
+                parser.error(f'Yocto 用のアプリがありません: {binary}')
             payload = path.read_bytes()
             if payload[:6] != b'\x7fELF\x02\x01' or payload[18:20] != b'\xb7\x00':
-                parser.error('Expected AArch64 executable')
+                parser.error('AArch64 の実行ファイルではありません')
             digest = hashlib.sha256(payload).hexdigest()
             print(action,binary,'SHA256='+digest,flush=True)
             address, port, previous = duck_peers.reserve(target,args.name,action=='bench')
@@ -216,7 +215,7 @@ def remote(args, parser):
         if action=='remove':
             duck_peers.endpoint(target,args.name).unlink(missing_ok=True)
         return
-    print(f'SSH {target}:{port}. Type exit to disconnect.', flush=True)
+    print(f'SSH {target}:{port}。exit で切断します。', flush=True)
     os.execvp('ssh', [*ssh, '-t', target])
 
 
@@ -250,20 +249,20 @@ def main(argv):
         if result is not duck_project.PASS:
             return result
     parser = argparse.ArgumentParser(prog='duck', description=__doc__, epilog=
-        'Existing CMake apps: duck new DIR, duck build DIR --target sil, duck sil BINARY. '
-        'Other commands: nodes, deploy, check, run. Use duck help to list commands.')
-    sub = parser.add_subparsers(dest='action', required=True)
-    sub.add_parser('topic', help='Wi-Fi peers: list, info or echo')
-    sub.add_parser('node', help='Wi-Fi peers: list or info')
-    sub.add_parser('live', help='View a running robot, or SIM with --sim, in Lichtblick')
-    sub.add_parser('record', help='Save MCAP from a running robot, or SIM with --sim')
-    sub.add_parser('bridge', help='robotd to ROS 2 bridge: deploy|start|stop|restart|status|logs|remove [HOST] [--sim]')
-    sub.add_parser('list', help='List saved SSH targets (offline)')
-    sub.add_parser('id', help='Show selected SSH target')
+        '以前の SDK の CMake アプリ: duck new DIR、duck build DIR --target sil、duck sil BINARY。'
+        'ほかに nodes、deploy、check、run。コマンドの一覧は duck help、各コマンドの説明は duck COMMAND --help')
+    sub = parser.add_subparsers(dest='action', required=True, metavar='COMMAND')
+    sub.add_parser('topic', help='Wi-Fi のピア: list、info、echo')
+    sub.add_parser('node', help='Wi-Fi のピア: list、info')
+    sub.add_parser('live', help='動いている機体（--sim で SIM）を Lichtblick で見る')
+    sub.add_parser('record', help='動いている機体（--sim で SIM）を MCAP に記録する')
+    sub.add_parser('bridge', help='robotd と ROS 2 をつなぐ duck_bridge: deploy|start|stop|restart|status|logs|remove [USER@HOST] [--sim]')
+    sub.add_parser('list', help='保存した SSH の接続先の一覧（接続しない）')
+    sub.add_parser('id', help='選択中の SSH の接続先を表示')
     for action in (*QUERIES, 'setup', 'services'):
-        help_text = {'setup': 'Verify SSH and robotd socket, then select target',
-                     'services': 'List loaded Microduck systemd services'}.get(action)
-        query = sub.add_parser(action, help=help_text or 'Read robotctl ' + QUERIES.get(action, ''))
+        help_text = {'setup': 'SSH と robotd のソケットを確かめてから接続先に選ぶ',
+                     'services': '機体の Microduck の systemd サービスの一覧'}.get(action)
+        query = sub.add_parser(action, help=help_text or 'robotctl ' + QUERIES.get(action, '') + ' の結果を表示')
         if action == 'monitor':
             query.add_argument('--hz', type=int, choices=range(1, 51), metavar='1..50', default=10)
         if action == 'logs':
@@ -272,68 +271,85 @@ def main(argv):
         query.add_argument('target', nargs='?', metavar='USER@HOST')
         if action in QUERIES:
             query.add_argument('--json', action='store_true')
-    select = sub.add_parser('select', help='Save the SSH target for shell and Yocto projects')
+    select = sub.add_parser('select', help='shell と実機のアプリに使う SSH の接続先を保存')
     select.add_argument('target', metavar='USER@HOST')
-    shell = sub.add_parser('shell', help='Open an SSH shell on Microduck')
-    shell.add_argument('target', nargs='?', metavar='USER@HOST', help='Defaults to duck select USER@HOST')
-    sub.add_parser('config', help='List or change saved SIM and training settings')
-    project = sub.add_parser('project', help='Manage applications and training projects')
-    operations = project.add_subparsers(dest='operation', required=True)
-    new = operations.add_parser('new', help='Create a project: --training [--example goal], --from TRAINING, --bridge, or a CMake app')
+    shell = sub.add_parser('shell', help='Microduck の SSH シェルを開く')
+    shell.add_argument('target', nargs='?', metavar='USER@HOST', help='省略時は duck select で選んだ機体')
+    sub.add_parser('config', help='保存した SIM と学習の設定の表示と変更')
+    project = sub.add_parser('project', help='アプリと学習用プロジェクトの管理')
+    operations = project.add_subparsers(dest='operation', required=True, metavar='OPERATION')
+    new = operations.add_parser('new', help='プロジェクトを作る: --training [--example goal]、--from 学習名、--bridge、指定なしは CMake アプリ')
     new.add_argument('name', type=name, metavar='NAME')
-    new.add_argument('--training', action='store_true', help='Create a training project (io.yaml, model.py, train.py)')
-    new.add_argument('--example', choices=['goal'], help='With --training: start from a complete sample')
-    new.add_argument('--from', dest='source', metavar='TRAINING', help='Inference app from a trained project')
-    new.add_argument('--io', type=Path, help='With --from: io.yaml of the app')
-    new.add_argument('--bridge', action='store_true', help='App on duck_bridge topics without a model (io.yaml)')
-    operations.add_parser('generate', help='Write code from io.yaml (USER CODE regions stay)').add_argument('name', type=name)
-    migrating = operations.add_parser('migrate', help='Update CMakeLists.txt of an io.yaml app to the current template')
+    new.add_argument('--training', action='store_true', help='学習用プロジェクト（io.yaml、model.py、train.py）')
+    new.add_argument('--example', choices=['goal'], help='--training と一緒に: 完成したサンプルから始める')
+    new.add_argument('--from', dest='source', metavar='TRAINING', help='学習結果から推論アプリを作る')
+    new.add_argument('--io', type=Path, help='--from と一緒に: 推論アプリの io.yaml')
+    new.add_argument('--bridge', action='store_true', help='モデルなしで io.yaml から作るアプリ（duck_bridge のトピックを使う）')
+    operations.add_parser('generate', help='io.yaml からコードを書く（USER CODE の区画は残る）').add_argument('name', type=name)
+    migrating = operations.add_parser('migrate', help='io.yaml から作ったアプリの CMakeLists.txt を今のひな形に更新')
     migrating.add_argument('name', type=name)
-    migrating.add_argument('--dry-run', action='store_true')
-    migrating.add_argument('--replace', action='store_true')
-    build = operations.add_parser('build', help='Build a named application for SIM or Yocto')
+    migrating.add_argument('--dry-run', action='store_true', help='書き込まずに変更を表示')
+    migrating.add_argument('--replace', action='store_true', help='自動で更新できないファイルをひな形に置き換える（.bak に残す）')
+    build = operations.add_parser('build', help='アプリを SIM 用（既定）か Yocto 実機用にビルド')
     build.add_argument('name', type=name)
     platform = build.add_mutually_exclusive_group()
-    platform.add_argument('--yocto', action='store_true', help='Build ARM64 with the LWRCL Zenoh backend')
+    platform.add_argument('--yocto', action='store_true', help='機体用 ARM64（LWRCL Zenoh）')
+    words = {'deploy': '配布して常駐登録', 'check': '配布したファイルを照合', 'start': '起動', 'stop': '停止',
+             'restart': '再起動', 'status': '状態を表示', 'installed': '常駐登録の一覧', 'enable': '自動起動を有効にする',
+             'disable': '自動起動を無効にする', 'remove': '常駐登録を削除', 'logs': 'ログを表示'}
     for action in ('deploy','check','start','stop','restart','status','installed','enable','disable','remove','logs'):
-        device = operations.add_parser(action, help=f'{action.capitalize()} an application')
+        device = operations.add_parser(action, help=f'アプリを{words[action]}（--sim で SIM）')
         if action == 'installed':
             device.set_defaults(name='all')
         else:
             device.add_argument('name',type=name)
-        device.add_argument('--sim',action='store_true',help='Use local SIM only')
+        device.add_argument('--sim',action='store_true',help='この PC の SIM だけを使う')
         if action in ('enable','disable'):
             device.add_argument('--now',action='store_true')
+        if action=='deploy':  # parsed by duck_project; listed here for --help
+            device.add_argument('--remote-commands',action='store_true',
+                                help='duck_bridge がネットワーク上の PC からの指令も受け付ける（既定は機体の上のプロセスだけ。認証なし）')
         if action=='logs':
             device.add_argument('-n','--lines',type=lines,default=100)
-        device.add_argument('target', nargs='?', metavar='USER@HOST', help='Defaults to duck select USER@HOST')
-    platform.add_argument('--sim', action='store_true', help='Build for SIM (default)')
-    filters = operations.add_parser('list', help='List all projects or filter by type').add_mutually_exclusive_group()
+        device.add_argument('target', nargs='?', metavar='USER@HOST', help='省略時は duck select で選んだ機体')
+    platform.add_argument('--sim', action='store_true', help='SIM 用 x86_64（既定）')
+    filters = operations.add_parser('list', help='プロジェクトの一覧（--training か --app で絞る）').add_mutually_exclusive_group()
     filters.add_argument('--training', action='store_true')
     filters.add_argument('--app', action='store_true')
-    operations.add_parser('info').add_argument('name', type=name)
-    train = sub.add_parser('train', help='Train a project: io.yaml projects with MuJoCo (GPU/CPU) or the surrogate; earlier packages with MuJoCo or Isaac')
+    # Tab completion: only the names that the command accepts (sdk/tools/robot-completion.bash).
+    filters.add_argument('--complete', choices=('sim', 'from', 'train', 'io-app'), help=argparse.SUPPRESS)
+    operations.add_parser('info', help='プロジェクトの場所、設定と学習結果').add_argument('name', type=name)
+    train = sub.add_parser('train', help='学習する: io.yaml のプロジェクトは MuJoCo（GPU/CPU）か surrogate、以前の形式は MuJoCo か Isaac',
+                           description='学習用プロジェクトを学習します。io.yaml から作ったプロジェクト（duck project new NAME --training）'
+                                       'は mujoco か surrogate、まだない名前で始める以前の形式の学習パッケージは mujoco か isaac です。')
     train.add_argument('name', type=name)
-    train.add_argument('--engine', choices=['mujoco', 'surrogate', 'isaac'])
-    train.add_argument('--seed', type=int)
-    train.add_argument('--device', choices=['auto', 'gpu', 'cpu'], help='io.yaml projects only')
-    train.add_argument('--parallel', type=int, help='io.yaml projects only: ducks advanced together')
-    train.add_argument('--io', type=Path, help='Initial signal selection YAML')
-    bench = sub.add_parser('bench',help='Build, stage, run, record and remove a temporary Yocto application')
+    train.add_argument('--engine', choices=['mujoco', 'surrogate', 'isaac'],
+                       help='surrogate は io.yaml のプロジェクトだけ、isaac は以前の形式の学習パッケージだけ')
+    train.add_argument('--seed', type=int, help='乱数の初期値')
+    train.add_argument('--device', choices=['auto', 'gpu', 'cpu'], help='計算に使う装置（io.yaml のプロジェクトだけ）')
+    train.add_argument('--parallel', type=int, help='同時に歩かせるダックの数（io.yaml のプロジェクトだけ）')
+    train.add_argument('--io', type=Path, help='以前の形式の学習パッケージ: 最初に使う信号の選択 YAML')
+    bench = sub.add_parser('bench',help='一時的な Yocto アプリをビルド、配置、実行、記録して削除する')
     bench.add_argument('name',type=name)
     bench.add_argument('target',nargs='?',metavar='USER@HOST')
-    bench.add_argument('--live',action='store_true',help='Also open a read-only Lichtblick session')
-    sim = sub.add_parser('sim', help='Run an app or trained policy in SIM (io.yaml apps: --x X --y Y --seconds T)')
+    bench.add_argument('--live',action='store_true',help='読み取り専用の Lichtblick も開く')
+    sim = sub.add_parser('sim', help='アプリか学習済みパッケージを SIM で動かす（io.yaml のアプリは --x X --y Y --seconds T）',
+                         description='アプリか学習済みパッケージを SIM で動かし、MCAP に記録します。'
+                                     'io.yaml から作ったアプリ（duck project new APP --from 学習名 か --bridge）は、'
+                                     'duck_bridge が robotd につながるので、いつも robotd SIM（MuJoCo）で動きます。'
+                                     'Isaac を使えるのは、以前の形式の学習パッケージと CMake アプリです。')
     sim.add_argument('name', type=name)
-    sim.add_argument('--engine', choices=cfg.ENGINES)
-    sim.add_argument('--x', type=float, help='io.yaml apps with target: goal X in metres')
-    sim.add_argument('--y', type=float, help='io.yaml apps with target: goal Y in metres')
-    sim.add_argument('--seconds', type=float, help='io.yaml apps: run time')
-    sim.add_argument('--live', action=argparse.BooleanOptionalAction, help='Open Lichtblick in KDE')
-    sub.add_parser('stock', help='Upstream workflow: train, export ONNX, robotd SIM, deploy (duck stock --help)')
-    sub.add_parser('demo', help='Run the Microduck walking demo in SIM')
-    sub.add_parser('io', help='Print the editable signal catalog')
-    learn = sub.add_parser('learn', help='Additional policy operations, e.g. duck learn build myrun')
+    sim.add_argument('--engine', choices=cfg.ENGINES,
+                     help='物理シミュレーション。isaac は以前の形式の学習パッケージと CMake アプリだけ'
+                          '（io.yaml のアプリは mujoco だけ）。省略時は duck config の sim.engine')
+    sim.add_argument('--x', type=float, help='io.yaml のアプリ（target あり）: 目標点 X m')
+    sim.add_argument('--y', type=float, help='io.yaml のアプリ（target あり）: 目標点 Y m')
+    sim.add_argument('--seconds', type=float, help='io.yaml のアプリ: 実行時間 秒（目標ありは 60、なしは 10）')
+    sim.add_argument('--live', action=argparse.BooleanOptionalAction, help='KDE で Lichtblick を開く')
+    sub.add_parser('stock', help='純正の流れ: 学習、ONNX の書き出し、robotd SIM、配布（duck stock --help）')
+    sub.add_parser('demo', help='Microduck の歩行デモを SIM で動かす')
+    sub.add_parser('io', help='選べる信号の一覧（io.yaml のひな形）を表示')
+    learn = sub.add_parser('learn', help='以前の形式の学習パッケージの操作（例 duck learn build myrun）')
     learn.add_argument('mode', choices=LEARNING)
     if not argv or argv == ['help']:
         parser.print_help()
@@ -344,8 +360,8 @@ def main(argv):
         argv = ['project', 'new', argv[3]] + (['--training'] if argv[2] == 'training' else [])
     if argv[:2]==['sim','reset']:
         import duck_sim_units
-        reset = argparse.ArgumentParser(prog='duck sim reset')
-        reset.add_argument('--dry-run',action='store_true')
+        reset = argparse.ArgumentParser(prog='duck sim reset', description='Microduck の SIM の常駐アプリ、ログ、設定を削除します（確認あり）')
+        reset.add_argument('--dry-run',action='store_true',help='削除する対象を表示するだけ')
         return duck_sim_units.reset(reset.parse_args(argv[2:]).dry_run)
     args = parser.parse_args(argv)
     if args.action == 'list':
@@ -354,7 +370,7 @@ def main(argv):
         return
     if args.action == 'id':
         if not SELECTED.is_file():
-            parser.error('Run duck select USER@HOST first')
+            parser.error('先に duck select USER@HOST を実行してください')
         print(SELECTED.read_text().strip())
         return
     if args.action in ('select', 'shell', 'setup', 'services', *QUERIES):
@@ -362,8 +378,18 @@ def main(argv):
     if args.action in ('demo', 'io'):
         os.execv(SDK / 'learn', ['learn', args.action, 'microduck'])
     if args.action == 'project' and args.operation == 'list':
+        if args.complete:
+            import duck_project
         for key in sorted({p.name for base in (ROOT, TRAINING, MODELS) for p in base.glob('*') if p.is_dir()}):
             kind = package_type(key)
+            if args.complete and kind and re.fullmatch('[a-z][a-z0-9_-]{0,48}', key):
+                spec, trained = duck_project.spec_of(key), (MODELS/key/'manifest.json').is_file()
+                if ((args.complete == 'sim' and (kind == 'app' or (kind == 'training' and not spec and trained)))
+                        or (args.complete == 'from' and spec and spec['type'] == 'training' and trained)
+                        or (args.complete == 'train' and kind == 'training' and not (MODELS/key).exists())
+                        or (args.complete == 'io-app' and spec and spec['type'] == 'app')):
+                    print(key)
+                continue
             if (args.training and kind != 'training') or (args.app and kind != 'app'):
                 continue
             if kind and re.fullmatch('[a-z][a-z0-9_-]{0,48}', key):
@@ -371,7 +397,7 @@ def main(argv):
         return
     if args.action == 'bench':
         if package_type(args.name) != 'app':
-            parser.error('Expected a Microduck application')
+            parser.error(f'{args.name} は Microduck のアプリではありません（duck project list --app）')
         return remote(args,parser)
     if args.action=='project' and args.operation not in ('new','build','deploy','info'):
         return sim_project(args,parser) if args.sim else remote(args,parser)
@@ -382,9 +408,9 @@ def main(argv):
     config = folder / 'training.json'
     if args.action == 'project' and args.operation == 'new':
         if len(argv) == 3 and args.name in ('app', 'training'):
-            parser.error('Specify a package name after the type')
+            parser.error('種類の後ろにプロジェクト名を指定してください')
         if folder.exists() or folder.is_symlink() or run.exists() or run.is_symlink():
-            parser.error(f'Already exists: {args.name}. See duck project list')
+            parser.error(f'Already exists: {args.name}。別の名前を指定してください（duck project list）')
         folder.parent.mkdir(parents=True, exist_ok=True)
         if args.training:
             catalog = subprocess.check_output([SDK / 'learn', 'io', 'microduck'], text=True)
@@ -396,15 +422,15 @@ def main(argv):
     kind = package_type(args.name)
     if args.action == 'train':
         if kind == 'app' or (folder.exists() and kind != 'training') or folder.is_symlink():
-            parser.error(f'{args.name} is not a training package')
+            parser.error(f'{args.name} は学習用のパッケージではありません（duck project list --training）')
         if args.device or args.parallel is not None or args.engine == 'surrogate':
             parser.error('--device、--parallel と surrogate は io.yaml から作った学習用プロジェクト'
                          '（duck project new NAME --training）だけで使えます')
         if run.exists() or run.is_symlink():
-            parser.error('Training results already exist. Use duck sim NAME or choose a new name.')
+            parser.error(f'学習結果 {run} がすでにあります。duck sim {args.name} で使うか、別の名前で学習してください')
         settings = json.loads(config.read_text()) if config.is_file() else DEFAULTS.copy()
         if not isinstance(settings, dict) or settings.keys() != DEFAULTS.keys():
-            parser.error('training.json requires engine and seed')
+            parser.error('training.json には engine と seed を書いてください')
         saved = cfg.read('duck')
         for key in DEFAULTS:
             settings[key] = saved.get('train.' + key, settings[key])
@@ -418,10 +444,10 @@ def main(argv):
             opts.extend(['--io', str(io)])
         os.execv(SDK / 'learn', ['learn', 'train', 'microduck', args.name, *opts])
     if not kind:
-        parser.error(f'Unknown package: {args.name}. Check duck project list')
+        parser.error(f'{args.name} というプロジェクトはありません。duck project list で名前を確認してください')
     if args.action == 'project' and args.operation not in ('new', 'info'):
         if kind != 'app':
-            parser.error(f'Use duck train {args.name} for a training package')
+            parser.error(f'{args.name} は学習用のパッケージです。duck train {args.name} を使ってください')
         if args.operation != 'build' and getattr(args, 'sim', False):
             return sim_project(args, parser)
         if args.operation != 'build':
@@ -435,15 +461,15 @@ def main(argv):
                 print(config)
                 if (folder/"io.yaml").exists():
                     print(folder/"io.yaml")
-            print('Results:', run)
-            print(f'SIM: duck sim {args.name}' if (run/'manifest.json').is_file() else f'duck train {args.name}')
+            print('学習結果:', run)
+            print(f'SIM: duck sim {args.name}' if (run/'manifest.json').is_file() else f'次の手順: duck train {args.name}')
             return
         if not (run / 'manifest.json').is_file():
-            parser.error(f'Run duck train {args.name} first')
+            parser.error(f'先に duck train {args.name} を実行してください')
         return simulate(args, None)
     if args.action == 'project':
         print(folder)
-        print('Edit:', folder / 'src/behavior.cpp')
+        print('編集:', folder / 'src/behavior.cpp')
         print('SIM: duck sim', args.name)
         return
     binary = build_app(folder, args.name)
@@ -453,6 +479,7 @@ def main(argv):
 def build_app(folder,key,*,service=False,yocto=False):
     binary = (('app_' if service else 'bench_') if yocto else 'simapp_') + key
     target = ['yocto','--backend','zenoh'] if yocto else ['sil']
+    print(f'ビルド: {binary}（' + ('機体用 aarch64' if yocto else 'SIM 用 x86_64') + '）', flush=True)
     call(SDK/'build',folder,'--target',*target,'--','-DDUCK_NAME='+binary,
          '-DDUCK_FRAMES='+('0' if service else '150'),'-DDUCK_MESSAGING=ON','-DDUCK_COMMANDS=OFF')
     return binary

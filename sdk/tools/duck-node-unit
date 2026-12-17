@@ -2,8 +2,10 @@
 # Sent by `duck project deploy APP HOST` (and the other duck project actions) over SSH, run as the robot's
 # login user. Installs an app made with duck project new (io.yaml) as the systemd user unit
 # microduck-node-NAME.service, next to microduck-bridge.service:
-#   * the node uses duck_bridge topics only. Its launcher unsets the robotd socket variables, so it
-#     cannot reach robotd: every command passes the bridge's limits and watchdog;
+#   * the node uses duck_bridge topics only. Its launcher unsets the robotd socket variables and the
+#     unit forbids Unix sockets (RestrictAddressFamilies), so the running node cannot open robotd's
+#     socket: every command passes the bridge's limits and watchdog. It runs as the same login user,
+#     though, so this is a sandbox of the process, not a boundary against code that user installs;
 #   * the unit starts after the bridge and stops or restarts with it (PartOf). Stopping the node only
 #     ends its commands: the bridge's watchdog then stops the robot (300 ms);
 #   * the upload (tar of bin/, lib/, SHA256SUMS, GLIBC, the same bundle format as duck_bridge) is
@@ -68,7 +70,7 @@ deploy)
 #!/bin/sh
 # The bundled libraries come first, so every OS image runs the same bytes.
 # The node talks to duck_bridge only: robotd's socket is not offered to it.
-unset MICRODUCK_SOCKET MICRODUCK_BACKEND
+unset MICRODUCK_SOCKET MICRODUCK_BACKEND ROBOTD_SOCKET
 here=\$(dirname "\$(readlink -f "\$0")")
 export LD_LIBRARY_PATH="\$here/../lib\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
 exec "\$here/$program" "\$@"
@@ -90,7 +92,16 @@ PartOf=$bridge
 WorkingDirectory=%h/.microduck/nodes/$key/current
 Environment=DUCK_PORT=$port
 Environment=DUCK_PROJECT_NODE=$node
+Environment=DUCK_PEER_ROLE=node
 ExecStart=%h/.microduck/nodes/$key/current/peer %h/.microduck/nodes/$key/current/bin/run
+# Sandbox that works in a systemd user unit without root: no Unix sockets at all (robotd's
+# socket, the user's D-Bus, systemd), so the node reaches the robot only through duck_bridge.
+# Zenoh needs IPv4/IPv6 and netlink (interface addresses) only.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK
+NoNewPrivileges=yes
+LockPersonality=yes
+RestrictRealtime=yes
+# The app's watchdog exits with 70 when it stops making progress: start it again.
 Restart=on-failure
 RestartSec=2
 TimeoutStopSec=5
@@ -105,12 +116,30 @@ EOF
     release="$root/release-$(date +%s)-$$"
     mv "$stage/release" "$release"
     previous=$(readlink "$root/current" 2>/dev/null || :)
+    [ -f "$unit" ] && cp "$unit" "$stage/service.previous"
     ln -sfn "$release" "$root/current.new"
     mv -T "$root/current.new" "$root/current"
     mv -f "$stage/service" "$unit"
     ctl daemon-reload
-    if "$fresh"; then ctl enable --now "$service"
-    elif "$active"; then ctl restart "$service"; fi
+    started=true
+    if "$fresh"; then ctl enable --now "$service" || started=false
+    elif "$active"; then ctl restart "$service" || started=false; fi
+    if ! "$started"; then
+        # Roll back to the release that ran before; a first install has nothing to return to.
+        if [ -n "$previous" ] && [ -d "$previous" ]; then
+            ln -sfn "$previous" "$root/current.new"
+            mv -T "$root/current.new" "$root/current"
+            mv -f "$stage/service.previous" "$unit"
+            ctl daemon-reload
+            if "$active"; then ctl restart "$service" || :; fi
+            rm -rf "$release"
+            echo "$key did not start; the previous release was restored" >&2
+        else
+            echo "$key did not start" >&2
+        fi
+        ctl --lines 20 status "$service" >&2 || :
+        exit 1
+    fi
     if [ -n "$previous" ] && [ "$previous" != "$release" ]; then rm -rf "$previous"; fi
     if ! loginctl show-user "$(id -u)" -p Linger 2>/dev/null | grep -qx 'Linger=yes'; then
         echo 'Linger is off. The app starts at login, not during boot (sudo loginctl enable-linger USER).' >&2
@@ -120,6 +149,7 @@ bridge-sum)
     # The installed bridge's checksums, compared with the PC's bundle to decide whether to update it.
     if [ -f "$config/$bridge" ] && [ -f "$HOME/.microduck/bridge/current/SHA256SUMS" ]; then
         cat "$HOME/.microduck/bridge/current/SHA256SUMS"
+        if grep -qx 'Environment=DUCK_REMOTE_COMMANDS=allow' "$config/$bridge"; then echo '# commands=network'; fi
     fi
     exit ;;
 start|stop|restart|status|logs|enable|disable|remove|check)

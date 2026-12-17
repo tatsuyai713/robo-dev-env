@@ -10,8 +10,8 @@
 - [02　学習プロジェクトの作成と学習](02-mujoco.md)　io.yaml、model.py、train.py。MuJoCo（GPU／CPU）と surrogate（PDF 未生成）
 - [03　Isaac Sim での学習（以前の形式）](03-isaac.md)　前方目標の学習パッケージ。NVIDIA GPU を使う場合
 - [04　学習結果から C++ アプリを作り、SIM で動かす](04-application.md)　`--from` で作るアプリと robotd SIM での目標試験（PDF 未生成）
-- [05　SIL での動作確認](05-sil.md)　PC で本番用の処理を検証
-- [06　実機への配布と観測](06-deploy.md)　実機がある場合だけ実行
+- [05　SIL での動作確認](05-sil.md)　04 のアプリを PC の SIM で確かめ、常駐させる。以前の形式の学習パッケージの試験も
+- [06　実機への配布と観測](06-deploy.md)　実機がある場合だけ実行。常駐の管理、duck_bridge、観測
 - [07　MCAP の再生と比較](07-review.md)　実機なしでもサンプルで練習可能
 - [08　純正の学習 → ONNX → SIM2SIM → 実機](08-stock.md)　upstream の学習器と robotd をそのまま使う。NVIDIA GPU が必要
 - [09　学習アプリを機体に配る](09-robot.md)　アプリと duck_bridge を一緒に常駐させる（PDF 未生成）
