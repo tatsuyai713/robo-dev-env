@@ -1,4 +1,4 @@
-ARG SDK_IMAGE=ghcr.io/tatsuyai713/lwrcl-yocto-sdk:wrynose-10c7496
+ARG SDK_IMAGE=ghcr.io/tatsuyai713/lwrcl-yocto-sdk:wrynose-50be258
 FROM robot-dev-lwrcl:jazzy AS native
 COPY --from=robot-dev-microduck-app:local /opt/duck/include /opt/duck/include
 

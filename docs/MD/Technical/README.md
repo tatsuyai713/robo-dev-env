@@ -52,6 +52,7 @@ Microduck と RoboMaster S1 の構成、通信、SDK の仕様を掲載してい
 | [12　シミュレーション SDK](../../../sdk/sim/README.md) | [PDF](../../PDF/Technical/Environment/12-sdk-sim.pdf) |
 | [13　サンプル一覧](../../../samples/README.md) | [PDF](../../PDF/Technical/Environment/13-samples.pdf) |
 | [14　Webtop の構成](../../../dev-env/containers/webtop/README.md) | [PDF](../../PDF/Technical/Environment/14-dev-env-containers-webtop.pdf) |
+| [16　LWRCL のイメージを作って公開する](Environment/16-lwrcl-images.md) | [PDF](../../PDF/Technical/Environment/16-lwrcl-images.pdf) |
 | [17　共通の推論 API と LWRCL](Environment/17-policy-api.md) | [PDF](../../PDF/Technical/Environment/17-policy-api.pdf) |
 | [18　ワークスペースの設定と操作](Environment/18-workspace-details.md) | [PDF](../../PDF/Technical/Environment/18-workspace-details.pdf) |
 | [19　Windows の VS Code と WSL の接続](../../../dev-env/VSCode-WSL.md) | [PDF](../../PDF/Technical/Environment/19-vscode-wsl.pdf) |

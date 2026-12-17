@@ -30,6 +30,8 @@ S1 の機体内では Zenoh の共有メモリ（SHM）を有効にし、機体�
 
 ### 配布担当者が初回と更新時に行うこと
 
+Yocto のイメージも含めた全体の手順は、[16　LWRCL のイメージを作って公開する](16-lwrcl-images.md) にあります。
+
 ホストのリポジトリ直下で LWRCL サブモジュールと dev-env/config/lwrcl-android.rev のリビジョンを揃えてから実行します。
 
 ```bash

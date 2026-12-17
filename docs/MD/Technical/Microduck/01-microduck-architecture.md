@@ -87,7 +87,7 @@ SDK イメージは x86_64 上で ARM64 のコードを生成します。rootfs 
 ./dev-env/scripts/run-dev lwrcl-yocto test
 ```
 
-1. `ghcr.io/tatsuyai713/` から図の 2 イメージを Pull し、ダイジェストを `artifacts/lwrcl-images.txt` に残します。既定のタグは wrynose-10c7496 です。最新のイメージを使うときは、`LWRCL_YOCTO_TAG=latest` のように指定します。
+1. `ghcr.io/tatsuyai713/` から図の 2 イメージを Pull し、ダイジェストを `artifacts/lwrcl-images.txt` に残します。既定のタグは wrynose-50be258 です。最新のイメージを使うときは、`LWRCL_YOCTO_TAG=latest` のように指定します。
 2. C++ ヘッダーが足りない場合は、Zenoh C のバージョンが一致するかを検査したうえで補います。CDR はメッセージのバイト表現を決めるもので、スタンドアロン CDR がない場合は SDK 内の Cyclone DDS C++ ソースから ARM64 向けに生成します。
 3. Yocto の環境設定が、クロスコンパイラと対象機用のヘッダー・ライブラリ群（sysroot）を CMake に渡します。通常のビルドでは、準備済みのイメージを再利用します。
 

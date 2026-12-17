@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Build the two LWRCL Yocto container images from a finished Yocto build of an
+# LWRCL checkout and, only with --push, publish them. Every step is checked:
+# nothing is tagged or pushed unless the images come from real output and run.
+#
+#   dev-env/scripts/push-lwrcl-yocto [--lwrcl DIR]           build and test locally
+#   dev-env/scripts/push-lwrcl-yocto [--lwrcl DIR] --push    the same, then push TAG and latest
+set -euo pipefail
+
+usage() { echo '使い方  dev-env/scripts/push-lwrcl-yocto [--lwrcl LWRCL のフォルダ] [--push]'; }
+LWRCL="${LWRCL:-$HOME/repos/lwrcl}"
+REGISTRY=ghcr.io/tatsuyai713
+PUSH=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    --push) PUSH=1 ;;
+    --lwrcl) [ $# -ge 2 ] || { usage >&2; exit 2; }; LWRCL=$2; shift ;;
+    *) usage >&2; exit 2 ;;
+  esac
+  shift
+done
+
+fail() { echo "ERROR: $*" >&2; exit 1; }
+
+[ -d "$LWRCL/.git" ] || fail "$LWRCL is not a git checkout"
+[ -z "$(git -C "$LWRCL" status --porcelain --untracked-files=no)" ] \
+  || fail "$LWRCL has uncommitted changes; the tag would not describe the build"
+REV="$(git -C "$LWRCL" rev-parse --short=7 HEAD)"
+[[ "$REV" =~ ^[0-9a-f]{7}$ ]] || fail "could not read the LWRCL commit"
+TAG="wrynose-$REV"
+
+DEPLOY="$LWRCL/build/tmp/deploy"
+ROOTFS="$DEPLOY/images/qemuarm64/lwrcl-image-qemuarm64.rootfs.tar.zst"
+[ -f "$ROOTFS" ] || fail "no root filesystem at $ROOTFS (run bitbake lwrcl-image first)"
+[ "$(stat -Lc %s "$ROOTFS")" -gt 20000000 ] || fail "$ROOTFS is too small to be a root filesystem"
+
+shopt -s nullglob
+INSTALLERS=("$DEPLOY"/sdk/oecore-*-toolchain-*.sh)
+shopt -u nullglob
+[ "${#INSTALLERS[@]}" -eq 1 ] \
+  || fail "expected exactly one SDK installer in $DEPLOY/sdk, found ${#INSTALLERS[@]} (run bitbake lwrcl-image -c populate_sdk)"
+INSTALLER="${INSTALLERS[0]}"
+[ "$(stat -Lc %s "$INSTALLER")" -gt 200000000 ] || fail "$INSTALLER is too small to be an SDK installer"
+
+# The outputs must be newer than the commit they are tagged with.
+COMMIT_TIME="$(git -C "$LWRCL" log -1 --format=%ct)"
+for f in "$ROOTFS" "$INSTALLER"; do
+  [ "$(stat -Lc %Y "$f")" -ge "$COMMIT_TIME" ] || fail "$f is older than commit $REV; rebuild first"
+done
+
+RUNTIME="$REGISTRY/lwrcl-yocto:$TAG"
+SDK="$REGISTRY/lwrcl-yocto-sdk:$TAG"
+
+# A published tag never changes. Rebuilding gives different image ids, so stop here.
+for image in "$RUNTIME" "$SDK"; do
+  if docker buildx imagetools inspect "$image" >/dev/null 2>&1; then
+    fail "$image is already published. Commit a new LWRCL revision to publish a new tag"
+  fi
+done
+
+echo "== runtime image $RUNTIME"
+zstd -dc < "$ROOTFS" | docker import --platform linux/arm64 --change 'CMD ["/bin/sh"]' - "$RUNTIME"
+SIZE="$(docker image inspect -f '{{.Size}}' "$RUNTIME")"
+[ "$SIZE" -gt 50000000 ] || fail "runtime image is only $SIZE bytes"
+docker run --rm --platform linux/arm64 "$RUNTIME" /bin/sh -c \
+  'ls -d /opt/zenoh-libs /opt/cyclonedds-libs /opt/fast-dds-libs >/dev/null 2>&1 || ls /opt' \
+  || fail "runtime image does not start"
+
+echo "== SDK image $SDK"
+CTX="$(mktemp -d)"
+trap 'rm -rf "$CTX"' EXIT
+cp "$INSTALLER" "$CTX/sdk.sh"
+docker build -f "$LWRCL/yocto/docker/Dockerfile.sdk" -t "$SDK" "$CTX"
+docker run --rm "$SDK" bash -c 'test -n "$CXX" && $CXX --version | head -1 && test -d "$OECORE_TARGET_SYSROOT/opt"' \
+  || fail "SDK image has no working cross compiler"
+
+echo
+echo "Built and tested:"
+docker images --format '  {{.Repository}}:{{.Tag}}  {{.ID}}  {{.Size}}' | grep -F ":$TAG"
+
+if [ "$PUSH" -ne 1 ]; then
+  echo
+  echo "Nothing was pushed. To publish, run the same command with --push."
+  exit 0
+fi
+
+for image in "$RUNTIME" "$SDK"; do
+  docker push "$image"
+  latest="${image%:*}:latest"
+  docker tag "$image" "$latest"
+  docker push "$latest"
+done
+echo "Published $TAG and latest."
