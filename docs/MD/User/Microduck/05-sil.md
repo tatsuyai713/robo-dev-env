@@ -37,7 +37,7 @@ GOAL REPORT .../robotd-sil-20261217-005412-008189.goal.json {"final_distance": 0
 
 記録は `workspace/microduck/results/recordings/robotd-sil-日時/` に、判定の詳細（軌跡を含む）は同じ場所の `.goal.json` に保存されます。
 
-目標点 `--x`、`--y` の距離に上限はありません。判定は「終了時に目標から 0.25 m 以内」です。S1 の `s1 sim --x --y` は、出発点から 5 cm より遠く 30 cm 以内の目標だけを受け付けます（S1 の目標追従の学習と試験の範囲）。Microduck の例の `--x 1.0 --y 0.5` を S1 で使うとエラーになります。
+目標点 `--x`、`--y` の距離に上限はありません。試験中に一度も転倒せず、終了時に目標から 0.25 m 以内なら合格です。S1 の `s1 sim --x --y` は、出発点から 5 cm より遠く 30 cm 以内の目標だけを受け付けます（S1 の目標追従の学習と試験の範囲）。Microduck の例の `--x 1.0 --y 0.5` を S1 で使うとエラーになります。
 
 Ctrl+C で途中で止めると、`duck sim` は「中断しました」と表示し、SIM のコンテナを止めます。そこまでの記録（MCAP）は残り、その場所も表示します。終了コードは 130 です。
 
@@ -249,7 +249,7 @@ duck project deploy myduck --sim
 duck project deploy myduck user@robot-host
 ```
 
-機体で一度だけ試すときは、`duck project deploy myduck user@robot-host` → `duck project start myduck` → `duck record` → `duck project remove myduck` の順に使います。`duck bench` はこのアプリには使えません（理由は [06](06-deploy.md) の「機体で一度だけ試す」）。
+機体で一度だけ試すときは、`duck project deploy myduck user@robot-host` → `duck project start myduck user@robot-host` → `duck record user@robot-host` → `duck project remove myduck user@robot-host` の順に使います。`duck bench` はこのアプリには使えません（理由は [06](06-deploy.md) の「機体で一度だけ試す」）。
 
 ### SDK を更新したあとの CMakeLists.txt
 

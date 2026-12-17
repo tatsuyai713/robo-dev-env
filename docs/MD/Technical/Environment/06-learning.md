@@ -48,7 +48,7 @@ S1 の学習コンテナが異常終了したとき、途中の出力があれ�
 `train.device`（`sdk/tools/robot_config.py` の `OPTIONS` が既定値の唯一の定義です）は `auto`、`cpu`、`gpu` のどれかです。選んだ装置と理由は、`s1 train` が「計算に使う装置: …（…）」と表示し、`manifest.json` の `device`（実際に使った装置）と `requested_device`（指定）に記録します。
 
 - `gpu` を指定しても、PyTorch から CUDA を使えない環境では、表示を出して CPU に切り替えます。Isaac の Kit（PhysX）も、`isaac_train.kit_device` が同じ判定で装置を決めてから起動します。
-- `auto` は、エンジンと並列数から、計算に使う装置を選びます（`s1_learning.choose_device`）。しきい値は `sdk/tools/robot_config.py` の `S1_AUTO_GPU` だけに書きます。NVIDIA RTX A2000 Laptop GPU（8 GB）と Intel Core i7-14700K（28 スレッド）で、planar の 1 ステップ（入力、モデル、出力、物理）は、numpy の値のまま CPU と GPU が 8192 台で並び（どちらも 1.9 ms）、16384 台で GPU が 1.6 倍、65536 台で 2.2 倍、1048576 台で 3 倍速くなりました（`tensors=True` なら 6 倍と 10 倍）。そのため planar は 16384 台から GPU を選びます。Isaac は上限の 4096 台まで CPU のほうが速く（60 秒と 64 秒）、MuJoCo の物理は CPU で計算するので、どちらも CPU を選びます。PyTorch が CPU 版で GPU のほうが速い並列数のときは、CPU で計算したうえで CUDA 版の入れ方を表示します。数値は [04 の測った時間](../../User/RoboMaster-S1/04-isaac.md#測った時間) にあります。
+- `auto` は、エンジンと並列数から、計算に使う装置を選びます（`s1_learning.choose_device`）。しきい値は `sdk/tools/robot_config.py` の `S1_AUTO_GPU` だけに書きます。NVIDIA RTX A2000 Laptop GPU（8 GB）と Intel Core i7-14700K（28 スレッド）で、planar の 1 ステップ（入力、モデル、出力、物理）は、numpy の値のまま CPU と GPU が 8192 台で並び（CPU 1.96 ms、GPU 1.91 ms）、16384 台で GPU が 1.6 倍、65536 台で 2.2 倍、1048576 台で 3 倍速くなりました（`tensors=True` なら 6 倍と 10 倍）。そのため planar は 16384 台から GPU を選びます。Isaac は上限の 4096 台まで CPU のほうが速く（60 秒と 64 秒）、MuJoCo の物理は CPU で計算するので、どちらも CPU を選びます。PyTorch が CPU 版で GPU のほうが速い並列数のときは、CPU で計算したうえで CUDA 版の入れ方を表示します。数値は [04 の測った時間](../../User/RoboMaster-S1/04-isaac.md#測った時間) にあります。
 - s1-sim イメージの PyTorch は、既定では CPU 版です。`S1_SIM_TORCH=cu128` を付けて `./scripts/workspace build s1-sim` を実行すると CUDA 12.8 版になります。コンテナへの GPU の受け渡しは、`./scripts/workspace` が NVIDIA GPU（`/dev/nvidiactl`、または WSL2 の `/dev/dxg` と `/usr/lib/wsl/lib/libcuda.so.1`）を見つけたときに行います。CUDA 版のイメージは約 14.8 GB で、CPU 版（約 4.7 GB）より約 10 GB 大きくなります。
 
 `run.envs(engine, count, tensors=True)` は、観測と報酬を `run.torch_device` 上の PyTorch のテンソルで返します（既定の `tensors=False` は numpy の配列で、以前と同じ結果になります）。テンソルのまま計算すると GPU との転送が減ります。この車体とモデルの大きさでは、数千台までは速くなりませんが、planar の 65536 台では 1 ステップが numpy の値の GPU 7.0 ms に対して 2.7 ms、1048576 台では 135 ms に対して 41 ms でした。
@@ -69,7 +69,7 @@ training.json の `randomize`、または `train.py` の中の `run.randomize(..
 
 ## Microduck の学習（`duck train`）
 
-io.yaml から作った Microduck の学習用プロジェクト（`duck project new 名前 --training`）は、`sdk/sim/learning/microduck/duck_learning.py` が受け持ちます。利用者の API（`train(run)`、`evaluate(model, run)`、`run.envs()`、`envs.observe()`、`envs.act()`、`envs.step()`）は S1 と同じ形です。手順は [Microduck の 02](../../User/Microduck/02-mujoco.md) にあります。S1 のファイル（`sdk/sim/learning/s1/`）は変えていません。ONNX への書き出しは `s1_learning.export_onnx` と同じ処理を写しています。
+io.yaml から作った Microduck の学習用プロジェクト（`duck project new 名前 --training`）は、`sdk/sim/learning/microduck/duck_learning.py` が受け持ちます。利用者の API（`train(run)`、`evaluate(model, run)`、`run.envs()`、`envs.observe()`、`envs.act()`、`envs.step()`）は S1 と同じ形です。手順は [Microduck の 02](../../User/Microduck/02-mujoco.md) にあります。ONNX への書き出しは `s1_learning.export_onnx` と同じ処理を写しています。
 
 `duck train` はホストの Docker で `robot-dev-microduck:cuda12.9` のコンテナを起動し、その中の Python 環境で学習します。Docker に NVIDIA のランタイムがあり、device が `cpu` でないときは `--gpus all` を付けます。同時に動く学習は 1 つで、2 つ目は `.duck-train.lock` で待ちます。先に同じ名前の学習が成功すると、待っていた側は結果を上書きせず終了します。学習中の出力は一時ディレクトリに置き、検査に通った結果だけを学習名のディレクトリに保存します。学習後に model.onnx を onnx2c で変換できるかを PC 側で確かめ、training.json の `pass` を満たさない結果は `.failed-日時` に移します。
 

@@ -82,13 +82,13 @@ ssh -N -o ExitOnForwardFailure=yes -o StreamLocalBindUnlink=yes \
 
 ```bash
 duck bridge deploy user@robot-host   # ビルド、転送、自己診断、systemd ユーザーサービスの登録
-duck bridge status                   # 選択中の機体。logs、stop、start、restart、remove も同じ形
-duck record --seconds 30             # /duck_機体ID 以下を MCAP に保存
+duck bridge status user@robot-host   # logs、stop、start、restart、remove も同じ形
+duck record user@robot-host --seconds 30  # /duck_機体ID 以下を MCAP に保存
 ```
 
 SSH ユーザーは `/run/robotd.sock` を読み書きできる必要があります。足りない場合、deploy は `usermod -aG` の例を出して止まります。duck_bridge は robotd を自分から有効化しません。安全規則は [03 の 05 節](03-robotd-internals.md#05zenoh-に接続する二つの経路) を見てください。
 
-指令トピックは、既定では機体の上のプロセスからだけ受け付けます。PC から直接歩かせる実験には `duck bridge deploy user@robot-host --remote-commands` を使います。同じネットワークの誰でも指令を送れるようになるので、閉じた信頼できるネットワークだけで使ってください。`duck bridge status` の最後の行に受け付け先が出ます。仕組みと限界は [03 の信頼モデル](03-robotd-internals.md#指令を受け付ける相手信頼モデル) にあります。
+指令トピックは、既定では機体の上のプロセスからだけ受け付けます。PC から直接歩かせる実験には `duck bridge deploy user@robot-host --remote-commands` を使います。同じネットワークの誰でも指令を送れるようになるので、閉じた信頼できるネットワークだけで使ってください。`duck bridge status user@robot-host` の最後の行に受け付け先が出ます。仕組みと限界は [03 の信頼モデル](03-robotd-internals.md#指令を受け付ける相手信頼モデル) にあります。
 
 `duck project deploy` で入れるアプリ（microduck-node-名前.service）は、duck_bridge のトピックだけを使います。
 

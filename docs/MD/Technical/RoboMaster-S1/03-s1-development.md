@@ -34,7 +34,7 @@ PC の VS Code から Dev Containers で desktop に接続し、統合ターミ�
 | s1 に続ける引数 | 処理と出力 |
 |---|---|
 | `project new NAME` | 機体用の C++ アプリのひな形（io.yaml、CMakeLists.txt、README.md）を作ります。CMake の実行ターゲットは s1_app です。 |
-| `project generate NAME` | io.yaml からコードを生成します。アプリでは node.hpp、main.cpp、signals.cmake を上書きし、app.hpp がなければ作ります。学習用では model.py（PyTorch のモデル）と train.py を作ります。 |
+| `project generate NAME` | io.yaml からコードを生成します。アプリでは node.hpp、app.hpp、main.cpp、signals.cmake を生成します。再生成するときは node.hpp と app.hpp の同名の USER CODE 区画を残します。学習用では model.py（PyTorch のモデル）と train.py を作ります。 |
 | `project new NAME --training [--example goal]` | 学習用のひな形（io.yaml、training.json、README.md）を作ります。`--example goal` を付けると、モデルと報酬のサンプルも入ります。engine、seed、physics_generations は training.json で設定します。 |
 | `project new NAME --from TRAINING` | 学習結果の model.onnx を onnx2c で C のコードに変換し、学習時の PyTorch と出力が一致するかを確かめてから、それを組み込んだ C++ app を生成します。学習が要らない場合は project new NAME を使います。 |
 | `project list` | 組み込みの smooth-01、学習用、実行用をまとめて表示します。 |
@@ -47,7 +47,7 @@ PC の VS Code から Dev Containers で desktop に接続し、統合ターミ�
 | `project enable / disable NAME [--sim] [--now]` | 次回起動の設定を変更。now 指定時は現在のプロセスにも反映します。 |
 | `project installed [--sim]`、`project status NAME [--sim]` | 登録一覧と個別の稼働状態を照会します。 |
 | `project remove NAME [--sim]` | 対象を停止し、登録と実行ファイルを削除します。 |
-| `train NAME [--engine mujoco] [--seed 43]` | 指定した学習用プロジェクトで学習を始めます。Isaac を使う場合は `--engine isaac` を付けます。seed は乱数の初期値です。結果は `s1-training/NAME/` に保存されます。 |
+| `train NAME [--engine mujoco] [--seed 43]` | 指定した学習用プロジェクトで学習を始めます。Isaac を使う場合は `--engine isaac` を付けます。seed は乱数の初期値です。結果は `workspace/s1/results/training/NAME/` に保存されます。 |
 | `project export NAME APPNAME` | `project new APPNAME --from NAME` と同じです。以降の build、deploy、start は APPNAME に対して実行します。 |
 
 ### 組み込みの往復サンプル
@@ -56,11 +56,11 @@ PC の VS Code から Dev Containers で desktop に接続し、統合ターミ�
 
 | s1 に続ける引数 | 処理と出力 |
 |---|---|
-| `train RUN` | MuJoCo で速度モデルを学習し、`s1-training/RUN/model.json` に保存します。同じ名前の有効な結果があれば再利用します。 |
+| `train RUN` | MuJoCo で速度モデルを学習し、`workspace/s1/results/training/RUN/model.json` に保存します。同じ名前の有効な結果があれば再利用します。 |
 | `sim RUN [--live]` | 仮想機体を往復させます。live を付けると KDE の Lichtblick が開きます。 |
 | `bench RUN --raised [--live]` | **実機の車輪が回ります。** 四輪を浮かせ機体を固定します。USB で一時配置し、機体内で実行。Wi-Fi で観測し、終了時に一時コピーを撤去します。 |
 
-記録先は `s1-training/RUN/` で、試験ごとのフォルダに report.json と recording が残ります。実機の往復試験で求めるのは、四輪の角度変化から計算した前後方向の仮想距離です。床の上を実際に動いた量は測れません。
+記録先は `workspace/s1/results/training/RUN/` で、試験ごとのフォルダに report.json と recording が残ります。実機の往復試験で求めるのは、四輪の角度変化から計算した前後方向の仮想距離です。床の上を実際に動いた量は測れません。
 
 [起動スクリプト](../../../../sdk/tools/s1-policy) は実験の準備を担当します。往復の速度を計算するのは各環境で動く C++ アプリです。実機では、PC は機体に Zenoh で接続し、計測値を MCAP に記録します。表示には読み取り専用の Foxglove ブリッジを使います。
 
@@ -75,7 +75,7 @@ PC の VS Code から Dev Containers で desktop に接続し、統合ターミ�
 | `ros2 router`、`ros2 topic list`、`ros2 ros2 ARGS` | 順に、Zenoh ルーターの起動、トピック一覧の表示、ROS 2 CLI の呼び出しです。ROS 2 の既定ドメインを使います。 |
 | `ros2 samples`、`ros2 check-samples`、`ros2 smoke` | 順に、サンプルの生成、その検査、起動試験です。サンプルの生成は、書き込みのできるホスト側で実行します。 |
 | `speaker [ID] play FILE`、`speaker [ID] stop` | 機体で FILE を再生し、stop で止めます。音量は `speaker [ID] volume N` で 0～80 を指定します。 |
-| `policy train RUN --engine mujoco`、`policy sil RUN` | ホストで目標追従モデルを学習し、検証します。結果は s1-training/RUN に保存されます。機体への配布には project deploy を使います。 |
+| `policy train RUN --engine mujoco`、`policy sil RUN` | ホストで目標追従モデルを学習し、検証します。結果は workspace/s1/results/training/RUN に保存されます。機体への配布には project deploy を使います。 |
 
 ### 保守と USB ADB 経路
 
@@ -201,6 +201,17 @@ s1 ros2 ros2 interface show robomaster_msgs/msg/WheelSpeeds
 
 ```bash
 s1 project new myapp
+```
+
+[ユーザーガイド 02 の手順 2](../../User/RoboMaster-S1/02-project.md) に従い、`/robo-dev-env/workspace/s1/app/myapp/io.yaml` で入力の `raw` と出力の `hello` を有効にして保存します。
+
+```bash
+s1 project generate myapp
+```
+
+生成された `node.hpp` が購読と配信を担当します。`app.hpp` の `App::control()` にある `USER CODE BEGIN control` と `USER CODE END control` の間に、同じ手順の文字列を送る処理を書いて保存します。次に SIM で試してから、実機向けにビルドします。
+
+```bash
 s1 sim myapp
 s1 project build myapp
 ```

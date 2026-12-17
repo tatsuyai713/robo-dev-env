@@ -31,7 +31,7 @@ tail -n 3 "$dir/metrics.jsonl"
 
 候補の比較では、最初の 7 秒間の姿勢保持と、その後の 5 秒間の目標追従を含む試験も行います。`Settled finalists` の左の数は、転倒せずに到達し、終了時にも誤差が 5 cm 以内だった候補数です。学習後に MuJoCo でも動作を確認します。学習時の評価と C++ の実行結果は異なる場合があります。学習結果の出力後も [C++ での SIM 試験](05-sil.md) を実施してください。Isaac で確認するときは、利用条件に同意したうえで `ACCEPT_EULA=Y duck sim "$run" --engine isaac` を実行します。終了時に誤差が 5 cm を超えた場合は、到達後の姿勢と位置を記録から確認し、実機への配布を見送ります。
 
-学習が終わったら、表示された evaluation の reached と fallen を見て、転倒せずに目標へ到達した条件を確かめます。結果のフォルダに `weights.hpp`、`workspace/microduck/training/$run/` に `control.hpp` ができていれば 04 へ進めます。同じ実験名では上書きできないので、やり直すときは末尾の数字を変えてください。GPU のメモリが足りなくなった場合は、ほかの SIM を終了してから空きを調べます。
+学習が終わったら、表示された evaluation の reached と fallen を見て、転倒せずに目標へ到達した条件を確かめます。結果のフォルダに `weights.hpp`、`workspace/microduck/training/$run/` に `control.hpp` ができていれば、[04 の「以前の形式のアプリ」](04-application.md#以前の形式のアプリ) に進みます。同じ実験名では上書きできないので、やり直すときは末尾の数字を変えてください。GPU のメモリが足りなくなった場合は、ほかの SIM を終了してから空きを調べます。
 
 ---
 

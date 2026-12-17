@@ -31,7 +31,7 @@ KDE では **Robot Control Center → Development → New C++ App** から機種
 | 推論アプリの作成 | `s1 project new drive --from mytrain` | `duck project new walk --from mytrain` |
 | SIM で動かす | `s1 sim drive --live` | `duck sim walk --x 1.0 --y 0.5 --live` |
 
-目標点 `--x`、`--y` の範囲は機種で違います。S1 の `s1 sim` は出発点から 5 cm より遠く 30 cm 以内（省略時は前 0.2 m、左 0.1 m）で、範囲の外はエラーになります。Microduck の `duck sim` に距離の上限はなく、終了時に目標から 0.25 m 以内なら成功です。
+目標点 `--x`、`--y` の範囲は機種で違います。S1 の `s1 sim` は出発点から 5 cm より遠く 30 cm 以内（省略時は前 0.2 m、左 0.1 m）で、範囲の外はエラーになります。Microduck の `duck sim` に距離の上限はなく、試験中に一度も転倒せず、終了時に目標から 0.25 m 以内なら成功です。
 
 自分でモデルを書く場合は、表の作成コマンドから `--example goal` を外します。学習の前に、次の手順でモデルと報酬を用意します。
 
@@ -132,7 +132,7 @@ io.yaml を編集せずに `s1 sim myapp` や `duck sim myduck` を実行する�
 
 機体内と Wi-Fi 上で Zenoh ピアを探索できます。PC では `s1 topic list -t` を使います。計測値は機体の `s1_telemetry` から直接受信します。[機体の選択と複数アプリの起動手順](RoboMaster-S1/02-project.md) を参照してください。
 
-**Microduck**　SIM と同じソースを aarch64 向けにビルドし、Wi-Fi 経由で機体に配ります。`duck project deploy myduck user@robot-host` は、機体に duck_bridge がなければ入れてから、アプリを duck_bridge と一緒に常駐登録して起動します。停止は `duck project stop myduck`、再開は `duck project start myduck`、削除は `duck project remove myduck` です。手順は [Microduck の 06](Microduck/06-deploy.md) にあります。
+**Microduck**　SIM と同じソースを aarch64 向けにビルドし、Wi-Fi 経由で機体に配ります。`duck project deploy myduck user@robot-host` は、機体に duck_bridge がなければ入れてから、アプリを duck_bridge と一緒に常駐登録して起動します。停止は `duck project stop myduck user@robot-host`、再開は `duck project start myduck user@robot-host`、削除は `duck project remove myduck user@robot-host` です。手順は [Microduck の 06](Microduck/06-deploy.md) にあります。
 
 ## 困ったとき
 

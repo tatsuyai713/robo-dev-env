@@ -69,11 +69,22 @@ Wi-Fi で ADB を公開する必要はありません。接続先は機体の wl
 ```bash
 s1 project new myapp
 s1 project info myapp
+```
+
+[ユーザーガイド 02 の手順 2](../../User/RoboMaster-S1/02-project.md) に従い、`/robo-dev-env/workspace/s1/app/myapp/io.yaml` で入力の `raw` と出力の `hello` を有効にして保存します。
+
+```bash
+s1 project generate myapp
+```
+
+生成された `node.hpp` が購読と配信を担当します。`app.hpp` の `App::control()` にある `USER CODE BEGIN control` と `USER CODE END control` の間に、同じ手順の文字列を送る処理を書いて保存します。次に SIM で試してから、実機向けにビルドします。
+
+```bash
 s1 sim myapp
 s1 project build myapp
 ```
 
-編集先は `/robo-dev-env/workspace/s1/app/myapp/` です。[main.cpp](../../../../sdk/robot/s1/template/main.cpp) の `control()` に処理を書きます。通常アプリでは [peer.hpp](../../../../sdk/robot/s1/template/peer.hpp) が購読、配信、診断を担当します。SIM と実機のどちらも LWRCL の Zenoh バックエンドを使います。SIM の名前空間は `/sim`、実機は `/s1_シリアル番号` です。
+SIM と実機のどちらも LWRCL の Zenoh バックエンドを使います。SIM の名前空間は `/sim`、実機は `/s1_シリアル番号` です。
 
 ## 3. アプリを転送、起動、停止する
 

@@ -53,13 +53,13 @@ duck project logs myduck --lines 30
 
 ```bash
 duck bridge deploy user@robot-host
-duck bridge status
-duck bridge logs -n 50
-duck bridge stop
-duck bridge start
+duck bridge status user@robot-host
+duck bridge logs user@robot-host -n 50
+duck bridge stop user@robot-host
+duck bridge start user@robot-host
 ```
 
-`duck bridge remove` は、観測や常駐アプリを使い終えたあとに実行します。duck_bridge を使うアプリも停止し、自動起動が無効になります。アプリのファイルは残ります。
+`duck bridge remove user@robot-host` は、観測や常駐アプリを使い終えたあとに実行します。duck_bridge を使うアプリも停止し、自動起動が無効になります。アプリのファイルは残ります。
 
 `deploy` はビルド、転送、SHA-256 の照合、機体上での自己診断を行い、systemd のユーザーサービス `microduck-bridge.service` として起動します。機体の glibc は 2.38 以上が必要です。SSH ユーザーが `/run/robotd.sock` を開けない場合は、表示される `usermod -aG` を機体で実行して、ログインし直してください。起動時から動かすには、機体で `sudo loginctl enable-linger ユーザー名` を実行します。
 
@@ -207,7 +207,7 @@ ros2 topic list -t --no-daemon --spin-time 2
 
 ```bash
 duck project deploy mygoalapp user@robot-host
-duck project status mygoalapp
+duck project status mygoalapp user@robot-host
 ```
 
 機体に duck_bridge がなければ先にインストールし、古ければ更新してから、アプリを `microduck-node-mygoalapp.service` として登録します。目標の送り方、止めたときの動き、代わりの環境で確かめた結果は [09](09-robot.md) にあります。上の「常駐アプリの起動管理」の表のコマンドも、そのまま使えます。

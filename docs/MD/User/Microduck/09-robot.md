@@ -8,11 +8,17 @@
 
 ## 1　配る
 
+`user@robot-host` を実際の接続先に置き換え、この端末で操作する機体を指定します。`duck id` の表示が配布先と一致することを確認してから、アプリを配ります。
+
 ```bash
-duck project deploy mygoalapp user@robot-host
+export DUCK_ID=user@robot-host
+duck id
+duck project deploy mygoalapp
 ```
 
-`user@robot-host` を省くと、`duck select` で保存した接続先に配ります。このコマンドは次の順で進みます。
+次の管理操作も同じ端末で行います。`DUCK_ID` は `duck select` で保存した接続先より優先されます。作業後は `unset DUCK_ID` で解除できます。
+
+配布は次の順で進みます。
 
 1. アプリを機体用にビルドし、実行に要るライブラリと一緒にまとめる。
 2. 機体の duck_bridge と PC の duck_bridge の SHA-256 を比べる。機体になければインストールし、違えば更新する。同じなら `duck_bridge は最新です` と表示する。
@@ -33,10 +39,10 @@ duck project deploy mygoalapp user@robot-host
 
 **止めたときの機体の動き**　アプリは終了するときに速度 0 を送ります（偽の robotd を使った試験で、SIGTERM から 1 ms）。アプリが強制終了されて速度 0 を送れなかったときも、duck_bridge が 300 ms 後に速度 0 を送り、robotd が歩行を止めます。
 
-**アプリが速度を送らない場合**　アプリは次のとき、速度 0 を 1 回送ってから送信をやめます。
+**入力が途絶えた場合と推論結果が異常な場合**
 
-- 入力が io.yaml の `timeout_ms` より長く届かないとき。`--example goal` のサンプルでは odom が 300 ms（`timeout_ms: {odom: 300}`）、書いていない目標は既定の 500 ms です。`timeout_ms: {default: 500}` の `default` で、書いていない入力の時間を変えられます。
-- 推論の結果が数値でない（NaN や無限大）とき。エラーとして数え、ログに出します。
+- 入力が io.yaml の `timeout_ms` で指定した時間以上届かないと、送信中のアプリは速度 0 を 1 回送り、入力がそろうまで送信を休みます。`--example goal` のサンプルでは odom が 300 ms（`timeout_ms: {odom: 300}`）、書いていない目標は既定の 500 ms です。`timeout_ms: {default: 500}` の `default` で、書いていない入力の時間を変えられます。
+- 推論の結果に NaN や無限大が含まれると、そのたびにモデルの全出力を 0 に置き換えて送ります。初回と 100 回ごとにエラーの回数をログに出します。
 
 **持ち上げたときと置いたとき**　持ち上げ、転倒、脱力の間、duck_bridge は速度を転送しません。アプリは `microduck/status` の `motion_blocked` を見て速度 0 を送り続けます。置いてから 2 秒たつと duck_bridge が再開を許し、アプリは推論を再開します。偽の robotd で試したところ、持ち上げてから 7 ms で速度 0 が届き、置いてから 2.2 秒で歩き出しました。
 
@@ -46,10 +52,18 @@ duck project deploy mygoalapp user@robot-host
 
 **目標を送ると機体が歩きます。** [06 の既定の設定](06-deploy.md#指令を受け付ける相手) でも、同じネットワークから届いた目標を基に機体内のアプリが速度指令を出します。odom の原点は robotd が決めます。robotd SIM と下の代わりの環境では出発点が原点でしたが、実機では確かめていません。
 
-開発コンテナで新しい Bash を開き、一覧で対象の機体の `microduck/goal` を確かめます。`0123456789ab` を機体 ID に置き換えてから配信します。
+開発コンテナで新しい Bash を開き、配布した機体と同じ接続先を指定します。
 
 ```bash
+export DUCK_ID=user@robot-host
+duck id
+duck project logs mygoalapp --lines 30
 duck topic list -t
+```
+
+目標の送信先はトピック名で決まります。ログに表示された機体 ID と一覧の `/duck_機体ID/microduck/goal` が一致することを確かめ、次の `0123456789ab` をその ID に置き換えてから配信します。
+
+```bash
 source /sdk/tools/peer-ros2.bash duck
 ros2 topic pub -r 10 /duck_0123456789ab/microduck/goal geometry_msgs/msg/Point "{x: 1.0, y: 0.0, z: 0.0}"
 ```
