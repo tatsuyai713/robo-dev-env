@@ -22,13 +22,15 @@ Lichtblick で `/sim/odom`、`/sim/rl/goal`、`/sim/rl/cmd_vel` と [診断](../
 
 ## 常駐アプリの SIM を観測する
 
-[02 の登録手順](02-project.md) で常駐させたアプリは、起動したまま次のコマンドで確認できます。
+開発デスクトップの端末で [02 の登録手順](02-project.md) と同様にアプリを登録し、動作中の様子を確認します。`live` は Ctrl+C で終了してから記録に進みます。最後に `remove` で登録を解除します。
 
 ```bash
+s1 project deploy controller01 --sim
 s1 project check controller01 --sim
 s1 project logs controller01 -n 30 --sim
 s1 live --sim
 s1 record --sim --seconds 30 --live
+s1 project remove controller01 --sim
 ```
 
 `check` は配置済みのファイルを、配置時に記録した SHA-256 と照合します。`logs` はアプリの出力の末尾を表示します。`live` は Lichtblick を開き、`record` は MCAP を保存します。どちらも Ctrl+C で終わり、アプリと仮想機体は止まりません。`s1 sim` を `--live` 付きで実行中の場合は、常駐アプリではなくその試験が対象になります。

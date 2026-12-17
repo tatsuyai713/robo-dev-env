@@ -42,13 +42,19 @@ duck project deploy mygoalapp user@robot-host
 
 ## 3　目標を送る
 
-アプリは `/duck_機体ID/microduck/goal`（`geometry_msgs/msg/Point`、odom 座標 m）を購読します。機体 ID は `duck id` で確かめます。目標は、同じネットワークの PC から ROS 2 のノードで配信します。目標は指令ではないので、[06](06-deploy.md#指令を受け付ける相手) の既定の設定（指令は機体の上のプロセスからだけ）のままで届きます。odom の原点は robotd が決めます。robotd SIM と下の代わりの環境では出発点が原点でしたが、実機では確かめていません。
+アプリは `/duck_機体ID/microduck/goal`（`geometry_msgs/msg/Point`、odom 座標 m）を購読します。`duck id` が表示するのは SSH 接続先です。機体 ID は `duck project logs mygoalapp --lines 30` の `Namespace: /duck_…` にある 12 桁です。
+
+**目標を送ると機体が歩きます。** [06 の既定の設定](06-deploy.md#指令を受け付ける相手) でも、同じネットワークから届いた目標を基に機体内のアプリが速度指令を出します。odom の原点は robotd が決めます。robotd SIM と下の代わりの環境では出発点が原点でしたが、実機では確かめていません。
+
+開発コンテナで新しい Bash を開き、一覧で対象の機体の `microduck/goal` を確かめます。`0123456789ab` を機体 ID に置き換えてから配信します。
 
 ```bash
-ros2 topic pub -r 10 /duck_機体ID/microduck/goal geometry_msgs/msg/Point "{x: 1.0, y: 0.0, z: 0.0}"
+duck topic list -t
+source /sdk/tools/peer-ros2.bash duck
+ros2 topic pub -r 10 /duck_0123456789ab/microduck/goal geometry_msgs/msg/Point "{x: 1.0, y: 0.0, z: 0.0}"
 ```
 
-記録と表示は [06](06-deploy.md) の `duck record`、`duck live` を使います。
+Ctrl+C で目標の配信を止めます。機体が停止したことを確認してください。記録と表示は [06](06-deploy.md) の `duck record`、`duck live` を使います。
 
 ## 4　機体の代わりの環境で確かめたこと
 

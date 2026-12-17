@@ -45,6 +45,13 @@ class AppCommands(unittest.TestCase):
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return result.stdout
 
+    def test_missing_duck_package_suggests_the_package_training_command(self):
+        shutil.copy2(Path(__file__).resolve().parents[1]/'learn', self.root/'sdk/learn')
+        result = subprocess.run([self.root/'sdk/duck', 'learn', 'build', 'missing'],
+                                cwd=self.root, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn('duck train missing --legacy-package', result.stderr)
+
     def test_duck_selection(self):
         import os
         from unittest.mock import patch

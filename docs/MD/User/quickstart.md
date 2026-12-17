@@ -21,17 +21,19 @@ KDE では **Robot Control Center → Development → New C++ App** から機種
 
 ### 学習用と実行用を分ける
 
-作成はどちらも `project new 名前` です。学習用を作るときだけ `--training` を付けます。`project list` は全種類を表示し、`--app` で実行用に絞れます。`project info 名前` は種類を自動判定します。
+次の表では、目標点まで進むサンプルを使います。`--training --example goal` を付けると、学習に必要なファイルがそろいます。`project list` は全種類を表示し、`--app` で実行用に絞れます。`project info 名前` は種類を自動判定します。
 
 | 目的 | S1 | Microduck |
 |---|---|---|
-| 学習用の作成 | `s1 project new mytrain --training` | `duck project new mytrain --training` |
+| 学習用の作成 | `s1 project new mytrain --training --example goal` | `duck project new mytrain --training --example goal` |
 | 学習用の一覧 | `s1 project list --training` | `duck project list --training` |
 | 学習の実行 | `s1 train mytrain` | `duck train mytrain` |
 | 推論アプリの作成 | `s1 project new drive --from mytrain` | `duck project new walk --from mytrain` |
 | SIM で動かす | `s1 sim drive --live` | `duck sim walk --x 1.0 --y 0.5 --live` |
 
 目標点 `--x`、`--y` の範囲は機種で違います。S1 の `s1 sim` は出発点から 5 cm より遠く 30 cm 以内（省略時は前 0.2 m、左 0.1 m）で、範囲の外はエラーになります。Microduck の `duck sim` に距離の上限はなく、終了時に目標から 0.25 m 以内なら成功です。
+
+自分でモデルを書く場合は、表の作成コマンドから `--example goal` を外します。学習の前に、次の手順でモデルと報酬を用意します。
 
 S1 は、作成したあと [io.yaml](signals.md) で信号とモデルの入出力を決め、`s1 project generate mytrain` でファイルを作ってから、`model.py` と `train.py` の `USER CODE BEGIN` から `USER CODE END` までの間にモデルと報酬を書きます。動くサンプルから始めるには、作成時に `--example goal` を付けます。学習後に `s1 project new drive --from mytrain` で独立した推論アプリを作り、`s1 project build drive --sim` でビルドします。Microduck も同じ順です。`duck project generate mytrain` のあと model.py と train.py の区画を書き、`duck train mytrain` で学習します。`--example goal` で動くサンプルから始められます。学習後に `duck project new walk --from mytrain` で推論アプリを作り、`duck sim walk --x 1.0 --y 0.5` で robotd SIM に目標を送って試します。手順は [Microduck の 02](Microduck/02-mujoco.md) と [04](Microduck/04-application.md) にあります。
 

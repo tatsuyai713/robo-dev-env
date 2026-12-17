@@ -171,7 +171,8 @@ def search(run, model, envs, generations, population, sigma, rng):
         for candidate, value in zip(finalists, scores(finalists, validation)):
             if value > best:
                 best, champion = float(value), candidate.copy()
-        run.log(generation=generation + 1, engine=envs.engine, parallel=envs.count, device=run.device,
+        run.log(generation=generation + 1, engine=envs.engine, parallel=envs.count,
+                device='gpu' if envs.device.type == 'cuda' else 'cpu',
                 batch_return=float(score.mean()), best_validation=best)
     load(model, champion)
 

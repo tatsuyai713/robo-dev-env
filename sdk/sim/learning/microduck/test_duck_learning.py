@@ -14,6 +14,7 @@ import sys
 import tempfile
 from types import SimpleNamespace as NS
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -170,6 +171,21 @@ class Devices(unittest.TestCase):
 
 
 class Training(unittest.TestCase):
+    def test_goal_reports_the_device_of_each_engine(self):
+        # A MuJoCo GPU run can start with a small CPU surrogate.
+        with patch.dict(sys.modules, model=duck_learning._module(EXAMPLE/'model.py', 'model')):
+            example = duck_learning._module(EXAMPLE/'train.py', 'train')
+        run = run_for(engine='mujoco', device='gpu')
+        run.requested_device = 'auto'
+        self.addCleanup(run.close)
+        envs = run.envs('surrogate', 8)
+        self.assertEqual(envs.device.type, 'cpu')
+        example.DURATION = 0.6
+        rows = []
+        run.log = lambda **row: rows.append(row)
+        example.search(run, example.Model(), envs, 1, 4, 0.6, np.random.default_rng(3))
+        self.assertEqual(rows[0]['device'], 'cpu')
+
     def test_duck_train_writes_a_manifest(self):
         """The whole runtime on a shortened goal example: train(), evaluate(), model.onnx, manifest.json."""
         with tempfile.TemporaryDirectory() as tmp:

@@ -57,8 +57,9 @@ duck bridge status
 duck bridge logs -n 50
 duck bridge stop
 duck bridge start
-duck bridge remove
 ```
+
+`duck bridge remove` は、観測や常駐アプリを使い終えたあとに実行します。duck_bridge を使うアプリも停止し、自動起動が無効になります。アプリのファイルは残ります。
 
 `deploy` はビルド、転送、SHA-256 の照合、機体上での自己診断を行い、systemd のユーザーサービス `microduck-bridge.service` として起動します。機体の glibc は 2.38 以上が必要です。SSH ユーザーが `/run/robotd.sock` を開けない場合は、表示される `usermod -aG` を機体で実行して、ログインし直してください。起動時から動かすには、機体で `sudo loginctl enable-linger ユーザー名` を実行します。
 
@@ -77,7 +78,9 @@ duck bridge remove
 
 ### 指令を受け付ける相手
 
-既定では、duck_bridge は速度、有効化、スキル、頭、口の指令を**機体の上のプロセスからだけ**受け付けます。Wi-Fi の PC からは、状態の表示と記録だけができます。同じネットワークの誰かが `ros2 topic pub` を打ち間違えても、機体は動きません。
+既定では、duck_bridge は速度、有効化、スキル、頭、口の指令を**機体の上のプロセスからだけ**受け付けます。PC から状態を表示・記録できます。
+
+**目標点の配信でも機体が動きます。** 上の制限は duck_bridge が直接受け取る指令に適用されます。[09 の推論アプリ](09-robot.md) は、PC から届く `microduck/goal` を基に機体内で速度指令を作ります。既定の設定でも、アプリの入力を配信できる人は機体の動きに影響を与えられます。信頼できるネットワークで使い、配信前に機体の名前空間を確認してください。
 
 PC のノードから直接歩かせたいときは、次のように配布し直します。
 
@@ -182,11 +185,11 @@ duck topic list -t
 一覧で `/duck_` から始まる機体の名前空間を確認し、以下の例の `0123456789ab` を実際の値に置き換えます。
 
 ```bash
-duck topic echo /duck_0123456789ab/microduck/sdk/state --once
+duck topic echo /duck_0123456789ab/microduck/status --once
 duck topic echo /duck_0123456789ab/diagnostics --once
 ```
 
-io.yaml から作ったアプリは、io.yaml で選んだトピックだけを購読・配信します。速度を送るアプリは、1 台の機体に 1 つにしてください。以前の形式の CMake アプリの標準テンプレートは、機体ごとに `microduck/sdk/state` を配信し、`microduck/sdk/cmd_vel` を購読します。以前の形式のアプリを同じ機体で複数起動する場合は `src/transport.cpp` で配信者と購読者の役割を分けてください。ROS 2 は既定ドメインを使います。`duck select` は SSH の接続先を選択します。ネットワーク探索は別の機体も対象です。
+`microduck/status` は duck_bridge が配信します。io.yaml から作ったアプリは、選んだ信号に加えて、停止中かどうかを判断するためにこの状態を購読します。速度を送るアプリは、1 台の機体に 1 つにしてください。以前の形式の CMake アプリの標準テンプレートは、機体ごとに `microduck/sdk/state` を配信し、`microduck/sdk/cmd_vel` を購読します。以前の形式のアプリを同じ機体で複数起動する場合は `src/transport.cpp` で配信者と購読者の役割を分けてください。ROS 2 は既定ドメインを使います。`duck select` は SSH の接続先を選択します。ネットワーク探索は別の機体も対象です。
 
 標準の ROS 2 CLI を使う場合は、開発コンテナの新しい Bash で次を実行します。
 

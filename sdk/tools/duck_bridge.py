@@ -231,7 +231,7 @@ def robot(args, target, parser):
               'duck live で見て、duck record で記録できます', flush=True)
         print('指令（速度・有効化・スキル・頭・口）を受け付ける相手: ' +
               ('ネットワーク上のすべて（--remote-commands）' if mode == 'network' else
-               'この機体の上のプロセスだけ（PC からは状態の表示と記録だけ）'), flush=True)
+               'この機体の上のプロセスだけ（PC からの目標を受け取るアプリでは、目標の配信でも機体が動きます）'), flush=True)
         return
     option = str(args.lines) if args.action == 'logs' else '-'
     if args.action == 'status':
@@ -244,7 +244,7 @@ def robot(args, target, parser):
         if 'Commands=network' in out:
             print('指令の受け付け: ネットワーク上のすべて（--remote-commands で配布。認証なし）')
         elif 'Commands=robot-only' in out:
-            print('指令の受け付け: この機体の上のプロセスだけ（既定。PC からは状態の表示と記録だけ）')
+            print('指令の受け付け: この機体の上のプロセスだけ（既定。PC からの目標を受け取るアプリでは、目標の配信でも機体が動きます）')
         return
     subprocess.run([*ssh, 'sh', '-s', '--', args.action, option], input=script, text=True, check=True)
     if args.action == 'remove':

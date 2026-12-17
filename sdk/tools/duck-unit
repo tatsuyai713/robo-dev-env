@@ -54,10 +54,14 @@ ctl show-environment >/dev/null || {
     exit 1
 }
 if [ "$action" = installed ]; then
-    for entry in "$config"/microduck-app_*.service; do
-        test -f "$entry" || continue
-        grep -qx '# Microduck SDK' "$entry" || continue
-        label=${entry##*/microduck-app_}
+    # Inventory is requested without a project name, so include both unit formats.
+    for entry in "$config"/microduck-app_*.service "$config"/microduck-node-*.service; do
+        test -f "$entry" && test ! -L "$entry" || continue
+        case "${entry##*/}" in
+            microduck-app_*) marker='# Microduck SDK'; label=${entry##*/microduck-app_} ;;
+            microduck-node-*) marker='# Microduck SDK node'; label=${entry##*/microduck-node-} ;;
+        esac
+        grep -qx "$marker" "$entry" || continue
         printf '%s ' "${label%.service}"
         ctl show "${entry##*/}" -p ActiveState -p UnitFileState -p MainPID | tr '\n' ' '
         echo

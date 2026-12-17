@@ -21,7 +21,7 @@ Isaac のイメージは、[01 のセットアップ](01-drive.md) で作成済�
 | イメージ | 学習に使う Python のパッケージ |
 |---|---|
 | Isaac（robot-dev-isaac） | Isaac Sim 付属の PyTorch 2.7.0（CUDA）、onnx 1.23.2、PyYAML、numpy 1.26 |
-| MuJoCo（robot-dev-s1-sim） | PyTorch 2.9.1（NVIDIA GPU を使える PC では CUDA 12.8 版、それ以外は CPU 版）、onnx 1.19.1、PyYAML、numpy 1.26.4、mujoco 3.3.7 |
+| MuJoCo（robot-dev-s1-sim） | PyTorch 2.9.1（既定は CPU 版、ビルド時に CUDA 12.8 版を選択可能）、onnx 1.19.1、PyYAML、numpy 1.26.4、mujoco 3.3.7 |
 
 [NVIDIA の使用条件](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-isaac-sim/) を読み、同意する場合だけ以降のコマンドを実行してください。同意の設定は、コマンドを実行するたびに指定します。
 
@@ -108,10 +108,12 @@ SIM の仮想機体は、MuJoCo で学習したときと同じように、1.5 m 
 
 ### 並列数を増やす
 
-Isaac は、1 つのシーンに並列数ぶんの車体を置き、1 回の物理計算でまとめて進めます。台数を増やしても時間はあまり延びないので、MuJoCo より大きい並列数が向いています。
+Isaac は、1 つのシーンに並列数ぶんの車体を置き、1 回の物理計算でまとめて進めます。条件を変えて再び学習するときは、結果が重ならないように別の名前でプロジェクトを作成し、同じモデルと学習コードをコピーします。
 
 ```bash
-ACCEPT_EULA=Y s1 train mystop-isaac --engine isaac --parallel 256
+s1 project new mystop-isaac-256 --training
+cp workspace/s1/training/mystop-isaac/{io.yaml,model.py,train.py} workspace/s1/training/mystop-isaac-256/
+ACCEPT_EULA=Y s1 train mystop-isaac-256 --engine isaac --parallel 256
 ```
 
 毎回この台数にするときは、training.json の `parallel` を書き換えます。
@@ -135,7 +137,9 @@ ACCEPT_EULA=Y s1 train mystop-isaac --engine isaac --parallel 256
 GPU で計算するときは `--device gpu` を付けます。
 
 ```bash
-ACCEPT_EULA=Y s1 train mystop-isaac --engine isaac --device gpu
+s1 project new mystop-isaac-gpu --training
+cp workspace/s1/training/mystop-isaac/{io.yaml,model.py,train.py} workspace/s1/training/mystop-isaac-gpu/
+ACCEPT_EULA=Y s1 train mystop-isaac-gpu --engine isaac --device gpu
 ```
 
 毎回 GPU にするときは、training.json の `device` を `"gpu"` に書き換えるか、`s1 config set train.device gpu` を実行します。train.py は変えずにそのまま動きます（`envs` の値は、どの装置でも numpy の配列です）。

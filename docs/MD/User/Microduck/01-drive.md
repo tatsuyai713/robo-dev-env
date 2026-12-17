@@ -26,9 +26,10 @@ PC は Ubuntu 24.04（x86_64）で、Docker Engine と Compose v2 を入れて�
 
 ## 2　Microduck を動かす
 
-PC の端末を、リポジトリ直下でもう一つ開きます。同じ機種の SIM を先に起動していた場合は、Ctrl+C で終了させてから次を実行します。
+PC の端末を、リポジトリ直下でもう一つ開きます。最初の行で、この端末から `duck` を実行できるようにします。同じ機種の SIM を先に起動していた場合は、Ctrl+C で終了させてから次を実行します。
 
 ```bash
+export PATH="$PWD/sdk:$PATH"
 duck demo
 ```
 

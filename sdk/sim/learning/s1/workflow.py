@@ -226,6 +226,10 @@ def project_sim(args):
             import s1_learning
             s1_learning.verify_app(project)
     inference = goal_session.contract(info['model']) if generated else bool(spec.get('training'))
+    if args.mode == 'sim-deploy':
+        sys.path.insert(0, str(SDK/'tools'))
+        import s1_sim_units
+        s1_sim_units.require_desktop()
     binary = deployed/target
     if args.mode in ('sim-build','sim-deploy','sim-test'):
         receipt = {}
@@ -255,8 +259,6 @@ def project_sim(args):
         save(deployed/'deployment.json',dict(binary_sha256=digest(binary),**receipt))
         print('SIM deployed',binary)
         if args.mode == 'sim-deploy':
-            sys.path.insert(0, str(SDK/'tools'))
-            import s1_sim_units
             return s1_sim_units.operation('deploy', args.run, binary=binary)
     if not (deployed/'deployment.json').is_file():
         raise ValueError(f'Run s1 project deploy {args.run} --sim first')

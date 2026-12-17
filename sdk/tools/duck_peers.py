@@ -119,7 +119,14 @@ def target_endpoints(target):
 def running_endpoints(target):
     from robot.s1.wifi.units import reachable_endpoints
     peers = target_endpoints(target)
-    if not reachable_endpoints(peers, 2):
+    # systemd may report active before Zenoh binds its socket. A refused
+    # connection returns immediately, so retry within the same two-second budget.
+    deadline = time.monotonic() + 2
+    while not reachable_endpoints(peers, max(0., deadline - time.monotonic())):
+        remaining = deadline - time.monotonic()
+        if remaining > 0:
+            time.sleep(min(.1, remaining))
+            continue
         raise RuntimeError(f'{target} で動いているアプリにつながりません（No running application: {", ".join(peers)}）。'
                            'duck project installed か duck bridge status で確かめて、アプリを起動するか '
                            'duck bridge deploy を実行してください')

@@ -97,7 +97,18 @@ robotd そのものを自分で変更して機体に入れる場合は `duck sto
 
 ## 実機がないとき
 
-`duck stock fake-robot up` で、機体の代わりになる疑似機体（Debian 13 のコンテナで robotd を SIM で実行）を起動できます。表示された環境変数を設定すると、`duck stock deploy` と `duck stock reset` の操作を練習できます。モーターはないので、実機での歩行の確認にはなりません。
+`duck stock fake-robot up` で、機体の代わりになる疑似機体（Debian 13 のコンテナで robotd を SIM で実行）を起動できます。モーターはないので、実機での歩行の確認にはなりません。
+
+新しい端末で起動し、表示された `export` の行をその端末に貼り付けて実行します。次はホスト PC での例です。KDE の端末では、接続先を表示どおり `microduck@duck-fake-robot` に置き換えます。
+
+```bash
+duck stock deploy walk01 microduck@127.0.0.1
+duck policies microduck@127.0.0.1
+duck stock reset microduck@127.0.0.1 --slot walk
+duck stock fake-robot down
+```
+
+練習が終わったら、この端末を閉じてください。疑似機体用の SSH 鍵やポートの設定が端末に残るためです。
 
 **この章の手順のうち、確認できているのは SIM と疑似機体までです。** 実機での `deploy` と `push` は、まだ実機で試していません。
 

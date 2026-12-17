@@ -127,6 +127,11 @@ class S1Failures(unittest.TestCase):
         self.assertIn('nosuch というプロジェクトはありません', self.s1('project', 'status', 'nosuch', '--sim', code=1))
         self.assertIn('--io のファイル', self.s1('project', 'new', 'x', '--from', 'mytrain', '--io', 'missing.yaml', code=2))
 
+    def test_host_cannot_manage_desktop_processes(self):
+        self.s1('project', 'new', 'myapp')
+        self.s1('project', 'generate', 'myapp')
+        self.assertIn('開発デスクトップ', self.s1('project', 'start', 'myapp', '--sim', code=1))
+
     def test_broken_project_json(self):  # G16
         self.training()
         self.s1('project', 'new', 'myapp')

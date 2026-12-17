@@ -105,6 +105,8 @@ def reset(dry_run):
     print('ソース、学習済みモデル、実機の登録・記録は残ります。')
     if dry_run:
         return
+    if ROOT.exists() and units.names(str(ROOT)):
+        require_desktop()
     try:
         answer = input('削除するには Yes と入力してください [デフォルト No] > ')
     except EOFError:
@@ -141,9 +143,20 @@ def reset(dry_run):
     print('S1 SIM を初期化しました。')
 
 
+def require_desktop():
+    # The shared router and process IDs belong to the desktop container.
+    if SDK != Path('/sdk'):
+        raise ValueError('S1 の SIM 常駐操作は開発デスクトップの端末で実行してください。'
+                         'ホストで一度だけ試す場合は s1 sim アプリ名 を使います。')
+
+
 def operation(action, name, now=False, binary=None, lines=100):
     if action == 'boot' and not ROOT.exists():
         return
+    if action == 'status' and (not ROOT.exists() or name not in units.names(str(ROOT))):
+        raise ValueError(f'{name} は SIM に常駐登録されていません（s1 project deploy {name} --sim）')
+    if action not in ('check', 'logs'):
+        require_desktop()
     ART.mkdir(parents=True,exist_ok=True)
     with (ART/'.s1-sim.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_SH)

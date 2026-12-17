@@ -138,8 +138,9 @@ train.py の `train(run)` が学習した Model を返すと、SDK がそれを�
 
 | API | 内容 |
 |---|---|
-| `run.envs(engine=None, count=None, randomize=None)` | ダックを `count` 匹まとめて進める環境。省略時は training.json の engine と parallel |
-| `run.parallel`、`run.device`、`run.torch_device`、`run.seed` | 並列数、実際に使う装置（`cpu` か `gpu`）、モデルを置く torch.device、乱数の初期値 |
+| `run.envs(engine=None, count=None, tensors=False, randomize=None)` | ダックを `count` 匹まとめて進める環境。省略時は training.json の engine と parallel |
+| `run.parallel`、`run.device`、`run.torch_device`、`run.seed` | 並列数、主な SIM に選んだ装置（`cpu` か `gpu`）、対応する torch.device、乱数の初期値 |
+| `envs.device` | この環境の torch.device。サンプルでは、MuJoCo に GPU を使う場合も、`auto` なら 768 匹の代理モデルは CPU で動きます。各世代の `device` に、その世代で使った環境の装置が表示されます |
 | `run.log(...)` | metrics.jsonl に 1 行記録 |
 | `envs.reset(x, y, yaw)` | 立った姿勢で試行を始める位置と向き。数値 1 個か、長さ `envs.count` の配列 |
 | `envs.set('target', x=..., y=...)` | 学習用 SIM が作らない入力を与える |
@@ -186,6 +187,8 @@ Isaac Lab は、この形式の学習では使えません。`--engine isaac` �
 S1 の training.json にある `physics_generations`（`s1 train --physics-generations`、`s1 config set train.physics_generations`、train.py の `run.physics_generations`）は、Microduck にはありません。S1 の学習は、平面シミュレーターで学習したあと、物理シミュレーターで `physics_generations` 回仕上げる 2 段の流れで、その回数を SDK の設定で変えられます。Microduck では、どの学習用 SIM で何世代学習するかを train.py の区画 `train` に自分で書きます。ひな形は surrogate で 20 世代のあと MuJoCo で 3 世代、`--example goal` のサンプルは surrogate で 25 世代のあと MuJoCo で 4 世代です（`run.engine` が `surrogate` のときは MuJoCo の世代を飛ばします）。回数を変えるときは train.py の `search(...)` の `generations` を書き換えます。S1 の `s1 train --engine planar`（平面シミュレーターだけで学習）にあたるのは、`duck train 名前 --engine surrogate` です。
 
 ### 学習する
+
+冒頭の 4 行で学習を終えた場合は、次のコマンドを飛ばして結果を確認します。自分でモデルを書いた場合は、`mygoal` をそのプロジェクト名（この章の例では `mygoal2`）に置き換えます。
 
 ```bash
 duck train mygoal

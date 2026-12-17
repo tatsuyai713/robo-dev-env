@@ -221,9 +221,10 @@ class Results(unittest.TestCase):
                                  gpu_free=mock.Mock(return_value=None), docker_image=mock.Mock(return_value='sha'),
                                  tasks=mock.Mock(return_value=['Mjlab-Velocity-Flat-MicroDuck'])), \
                 mock.patch('subprocess.run', return_value=mock.Mock(stdout='', returncode=0)), \
-                contextlib.redirect_stdout(io.StringIO()):
+                contextlib.redirect_stdout(io.StringIO()) as output:
             stock.main(['train', 'w1', '--task', 'Mjlab-Velocity-Flat-MicroDuck', '--envs', '32',
                         '--iterations', '1', '--seed', '7'])
+        self.assertIn("今回 1 反復（最終番号 0）", output.getvalue())
         data = json.loads((stock.RESULTS / 'w1/manifest.json').read_text())
         run = data['runs'][0]
         self.assertEqual((data['task'], data['slot'], run['envs'], run['seed'], run['exit_code']),

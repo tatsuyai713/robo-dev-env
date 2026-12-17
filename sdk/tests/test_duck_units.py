@@ -54,7 +54,10 @@ class DuckServices(unittest.TestCase):
     def test_systemd(self):
         app=b'#!/bin/sh\nexit 0\n'
         self.invoke('deploy',app)
-        self.assertIn(b'test',self.invoke('installed'))
+        config = self.root/'.config/systemd/user'
+        (config/'microduck-node-myduck.service').write_text('# Microduck SDK node\n')
+        (config/'microduck-node-other.service').write_text('# unmanaged\n')
+        self.assertEqual(self.invoke('installed').split(), [b'test', b'myduck'])
         self.invoke('deploy',app)
         self.invoke('disable',option='now')
         self.invoke('stop')
@@ -106,6 +109,8 @@ class DuckServices(unittest.TestCase):
             config = duck_peers.peer_config(expected)
             self.assertIn('multicast/enabled=false',config)
             self.assertIn('gossip/autoconnect=[]',config)
+            with patch.object(units, 'reachable_endpoints', side_effect=[[], expected]), patch('time.sleep'):
+                self.assertEqual(duck_peers.running_endpoints(one), [f'tcp/192.168.2.3:{port}'])
             with patch.object(units,'reachable_endpoints',return_value=[]), \
                     self.assertRaisesRegex(RuntimeError,'No running application'):
                 duck_peers.running_endpoints(other)

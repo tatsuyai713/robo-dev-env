@@ -121,16 +121,19 @@ GOAL REPORT .../robotd-sil-20261217-081459-188595.goal.json {"final_distance": 0
 ```bash
 duck project deploy mygoalapp --sim
 duck project status mygoalapp --sim
-duck project stop mygoalapp --sim
 ```
 
-SIM 用にビルドして、仮想機体の常駐アプリとして登録します。管理の各コマンドは [05](05-sil.md) と同じです。常駐させたアプリに目標を送るには、別のノードから `/sim/microduck/goal`（`geometry_msgs/msg/Point`、odom 座標 m）に配信します。
+SIM 用にビルドして、仮想機体の常駐アプリとして登録します。管理の各コマンドは [05](05-sil.md) と同じです。常駐させたアプリに目標を送るには、KDE の端末で次のコマンドを実行し、 `/sim/microduck/goal`（`geometry_msgs/msg/Point`、odom 座標 m）に配信します。
 
 ```bash
 ros2 topic pub -r 10 /sim/microduck/goal geometry_msgs/msg/Point "{x: 1.0, y: 0.5, z: 0.0}"
 ```
 
-配信を止めるには Ctrl+C を押します。常駐アプリの停止には `duck project stop mygoalapp --sim` を使います。
+Ctrl+C で目標の配信を止めても、アプリは最後の目標に向かって歩き続けます。アプリを停止するには次のコマンドを実行します。
+
+```bash
+duck project stop mygoalapp --sim
+```
 
 ## 以前の形式のアプリ
 

@@ -555,7 +555,7 @@ def cmd_train(args):
     print(f'\n結果: {out}\n  終了コード {code}  経過 {run["wall_s"]} s  装置 {progress.device or "?"} '
           f'({run["gpu"] or "-"})  GPU 使用量 最大 {peak or "?"} MiB')
     if summary:
-        print(f'  反復 {summary["last_iteration"]}  steps/s 中央値 {summary["steps_per_s_median"]}  '
+        print(f'  今回 {summary["iterations_logged"]} 反復（最終番号 {summary["last_iteration"]}）  steps/s 中央値 {summary["steps_per_s_median"]}  '
               f'1 反復 {summary["iteration_s_median"]} s  報酬 {summary["reward_first"]} → {summary["reward_last"]}')
     if code:
         raise SystemExit(code)

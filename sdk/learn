@@ -111,9 +111,10 @@ def main():
             call(sdk/'sim/microduck/train-goal',a.engine,a.run,'--seed',str(a.seed))
     weights=run/'weights.hpp'
     if not weights.is_file() or not (run/'manifest.json').is_file():
+        command = f's1 train {a.run}' if is_s1 else f'duck train {a.run} --legacy-package'
         parser.error(f'{a.run} の学習結果（以前の形式）がありません。io.yaml から作ったプロジェクトは duck sim や duck project deploy を使います'
                      if not is_s1 and (work/'microduck/training'/a.run/'project.json').is_file() else
-                     f'{a.run} の学習結果がありません。先に {"s1" if is_s1 else "duck"} train {a.run} で学習してください')
+                     f'{a.run} の学習結果がありません。先に {command} で学習してください')
     io = edit/'io.yaml'
     hook = edit/'signal_control.hpp'
     edit.mkdir(parents=True,exist_ok=True)
