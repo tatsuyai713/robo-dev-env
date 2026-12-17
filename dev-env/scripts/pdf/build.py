@@ -4,8 +4,9 @@ if __name__ == '__main__' and sys.argv[1:2] in (['--help'], ['-h']):
     raise SystemExit(0)
 
 from check import files,Path,re
-# README templates that s1 project new copies into a project are checked, but are not documents of their own.
-files=[p for p in files if Path('sdk/policy/s1_app') not in p.parents]
+# Project README templates are checked but are not standalone guides.
+templates = {Path('sdk/policy/s1_app'), Path('sdk/policy/duck_app')}
+files = [p for p in files if p.parent not in templates]
 import os,html,sys,fitz,shutil,urllib.parse
 from playwright.sync_api import sync_playwright
 from markdown_it import MarkdownIt

@@ -6,15 +6,15 @@
 
 01 では、PC 上で歩行デモを実行し、保存した MCAP を再生します。実機を使う場合は 01 の最後で接続を確認し、アプリを機体で動かしてみます。06 で常駐登録と停止・削除を扱います。
 
-- [01　セットアップとデモ](01-drive.md)　最初の操作
-- [02　学習プロジェクトの作成と学習](02-mujoco.md)　io.yaml、model.py、train.py。MuJoCo（GPU／CPU）と surrogate（PDF 未生成）
-- [03　Isaac Sim での学習（以前の形式）](03-isaac.md)　前方目標の学習パッケージ。NVIDIA GPU を使う場合
-- [04　学習結果から C++ アプリを作り、SIM で動かす](04-application.md)　`--from` で作るアプリと robotd SIM での目標試験（PDF 未生成）
-- [05　SIL での動作確認](05-sil.md)　04 のアプリを PC の SIM で確かめ、常駐させる。モデルを使わない C++ アプリの作成（4 章）と、以前の形式の学習パッケージの試験も
-- [06　実機への配布と観測](06-deploy.md)　実機がある場合だけ実行。常駐の管理、duck_bridge、観測
-- [07　MCAP の再生と比較](07-review.md)　実機なしでもサンプルで練習可能
-- [08　純正の学習 → ONNX → SIM2SIM → 実機](08-stock.md)　upstream の学習器と robotd をそのまま使う。NVIDIA GPU が必要
-- [09　学習アプリを機体に配る](09-robot.md)　アプリと duck_bridge を一緒に常駐させる（PDF 未生成）
+- [01　セットアップとデモ](01-drive.md)　最初の操作　[PDF](../../../PDF/User/Microduck/01-drive.pdf)
+- [02　学習プロジェクトの作成と学習](02-mujoco.md)　io.yaml、model.py、train.py。MuJoCo（GPU／CPU）と surrogate　[PDF](../../../PDF/User/Microduck/02-mujoco.pdf)
+- [03　Isaac Sim での学習（以前の形式）](03-isaac.md)　前方目標の学習パッケージ。NVIDIA GPU を使う場合　[PDF](../../../PDF/User/Microduck/03-isaac.pdf)
+- [04　学習結果から C++ アプリを作り、SIM で動かす](04-application.md)　`--from` で作るアプリと robotd SIM での目標試験　[PDF](../../../PDF/User/Microduck/04-application.pdf)
+- [05　SIL での動作確認](05-sil.md)　04 のアプリを PC の SIM で確かめ、常駐させる。モデルを使わない C++ アプリの作成（4 章）と、以前の形式の学習パッケージの試験も　[PDF](../../../PDF/User/Microduck/05-sil.pdf)
+- [06　実機への配布と観測](06-deploy.md)　実機がある場合だけ実行。常駐の管理、duck_bridge、観測　[PDF](../../../PDF/User/Microduck/06-deploy.pdf)
+- [07　MCAP の再生と比較](07-review.md)　実機なしでもサンプルで練習可能　[PDF](../../../PDF/User/Microduck/07-review.pdf)
+- [08　純正の学習 → ONNX → SIM2SIM → 実機](08-stock.md)　upstream の学習器と robotd をそのまま使う。NVIDIA GPU が必要　[PDF](../../../PDF/User/Microduck/08-stock.pdf)
+- [09　学習アプリを機体に配る](09-robot.md)　アプリと duck_bridge を一緒に常駐させる　[PDF](../../../PDF/User/Microduck/09-robot.pdf)
 
 ## コマンドの実行場所
 
