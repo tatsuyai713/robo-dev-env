@@ -9,7 +9,7 @@ set -uo pipefail
 set -m
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 exec 9>>artifacts/.microduck.lock
-flock -n 9 || { echo "Another Microduck session owns /microduck topics" >&2; exit 1; }
+flock -n 9 || { echo "ほかの Microduck の SIM か記録（duck sim、duck demo、duck record など）が動いています。終わってからもう一度実行してください" >&2; exit 1; }
 export MICRODUCK_LOCK_FD=9
 records=../workspace/microduck/results/recordings
 if [[ $PWD == /robo-dev-env/dev-env ]]; then records=/robo-dev-env/workspace/microduck/results/recordings; fi

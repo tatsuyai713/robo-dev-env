@@ -400,9 +400,12 @@ class Envs:
         if o.name == 'numpy' and hasattr(y, 'detach'):  # a tensor given to numpy envs
             y = y.detach().cpu().numpy()
         y = o.array(y)
-        if tuple(y.shape) != (self.count, len(self.model['outputs'])) or not bool(o.all(o.isfinite(y))):
-            raise ValueError(f'envs.act(y) には、形 ({self.count}, {len(self.model["outputs"])}) の有限の値を渡してください: '
+        if tuple(y.shape) != (self.count, len(self.model['outputs'])):
+            raise ValueError(f'envs.act(y) には、形 ({self.count}, {len(self.model["outputs"])}) の値を渡してください: '
                              f'形 {tuple(y.shape)}')
+        if not bool(o.all(o.isfinite(y))):
+            raise ValueError('envs.act(y) の y に NaN か無限大が入っています（モデルの出力が有限ではありません）。'
+                             'model.py の計算（0 での割り算、log、発散した学習）と train.py の学習率を確認してください')
         outputs = list(enumerate(self.model['outputs']))
         if self.randomize and self._delay is not None:
             y = self._delayed(y)
@@ -464,27 +467,37 @@ class Envs:
     device = property(lambda self: self.ops.device, doc='torch.device of the tensors, None for numpy')
 
 
-# Where `--device auto` computes. Measured with the goal example and the guide's example on an RTX A2000 and 28 CPU
-# threads (docs/MD/Technical/Environment/06-learning.md): the CPU was faster for every engine up to 4096 chassis
-# (Isaac 4096: CPU 60 s, GPU 64-65 s). Isaac's GPU time hardly grows with the chassis, so it wins above some count:
-# lower this when a measurement shows where. Above the limit of parallel (4096), auto now always means the CPU.
-AUTO_ISAAC_GPU = 8192  # Isaac: the GPU from this many chassis on
+# Where `--device auto` computes, and how many chassis each engine may advance together: robot_config
+# (S1_AUTO_GPU, S1_PARALLEL) is the one place, measured in docs/MD/Technical/Environment/06-learning.md.
+AUTO_GPU, PARALLEL = robot_config.S1_AUTO_GPU, robot_config.S1_PARALLEL
+CUDA_IMAGE = 'S1_SIM_TORCH=cu128 ./dev-env/scripts/workspace build s1-sim'
 
 
-def choose_device(requested, engine, parallel, cuda):
-    """('cpu' or 'gpu', reason) for the requested device ('cpu', 'gpu' or 'auto') and whether CUDA works."""
+def choose_device(requested, engine, parallel, cuda, cuda_build=True):
+    """('cpu' or 'gpu', reason) for the requested device ('cpu', 'gpu' or 'auto') and whether CUDA works.
+
+    cuda_build: PyTorch was built with CUDA (False for the CPU build of the s1-sim image)."""
+    limit = AUTO_GPU.get(engine)
+    faster = limit is not None and parallel >= limit
     if requested == 'cpu':
         return 'cpu', 'device: cpu の指定'
     if requested == 'gpu':
         if cuda:
             return 'gpu', 'device: gpu の指定'
-        return 'cpu', 'device: gpu ですが、この環境の PyTorch から NVIDIA GPU（CUDA）を使えないので、CPU で計算します。'
+        return 'cpu', 'device: gpu ですが、この環境の PyTorch から NVIDIA GPU（CUDA）を使えないので、CPU で計算します。' + (
+            '' if cuda_build else f'この PyTorch は CPU 版です。CUDA 版は {CUDA_IMAGE} で入ります')
     if not cuda:
-        return 'cpu', 'device: auto。この環境の PyTorch から NVIDIA GPU（CUDA）を使えないので、CPU で計算します。'
-    if engine == 'isaac' and parallel >= AUTO_ISAAC_GPU:
-        return 'gpu', f'device: auto。Isaac で並列数 {parallel}（{AUTO_ISAAC_GPU} 以上）なので GPU'
+        reason = 'device: auto。この環境の PyTorch から NVIDIA GPU（CUDA）を使えないので、CPU で計算します。'
+        if faster and not cuda_build:
+            reason += (f'{engine} で並列数 {parallel}（{limit} 以上）では GPU のほうが速くなります。この PyTorch は CPU 版です。'
+                       f'CUDA 版は {CUDA_IMAGE} で入ります')
+        return 'cpu', reason
+    if faster:
+        return 'gpu', f'device: auto。{engine} で並列数 {parallel}（{limit} 以上）なので GPU'
     return 'cpu', (f'device: auto。{engine} で並列数 {parallel} では、測った範囲で CPU のほうが速いので CPU'
-                   '（GPU を使うときは device: gpu）')
+                   + (f'（GPU が速くなるのは {limit} 台から）' if limit else
+                      '（MuJoCo の物理は CPU で計算します）' if engine == 'mujoco' else
+                      f'（上限の {PARALLEL[engine]} 台まで CPU のほうが速い）'))
 
 
 ISAAC_SCENE = 64  # chassis of the Isaac scene at least, so that evaluate() can use 64 with a smaller parallel
@@ -536,7 +549,9 @@ class Run:
         if engine == 'isaac':
             self._backend('isaac')  # starts the scene, with `parallel` chassis (at least ISAAC_SCENE)
             bodies = batch.IsaacBodies(self._backends['isaac'][2], count)
-        elif tensors and engine == 'planar' and self.device == 'gpu':
+        elif engine == 'planar' and self.device == 'gpu' and (tensors or count >= AUTO_GPU['planar']):
+            # On the GPU with tensors, or with numpy arrays from AUTO_GPU['planar'] chassis on (copied each step:
+            # still faster there; below it the numpy planar simulator on the CPU is faster)
             key = engine, count, 'torch'
             if key not in self._batches:
                 self._batches[key] = batch.PlanarBodies(count, batch.Torch(self.torch_device))
@@ -738,6 +753,8 @@ def main(argv=None):
                         help="where Isaac's physics and the model run; gpu falls back to cpu when CUDA is not usable, "
                              "auto chooses by engine and parallel (choose_device)")
     args = parser.parse_args(argv)
+    if not 1 <= args.parallel <= PARALLEL[args.engine]:
+        parser.error(f'--parallel は {args.engine} では 1〜{PARALLEL[args.engine]} にしてください')
     project = args.project.resolve()
     missing = [name for name in SOURCES if not (project/name).is_file()]
     if missing:
@@ -760,7 +777,8 @@ def main(argv=None):
     except ImportError as error:
         sys.exit(f'学習には PyTorch と onnx が必要です（{error}）。コンテナのイメージを作り直してください: dev-env/scripts/setup-s1-sim')
     requested = args.device
-    args.device, reason = choose_device(requested, args.engine, args.parallel, torch.cuda.is_available())
+    args.device, reason = choose_device(requested, args.engine, args.parallel, torch.cuda.is_available(),
+                                        torch.version.cuda is not None)
     print(reason if requested == 'gpu' and args.device == 'cpu' else f'計算に使う装置: {args.device}（{reason}）', flush=True)
     import model as user_model
     import train as user_train

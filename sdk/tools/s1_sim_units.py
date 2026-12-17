@@ -152,7 +152,7 @@ def operation(action, name, now=False, binary=None, lines=100):
 
 def _operation(action, name, now, binary, lines):
     if action == 'installed' and not ROOT.exists():
-        print('SIM No installed apps')
+        print('SIM に常駐登録したアプリはありません')
         return
     STATE.mkdir(parents=True,exist_ok=True)
     upload = None
@@ -162,7 +162,12 @@ def _operation(action, name, now, binary, lines):
         upload = io.BytesIO(header+b'\n'+content)
     with (STATE/'registry.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
-        result = units.service(str(ROOT),action,name,upload,now=now,runtime=environment,lines=lines)
+        try:
+            result = units.service(str(ROOT),action,name,upload,now=now,runtime=environment,lines=lines)
+        except ValueError as exc:
+            if str(exc).startswith('Not installed'):
+                raise ValueError(f'{name} は SIM に常駐登録されていません（s1 project deploy {name} --sim）') from None
+            raise
         if action == 'remove':
             # Only remove the installed copy, retaining source, builds and recordings.
             path = ART/'s1-sim'/name/'deployed'
@@ -173,7 +178,9 @@ def _operation(action, name, now, binary, lines):
                 subprocess.Popen([sys.executable,'-B',__file__,'driver'],stdin=subprocess.DEVNULL,
                                  stdout=log,stderr=log,start_new_session=True)
     if action == 'logs':
-        print(result or 'No log output: '+name)
+        print(result or f'{name} のログはまだありません')
+    elif result == 'No installed apps':
+        print('SIM に常駐登録したアプリはありません')
     else:
         print('SIM', result)
 

@@ -43,7 +43,7 @@ case "$action" in
   run-microduck)
     require_microduck_usd
     exec 9>>artifacts/.microduck.lock
-    flock -n 9 || { echo "Another Microduck session is active" >&2; exit 1; }
+    flock -n 9 || { echo "ほかの Microduck の SIM か記録（duck sim、duck demo、duck record など）が動いています。終わってからもう一度実行してください" >&2; exit 1; }
     stream=()
     launch=(--headless)
     if [[ "${1:-}" == --stream ]]; then

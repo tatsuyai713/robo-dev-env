@@ -277,13 +277,21 @@ def check(args):
             before = probe.status()['bridge']['rejected']
             with probe.lock:
                 seen_from = len(probe.requested)
+            # Zenoh does not order samples across two topics, so make cmd_vel the holder first.
+            end = time.monotonic() + 3
+            while time.monotonic() < end and probe.status()['bridge'].get('cmd_holder') != 'microduck/cmd_vel':
+                probe.twist(0.1)
+                time.sleep(.05)
             end = time.monotonic() + 1
             while time.monotonic() < end:
                 probe.twist(0.1)
                 probe.twist(-0.3, sdk=True)
                 probe.twist(float('nan'))
                 time.sleep(.05)
-            time.sleep(.3)
+            # Wait for the counters instead of a fixed sleep: a loaded machine delivers late.
+            end = time.monotonic() + 3
+            while time.monotonic() < end and probe.status()['bridge']['rejected'] - before < 30:
+                time.sleep(.05)
             st = probe.status()
             with probe.lock:
                 requested = [r[2] for r in probe.requested[seen_from:]]
@@ -292,8 +300,8 @@ def check(args):
             # plus zeros. Both values, or a NaN, would show up here. The other source and the NaN
             # are rejected, 20 each (a few may be lost on the way).
             ok('second source and NaN never reach robotd, and are counted',
-               requested and (set(requested) <= {0.0, 0.1} or set(requested) <= {0.0, -0.3})
-               and set(requested) & {0.1, -0.3} and st['bridge']['rejected'] - before >= 30,
+               requested and set(requested) <= {0.0, 0.1} and 0.1 in requested
+               and st['bridge']['rejected'] - before >= 30,
                f'requested {sorted(set(requested))}, rejected +{st["bridge"]["rejected"] - before}')
             time.sleep(.5)
             end = time.monotonic() + 1

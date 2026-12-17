@@ -100,7 +100,7 @@ Radxa 向けの[手動開発手順](https://github.com/pollen-robotics/microduck
 
 ### 3. 行動を目標角に変換してサーボに送る
 
-[制御処理](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/robotd/src/control.rs#L810-L983) は、通常歩行時に各軸の `目標角 = 基準角 + スケール × 推論出力` を求めます。続いて [安全処理](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/duck-control/src/safety.rs#L397-L455) で非有限値を拒否し、関節の可動範囲を守ります。操作指令が途絶えた場合は、既定で 500 ms 後に速度指令をゼロにします。これは立位を保つ制御を続けられる動作で、転倒時の脱力とは別の処理です（[タイムアウト設定](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/robotd-params/src/lib.rs#L3497)、[安全設定](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/deploy/robotd.toml#L284-L324)）。
+[制御処理](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/robotd/src/control.rs#L810-L983) は、通常歩行時に各軸の `目標角 = 基準角 + スケール × 推論出力` を求めます。続いて [安全処理](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/duck-control/src/safety.rs#L397-L455) で非有限値を拒否し、目標角をサーボの動作範囲（±π）に収めます。関節ごとの可動範囲では制限しません。操作指令が途絶えた場合は、既定で 500 ms 後に速度指令をゼロにします。これは立位を保つ制御を続けられる動作で、転倒時の脱力とは別の処理です（[タイムアウト設定](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/robotd-params/src/lib.rs#L3497)、[安全設定](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/deploy/robotd.toml#L284-L324)）。
 
 [Sync Write](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/duck-control/src/bus.rs#L1-L12) で、各軸の Goal Position をまとめて書き込みます。[XL330 内部の位置制御器](https://emanual.robotis.com/docs/en/dxl/x/xl330-m288/#goal-position116) が、現在角と目標角に応じてモーターを駆動します。Linux 側が送るのは位置で、PWM の生成はサーボ側が担当します。次の周期で実際の位置と速度を読み、動作の結果を推論に反映します。
 
@@ -120,7 +120,7 @@ Radxa 向けの[手動開発手順](https://github.com/pollen-robotics/microduck
 
 | SIL の表示項目 | 純正データを変換する際の注意 |
 |---|---|
-| `/microduck/joint_states` | 位置と速度を使用。電流の絶対値 mA はトルク N·m に相当しないので effort に代入しない |
+| `/microduck/joint_states` | 位置と速度を使用。effort には電流を A に換算して入れる（robotd の電流 mA × 0.001。トルク N·m ではない） |
 | `/microduck/imu` | 胴体の四元数は w,x,y,z から ROS の x,y,z,w に並べ替える。起動時の yaw は任意。加速度がない場合は `linear_acceleration_covariance[0] = -1` で欠測を示す |
 | `/microduck/base_pose` と `/tf` | シミュレーターの世界座標の真値は実機から得られない。オドメトリの推定値と胴体基準のリンク姿勢を区別する |
 | 時刻 | `t_ns` は単調時計。収録時に ROS 時刻との対応を記録し、UNIX 時刻として直接扱わない |

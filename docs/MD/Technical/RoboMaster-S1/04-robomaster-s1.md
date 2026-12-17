@@ -42,7 +42,7 @@ s1 wifi-status
 | 登録が 1 台 | 以降の Wi-Fi コマンドは機体を自動選択 |
 | 登録が複数 | `s1 list` で確認し、対象の端末で `s1 select SERIAL` のSERIAL を一覧の機体シリアルに置換 |
 | 選択を確認する | `s1 id`。詳細は `s1 info` |
-| IP が変わった | `S1_IP=192.168.1.23 s1 wifi-status` の IP を現在の値に置換。以降も使う場合は S1_IP を export |
+| IP が変わった | `S1_IP=192.0.2.10 s1 wifi-status` の IP を現在の値に置換。以降も使う場合は S1_IP を export |
 | Launcher 更新 | 機体シリアルは共通。再登録で鍵が変わると内部 ID が変わる |
 
 一覧は `workspace/settings/s1-pair/devices.txt` に残ります。ここに書かれている IP は登録時の値です。list は PC 上の登録一覧を表示するだけで、機体と TLS 接続できるかどうかは wifi-status で調べます。設定を誤っても、他の機体へ自動で切り替わることはありません。
@@ -125,7 +125,7 @@ Launcher は、起動して TLS 待受の準備を終えると、最初の接続
 Wi-Fi の IP アドレスが変わったときは、ルーターで機体の現在の IP を調べ、同じ端末で次のように指定します。初回登録をやり直す必要はありません。
 
 ```bash
-export S1_IP=192.168.23.5
+export S1_IP=192.0.2.10
 s1 wifi-status
 ```
 

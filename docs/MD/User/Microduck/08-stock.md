@@ -21,7 +21,7 @@ duck stock setup
 duck stock tasks
 ```
 
-`tasks` は upstream に登録されている学習タスクと、そのモデルが入る robotd のスロットを表示します。歩行は `walk` スロットに入ります。同梱の歩行モデル `velstand.onnx` は `Mjlab-VelStand-Flat-MicroDuck` の系統です。
+`tasks` は upstream に登録されている学習タスクと、そのモデルが入る robotd のスロットを表示します。歩行は `walk` スロットに入ります。同梱の歩行モデル `velstand.onnx` は、upstream の[設計資料](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/docs/design/simulation.md#L366-L370)によると `Mjlab-VelStand-Rough-Backlash`（バックラッシュのある機体モデル）で学習されています。
 
 ## 学習する
 
@@ -81,7 +81,7 @@ robotd は着座から起き上がり、約 7 秒後から前進指令（既定 
 
 ## 実機に入れる
 
-**機体が動きます。** 台に載せて支え、周囲を空け、いつでも電源を切れるようにしてから実行します。歩行中に入れ替えると、機体はいったん初期姿勢に戻ります。
+**機体が動きます。** 台に載せて支え、周囲を空け、いつでも電源を切れるようにしてから実行します。純正の資料（[cheatsheet](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/docs/robot/cheatsheet.md#L335-L337)）によると、歩行中に入れ替えると、機体はいったん初期姿勢に戻ってから歩行を続けます（本 SDK では実機で試していません）。
 
 [01 の SSH 接続確認](01-drive.md) を済ませておきます。`microduck@robot-host` は実際の接続先に置き換えます。
 

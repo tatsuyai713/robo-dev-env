@@ -194,6 +194,24 @@ class Torch:
         return isinstance(value, self.torch.Tensor)
 
 
+def wheel_error(rates, count):
+    """The message for wheel rates that are missing, not finite or beyond the limit."""
+    if hasattr(rates, 'detach'):
+        rates = rates.detach().cpu().numpy()
+    rates = np.asarray(rates, dtype=float)
+    if rates.shape != (count, 4):
+        return ValueError(f'車輪の指令は、形 ({count}, 4) で渡してください: 形 {rates.shape}')
+    if not np.isfinite(rates).all():
+        return ValueError('モデルの出力（車輪の指令）に NaN か無限大が入っています。model.py の計算と train.py を確認してください')
+    return ValueError(
+        f'S1 の車輪は ±4 rad/s までです（指令の最大 {np.abs(rates).max():.2f} rad/s）。'
+        '出力 wheel_rates なら各車輪を ±4 rad/s 以内に、出力 velocity なら '
+        '|linear.x| + |linear.y| + 0.2×|angular.z| ≤ 0.2 にしてください'
+        '（単独なら linear.x と linear.y は ±0.2 m/s、angular.z は ±1.0 rad/s）。'
+        'model.py で出力を範囲に収めてください（例: torch.tanh(…) * 0.2）')
+
+
+
 def _state(rows):
     state = {key: np.array([row[i] for row in rows], dtype=np.float64) for i, key in enumerate(KEYS[:-1])}
     state['contact'] = np.array([row[-1] for row in rows], dtype=bool)
@@ -319,7 +337,7 @@ class PlanarBodies:
         rates = o.array(rates)
         # One check (one wait for the GPU): NaN compares False, so it fails the bound as well.
         if tuple(rates.shape) != (self.count, 4) or not bool(o.all(o.abs(rates) <= 4.0 + 1e-9)):
-            raise ValueError('expected four wheel rates in [-4, 4] rad/s')
+            raise wheel_error(rates, self.count)
         fl, fr, rl, rr = rates.T
         self.v = o.stack([self.r*(fl+fr+rl+rr)/4, self.r*(-fl+fr+rl-rr)/4, self.r*(-fl+fr-rl+rr)/(4*self.k)], axis=1)
 
@@ -560,7 +578,7 @@ class IsaacBodies:
         rates = o.array(rates)
         # One check (one wait for the GPU): NaN compares False, so it fails the bound as well.
         if tuple(rates.shape) != (self.count, 4) or not bool(o.all(o.abs(rates) <= 4.0 + 1e-9)):
-            raise ValueError('expected four wheel rates in [-4, 4] rad/s')
+            raise wheel_error(rates, self.count)
         fl, fr, rl, rr = rates.T
         r, k = simulation._WHEEL_RADIUS, simulation._K  # same mecanum geometry as the planar simulator
         self.drive(o.stack([r*(fl+fr+rl+rr)/4, r*(-fl+fr+rl-rr)/4, r*(-fl+fr-rl+rr)/(4*k)], axis=1))
@@ -658,7 +676,7 @@ class NumpyView:
     def wheels(self, rates):
         rates = np.asarray(rates, dtype=np.float64)
         if rates.shape != (self.count, 4) or not np.isfinite(rates).all() or np.abs(rates).max() > 4.0 + 1e-9:
-            raise ValueError('expected four wheel rates in [-4, 4] rad/s')
+            raise wheel_error(rates, self.count)
         self.bodies.wheels(self.bodies.ops.array(rates))
 
     def stop(self):

@@ -54,6 +54,9 @@ class SurrogateBodies:
         self.gain = torch.ones(count, device=self.device)
         self.pushes = zeros(count, 2)
         self.ticks = 0
+        p, dt = self.p, control.TICK
+        self._rate = torch.tensor([dt/p['tau_v'], dt/p['tau_v'], dt/p['tau_w']], device=self.device).clamp(max=1.)
+        self._head_ix = torch.tensor(control.HEAD, device=self.device)
 
     def place(self, x, y, yaw, settle=0):
         self.x.copy_(x)
@@ -79,7 +82,7 @@ class SurrogateBodies:
         left, right = p['yaw_left'], p['yaw_right']
         turn = p['yaw_drift'] + t.where(cw >= 0, left[0]*cw + left[1]*cw*cw.abs(), right[0]*cw + right[1]*cw*cw.abs())
         target = t.stack([forward, lateral, turn], dim=1)*(moving*self.gain)[:, None]
-        rate = t.tensor([dt/p['tau_v'], dt/p['tau_v'], dt/p['tau_w']], device=self.device).clamp(max=1.)
+        rate = self._rate
         self.v += (target - self.v)*rate
         cos, sin = t.cos(self.yaw), t.sin(self.yaw)
         vx_w = cos*self.v[:, 0] - sin*self.v[:, 1] + self.pushes[:, 0]
@@ -95,7 +98,7 @@ class SurrogateBodies:
         t = self.torch
         home = control.home(t, self.device)
         joints = home.expand(self.count, 15).clone()
-        joints[:, list(control.HEAD)] += self.head
+        joints[:, self._head_ix] += self.head
         joints[:, control.MOUTH] = control.mouth_target(t, self.intents.mouth)
         cos, sin = t.cos(self.yaw), t.sin(self.yaw)
         zero = t.zeros_like(self.x)

@@ -420,6 +420,12 @@ def run(args):
             # R9: two topics, and the sdk/cmd_vel alias.
             time.sleep(0.4)
             t9 = now()
+            # Zenoh does not order samples across two topics, so make cmd_vel the holder first:
+            # publish it alone until status reports it, then add the second source without a gap.
+            deadline = now() + 3
+            while now() < deadline and (a.status or {}).get('bridge', {}).get('cmd_holder') != 'microduck/cmd_vel':
+                a.twist(0.2)
+                time.sleep(0.05)
             for _ in range(20):
                 a.twist(0.2)
                 a.twist(-0.2, sdk=True)

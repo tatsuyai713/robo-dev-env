@@ -42,7 +42,9 @@ outputs:
 # タイマー。「関数名: 周期 ms」で書きます。アプリのノード（node.hpp）がその周期で関数を呼びます。
 # 関数の中身は、app.hpp の同じ名前の USER CODE 区画に書きます。
 # 行を増やすとタイマーが増えます（例  slow: 1000）。周期は 1〜60000 ms で、小数も書けます。
-# 学習済みモデルを使うアプリでは、最初のタイマーがモデルを呼びます（学習には使いません）。
+# 学習済みモデルを使うアプリでは、最初のタイマーの関数がモデルを呼びます。既定では、model.inputs の最初の
+# odom か pose を受信したときに呼び（周期より短い間隔の受信は間引く）、受信が周期の 1.5 倍より遅れている間だけ
+# タイマーが呼びます。タイマーだけで呼ぶには model に trigger: timer を書きます（学習には使いません）。
 timers:
   control: 100  # train.py の DT（0.1 s）と同じ周期でモデルを呼ぶ
 
@@ -63,3 +65,4 @@ model:
   inputs: [odom.pose.pose.position.x, odom.pose.pose.position.y, odom.pose.pose.orientation.yaw, target.x, target.y]
   outputs: [velocity.linear.x, velocity.angular.z, head.data.2, mouth.data]
   timeout_ms: {odom: 300}  # これより古いオドメトリでは推論せず、出力 0（停止）を送る
+  # trigger: timer  # モデルを呼ぶきっかけ。既定は最初の odom か pose の受信。timer はタイマーだけで呼ぶ

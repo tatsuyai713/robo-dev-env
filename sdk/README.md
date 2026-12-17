@@ -49,6 +49,8 @@ s1 sim mycontroller
 
 ## CMake プロジェクト
 
+以前の形式の CMake アプリの手順です。新しく作るアプリは `duck project new 名前` で作ります（[クイックスタート](../docs/MD/User/quickstart.md)）。
+
 ```bash
 duck new my_duck
 ./sdk/build my_duck --target sil

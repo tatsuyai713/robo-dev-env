@@ -1,5 +1,6 @@
 DT = 0.1         # モデルを呼ぶ間隔 s（推論アプリのタイマーと同じにする。duck_bridge は 0.3 s 指令がないと止める）
 DURATION = 20.0  # 1 試行の最長時間 s
+TRIALS = 32      # 候補 1 つあたりの試行（ダック）の数
 torch.set_num_threads(1)  # 小さなモデルは 1 スレッドのほうが速い
 
 
@@ -14,21 +15,41 @@ def reward(envs, conditions):
     raise NotImplementedError('train.py の reward() に報酬を書いてください')
 
 
-def infer(model, x):
-    """入力 x（形 (ダックの数, 入力数) の numpy）をモデルに通し、出力 y（形 (ダックの数, 出力数) の numpy）を返します。"""
+def stacked(model, candidates):
+    """候補の重み（形 (候補の数, 重みの数)）を、層の重みごとに形 (候補の数, ...) のテンソルに分けます。"""
+    flat = torch.from_numpy(np.ascontiguousarray(candidates, dtype=np.float32))
+    weights, offset = {}, 0
+    for name, parameter in model.named_parameters():
+        weights[name] = flat[:, offset:offset + parameter.numel()].reshape(len(flat), *parameter.shape)
+        offset += parameter.numel()
+    return weights
+
+
+def infer(model, x, weights=None):
+    """入力 x（形 (ダックの数, 入力数) の numpy）をモデルに通し、出力 y（形 (ダックの数, 出力数) の numpy）を返します。
+    weights（stacked() の戻り値）があれば、ダックを候補の数に等分し、候補ごとの重みで計算します。
+    torch.func.vmap で全部の候補を 1 回で計算します。モデルは CPU に置きます。小さなモデルは、入力も出力も numpy なので、
+    SIM が GPU でも CPU で計算するほうが速くなります（GPU との往復がない）。"""
     with torch.no_grad():
-        device = next(model.parameters()).device  # モデルが置かれている装置（CPU か GPU）
-        return model(torch.from_numpy(x).to(device)).cpu().numpy()
+        x = torch.from_numpy(x)
+        if weights is None:
+            return model(x).numpy()
+        count = len(next(iter(weights.values())))
+        y = torch.func.vmap(lambda w, xs: torch.func.functional_call(model, w, (xs,)))(
+            weights, x.reshape(count, -1, x.shape[1]))
+        return y.reshape(len(x), -1).numpy()
 
 
-def episodes(model, envs, conditions):
-    """全部のダックで同時に 1 試行ずつ歩かせ、ダックごとの報酬の合計（長さ envs.count の配列）を返します。"""
+def episodes(model, envs, conditions, candidates=None):
+    """全部のダックで同時に 1 試行ずつ歩かせ、ダックごとの報酬の合計（長さ envs.count の配列）を返します。
+    candidates（形 (候補の数, 重みの数)）があれば、ダックを候補の数に等分して、候補ごとの重みで歩かせます。"""
+    weights = None if candidates is None else stacked(model, candidates)
     envs.reset(conditions['x'], conditions['y'], conditions['yaw'])
     total = np.zeros(envs.count)
     active = np.ones(envs.count, dtype=bool)  # まだ試行が続いているダック
     for _ in range(round(DURATION/DT)):
         # envs.set('target', x=..., y=...)  # 学習用 SIM が作らない入力はここで与える
-        y = infer(model, envs.observe())
+        y = infer(model, envs.observe(), weights)
         y[~active] = 0.  # 試行が終わったダックは止めておく
         envs.act(y)
         envs.step(DT)
@@ -41,21 +62,21 @@ def episodes(model, envs, conditions):
 
 
 def search(run, model, envs, generations, population, sigma, rng):
-    """交差エントロピー法。重みを少しずつ変えた候補を試し、成績が上位の候補の平均とばらつきから次の世代を作ります。
-    候補 1 つにつき、envs.count 匹のダックで、条件の違う試行を同時に走らせて平均を取ります。
+    """交差エントロピー法。重みを少しずつ変えた候補 population 個を同時に試し、成績が上位の候補の平均とばらつきから
+    次の世代を作ります。envs のダックを候補の数に等分し、どの候補も同じ条件の試行（envs.count/population 個）で比べます。
     終わると、model の重みは見つけた平均になっています。勾配を使う方法（PPO など）に書き換えてもかまいません。"""
+    if envs.count % population:
+        raise ValueError(f'ダックの数 {envs.count} を候補の数 {population} で割り切れません（training.json の parallel）')
+    per = envs.count//population
     parameters = list(model.parameters())
     mean = torch.nn.utils.parameters_to_vector(parameters).detach().cpu().numpy().astype(np.float64)
     sigma = np.full(len(mean), sigma)
     for generation in range(generations):
-        conditions = tasks(rng, envs.count)  # どの候補も同じ条件で比べる
+        conditions = tasks(rng, per)  # どの候補も同じ条件で比べる
         candidates = rng.normal(mean, sigma, (population, len(mean))).astype(np.float32)
         candidates[0] = mean
-        scores = []
-        for candidate in candidates:
-            torch.nn.utils.vector_to_parameters(torch.from_numpy(candidate).to(parameters[0].device), parameters)
-            scores.append(episodes(model, envs, conditions).mean())
-        scores = np.array(scores)
+        repeated = {key: np.tile(value, population) for key, value in conditions.items()}
+        scores = episodes(model, envs, repeated, candidates).reshape(population, per).mean(axis=1)
         elite = candidates[scores.argsort()[-max(2, population//5):]]
         mean, sigma = elite.mean(axis=0), np.maximum(0.02, elite.std(axis=0))
         run.log(generation=generation+1, engine=envs.engine, parallel=envs.count, mean_score=float(scores.mean()),

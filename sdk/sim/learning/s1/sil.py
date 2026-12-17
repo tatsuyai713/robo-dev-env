@@ -26,6 +26,7 @@ class World:
         self.sim = node.robot
         self.last = None
         self.received = 0
+        self.heard = None  # time.monotonic() of the last command
         self.max_axis = 0.
         self.target = node.create_publisher(Point, 'rl/goal', 10)
         self.distance = node.create_publisher(Float32, 'rl/distance', 10)
@@ -40,6 +41,7 @@ class World:
             raise ValueError('Policy exceeded axis speed limit')
         self.last = (linear.x, linear.y)
         self.received += 1
+        self.heard = time.monotonic()
 
     def step(self, publish_odom):
         vx, vy = self.last or (0., 0.)
@@ -86,6 +88,7 @@ def run(node, args, report, app):
         last_pose = 0.
         stopped = 0
         pause = None
+        tick = start
         for _ in range(360):
             if (status := app.poll()) is not None:
                 raise RuntimeError(f'Policy exited early with status {status}')
@@ -94,13 +97,18 @@ def run(node, args, report, app):
             distance = world.step(pause is None or report['stale_odom_zero'])
             if pause is None or report['stale_odom_zero']:
                 last_pose = world.sim.elapsed
-            count = world.received
-            deadline = time.monotonic() + (.5 if count == 0 else .18)
-            while count == world.received and time.monotonic() < deadline:
-                rclpy.spin_once(node, timeout_sec=max(0., deadline-time.monotonic()))
-            if count == world.received:
-                if count == 0 and time.monotonic()-start < 2:
+            # The robot's odometry comes at 20 Hz whatever the app does: one 50 ms step per 50 ms of wall time,
+            # with the last command that arrived meanwhile. An app may answer each odom at once (model.trigger,
+            # decimated to its period) or on its own timer; both see the odometry as on the robot.
+            tick += .05
+            while (left := tick - time.monotonic()) > 0:
+                rclpy.spin_once(node, timeout_sec=left)
+            tick = max(tick, time.monotonic() - .05)  # a late step does not make the next ones come in a burst
+            if world.received == 0:
+                if time.monotonic()-start < 2:
                     continue
+                raise RuntimeError('Timed out waiting for /sim/rl/cmd_vel')
+            if time.monotonic() - world.heard > .18:
                 raise RuntimeError('Timed out waiting for /sim/rl/cmd_vel')
             zero = world.last == (0., 0.)
             if pause is None:
@@ -189,7 +197,8 @@ def main():
                 run(node, args, report, app)
         finally:
             node.close()
-            rclpy.shutdown()
+            if rclpy.ok():
+                rclpy.shutdown()
     except Exception as error:
         report.update(success=False, error=str(error))
         raise

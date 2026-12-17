@@ -111,12 +111,13 @@ def cuda_available():
         return False
 
 
-# Where `device: auto` computes, measured on an RTX A2000 Laptop GPU and 28 CPU threads with bench.py
-# (docs/MD/Technical/Environment/06-learning.md, Microduck). mujoco env-steps/s, GPU vs CPU: 16 ducks
-# 2.9k vs 5.4k, 64: 9.5k vs 5.1k, 256: 26k vs 6.1k, 1024: 48k (GPU). The surrogate needs thousands of
-# ducks before the GPU pays: the goal example (768 ducks, 16 model copies) trained at 0.52M env-steps/s
-# on the GPU and 1.2M on the CPU; bench.py at 4096 ducks: 9.2M (GPU) vs 4.9M (CPU).
-AUTO_MUJOCO_GPU = 64
+# Where `device: auto` computes, measured on an RTX A2000 Laptop GPU and 28 CPU threads
+# (docs/MD/Technical/Environment/06-learning.md, Microduck). mujoco env-steps/s, GPU (mujoco_warp) vs CPU
+# (mujoco.rollout): 64 ducks 11.5k vs 12.6k-19.6k, 128: 19.6k vs 14.6k, 256: 30.3k vs 23k, 1024: 51k vs 44k
+# (the CPU numbers were taken with other work on the machine). The surrogate needs thousands of ducks before
+# the GPU pays: bench.py at 768 ducks 1.8M (GPU) vs 1.3M (CPU) alone, but the goal example's 16 model copies
+# run 3.2M env-steps/s on the CPU; at 4096 ducks 9.2M (GPU) vs 4.9M (CPU).
+AUTO_MUJOCO_GPU = 128
 AUTO_SURROGATE_GPU = 4096
 
 
@@ -339,8 +340,11 @@ class Envs:
         else:
             y = t.as_tensor(np.asarray(y, dtype=np.float32), device=self.device)
         n = len(self.model['outputs'])
-        if tuple(y.shape) != (self.count, n) or not bool(t.isfinite(y).all()):
-            raise ValueError(f'envs.act(y) には、形 ({self.count}, {n}) の有限の値を渡してください: 形 {tuple(y.shape)}')
+        if tuple(y.shape) != (self.count, n):
+            raise ValueError(f'envs.act(y) には、形 ({self.count}, {n}) の値を渡してください: 形 {tuple(y.shape)}')
+        if not bool(t.isfinite(y).all()):
+            raise ValueError('envs.act(y) の y に NaN か無限大が入っています（モデルの出力が有限ではありません）。'
+                             'model.py の計算（0 での割り算、log、発散した学習）と train.py の学習率を確認してください')
         return y
 
     def stop(self):
@@ -352,6 +356,7 @@ class Envs:
     def step(self, dt):
         """Advance every duck by dt seconds (robotd ticks of 20 ms)."""
         self._started()
+        started = time.perf_counter()
         ticks = max(1, round(dt/control.TICK))
         for _ in range(ticks):
             if self._push_left is not None:
@@ -368,6 +373,10 @@ class Envs:
             self.bodies.tick()
         self.time += ticks*control.TICK
         self.state = self.bodies.state()
+        if hasattr(self.bodies, 'timed'):
+            if self.device.type == 'cuda':
+                self.torch.cuda.synchronize(self.device)  # count the queued GPU work in this step's time
+            self.bodies.timed(time.perf_counter() - started)
 
     # -- state for rewards (true values, not what the model sees)
     x = property(lambda self: self._out(self.state['x']), doc='positions m (true, odom frame)')
@@ -389,10 +398,18 @@ class Run:
     def __init__(self, args, model, metrics):
         self.engine, self.seed, self.parallel = args.engine, args.seed, args.parallel
         self.device = args.device  # 'cpu' or 'gpu', after the fallback
+        self.requested_device = getattr(args, 'requested_device', args.device)  # 'auto', 'gpu' or 'cpu'
         self.randomization = randomization(getattr(args, 'randomize', None), len(model['inputs']))
         self._model, self._metrics, self._bodies = model, metrics, {}
         self._made = 0
-        self.steps = 0  # duck ticks simulated (env-steps of 20 ms), for the manifest
+        # Per engine: duck ticks advanced by envs.step (env-steps of 20 ms), ticks spent settling after
+        # envs.reset, the seconds inside envs.step, and the devices and duck counts used. For the manifest.
+        self.stats = {}
+
+    @property
+    def steps(self):
+        """Duck ticks advanced by envs.step on every engine (without the settling after envs.reset)."""
+        return sum(stat['steps'] for stat in self.stats.values())
 
     @property
     def torch_device(self):
@@ -404,6 +421,21 @@ class Run:
         self.randomization = randomization(settings, len(self._model['inputs']))
         return self.randomization
 
+    def envs_device(self, engine, count, tensors=False):
+        """torch.device of run.envs(engine, count, tensors).
+
+        Normally run.torch_device. With device auto on the GPU, the surrogate is placed by its own count
+        (AUTO_SURROGATE_GPU): a model that only takes numpy arrays is faster with the surrogate on the CPU
+        below that, even while MuJoCo uses the GPU. tensors=True keeps run.torch_device, so that tensors and
+        a model placed on run.torch_device stay on one device.
+        """
+        import torch
+        device = self.torch_device
+        if (engine == 'surrogate' and not tensors and self.requested_device == 'auto' and device.type == 'cuda'
+                and count < AUTO_SURROGATE_GPU):
+            return torch.device('cpu')
+        return device
+
     def envs(self, engine=None, count=None, tensors=False, randomize=None):
         """count ducks advanced together on an engine (default: training.json's engine and parallel)."""
         engine = engine or self.engine
@@ -412,16 +444,16 @@ class Run:
             raise ValueError('並列数は 1 以上の整数にしてください')
         if engine not in ENGINES:
             raise ValueError(f'エンジン {engine} はありません。' + '、'.join(ENGINES) + ' のどれかです')
-        key = engine, count
+        device = self.envs_device(engine, count, tensors)
+        key = engine, count, str(device)
         if key not in self._bodies:
-            device = self.torch_device
             if engine == 'mujoco':
                 import physics
-                self._bodies[key] = physics.WalkBodies(count, device)
+                bodies = physics.WalkBodies(count, device)
             else:
                 import surrogate
-                self._bodies[key] = surrogate.SurrogateBodies(count, device)
-            self._bodies[key] = _Counting(self._bodies[key], self)
+                bodies = surrogate.SurrogateBodies(count, device)
+            self._bodies[key] = _Counting(bodies, self)
         settings = self.randomization if randomize is None else randomize
         self._made += 1
         return Envs(self._bodies[key], self._model, engine, randomize=settings, seed=self.seed*1000 + self._made,
@@ -436,13 +468,37 @@ class Run:
         print(text, file=self._metrics, flush=True)
         print(text, flush=True)
 
+    def _stat(self, bodies):
+        stat = self.stats.setdefault(bodies.engine, dict(steps=0, settle_steps=0, step_seconds=0., devices=[], counts=[]))
+        device = 'gpu' if bodies.device.type == 'cuda' else 'cpu'
+        if device not in stat['devices']:
+            stat['devices'].append(device)
+        if bodies.count not in stat['counts']:
+            stat['counts'].append(bodies.count)
+        return stat
+
+    def throughput(self):
+        """{engine: {env_steps, settle_steps, step_seconds, env_steps_per_second, devices, counts}}.
+
+        env_steps_per_second is env-steps per second inside envs.step on that engine alone. The surrogate is
+        a fitted response, not physics: its rate is not comparable with mujoco's, so the two are kept apart.
+        """
+        result = {}
+        for engine, stat in self.stats.items():
+            seconds = stat['step_seconds']
+            result[engine] = dict(env_steps=stat['steps'], settle_steps=stat['settle_steps'],
+                                  step_seconds=round(seconds, 1),
+                                  env_steps_per_second=round(stat['steps']/seconds) if seconds > 0 else None,
+                                  devices=list(stat['devices']), counts=sorted(stat['counts']))
+        return result
+
     def close(self):
         for bodies in self._bodies.values():
             bodies.close()
 
 
 class _Counting:
-    """Bodies that count the duck ticks they simulate."""
+    """Bodies that count the duck ticks they simulate, per engine (Run.stats)."""
 
     def __init__(self, bodies, run):
         self._b, self._run = bodies, run
@@ -452,13 +508,15 @@ class _Counting:
 
     def tick(self):
         self._b.tick()
-        self._run.steps += self._b.count
+        self._run._stat(self._b)['steps'] += self._b.count
 
     def place(self, *args, **kwargs):
-        before = self._b.ticks if hasattr(self._b, 'ticks') else 0
         state = self._b.place(*args, **kwargs)
-        self._run.steps += self._b.count*getattr(self._b, 'ticks', before)
+        self._run._stat(self._b)['settle_steps'] += self._b.count*getattr(self._b, 'ticks', 0)
         return state
+
+    def timed(self, seconds):
+        self._run._stat(self._b)['step_seconds'] += seconds
 
 
 # ------------------------------------------------------------------ export
@@ -569,6 +627,7 @@ def main(argv=None):
         sys.exit(f'学習には PyTorch と onnx が必要です（{error}）。duck stock setup で学習用の環境を作ってください')
     requested = args.device
     args.device, reason = choose_device(requested, args.engine, args.parallel, torch.cuda.is_available())
+    args.requested_device = requested
     print(reason if requested == 'gpu' and args.device == 'cpu' else f'計算に使う装置: {args.device}（{reason}）', flush=True)
     user_model = _module(project/'model.py', 'model')
     sys.modules['model'] = user_model
@@ -588,6 +647,7 @@ def main(argv=None):
                 net = user_train.train(run)
                 trained = time.monotonic() - started
                 train_steps = run.steps
+                speed = run.throughput()  # of train() only, before evaluate()
                 if not isinstance(net, torch.nn.Module):
                     raise ValueError('train(run) は学習したモデル（model.py の Model）を返してください')
                 evaluation = user_train.evaluate(net, run) if hasattr(user_train, 'evaluate') else None
@@ -599,12 +659,17 @@ def main(argv=None):
             (out/name).write_bytes((project/name).read_bytes())
         import physics
         import surrogate
-        where = (physics if args.engine == 'mujoco' else surrogate).describe(run.torch_device)
+        engines = {'mujoco': physics, 'surrogate': surrogate}
+        # Where each engine computed (with device auto the surrogate may be on the CPU next to MuJoCo on the GPU)
+        where = engines[args.engine].describe(run.envs_device(args.engine, args.parallel))
+        for engine, stat in speed.items():
+            stat['simulation'] = ', '.join(engines[engine].describe('cuda:0' if device == 'gpu' else 'cpu')['physics']
+                                           for device in stat['devices'])
         manifest = dict(version=VERSION, robot=ROBOT, engine=args.engine, seed=args.seed, parallel=args.parallel,
                         device=args.device, requested_device=requested, device_reason=reason, gpu=gpu_name(),
                         simulation=where, learner=f'torch ({run.torch_device})', randomize=args.randomize,
                         train_seconds=round(trained, 1), wall_seconds=round(wall, 1), train_env_steps=train_steps,
-                        env_steps_per_second=round(train_steps/max(trained, 1e-9)), **exported,
+                        throughput=speed, **exported,
                         io=app_io.describe(model), evaluation=evaluation, numpy=np.__version__,
                         python=platform.python_version(),
                         sources={name: _digest(project/name) for name in SOURCES},

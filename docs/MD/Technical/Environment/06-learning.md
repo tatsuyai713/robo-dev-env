@@ -37,8 +37,8 @@ S1 の学習は `sdk/sim/learning/s1/s1_learning.py` が受け持ちます。利
 
 | engine | 動く場所 | 車体の計算 |
 |---|---|---|
-| planar | s1-sim コンテナ | `batch.PlanarBodies`。全台を numpy（または PyTorch のテンソル）で 1 回の配列計算として進めます |
-| mujoco | s1-sim コンテナ | `batch.Workers`。車体 1 台ごとに MuJoCo のプロセスを立て、並列に進めます。常に CPU です |
+| planar | s1-sim コンテナ | `batch.PlanarBodies`。全台を numpy（または PyTorch のテンソル）で 1 回の配列計算として進めます。並列数は 1048576 まで（GPU のメモリは、`tensors=True` で 434 MiB、numpy の値で 237 MiB） |
+| mujoco | s1-sim コンテナ | `batch.Workers`。CPU のコアごとに MuJoCo のプロセスを立て、車体を分けて並列に進めます。常に CPU です。並列数は 4096 まで |
 | isaac | isaac コンテナ | `batch.IsaacBodies`。並列数ぶん（最低 64 台）の車体を 1 つの PhysX シーンに置き、まとめて進めます |
 
 ### 計算に使う装置
@@ -46,10 +46,10 @@ S1 の学習は `sdk/sim/learning/s1/s1_learning.py` が受け持ちます。利
 `train.device`（`sdk/tools/robot_config.py` の `OPTIONS` が既定値の唯一の定義です）は `auto`、`cpu`、`gpu` のどれかです。選んだ装置と理由は、`s1 train` が「計算に使う装置: …（…）」と表示し、`manifest.json` の `device`（実際に使った装置）と `requested_device`（指定）に記録します。
 
 - `gpu` を指定しても、PyTorch から CUDA を使えない環境では、表示を出して CPU に切り替えます。Isaac の Kit（PhysX）も、`isaac_train.kit_device` が同じ判定で装置を決めてから起動します。
-- `auto` は、エンジンと並列数から速いほうを選びます。NVIDIA RTX A2000 Laptop GPU（8 GB）と Intel Core i7-14700K で、planar、MuJoCo、Isaac のそれぞれを 16 / 256 / 4096 台で測った範囲では、MuJoCo の 256 台（差は 5 % ほどで、回によって逆転）を除き CPU のほうがはっきり速かったので、いまは常に CPU を選びます（`s1_learning.choose_device`）。数値は [04 の測った時間](../../User/RoboMaster-S1/04-isaac.md#測った時間) にあります。
+- `auto` は、エンジンと並列数から、測って速かったほうを選びます（`s1_learning.choose_device`）。しきい値は `sdk/tools/robot_config.py` の `S1_AUTO_GPU` だけに書きます。NVIDIA RTX A2000 Laptop GPU（8 GB）と Intel Core i7-14700K（28 スレッド）で、planar の 1 ステップ（入力、モデル、出力、物理）は、numpy の値のまま CPU と GPU が 8192 台で並び（どちらも 1.9 ms）、16384 台で GPU が 1.6 倍、65536 台で 2.2 倍、1048576 台で 3 倍速くなりました（`tensors=True` なら 6 倍と 10 倍）。そのため planar は 16384 台から GPU を選びます。Isaac は上限の 4096 台まで CPU のほうが速く（60 秒と 64 秒）、MuJoCo の物理は CPU で計算するので、どちらも CPU を選びます。PyTorch が CPU 版で GPU のほうが速い並列数のときは、CPU で計算したうえで CUDA 版の入れ方を表示します。数値は [04 の測った時間](../../User/RoboMaster-S1/04-isaac.md#測った時間) にあります。
 - s1-sim イメージの PyTorch は、既定では CPU 版です。`S1_SIM_TORCH=cu128` を付けて `./scripts/workspace build s1-sim` を実行すると CUDA 12.8 版になります。コンテナへの GPU の受け渡しは、`./scripts/workspace` が NVIDIA GPU（`/dev/nvidiactl`、または WSL2 の `/dev/dxg` と `/usr/lib/wsl/lib/libcuda.so.1`）を見つけたときに行います。CUDA 版のイメージは約 14.8 GB で、CPU 版（約 4.7 GB）より約 10 GB 大きくなります。
 
-`run.envs(engine, count, tensors=True)` は、観測と報酬を `run.torch_device` 上の PyTorch のテンソルで返します（既定の `tensors=False` は numpy の配列で、以前と同じ結果になります）。テンソルのまま計算すると GPU との転送は減りますが、この車体とモデルの大きさでは、測った範囲で速くはなりませんでした。
+`run.envs(engine, count, tensors=True)` は、観測と報酬を `run.torch_device` 上の PyTorch のテンソルで返します（既定の `tensors=False` は numpy の配列で、以前と同じ結果になります）。テンソルのまま計算すると GPU との転送が減ります。この車体とモデルの大きさでは、数千台までは速くなりませんが、planar の 65536 台では 1 ステップが numpy の値の GPU 7.0 ms に対して 2.7 ms、1048576 台では 135 ms に対して 41 ms でした。
 
 ### ばらつき（randomization）
 
@@ -99,30 +99,31 @@ surrogate は、これらを点の位置と向きのモデルに当てはめた�
 
 ### 計算に使う装置と速さ
 
-`train.device` の `auto` は、PyTorch から CUDA を使えるとき、`mujoco` で並列数 64 以上、`surrogate` で 4096 以上なら GPU を選びます（`duck_learning.choose_device`）。閾値は `bench.py` で測った次の値から決めました。NVIDIA RTX A2000 Laptop GPU（8 GB、別の作業と共有）と 28 スレッドの CPU で、1 env-step はダック 1 匹を robotd の 1 周期（20 ms）進めることです。
+`train.device` の `auto` は、PyTorch から CUDA を使えるとき、`mujoco` で並列数 128 以上、`surrogate` で 4096 以上なら GPU を選びます（`duck_learning.choose_device`）。GPU を選んだときも、4096 匹未満の surrogate は CPU で計算します（`Run.envs_device`。小さな surrogate は GPU に送るほうが遅いため）。閾値は次の測定から決めました。NVIDIA RTX A2000 Laptop GPU（8 GB）と 28 スレッドの CPU で、1 env-step はダック 1 匹を robotd の 1 周期（20 ms）進めることです。
 
-| engine | 装置 | 16 匹 | 64 匹 | 256 匹 | 1024 匹 | 2048 匹 |
-|---|---|---|---|---|---|---|
-| mujoco | GPU | 2,945 | 9,463 | 26,195 | 47,592 | 52,392 |
-| mujoco | CPU | 5,377 | 5,107 | 6,149 | — | — |
+| engine | 装置 | 16 匹 | 64 匹 | 128 匹 | 256 匹 | 1024 匹 | 2048 匹 |
+|---|---|---|---|---|---|---|---|
+| mujoco | GPU（mujoco_warp） | 3,500 | 11,400〜11,700 | 19,600 | 30,100〜30,500 | 51,100〜51,600 | 55,000〜55,700 |
+| mujoco | CPU（mujoco.rollout、28 スレッド） | 11,500 | 12,600〜19,600 | 14,600 | 23,000 | 44,000 | — |
+
+CPU の MuJoCo は、`mujoco.rollout` でダックをスレッドに分けて進めます（スレッドごとに MjData を 1 つ持ち、毎周期 warmstart を 0 から始めるので、同じ入力なら結果は毎回同じです）。以前の Python のループ（64 匹で 7,200 env-steps/s、1 周期 8.8 ms）より、64 匹で約 2.5 倍（1 周期 3.3〜3.6 ms）速くなりました。CPU の行は、別の作業と重なった時間に測ったので、実際より低めの可能性があります。CPU と GPU が並ぶのは 64〜128 匹の間なので、128 匹から GPU にしています。
 
 | engine | 装置 | 64 匹 | 256 匹 | 768 匹 | 4096 匹 | 16384 匹 | 65536 匹 |
 |---|---|---|---|---|---|---|---|
 | surrogate | GPU | 14.9 万 | 58.8 万 | 178 万 | 918 万 | 3,340 万 | 9,700 万 |
 | surrogate | CPU | 44.2 万 | 165 万 | 131 万 | 494 万 | 1,130 万 | 2,350 万 |
 
-mujoco の GPU は、最初に 7.6 秒（64 匹、カーネルのコンパイルを含む）の準備がかかります。PyTorch のメモリの最大は 22 MiB 以下で、mujoco_warp の領域は含みません。mujoco の 8 seed の学習中に `nvidia-smi` を 5 秒ごとに 685 回記録したところ、学習のプロセスが使う GPU のメモリは 126〜258 MiB、GPU 全体の使用量は 4,595〜4,862 MiB（8,192 MiB 中。学習前は約 4,596 MiB）、使用率は中央値 90 %、最大 95 % でした（seed の間の準備の時間を含む平均は 70.6 %。GPU は画面の転送などと共有）。
+学習の速さは、engine ごとに分けて、端末（「surrogate: … env-steps/s（CPU、768 匹、…）」）、`manifest.json` の `throughput`、`metrics.jsonl` に記録します。surrogate と MuJoCo を続けて使う学習の平均を 1 つの値にすると、どちらの速さも表さないためです。
+
+mujoco の GPU は、最初の周期までに約 7.6 秒（64 匹、カーネルのコンパイルを含む）かかります。コンパイルした結果は `CUDA_CACHE_PATH`（`dev-env/artifacts/microduck-training-cache/cuda`、約 60 MB）に残るので、2 回目からは約 2.8 秒です。PyTorch のメモリの最大は 22 MiB 以下で、mujoco_warp の領域は含みません。mujoco の 8 seed の学習中に `nvidia-smi` を 5 秒ごとに 685 回記録したところ、学習のプロセスが使う GPU のメモリは 126〜258 MiB、GPU 全体の使用量は 4,595〜4,862 MiB（8,192 MiB 中。学習前は約 4,596 MiB）、使用率は中央値 90 %、最大 95 % でした（seed の間の準備の時間を含む平均は 70.6 %。GPU は画面の転送などと共有）。
 
 `--example goal` のサンプル（surrogate で 768 匹、続けて MuJoCo で 384 匹）の学習は次のとおりです。
 
 | 学習 | 学習時間 | env-steps/s | 成功率（64 試行） | 転倒 | 乱れありの成功率 |
 |---|---|---|---|---|---|
-| surrogate、CPU、seed 1〜8 | 53.6〜73.0 s | 118 万〜126 万 | 0.922〜1.0（平均 0.980） | 0 | 0.844〜0.9375 |
-| surrogate、GPU、seed 1 | 141.2 s | 51.9 万 | 1.0 | 0 | 0.9375 |
-| mujoco、GPU、seed 43 | 390.5 s | 21.6 万 | 0.9375 | 0 | 0.922 |
-| mujoco、GPU、seed 1〜8 | 339.8〜440.2 s（平均 392.3 s） | 20.4 万〜22.8 万 | 0.922〜1.0（平均 0.965） | 0 | 0.781〜0.953（平均 0.910） |
+| mujoco（auto: surrogate は CPU、MuJoCo は GPU）、seed 43 と 1 を 2 回ずつ | 223.5〜240.3 s | surrogate 317 万〜343 万（25 世代で 25〜26 s）、mujoco 3.65 万〜3.91 万 | 0.922〜1.0 | 0 | 0.906〜0.969 |
 
-成功率は、学習に使った engine で、固定の 64 個の目標（0.6〜1.8 m 先、全方位）に対して測りました。surrogate の seed 3〜5 は、qemu の代わりの環境を動かしていた間に学習したので、時間が長めです。
+成功率は、学習に使った engine で、固定の 64 個の目標（全方位。半分は 0.6〜1.8 m 先、半分は 0.35〜0.9 m 先）に対して測りました。時間の大半は MuJoCo の 4 世代（384 匹で 177〜189 s）です。サンプルの train.py は、候補の計算を `torch.func.vmap` で 1 回にまとめ、小さなモデルを CPU に置いています。surrogate の 25 世代は約 38 s です。
 
 ### ばらつき（randomization）
 
@@ -132,7 +133,7 @@ training.json の `randomize`、または `run.randomize(...)`、`run.envs(rando
 
 以前の形式の学習（`sdk/sim/microduck/train-goal`）は、前方 16〜30 cm の目標に向かう 2 入力 2 出力の固定のネットワークを、交差エントロピー法（8 候補、5 世代、170 ステップ）で探します。`duck train cemref --engine mujoco --seed 42` は 6.2 秒で終わり、評価の 4 試行はどれも 5 cm 以内に 1.8〜2.9 秒で到達し、転倒はありませんでした。最高速度は 0.2 m/s で、不感帯のすぐ上です。以前のアプリは 7 秒間姿勢を保ってから 20 cm 先へ進み、robotd のソケットを直接使います。
 
-新しいサンプルは、0.6〜1.8 m 先の全方位の目標に向かい、頭と口も動かし、duck_bridge のトピックだけを使います。課題と成功の判定（0.25 m 以内で停止）が違うので、成功率をそのまま比べることはできません。以前の CEM の課題（目標が 30 cm 以内）は、新しいサンプルでは始めから成功の範囲に入ってしまいます。
+新しいサンプルは、0.35〜1.8 m 先の全方位の目標に向かい、頭と口も動かし、duck_bridge のトピックだけを使います。課題と成功の判定（0.25 m 以内で停止）が違うので、成功率をそのまま比べることはできません。以前の CEM の課題（目標が 30 cm 以内）は、新しいサンプルでは始めから成功の範囲に入ってしまいます。
 
 ## 模倣学習
 

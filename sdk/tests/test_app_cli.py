@@ -15,7 +15,7 @@ class AppCommands(unittest.TestCase):
         self.root = Path(tmp.name)
         source = Path(__file__).resolve().parents[1]
         for name in ['s1', 'duck', 'microduck', 'tools/s1-project', 'tools/s1_sim_units.py', 'tools/duck_sim_units.py', 'tools/duck-peer', 'tools/duck_peers.py', 'tools/duck-unit', 'tools/s1_project_device.py', 'tools/robot_config.py', 'policy/signal_io.py', 'policy/app_io.py', 'policy/signals.yaml', 'policy/s1_lwrcl/io.yaml', 'sim/learning/s1/train.py', 'sim/learning/s1/model_io.py', 'tools/robot-completion.bash',
-                     'tools/duck_project.py', 'tools/duck-node-unit', 'tools/duck-bridge-bundle', 'policy/duck_app_io.py', 'policy/onnx_c.py',
+                     'tools/duck_project.py', 'tools/cli_guard.py', 'tools/duck-node-unit', 'tools/duck-bridge-bundle', 'policy/duck_app_io.py', 'policy/onnx_c.py',
                      'sim/learning/microduck/duck_learning.py', 'sim/learning/microduck/control.py']:
             dest = self.root/'sdk'/name
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -28,6 +28,16 @@ class AppCommands(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('#!/bin/sh\necho "$@"\n')
             path.chmod(0o755)
+        # A reachable stand-in Docker daemon: the CLIs check the daemon before builds (no Docker needed here).
+        stub = self.root/'bin'
+        stub.mkdir()
+        (stub/'docker').write_text('#!/bin/sh\nexit 0\n')
+        (stub/'docker').chmod(0o755)
+        import os
+        from unittest.mock import patch
+        path = patch.dict(os.environ, PATH=f'{stub}:{os.environ["PATH"]}')
+        path.start()
+        self.addCleanup(path.stop)
 
     def cli(self, tool, *args, ok=True):
         result = subprocess.run([self.root/'sdk'/tool, *args], cwd=self.root,
@@ -141,7 +151,8 @@ class AppCommands(unittest.TestCase):
         with patch.dict(os.environ, MICRODUCK_KEY=str(entry), MICRODUCK_KNOWN_HOSTS=str(entry),
                         MICRODUCK_PORT='2202'), patch('os.execvp') as execute, \
                 patch.object(sys.stdin, 'isatty', return_value=True), \
-                patch.object(sys.stdout, 'isatty', return_value=True):
+                patch.object(sys.stdout, 'isatty', return_value=True), \
+                patch.object(cli.__globals__['cli_guard'], 'ssh_reachable') as probe:
             with patch('subprocess.run') as run:
                 cli(['monitor', '--hz', '5', '--json'])
                 self.assertEqual(run.call_args.args[0][-1], 'robotctl monitor --hz 5 --json')
@@ -157,27 +168,23 @@ class AppCommands(unittest.TestCase):
                 self.assertEqual(cmd[-1], target)
                 self.assertIn('StrictHostKeyChecking=yes', cmd)
                 self.assertEqual(cmd[cmd.index('-p') + 1], '2202')
+                self.assertEqual(probe.call_args.args[1], target)  # reachability is checked first, every time
 
     def test_project_cycle(self):
-        for tool, folder, entry in [('duck', 'microduck/app', 'src/behavior.cpp'),
-                                     ('s1', 's1/app', 'app.hpp')]:
+        # The same command makes the same kind of project on both robots (an io.yaml app).
+        for tool, folder in [('duck', 'microduck/app'), ('s1', 's1/app')]:
             with self.subTest(tool=tool):
                 self.cli(tool, 'project', 'new', 'myapp')
-                path = self.root/'workspace'/folder/'myapp'/entry
-                if tool == 's1':  # code appears only after the signals are chosen
-                    self.assertFalse(path.exists())
-                    self.assertIn('generate', self.cli(tool, 'sim', 'myapp', ok=False) or 'generate')
-                    self.cli(tool, 'project', 'generate', 'myapp')
+                path = self.root/'workspace'/folder/'myapp'/'app.hpp'
+                self.assertFalse(path.exists())  # code appears only after the signals are chosen
+                self.assertIn('generate', self.cli(tool, 'sim', 'myapp', ok=False) or 'generate')
+                self.cli(tool, 'project', 'generate', 'myapp')
                 self.assertTrue(path.is_file())
-                if tool == 's1':  # same name again: generated parts are replaced, user regions stay
-                    mine = path.read_text().replace('    // USER CODE END control', '    // my edits\n    // USER CODE END control')
-                    path.write_text(mine)
-                    self.cli(tool, 'project', 'new', 'app', 'myapp')
-                    self.assertEqual(path.read_text(), mine)
-                else:
-                    path.write_text('my edits')
-                    self.cli(tool, 'project', 'new', 'app', 'myapp', ok=False)
-                    self.assertEqual(path.read_text(), 'my edits')
+                # same name again: generated parts are replaced, user regions stay
+                mine = path.read_text().replace('    // USER CODE END control', '    // my edits\n    // USER CODE END control')
+                path.write_text(mine)
+                self.cli(tool, 'project', 'new', 'app', 'myapp')
+                self.assertEqual(path.read_text(), mine)
                 self.assertIn('myapp app', self.cli(tool, 'project', 'list'))
                 output = self.cli(tool, 'sim', 'myapp', '--live')
                 if tool == 'duck':
@@ -186,6 +193,17 @@ class AppCommands(unittest.TestCase):
                 else:
                     self.assertIn('workspace/s1/app/myapp --live --sim', output)
                 self.assertNotIn('--hardware', output)
+        # The CMake app of the earlier SDK only with an explicit option, and it is listed as such.
+        self.cli('duck', 'project', 'new', 'oldapp', '--cmake')
+        entry = self.root/'workspace/microduck/app/oldapp/src/behavior.cpp'
+        self.assertTrue(entry.is_file())
+        entry.write_text('my edits')
+        self.cli('duck', 'project', 'new', 'oldapp', ok=False)  # never regenerated into an io.yaml app
+        self.cli('duck', 'project', 'new', 'oldapp', '--cmake', ok=False)
+        self.assertEqual(entry.read_text(), 'my edits')
+        self.cli('duck', 'project', 'new', 'myapp', '--cmake', ok=False)
+        self.assertIn('oldapp app 以前の形式', self.cli('duck', 'project', 'list'))
+        self.assertIn('-DDUCK_NAME=simapp_oldapp', self.cli('duck', 'sim', 'oldapp'))
 
     def test_s1_tab_completion(self):
         script = '''
@@ -296,9 +314,13 @@ printf '%s ' "${COMPREPLY[@]}"
         self.assertIn('--parallel 32', self.cli('s1', 'train', 'mytrain'))
         self.assertIn('--parallel 4', self.cli('s1', 'train', 'mytrain', '--parallel', '4'))
         self.cli('s1', 'config', 'reset', 'train.parallel')
-        for bad in ('0', '4097'):
+        for bad in ('0', '4097'):  # 4097: above the MuJoCo cap of the default engine
             self.cli('s1', 'train', 'mytrain', '--parallel', bad, ok=False)
+        for bad in ('0', '1048577'):
             self.cli('s1', 'config', 'set', 'train.parallel', bad, ok=False)
+        # planar has a much higher cap: the GPU pays off with many chassis
+        self.assertIn('--engine planar', self.cli('s1', 'train', 'mytrain', '--engine', 'planar', '--parallel', '65536'))
+        self.cli('s1', 'train', 'mytrain', '--engine', 'planar', '--parallel', '1048577', ok=False)
         settings.write_text('{"parallel": 8, "threads": 2}')
         self.cli('s1', 'train', 'mytrain', ok=False)
         # An optional pass criterion goes to the training workflow, which checks evaluate() against it.
@@ -343,8 +365,7 @@ printf '%s ' "${COMPREPLY[@]}"
     def test_project_action_first(self):
         for tool in ('s1', 'duck'):
             self.cli(tool, 'project', 'new', 'myapp')
-            if tool == 's1':
-                self.cli(tool, 'project', 'generate', 'myapp')
+            self.cli(tool, 'project', 'generate', 'myapp')
             result = self.cli(tool, 'project', 'build', 'myapp', '--sim')
             self.assertIn('sim-build myapp' if tool == 's1' else '-DDUCK_NAME=simapp_myapp', result)
             self.assertNotIn('sim-test', result)
@@ -397,7 +418,7 @@ printf '%s ' "${COMPREPLY[@]}"
         self.assertIn('duck train goal1', self.cli('duck', 'project', 'new', 'goal1', '--training', '--example', 'goal'))
         folder = work/'training/goal1'
         self.assertEqual(sorted(p.name for p in folder.iterdir()),
-                         ['io.yaml', 'model.py', 'project.json', 'train.py', 'training.json'])
+                         ['README.md', 'io.yaml', 'model.py', 'project.json', 'train.py', 'training.json'])
         self.assertEqual(json.loads((folder/'project.json').read_text())['robot'], 'microduck')
         self.assertIn('goal1 training', self.cli('duck', 'project', 'list', '--training'))
         self.assertIn('作成済み', self.cli('duck', 'project', 'new', 'goal1', '--training'))  # regenerates, keeps code
@@ -447,8 +468,10 @@ printf '%s ' "${COMPREPLY[@]}"
         app = work/'app/app1'
         for name in ('model.c', 'model_reference.hpp', 'app.hpp', 'node.hpp', 'policy.hpp', 'CMakeLists.txt'):
             self.assertTrue((app/name).is_file(), name)
-        self.assertIn('app1 app', self.cli('duck', 'project', 'list', '--app'))
-        self.assertIn('--target sil -- -DDUCK_NAME=simapp_app1', self.cli('duck', 'project', 'build', 'app1'))
+        self.assertIn('app1 inference', self.cli('duck', 'project', 'list', '--app'))  # as s1 project list
+        # the robot by default, as s1 project build; --sim for SIM; --yocto is the former spelling of the default
+        self.assertIn('--target yocto --backend zenoh -- -DDUCK_NAME=app_app1', self.cli('duck', 'project', 'build', 'app1'))
+        self.assertIn('--target sil -- -DDUCK_NAME=simapp_app1', self.cli('duck', 'project', 'build', 'app1', '--sim'))
         self.assertIn('--target yocto --backend zenoh -- -DDUCK_NAME=app_app1',
                       self.cli('duck', 'project', 'build', 'app1', '--yocto'))
         out = self.cli('duck', 'sim', 'app1', '--x', '1', '--y', '0.5', '--seconds', '30')
@@ -464,6 +487,71 @@ printf '%s ' "${COMPREPLY[@]}"
         run = subprocess.run([self.root/'sdk/duck', 'learn', 'train', 'old'], cwd=self.root, capture_output=True, text=True)
         self.assertEqual(run.stdout.strip(), 'train microduck old')  # still runs the earlier trainer
         self.assertIn('duck project new NAME --training', run.stderr)
+
+    def test_duck_matches_s1(self):
+        """The parity decisions of round 4: same meaning of the same command on both robots."""
+        def run(*args):
+            return subprocess.run([self.root/'sdk/duck', *args], cwd=self.root, capture_output=True, text=True)
+        # a typo never starts a training run (s1 train: no such project)
+        for tool in ('duck', 's1'):
+            result = subprocess.run([self.root/'sdk'/tool, 'train', 'typo'], cwd=self.root, capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('typo というプロジェクトはありません', result.stderr)
+        self.assertFalse((self.root/'workspace/microduck/training/typo').exists())
+        self.assertFalse((self.root/'workspace/microduck/app/typo').exists())
+        self.assertIn('train microduck old --engine mujoco --seed 43', self.cli('duck', 'train', 'old', '--legacy-package'))
+        self.cli('duck', 'sim', 'typo', ok=False)
+        # legacy commands keep working and point at the current command; --help never creates anything
+        result = run('new', '--help')
+        self.assertEqual(result.returncode, 0)
+        self.assertIn('duck project new NAME', result.stderr)
+        self.assertNotIn(str(self.root), result.stdout)  # usage names duck, not the host path
+        self.assertFalse((self.root/'--help').exists())
+        # an io.yaml app: export, bench refusal, status of an unknown name, host after the options
+        self.cli('duck', 'project', 'new', 'iapp')
+        result = run('bench', 'iapp', 'user@host')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('duck project deploy iapp', result.stderr)
+        result = run('project', 'status', 'nothere', '--sim')
+        self.assertIn('nothere というプロジェクトはありません', result.stderr)
+        result = run('project', 'logs', 'iapp', '-n', '0', 'user@host')
+        self.assertIn('行数は 1〜500', result.stderr)
+        result = run('project', 'export', 'untrained', 'xapp')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('untrained は io.yaml から作った学習用プロジェクトではありません', result.stderr)
+        # sim reset: the same categories as s1 sim reset (services, SIM builds, SIM recordings, SIM runs)
+        art, results = self.root/'dev-env/artifacts', self.root/'workspace/microduck/results'
+        removed = [art/'duck-sim-services/projects/x', art/'bin/yocto/x86_64/simapp_iapp',
+                   results/'recordings/robotd-sil-20261217-063108-736632/a.mcap',
+                   results/'recordings/robotd-sil-20261217-063108-736632.goal.json']
+        kept = [art/'bin/yocto/x86_64/duck_bridge', results/'recordings/robotd-hardware-20261217-063108-736632/a.mcap',
+                results/'recordings/microduck-observe-20261217-050813-909276/a.mcap',
+                results/'sessions/old/bench-20261217-063108-736632/a.mcap', results/'training/goal/model.onnx']
+        cache = art/'cmake/cccccccccccccccc/sil-zenoh/CMakeCache.txt'
+        for path in removed + kept + [cache]:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('DUCK_NAME:UNINITIALIZED=simapp_iapp\n' if path == cache else 'x')
+        listing = self.cli('duck', 'sim', 'reset', '--dry-run')
+        for path in removed[1:] + [cache.parent]:
+            self.assertIn(str(path.parent if path.suffix == '.mcap' else path), listing)
+        for path in kept:
+            self.assertNotIn(str(path.parent if path.suffix == '.mcap' else path), listing)
+        subprocess.run([self.root/'sdk/duck', 'sim', 'reset'], input='Yes\n', text=True, cwd=self.root,
+                       capture_output=True, check=True)
+        for path in removed + [cache]:
+            self.assertFalse(path.exists(), path)
+        for path in kept:
+            self.assertTrue(path.exists(), path)
+        # completion: duck bench offers only CMake apps of the earlier SDK; duck learn is listed
+        self.cli('duck', 'project', 'new', 'oldapp', '--cmake')
+        script = (f'source {self.root}/sdk/tools/robot-completion.bash; export PATH={self.root}/sdk:$PATH\n'
+                  't(){ COMP_WORDS=("$@"); COMP_CWORD=$(( ${#COMP_WORDS[@]} - 1 )); _robot_sdk_complete; echo "${COMPREPLY[*]}"; }\n'
+                  't duck bench ""; t duck l; t duck project build iapp ""; t duck project new x ""')
+        lines = subprocess.run(['bash', '-c', script], capture_output=True, text=True, check=True).stdout.splitlines()
+        self.assertEqual(lines[0].split(), ['oldapp'])
+        self.assertIn('learn', lines[1].split())
+        self.assertEqual(lines[2].split(), ['--sim'])
+        self.assertEqual(sorted(lines[3].split()), ['--cmake', '--example', '--from', '--training'])
 
     def test_sim_defaults(self):
         self.cli('s1', 'project', 'new', 'app', 'demoapp')

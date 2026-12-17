@@ -8,7 +8,7 @@ evaluate(model, run) を書くと、戻り値（dict）が manifest.json の eva
   run.envs('mujoco')      MuJoCo の 2 足の物理と純正の歩行ポリシー。GPU があれば GPU でまとめて計算
   run.parallel            並列数（training.json の parallel、または duck train --parallel N）
   run.device              'cpu' か 'gpu'。実際に使う装置（gpu を指定しても GPU が使えない環境では 'cpu'）
-  run.torch_device        モデルを置く torch.device。Model().to(run.torch_device) のように使います
+  run.torch_device        GPU で計算するときの torch.device。大きなモデルを Model().to(run.torch_device) のように置くとき
   run.seed                乱数の初期値
   run.log(...)            metrics.jsonl に 1 行記録
 envs の使い方。値はどれも、ダックごとに 1 行の配列です（envs.count 行）
@@ -55,10 +55,13 @@ torch.set_num_threads(1)  # 小さなモデルは 1 スレッドのほうが速�
 
 
 def tasks(rng, count):
-    """count 匹ぶんの試行の条件。目標は 0.6〜1.8 m 先で、方角は偏らないように等間隔にします（真後ろもあります）。"""
+    """count 匹ぶんの試行の条件。目標の方角は、偏らないように等間隔にします（真後ろもあります）。
+    半分は 0.6〜1.8 m 先、残りの半分は 0.35〜0.9 m 先の近い目標です。ダックはその場で回れず、回れる円の半径は
+    遅く歩いて約 0.3 m、速く歩くと約 0.5 m です（右へ曲がりながら頭を右へ向けると、遅くても約 0.4 m）。
+    横や後ろの近い目標には、遅く歩き、頭を正面にして小さく回らないと届きません。"""
     x, y = rng.uniform(-0.3, 0.3, (2, count))
     yaw = rng.uniform(-np.pi, np.pi, count)
-    r = rng.uniform(0.6, 1.8, count)
+    r = np.where(np.arange(count) % 2 == 0, rng.uniform(0.6, 1.8, count), rng.uniform(0.35, 0.9, count))
     angle = yaw + rng.uniform(-np.pi, np.pi) + np.arange(count)*2*np.pi/count
     return dict(x=x, y=y, yaw=yaw, goal_x=x + r*np.cos(angle), goal_y=y + r*np.sin(angle))
 
@@ -73,23 +76,34 @@ def load(model, weights):
     torch.nn.utils.vector_to_parameters(torch.from_numpy(weights).to(parameters[0].device), parameters)
 
 
-def infer(model, x, candidates=None):
-    """入力 x（形 (ダックの数, 入力数) の numpy）から出力 y を返します。candidates があれば、ダックを候補の数に等分し、
-    それぞれの候補の重みで計算します。"""
-    device = next(model.parameters()).device
+def stacked(model, candidates):
+    """候補の重み（形 (候補の数, 重みの数)）を、層の重みごとに形 (候補の数, ...) のテンソルに分けます。"""
+    flat = torch.from_numpy(np.ascontiguousarray(candidates, dtype=np.float32))
+    weights, offset = {}, 0
+    for name, parameter in model.named_parameters():
+        weights[name] = flat[:, offset:offset + parameter.numel()].reshape(len(flat), *parameter.shape)
+        offset += parameter.numel()
+    return weights
+
+
+def infer(model, x, weights=None):
+    """入力 x（形 (ダックの数, 入力数) の numpy）から出力 y を返します。weights（stacked() の戻り値）があれば、
+    ダックを候補の数に等分し、候補ごとの重みで計算します。torch.func.vmap で全部の候補を 1 回で計算します。
+    小さなモデルは CPU で計算します。入力も出力も numpy なので、GPU との往復がなくなり速くなります。"""
     with torch.no_grad():
-        if candidates is None:
-            return model(torch.from_numpy(x).to(device)).cpu().numpy()
-        rows = np.array_split(np.arange(len(x)), len(candidates))
-        y = []
-        for weights, part in zip(candidates, rows):
-            load(model, weights)
-            y.append(model(torch.from_numpy(x[part]).to(device)).cpu().numpy())
-        return np.concatenate(y)
+        x = torch.from_numpy(x)
+        if weights is None:
+            return model(x).numpy()
+        count = len(next(iter(weights.values())))
+        y = torch.func.vmap(lambda w, xs: torch.func.functional_call(model, w, (xs,)))(
+            weights, x.reshape(count, -1, x.shape[1]))
+        return y.reshape(len(x), -1).numpy()
 
 
 def episodes(model, envs, task, candidates=None):
-    """全部のダックで同時に 1 試行ずつ歩かせ、ダックごとの成績を返します。score が報酬の合計です。"""
+    """全部のダックで同時に 1 試行ずつ歩かせ、ダックごとの成績を返します。score が報酬の合計です。
+    candidates（形 (候補の数, 重みの数)）があれば、ダックを候補の数に等分して、候補ごとの重みで歩かせます。"""
+    weights = None if candidates is None else stacked(model, candidates)
     envs.reset(task['x'], task['y'], task['yaw'])
     envs.set('target', x=task['goal_x'], y=task['goal_y'])  # 目標点は学習用 SIM が作らない入力
     start = distance = np.hypot(task['goal_x'] - envs.x, task['goal_y'] - envs.y)
@@ -98,7 +112,7 @@ def episodes(model, envs, task, candidates=None):
     fallen = np.zeros(envs.count, dtype=bool)
     look = np.zeros(envs.count)
     for step in range(round(DURATION/DT)):
-        y = infer(model, envs.observe(), candidates)
+        y = infer(model, envs.observe(), weights)
         envs.act(y)
         envs.step(DT)
         previous, distance = distance, np.hypot(task['goal_x'] - envs.x, task['goal_y'] - envs.y)
@@ -106,8 +120,11 @@ def episodes(model, envs, task, candidates=None):
         alive = ~fallen
         # 報酬: 近づいた分を加点。歩いている間は、頭が目標の方角を向いているほど加点
         score += alive*(previous - distance)/start
+        # 頭の向き: 目標が前方 ±0.6 rad にあればその方角、横や後ろにあるあいだは正面（右へ曲がりながら頭を
+        # 右へ向けると回れる円が大きくなり、右の近い目標に届かなくなる）
         bearing = np.arctan2(task['goal_y'] - envs.y, task['goal_x'] - envs.x) - envs.yaw
-        bearing = np.clip(np.arctan2(np.sin(bearing), np.cos(bearing)), -0.6, 0.6)
+        bearing = np.arctan2(np.sin(bearing), np.cos(bearing))
+        bearing = np.where(np.abs(bearing) <= 0.6, bearing, 0.0)
         walking = distance > STOP + 0.15
         look += alive*walking*np.abs(envs.head_yaw - bearing)*DT
         arrived = (distance < SUCCESS) & (np.abs(envs.vx) < 0.05) & alive
@@ -125,12 +142,14 @@ def search(run, model, envs, generations, population, sigma, rng):
     """交差エントロピー法。候補 population 個を同じ試行で同時に比べ、上位の平均とばらつきから次の世代を作ります。
     終わると、model の重みは固定の検証課題で一番よかった候補になっています。"""
     parameters = list(model.parameters())
+    if envs.count % population:
+        raise ValueError(f'ダックの数 {envs.count} を候補の数 {population} で割り切れません（training.json の parallel）')
     per = envs.count//population
 
     def scores(candidates, task):
         # 毎回 envs.count 匹すべてを歩かせます。候補が population より少ないときは、同じ候補をくり返して埋めます
         padded = np.resize(candidates, (population, candidates.shape[1]))
-        result = episodes(model, envs, repeat(task, population), list(padded))['score']
+        result = episodes(model, envs, repeat(task, population), padded)['score']
         return result.reshape(population, per).mean(axis=1)[:len(candidates)]
 
     champion = torch.nn.utils.parameters_to_vector(parameters).detach().cpu().numpy().copy()
@@ -168,7 +187,7 @@ def train(run):
     """学習して、学習済みの Model を返します。duck train が呼びます。"""
     # USER CODE BEGIN train
     torch.manual_seed(run.seed)  # 同じ seed なら最初の重みも同じ
-    model = Model().to(run.torch_device)  # device が gpu のときは GPU に置く
+    model = Model()  # 小さなモデルは CPU に置く（入力と出力は numpy。SIM が GPU でも、このほうが速い）
     population = 16
     search(run, model, run.envs('surrogate', population*TRIALS), generations=25, population=population, sigma=0.6,
            rng=np.random.default_rng(run.seed))

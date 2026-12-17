@@ -1,30 +1,29 @@
 # 06　実機への配布と観測（Microduck）
 
-## Yocto の実機で 1 回だけ実行する
+## 機体で一度だけ試す
 
-[01 の SSH 接続確認](01-drive.md) を済ませ、PC と機体を信頼できる Wi-Fi につなぎます。USB は使いません。この節の `duck bench` の対象は ARM64 Yocto に、ビルドと互換の `/opt/zenoh`、`/opt/zenoh-libs`、robotd とそのソケット `/run/robotd.sock` がある機体です。学習済みモデルのアプリ（[04](04-application.md)）を配る場合は、後半の「学習済みモデルのアプリを機体で動かす」に進みます。
+[01 の SSH 接続確認](01-drive.md) を済ませ、PC と機体を信頼できる Wi-Fi につなぎます。USB は使いません。ここでは、[05 の 4 章](05-sil.md) で作ったモデルを使わないアプリ `myduck`（`duck project new myduck`）を例にします。学習済みモデルのアプリ（[04](04-application.md)）も同じ手順で、詳しくは後半の「学習済みモデルのアプリを機体で動かす」と [09](09-robot.md) にあります。機体の glibc は 2.38 以上が必要です。純正 Debian 13 と Yocto で同じ手順です。
 
-**自作の処理によっては機体が動きます。** 転倒しないよう固定し、周囲を空け、他の操作を止めます。標準の C++ テンプレートは速度転送を無効にしています。
+**自作の処理によっては機体が歩きます。** 転倒しないよう周囲を空け、持ち上げられる状態にして、他の操作を止めます。
 
 開発コンテナの端末で `user@robot-host` を実際の接続先に置き換えます。
 
 ```bash
 duck select user@robot-host
 duck id
-duck bench myduck --live
+duck project deploy myduck
+duck project start myduck
+duck record --seconds 30 --live
+duck project remove myduck
 ```
 
-`select` で接続先を保存し、`id` で確認します。`bench` は [05](05-sil.md) で試した C++ を ARM64 用にビルドし、SSH で一時転送します。SHA-256 を検証してから機体上で実行し、終了時に一時ファイルを削除します。コマンドが終わるまで接続を維持します。起動登録は残りません。`--live` で PC の Lichtblick を開き、実機からの配信を観測します。
+`select` で接続先を保存し、`id` で確認します。`deploy` はアプリを機体用（aarch64）にビルドし、機体に duck_bridge がなければインストールし（古ければ更新し）、アプリを転送して SHA-256 と自己試験（`--self-test`）を確かめてから、duck_bridge と一緒に常駐登録して起動します。止めていたアプリは `start` で起動します。`record` は機体の `/duck_` で始まる配信を MCAP に保存し、`--live` で PC の Lichtblick も開きます。試し終わったら `remove` でアプリを止め、登録と実行ファイルを機体から削除します（duck_bridge は残ります）。
 
-`--live` の有無にかかわらず、`workspace/microduck/results/sessions/myduck/bench-日時/` に次のファイルを保存します。
+SSH で機体に接続できないときは、ビルドの前に約 5 秒で「user@robot-host に SSH で接続できません（ssh のエラー）。… duck setup user@robot-host で接続を確かめてください」と表示して、終了コード 255 で止まります。`duck setup user@robot-host` で接続と robotd のソケットを確かめてください。`USER@HOST` を付けるほかの `duck` コマンドも同じです。
 
-| 名前 | 内容 |
-|---|---|
-| `recording/` | この機体の配信を記録した MCAP |
-| `report.json` | 成否、実行ファイルの SHA-256、機体の名前空間、トピックごとの件数 |
-| `app.log` | 機体上のアプリの出力 |
+**duck bench を使わない理由**　io.yaml から作ったアプリは duck_bridge のトピックだけを使うので、機体では duck_bridge が隣で動いている必要があります。duck_bridge は常駐のサービス（`microduck-bridge.service`）で、アプリはその後に起動するように登録します。そのため、一時的に転送して実行するだけの `duck bench` は、以前の形式の CMake アプリ（robotd のソケットを直接使うもの）専用です。io.yaml のアプリに `duck bench` を使うと、理由と上の手順を表示して止まります。SIM での単発試験は `duck sim myduck` です。
 
-機体からのデータを 1 件も記録できなかった場合は、アプリが正常に終わっても失敗になります。記録は起動後に接続してから始まるため、最初の約 0.1 秒分は含まれないことがあります。
+S1 の `s1 bench 名前 --raised` は io.yaml のアプリも一時実行できます。S1 では、機体の信号（`sdk/raw` など）と指令の受け口を、S1 本体の Launcher が起動する SDK のドライバーがいつも用意しているので、アプリだけを USB で一時配置して起動し、終わったら撤去できるためです。Microduck では、そのドライバーの役目をする duck_bridge を、アプリと一緒に配布して常駐させます。
 
 ## 常駐アプリの起動管理
 
@@ -70,9 +69,9 @@ duck bridge remove
 - robotd を自分から有効化しません。歩かせる前に、純正の操作か `microduck/cmd_enable` で有効にします。転倒、持ち上げ、脱力の間は `cmd_enable true` を送りません。
 - robotd から新しい状態（200 ms 以内）が届いていない間は、速度を転送しません。起動直後も同じです。
 - `microduck/cmd_vel` が 300 ms 届かないと、速度 0 を 1 回送ります。robotd 自身も 500 ms で止めます。
-- 停止、再起動、削除のときは、終了前に速度 0 を送ります。duck_bridge が強制終了された（SIGKILL）ときは送れないので、robotd の 500 ms の停止だけが働きます。
+- 停止、再起動、削除のときは、直前の 1 秒以内に 0 でない速度を転送していれば、終了前に速度 0 を送ります。duck_bridge が強制終了された（SIGKILL）ときは送れないので、robotd の 500 ms の停止だけが働きます。
 - 持ち上げ、転倒、脱力の間は速度、スキル、頭、口の指令を転送せず、`microduck/status` の `motion_blocked` に理由を出します。
-- 止まったあとは、原因が消えてから 2 秒待ちます（`hold_off`）。そのあと、速度 0 を 1 回送るか、速度の送信を 300 ms 止めると再開します（`rearm`）。状態を見ずに速度を送り続けるノードは再開できません。`duck project new` で作るアプリは、この手順に自動で従います。
+- 止まったあとは、原因が消えてから 2 秒待ちます（`hold_off`）。そのあと、速度 0 を 1 回送るか、速度の送信を 300 ms 以上止めてから送り直すと再開します（`rearm`）。送り直した最初の速度は、そのまま機体に届きます。状態を見ずに速度を送り続けるノードは再開できません。`duck project new 名前 --from 学習名` で作る推論アプリは、この手順に自動で従います（policy.hpp）。モデルを使わないアプリでは、`bridge_blocked()` が空でない間は速度 0 を送るように書きます（[05 の 4 章](05-sil.md) の例）。
 - 速度は vx ±0.4 m/s、vy ±0.3 m/s、旋回 ±1.0 rad/s に、頭は関節の可動範囲に、口は 0〜1 に制限し、NaN を含む指令は捨てます。
 - 速度の送り元は一度に一つです。`cmd_vel` と `sdk/cmd_vel` が同時に来ると、後から来た方を拒否します。
 
@@ -111,8 +110,8 @@ duck record --live
 
 | 目的 | SIM | 実機 |
 |---|---|---|
-| ビルド | `duck project build 名前 --sim` | `duck project build 名前 --yocto` |
-| 1 回だけ実行して記録 | `duck sim 名前 --live` | `duck bench 名前 --live` |
+| ビルド | `duck project build 名前 --sim` | `duck project build 名前` |
+| 1 回だけ実行して記録 | `duck sim 名前 --live` | `duck project deploy 名前` → `duck project start 名前` → `duck record` → `duck project remove 名前`（以前の形式の CMake アプリは `duck bench 名前 --live`） |
 | 常駐登録 | `duck project deploy 名前 --sim` | `duck project deploy 名前` |
 | 状態 | `duck project status 名前 --sim` | `duck project status 名前` |
 | 照合 | `duck project check 名前 --sim` | `duck project check 名前` |
@@ -125,7 +124,7 @@ duck record --live
 
 `duck project status myduck` は指定したアプリの状態、`duck project logs myduck` はそのアプリのログです。
 
-次は機体側の確認です。[公式の構成図](https://github.com/pollen-robotics/microduck/blob/main/docs/design/architecture.md) と [robotctl の仕様](https://github.com/pollen-robotics/microduck/blob/main/robotctl/src/main.rs) に沿って、サーボや IMU を扱う robotd に公式ツール経由で問い合わせます。OS の版により使える機能が異なります。
+次は機体側の確認です。[公式の構成図](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/docs/design/architecture.md) と [robotctl の仕様](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/robotctl/src/main.rs) に沿って、サーボや IMU を扱う robotd に公式ツール経由で問い合わせます。OS の版により使える機能が異なります。
 
 | 端末で実行 | 確認する内容 |
 |---|---|
@@ -153,7 +152,7 @@ duck topic echo /duck_0123456789ab/microduck/sdk/state --once
 duck topic echo /duck_0123456789ab/diagnostics --once
 ```
 
-標準テンプレートは機体ごとに `microduck/sdk/state` を配信し、`microduck/sdk/cmd_vel` を購読します。同じ機体で複数アプリを起動する場合は `src/transport.cpp` で配信者と購読者の役割を分けてください。ROS 2 は既定ドメインを使います。`duck select` は SSH の接続先を選択します。ネットワーク探索は別の機体も対象です。
+io.yaml から作ったアプリは、io.yaml で選んだトピックだけを購読・配信します。速度を送るアプリは、1 台の機体に 1 つにしてください。以前の形式の CMake アプリの標準テンプレートは、機体ごとに `microduck/sdk/state` を配信し、`microduck/sdk/cmd_vel` を購読します。以前の形式のアプリを同じ機体で複数起動する場合は `src/transport.cpp` で配信者と購読者の役割を分けてください。ROS 2 は既定ドメインを使います。`duck select` は SSH の接続先を選択します。ネットワーク探索は別の機体も対象です。
 
 標準の ROS 2 CLI を使う場合は、開発コンテナの新しい Bash で次を実行します。
 
@@ -178,9 +177,37 @@ duck project status mygoalapp
 
 新しい版が起動しなかったときは、前の版に戻して止まります。アプリは robotd のソケットを使えないように登録します（ソケットの環境変数を消し、systemd で Unix ソケットを禁止します）。ただし、アプリは SSH ユーザーと同じユーザーで動くので、これは誤った使い方を防ぐ約束で、悪意のあるプログラムを防ぐ境界ではありません。詳しくは [Technical 04](../../Technical/Microduck/04-robotd.md#機体上で-duck_bridge-を常駐させる) にあります。
 
+## 以前の形式の CMake アプリを機体で 1 回だけ実行する
+
+> **以前の形式**　この節は、以前の SDK で作った CMake アプリ（`src/behavior.cpp` に処理を書くもの。`duck project list` で `app 以前の形式` と表示されるもの）だけが対象です。io.yaml から作ったアプリは、この章の最初の「機体で一度だけ試す」の手順を使います。
+
+[01 の SSH 接続確認](01-drive.md) を済ませ、PC と機体を信頼できる Wi-Fi につなぎます。USB は使いません。`duck bench` の対象は ARM64 Yocto に、ビルドと互換の `/opt/zenoh`、`/opt/zenoh-libs`、robotd とそのソケット `/run/robotd.sock` がある機体です。
+
+**自作の処理によっては機体が動きます。** 転倒しないよう固定し、周囲を空け、他の操作を止めます。以前の形式の標準テンプレートは速度転送を無効にしています。
+
+開発コンテナの端末で `user@robot-host` を実際の接続先に置き換えます。
+
+```bash
+duck select user@robot-host
+duck id
+duck bench myoldapp --live
+```
+
+`select` で接続先を保存し、`id` で確認します。`bench` は以前の形式の CMake アプリを ARM64 用にビルドし、SSH で一時転送します。SHA-256 を検証してから機体上で実行し、終了時に一時ファイルを削除します。コマンドが終わるまで接続を維持します。起動登録は残りません。`--live` で PC の Lichtblick を開き、実機からの配信を観測します。
+
+`--live` の有無にかかわらず、`workspace/microduck/results/sessions/myoldapp/bench-日時/` に次のファイルを保存します。
+
+| 名前 | 内容 |
+|---|---|
+| `recording/` | この機体の配信を記録した MCAP |
+| `report.json` | 成否、実行ファイルの SHA-256、機体の名前空間、トピックごとの件数 |
+| `app.log` | 機体上のアプリの出力 |
+
+機体からのデータを 1 件も記録できなかった場合は、アプリが正常に終わっても失敗になります。記録は起動後に接続してから始まるため、最初の約 0.1 秒分は含まれないことがあります。
+
 ## 以前の形式の学習パッケージを純正 OS で動かす
 
-> この節は、以前の SDK の形式の学習パッケージ（[03](03-isaac.md) の Isaac Lab での学習や、まだない名前で `duck train 名前` を実行して作ったもの）だけが対象です。[02](02-mujoco.md) と [04](04-application.md) の io.yaml の形式で作ったアプリは、上の `duck project deploy` を使います。以前の形式のパッケージは robotd のソケットを直接使い、duck_bridge を通りません。配布には、この節の `duck learn deploy` と `duck learn real` しか使えません。
+> **以前の形式**　この節は、以前の SDK の形式の学習パッケージ（[03](03-isaac.md) の Isaac Lab での学習や、`duck train 名前 --legacy-package` で作ったもの）だけが対象です。[02](02-mujoco.md) と [04](04-application.md) の io.yaml の形式で作ったアプリは、上の `duck project deploy` を使います。以前の形式のパッケージは robotd のソケットを直接使い、duck_bridge を通りません。配布には、この節の `duck learn deploy` と `duck learn real` しか使えません。
 
 以下のコマンドも開発コンテナで実行します。配布と観測は Wi-Fi だけで行えるので、USB は使いません。接続先は、[01 の手順 4](01-drive.md) で確かめたものです。最初は、純正 OS と robotd の組み合わせで試します。SSH 公開鍵でログインできること、接続先のホスト鍵を確認して登録を済ませてあることが前提です。PC 側は、既定では `~/.ssh/id_ed25519` の鍵を使います。別の鍵を使う場合は `MICRODUCK_KEY` で指定してください。
 

@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
+prog=${MICRODUCK_PROG:-$0}
 usage() {
-  echo "$0 nodes build --target sil|yocto | nodes sil [--steps N] [--model PATH]" >&2
-  echo "$0 new DIR | build DIR [--target sil|stock|yocto]" >&2
-  echo "$0 sil NAME [--backend robotd|mujoco] [--steps N]" >&2
-  echo "$0 {deploy|check|run} NAME USER@HOST [--target stock|yocto] [--transport zenoh|native] [--router tcp/host:7447] [--backend robotd|jsonl|direct] [--socket PATH]" >&2
+  echo "$prog nodes build --target sil|yocto | nodes sil [--steps N] [--model PATH]" >&2
+  echo "$prog new DIR | build DIR [--target sil|stock|yocto]" >&2
+  echo "$prog sil NAME [--backend robotd|mujoco] [--steps N]" >&2
+  echo "$prog {deploy|check|run} NAME USER@HOST [--target stock|yocto] [--transport zenoh|native] [--router tcp/host:7447] [--backend robotd|jsonl|direct] [--socket PATH]" >&2
   exit "${1:-2}"
 }
-if [[ ${1:-} == --help || ${1:-} == -h ]]; then usage 0 2>&1; fi
+if [[ ${1:-} == --help || ${1:-} == -h || ${2:-} == --help || ${2:-} == -h ]]; then usage 0 2>&1; fi
 if [[ ${1:-} == nodes ]]; then
   shift
   exec "$(dirname "$0")/tools/microduck-nodes" "$@"
 fi
 if [[ ${1:-} == new ]]; then
-  [[ $# == 2 ]] || usage
+  [[ $# == 2 && $2 != -* ]] || usage
   src="$(dirname "$0")/../samples/microduck-app"
   [[ -f "$src/CMakeLists.txt" ]] || exit 1
-  [[ ! -e $2 && ! -L $2 ]] || { echo "Already exists: $2. Choose another directory." >&2; exit 2; }
+  [[ ! -e $2 && ! -L $2 ]] || { echo "$2 はすでにあります。別のフォルダー名を指定してください" >&2; exit 2; }
   mkdir -- "$2"
   cp -R "$src/." "$2/"
   exit 0

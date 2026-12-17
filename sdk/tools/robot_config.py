@@ -18,11 +18,27 @@ COMMON = {
     'train.engine': ('mujoco', ENGINES, '目標追従の学習エンジン'),
     'train.seed': (43, (0, 2**32-1), '目標追従の乱数シード'),
 }
+# S1 training (s1 train --engine, --parallel, --device auto). The one place these limits are defined.
+# Most chassis run.envs() may advance together, per engine. planar is a few array operations per step:
+# 1,048,576 chassis take about 40 ms per step on the GPU and about 400 MB of GPU memory (an RTX A2000 with
+# 3.5 GB free); MuJoCo runs one process per CPU core and Isaac one PhysX scene, measured up to 4096.
+# Most chassis run.envs() may advance together, per S1 engine. planar: 1048576 chassis take 434 MiB of GPU memory
+# with tensors=True (237 MiB with numpy values), measured with the S1 goal example's model on an RTX A2000 Laptop.
+S1_PARALLEL = {'planar': 1048576, 'mujoco': 4096, 'isaac': 4096}
+# device auto: the GPU from this many chassis on, when PyTorch can use CUDA (docs/MD/Technical/Environment/
+# 06-learning.md). planar, observe -> model -> act -> step with numpy values, GPU vs 28 CPU threads: equal at 8192
+# (1.9 ms per step), 1.6x at 16384, 2.2x at 65536, 3x at 1048576 (6x and 10x with tensors=True). Isaac: the CPU
+# was faster up to its cap of 4096 (60 s vs 64 s): never the GPU. MuJoCo computes on the CPU.
+S1_AUTO_GPU = {'planar': 16384, 'isaac': None, 'mujoco': None}
+S1_ENGINES = tuple(S1_PARALLEL)
+
 OPTIONS = {
     's1': {**COMMON, 'sim.camera': ('robot', ('robot', 'pinhole'),
                                     'SIM カメラのレンズ (選択中の機体の測定値 / 歪みなし)'),
+           'train.engine': ('mujoco', S1_ENGINES, '目標追従の学習エンジン (planar は平面シミュレーターだけ)'),
            'train.physics_generations': (3, (1, 10000), '目標追従の物理学習世代数'),
-           'train.parallel': (16, (1, 4096), '学習で同時に進める車体の数'),
+           'train.parallel': (16, (1, max(S1_PARALLEL.values())),
+                              '学習で同時に進める車体の数 (mujoco と isaac は 4096 まで、planar は 1048576 まで)'),
            'train.device': ('auto', ('auto', 'cpu', 'gpu'), '学習の計算に使う装置 (auto はエンジンと並列数で速いほう / CPU / NVIDIA GPU。GPU が使えない環境では自動で CPU)')},
     'duck': {**COMMON, 'sim.backend': ('robotd', ('robotd', 'mujoco'), 'MuJoCo 接続方式 (robotd / 直接接続)'),
              'train.engine': ('mujoco', ('mujoco', 'surrogate', 'isaac'),
@@ -105,14 +121,18 @@ def main(robot, argv):
     print(f'* 保存済み   {robot} config set sim.engine isaac   |   {robot} config reset [KEY]')
 
 
-def simulate(robot, engine, command):
+def simulate(robot, engine, command, interrupt=None):
     print(f'{robot} SIM engine={engine}', flush=True)
     env = os.environ.copy()
     env.pop('ROBOT_ISAAC_SOCKET', None)
     if robot == 's1' and engine == 'isaac':
         print('S1 hybrid SIM: PhysX CPU translation + MuJoCo wheels, yaw, contacts and camera', flush=True)
+    import cli_guard  # Ctrl-C: one line, exit 130, the session's MCAP path still printed (its stdout)
     if engine == 'mujoco':
-        os.execve(command[0], command, env)
+        status = cli_guard.child(command, env=env, interrupt=interrupt)
+        if status:
+            raise SystemExit(status)
+        return
     if env.get('ACCEPT_EULA') != 'Y':
         raise SystemExit('Isaac Sim は NVIDIA の使用条件への同意が必要です。読んで同意する場合だけ、コマンドの前に ACCEPT_EULA=Y を付けて実行してください')
     if robot == 'duck' and not (DEV/'artifacts/isaac/microduck/microduck.usd').is_file():
@@ -135,7 +155,7 @@ def simulate(robot, engine, command):
                 if process.poll() is not None or time.monotonic() > deadline:
                     raise SystemExit('Isaac SIM が起動しませんでした。Isaac のイメージ、GPU と上のログを確認してください')
                 time.sleep(.2)
-            status = subprocess.call(command, env=env)
+            status = cli_guard.child(command, env=env, interrupt=interrupt)
             if status:
                 raise SystemExit(status)
             if not (folder/'connected').exists():

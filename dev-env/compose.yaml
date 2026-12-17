@@ -400,6 +400,9 @@ services:
       HOME: /tmp
       UV_PROJECT_ENVIRONMENT: /robo-dev-env/dev-env/artifacts/microduck-training-env
       UV_CACHE_DIR: /robo-dev-env/dev-env/artifacts/microduck-training-cache
+      # The CUDA driver's JIT cache (Warp ships PTX): kept between runs instead of under HOME=/tmp
+      CUDA_CACHE_PATH: /robo-dev-env/dev-env/artifacts/microduck-training-cache/cuda
+      CUDA_CACHE_MAXSIZE: "1073741824"
     command: ["uv", "run", "--locked", "train", "Mjlab-Velocity-Flat-MicroDuck", "--env.scene.num-envs", "128"]
     shm_size: 1gb
     deploy:

@@ -1,5 +1,7 @@
+import atexit
 from pathlib import Path
 import os
+import shutil
 import tempfile
 
 from s1_ros2.model import description as expand_model
@@ -13,7 +15,16 @@ from launch_ros.parameter_descriptions import ParameterValue
 DEFAULTS = dict(external_sim_driver='false', mesh_materials='true', router=os.environ.get('S1_ROS_ROUTER', 'true'), sim='true', rviz='false', namespace='')
 
 
+def private_tempdir():
+    """launch_ros writes each parameter dict to /tmp/launch_params_* and never deletes it (two per S1 SIM start).
+    Put them in a folder of this launch that goes away when it exits."""
+    folder = tempfile.mkdtemp(prefix='s1-launch-')
+    tempfile.tempdir = folder
+    atexit.register(shutil.rmtree, folder, True)
+
+
 def nodes(context):
+    private_tempdir()
     share = Path(get_package_share_directory('s1_ros2'))
     description = Path(get_package_share_directory('robomaster_description'))
     model = description / 'urdf' / 'robomaster_s1.urdf.xacro'

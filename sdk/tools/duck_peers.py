@@ -26,9 +26,15 @@ def endpoint(target, name):
 
 
 def robot_ip(target):
-    ip = ipaddress.IPv4Address(socket.gethostbyname(target.split('@')[1]))
+    host = target.split('@')[1]
+    try:
+        ip = ipaddress.IPv4Address(socket.gethostbyname(host))
+    except OSError as exc:  # socket.gaierror: "[Errno -5] No address associated with hostname"
+        raise ValueError(f'{host} の IP アドレスがわかりません（{exc.strerror or exc}）。USER@HOST と機体のネットワークを確認し、'
+                         f'duck setup {target} で接続を確かめてください') from None
     if not ip.is_private or ip.is_multicast or ip.is_unspecified:
-        raise ValueError('Expected a private Microduck address')
+        raise ValueError(f'{host} は {ip} で、プライベートな（家庭や研究室の LAN の）アドレスではありません。'
+                         'Microduck は同じ LAN の機体だけに接続します')
     return ip
 
 
@@ -90,7 +96,7 @@ def target_endpoints(target):
     ports = {entry[0].rsplit(':',1)[1] for path in ROOT.glob('*') if (entry:=load(path)) and
              (entry[1] == target or path in legacy or entry[0].startswith(f'tcp/{ip}:'))}
     if not ports:
-        raise ValueError(f'No application of {target} was deployed from this PC. Run duck project deploy NAME first.')
+        raise ValueError(f'この PC から {target} に配布したアプリがありません。先に duck project deploy NAME を実行してください')
     return [f'tcp/{ip}:{port}' for port in sorted(ports)]
 
 
@@ -98,9 +104,9 @@ def running_endpoints(target):
     from robot.s1.wifi.units import reachable_endpoints
     peers = target_endpoints(target)
     if not reachable_endpoints(peers, 2):
-        raise RuntimeError(f'No running application reachable on {target} ({", ".join(peers)}). '
-                           'Check duck project installed or duck bridge status, then start the app or '
-                           'run duck bridge deploy.')
+        raise RuntimeError(f'{target} で動いているアプリにつながりません（No running application: {", ".join(peers)}）。'
+                           'duck project installed か duck bridge status で確かめて、アプリを起動するか '
+                           'duck bridge deploy を実行してください')
     return peers
 
 
@@ -128,9 +134,9 @@ def received(path, namespace=None):
     counts = {t:n for t,n in observe.counts(path).items() if n}
     robots = sorted({'/'+t.split('/')[1] for t in counts})
     if not robots or (namespace and namespace not in robots):
-        raise RuntimeError(f'No data received from {namespace or "the Microduck"}. Check the Wi-Fi connection and {path}')
+        raise RuntimeError(f'{namespace or "Microduck"} から何も受信できませんでした。Wi-Fi の接続と {path} を確認してください')
     if len(robots) != 1:
-        raise RuntimeError(f'Recorded more than one robot: {" ".join(robots)}')
+        raise RuntimeError(f'2 台以上の機体を記録しました: {" ".join(robots)}')
     return robots[0], counts
 
 
@@ -211,7 +217,7 @@ def live(addresses):
         try:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:
-            raise RuntimeError('Another live view is open. Close it with Ctrl+C first.') from None
+            raise RuntimeError('ほかのライブ表示が開いています。先にそちらを Ctrl+C で閉じてください') from None
         command=[workspace,'run','--rm','--no-deps','--pull','never','--use-aliases','-T',
                  '--name',name,'-e','ZENOH_CONFIG_OVERRIDE='+peer_config(addresses),
                  '-e','ZENOH_ROUTER_CHECK_ATTEMPTS=-1']

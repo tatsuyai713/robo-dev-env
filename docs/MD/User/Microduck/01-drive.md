@@ -56,6 +56,8 @@ target=user@robot-host
 ssh "$target" 'test -S /run/robotd.sock && echo ROBOTD_OK'
 ```
 
+3. `ROBOTD_OK` と表示されたら、この接続先を 06 で使うので控えておきます。ここで調べたのはソケットがあるかどうかだけで、アプリから接続する権限は 06 の配布時に確かめます。認証に失敗した場合は、ユーザー名と登録済みの鍵を見直してください。接続できても何も表示されない場合は、robotd が動いているかを調べます。
+
 ホスト鍵を確認した後、コンテナの端末で次のように接続できます。接続先は実際のユーザー名とホスト名に置き換えます。
 
 ```bash
@@ -70,25 +72,25 @@ duck shell
 
 `duck status` は機体の健康状態を表示します。`robotctl: not found` と出た場合は、`duck shell` で機体に入り、`command -v robotctl` と `robotctl --help` で導入状況と対応コマンドを確認してください。
 
-`duck shell user@other-host` は今回だけ別の機体に接続します。終了は `exit` です。既定では WSL の `~/.ssh/id_ed25519` と `~/.ssh/known_hosts`、ポート 22 を使います。変更する場合は `MICRODUCK_KEY`、`MICRODUCK_KNOWN_HOSTS`、`MICRODUCK_PORT` を設定してください。
+`duck shell user@other-host` は今回だけ別の機体に接続します。終了は `exit` です。既定では PC のホームの `~/.ssh/id_ed25519` と `~/.ssh/known_hosts`、ポート 22 を使います。変更する場合は `MICRODUCK_KEY`、`MICRODUCK_KNOWN_HOSTS`、`MICRODUCK_PORT` を設定してください。
 
+## 5　機体で自分のアプリを動かして確認する（任意）
 
-3. `ROBOTD_OK` と表示されたら、この接続先を 06 で使うので控えておきます。ここで調べたのはソケットがあるかどうかだけで、アプリから接続する権限は 06 の配布時に確かめます。認証に失敗した場合は、ユーザー名と登録済みの鍵を見直してください。接続できても何も表示されない場合は、robotd が動いているかを調べます。
+4 で接続を確かめた機体で、PC で作った C++ アプリを duck_bridge と一緒に動かします。純正 Debian 13 と Yocto のどちらでも同じ手順です。機体の glibc は 2.38 以上、`systemctl --user` が使えることが必要です（[06 の要件](06-deploy.md)）。
 
-## 5　Yocto 実機のアプリをリアルタイムで確認する（任意）
-
-この手順には ARM64 Yocto 機と LWRCL ランタイムが必要です。[06 の要件](06-deploy.md) を確認してください。純正 OS の場合は 02 に進みます。
-
-KDE のターミナルで、次を 1 行ずつ実行します。1 行目は初回だけです。既に `myduck` を作った場合は内容を確認してください。**編集したアプリでは機体が動く可能性があります。** 機体を固定し、周囲を空けてから実行します。
+KDE のターミナルで、次を 1 行ずつ実行します。1 行目と 2 行目は初回だけです。既に `myduck` を作った場合は内容を確認してください。**編集したアプリでは機体が歩く可能性があります。** 周囲を空け、持ち上げられる状態で実行します。
 
 ```bash
 duck project new myduck
+duck project generate myduck
 duck sim myduck --live
-duck bench myduck --live
+duck project deploy myduck
+duck live
+duck project remove myduck
 ```
 
-`sim` は PC で同じ C++ ソースを試します。終了後の `bench` は実機用にビルドし、Wi-Fi 経由で一時転送して機体内で実行します。USB は不要です。標準テンプレートは robotd へ速度指令を送りません。Lichtblick の **Topics** で `/duck_` から始まる名前空間を探し、`microduck/sdk/state` の受信を確認します。試験終了時に一時ファイルが撤去されます。自動起動の登録が必要な場合は [06](06-deploy.md) に進みます。
+1〜2 行目は、io.yaml の信号を何も選ばない、何もしないアプリを作ります（信号の選び方と処理の書き方は [05 の 4 章](05-sil.md)）。`sim` は PC の SIM で同じ C++ ソースを試します。`deploy` は機体用にビルドし、Wi-Fi 経由で機体に duck_bridge とアプリを常駐登録して起動します。USB は不要です。`live` の Lichtblick の **Topics** で `/duck_` から始まる名前空間を探し、duck_bridge が配信する `microduck/odom` や `microduck/status` の受信を確認します。Ctrl+C で表示を終えても、機体のアプリは止まりません。最後の行でアプリを止め、機体から登録を削除します。常駐の管理は [06](06-deploy.md) にあります。
 
 ---
 
-初めての方は [02　MuJoCo での学習](02-mujoco.md) に進み、終わったら 04 を開きます。NVIDIA GPU で Isaac Sim を使う場合は [03　Isaac Sim での学習](03-isaac.md) を選びます。
+初めての方は [02　MuJoCo での学習](02-mujoco.md) に進み、終わったら 04 を開きます。NVIDIA GPU の Isaac Sim で以前の形式の学習パッケージを学習する場合だけ、[03　Isaac Sim での学習（以前の形式）](03-isaac.md) を選びます。学習を使わずに C++ を書く場合は [05 の 4 章](05-sil.md) に進みます。

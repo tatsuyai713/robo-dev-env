@@ -89,7 +89,7 @@ A と B のほかに、robotd と純正の歩行ポリシーはそのまま使�
 
 ## 最初の試験
 
-初めて計測する場合は、A2 で同梱の velstand を選び、A5 まで進んでください。歩行モデルと設定のハッシュ、MCAP、集計結果は一組にして残します。
+初めて計測する場合は、[08 の A3](08-microduck-robotd-workflow.md#a3-robotd-sim-で-sim2sim-を行う) で同梱の velstand を robotd SIM で動かし（`duck stock sim velstand`）、A4 で記録を検査してください。A5 の実機への導入は、実機では試していません。歩行モデルと設定のハッシュ、MCAP、集計結果は一組にして残します。
 
 独自の制御系を作る場合は、B1 で Native と MuJoCo がつながることを確かめます。続く B2 の duck nodes sil では、関節制御と記録を試せます。機体のバスを所有するプロセスは、必ず一つだけにしてください。
 

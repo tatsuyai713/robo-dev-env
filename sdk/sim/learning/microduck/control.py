@@ -40,8 +40,19 @@ WATCHDOG = 0.3         # s: duck_bridge sends one zero move when cmd_vel stops f
 HEAD_RANGE = 1.0       # rad: cmd_head values are kept within +-1 rad here (robotd passes them to the policy)
 
 
+_CACHE = {}
+
+
+def _const(torch, name, values, dtype, device):
+    """Constant tensors made once per device: a torch.tensor(list, device=cuda) per tick is a blocking H2D copy."""
+    key = name, str(device)
+    if key not in _CACHE:
+        _CACHE[key] = torch.tensor(values, dtype=dtype, device=device)
+    return _CACHE[key]
+
+
 def home(torch, device):
-    return torch.tensor(HOME, dtype=torch.float32, device=device)
+    return _const(torch, 'home', HOME, torch.float32, device)
 
 
 class Intents:
@@ -86,8 +97,7 @@ class Intents:
         """One robotd tick: bridge watchdog, then the EMA of twist and head (slew in main.rs)."""
         self.age += dt
         expired = self.age > WATCHDOG
-        if bool(expired.any()):
-            self.twist[expired] = 0.
+        self.twist.masked_fill_(expired[:, None], 0.)  # no host sync (was: if bool(expired.any()))
         self.twist_ema += CMD_ALPHA*(self.twist - self.twist_ema)
         self.head_ema += HEAD_ALPHA*(self.head - self.head_ema)
 
@@ -98,7 +108,7 @@ def mouth_target(torch, open_fraction):
 
 def observation(torch, gyro, gravity, joint_pos, joint_vel, last_action, intents):
     """Observation::build for the legacy family: 61 values. last_action has the 14 policy outputs."""
-    index = torch.tensor(POLICY_JOINTS, device=joint_pos.device)
+    index = _const(torch, 'policy_joints', POLICY_JOINTS, torch.long, joint_pos.device)
     relative = (joint_pos - home(torch, joint_pos.device))[:, index]
     zeros = torch.zeros(joint_pos.shape[0], 1, dtype=torch.float32, device=joint_pos.device)
     # command_block: twist (3), head (4), body x, y (unbound, 0), body z, roll, pitch (nominal, 0), body yaw (0)
@@ -110,10 +120,11 @@ def targets(torch, action, previous, mouth):
     """apply_action + the low-pass of robotd: joint targets (count, 15) from 14 policy outputs."""
     count = action.shape[0]
     full = torch.zeros(count, 15, dtype=torch.float32, device=action.device)
-    full[:, list(POLICY_JOINTS)] = action
+    full[:, _const(torch, 'policy_joints', POLICY_JOINTS, torch.long, action.device)] = action
     out = home(torch, action.device) + ACTION_SCALE*full
     if previous is not None:
-        head, legs = list(HEAD), list(LEGS)
+        head = _const(torch, 'head', HEAD, torch.long, action.device)
+        legs = _const(torch, 'legs', LEGS, torch.long, action.device)
         out[:, head] = HEAD_LOWPASS*out[:, head] + (1 - HEAD_LOWPASS)*previous[:, head]
         out[:, legs] = LEGS_LOWPASS*out[:, legs] + (1 - LEGS_LOWPASS)*previous[:, legs]
     out[:, MOUTH] = mouth_target(torch, mouth)  # a legacy network leaves the mouth to robotd

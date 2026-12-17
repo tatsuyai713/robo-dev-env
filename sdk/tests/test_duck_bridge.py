@@ -288,6 +288,58 @@ def images(*names):
 SKIP = images('robot-dev-lwrcl-native:local', 'robot-dev-robotd:local')
 
 
+GOAL_TRIAL = r"""
+import json, math, tempfile
+from tools.robotd_session import GoalTrial
+class Node:
+    def create_publisher(self, *args):
+        return type('P', (), {'publish': lambda self, msg: None})()
+def body(t, x, z=0.12):
+    return dict(trunk=[x, 0., z], imu=dict(quat=[1., 0., 0., 0.]), sim_time=t)
+out = {}
+for hold in (None, 1.0):
+    with tempfile.TemporaryDirectory() as tmp:
+        trial = GoalTrial(Node(), (1.0, 0.), tmp + '/bag', hold)
+        trial.sample(body(0., 0., 0.06), 0)  # still seated: ignored
+        ended = None
+        for tick in range(1, 400):  # 20 ms ticks: walks in at 0.5 m/s, inside 0.25 m from tick 75, leaves at 140
+            t = tick*0.02
+            x = min(1.0, 0.01*tick) if tick < 140 else 1.0 + 0.01*(tick - 140)
+            trial.sample(body(t, x), tick)
+            if trial.done and ended is None:
+                ended = round(t, 2)
+                break
+        trial.finish()
+        report = json.load(open(tmp + '/bag.goal.json'))
+        out[str(hold)] = dict(ended=ended, success=report['success'], ended_early=report['ended_early'],
+                              until_reached=report['until_reached'], reached=round(report['reached_seconds'], 2))
+print(json.dumps(out))
+"""
+
+
+class GoalTrialInImage(unittest.TestCase):
+    """duck sim --until-reached: the goal trial ends once the duck stayed within 0.25 m for HOLD seconds."""
+
+    @unittest.skipUnless(shutil.which('docker') and subprocess.run(
+        ['docker', 'image', 'inspect', 'robot-dev-robotd:local'], capture_output=True).returncode == 0,
+        'needs Docker and the robot-dev-robotd:local image')
+    def test_until_reached(self):
+        run = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--user', f'{os.getuid()}:{os.getgid()}',
+                              '-e', 'HOME=/tmp', '-e', 'PYTHONPATH=/sdk', '-v', f'{SDK}:/sdk:ro',
+                              'robot-dev-robotd:local', 'python3', '-B', '-c', GOAL_TRIAL],
+                             capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stderr[-3000:])
+        result = json.loads(run.stdout.strip().splitlines()[-1])
+        # without --until-reached the trial runs on: the duck leaves again and the verdict is a miss
+        self.assertEqual(result['None'], dict(ended=None, success=False, ended_early=False, until_reached=None,
+                                              reached=result['None']['reached']))
+        # with HOLD 1 s: inside from about 1.5 s (0.75 m), ended 1 s later, judged a success there
+        held = result['1.0']
+        self.assertTrue(held['ended_early'] and held['success'])
+        self.assertAlmostEqual(held['ended'] - held['reached'], 1.0, delta=0.05)
+        self.assertEqual(held['until_reached'], 1.0)
+
+
 @unittest.skipIf(SKIP, SKIP)
 class BridgeInSim(unittest.TestCase):
     """The real bridge against robotd --sim. Builds SIL first; about three minutes."""

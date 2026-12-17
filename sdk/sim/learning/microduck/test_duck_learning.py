@@ -118,6 +118,18 @@ class Engines(unittest.TestCase):
         self.assertGreater(float(moving.mean()), 0.45)
         self.assertLess(abs(float(moving.mean()) - float(expected.mean())), 0.3)
 
+    def test_mujoco_cpu_is_deterministic(self):
+        """The CPU engine (mujoco.rollout over threads) gives the same states for the same commands, run after run."""
+        states = []
+        for _ in range(2):
+            run = run_for('mujoco', 'cpu', 6)
+            self.addCleanup(run.close)
+            envs = run.envs('mujoco', 6)
+            distance, yaw, fallen = walk(envs, np.linspace(0.18, 0.35, 6).astype(np.float32), 0.3, 3.)
+            states.append(np.concatenate([distance, yaw]))
+            self.assertFalse(fallen.any())
+        np.testing.assert_array_equal(states[0], states[1])
+
     @unittest.skipUnless(torch.cuda.is_available(), 'CUDA is not available')
     def test_mujoco_gpu_matches_cpu(self):
         gpu = run_for('mujoco', 'gpu', 64)
@@ -126,6 +138,34 @@ class Engines(unittest.TestCase):
         self.assertFalse(fallen.any())
         self.assertGreater(float(distance.mean()), 0.45)
         self.assertLess(float(distance.mean()), 1.0)
+
+
+class Devices(unittest.TestCase):
+    def test_auto_keeps_the_surrogate_on_the_cpu(self):
+        """device auto on a GPU: the surrogate below AUTO_SURROGATE_GPU ducks runs on the CPU (numpy in and out),
+        tensors=True and an explicit gpu keep run.torch_device."""
+        _, model = duck_learning.duck_app_io.require_model(IO)
+        for requested, count, tensors, wanted in (('auto', 384, False, 'cpu'), ('auto', 384, True, 'cuda'),
+                                                  ('gpu', 384, False, 'cuda'),
+                                                  ('auto', duck_learning.AUTO_SURROGATE_GPU, False, 'cuda')):
+            # device gpu as on a GPU machine: envs_device only decides, it needs no GPU
+            args = NS(engine='mujoco', seed=0, parallel=64, device='gpu', requested_device=requested, randomize=None)
+            run = duck_learning.Run(args, model, open('/dev/null', 'w'))
+            self.assertEqual(run.envs_device('surrogate', count, tensors).type, wanted, (requested, count, tensors))
+            self.assertEqual(run.envs_device('mujoco', 64).type, 'cuda')
+
+    def test_throughput_per_engine(self):
+        run = run_for('surrogate', 'cpu', 8)
+        self.addCleanup(run.close)
+        envs = run.envs('surrogate', 8)
+        walk(envs, 0.25, seconds=1.)
+        speed = run.throughput()
+        self.assertEqual(set(speed), {'surrogate'})
+        stat = speed['surrogate']
+        self.assertEqual(stat['env_steps'], 8*50)  # 1 s of 20 ms ticks for 8 ducks
+        self.assertEqual(stat['env_steps'], run.steps)  # run.steps leaves out the settling after reset
+        self.assertGreater(stat['env_steps_per_second'], 0)
+        self.assertEqual((stat['devices'], stat['counts']), (['cpu'], [8]))
 
 
 class Training(unittest.TestCase):
@@ -148,6 +188,8 @@ class Training(unittest.TestCase):
             self.assertEqual((manifest['engine'], manifest['device'], manifest['seed']), ('surrogate', 'cpu', 3))
             self.assertEqual(manifest['randomize'], dict(push=dict(speed=[0.05, 0.1], interval=3.0)))
             self.assertGreater(manifest['train_env_steps'], 0)
+            self.assertNotIn('env_steps_per_second', manifest)  # never one rate blended over the engines
+            self.assertEqual(set(manifest['throughput']), {'surrogate'})
             self.assertEqual(manifest['evaluation']['episodes'], 8)
             self.assertEqual(manifest['parameters'], 60)
             for name in ('model.onnx', 'reference.npz', 'model.pt', 'metrics.jsonl', 'io.yaml', 'model.py', 'train.py'):

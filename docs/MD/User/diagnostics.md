@@ -8,7 +8,7 @@
 | S1 実機 | `/s1_シリアル番号/diagnostics` | 実時間 |
 | Microduck 実機 | `/duck_機体ID/diagnostics` | 実時間 |
 
-[S1 の新規アプリ](RoboMaster-S1/02-project.md) と [Microduck の Yocto アプリ](Microduck/06-deploy.md) の実機診断は、機体内と Wi-Fi 上の Zenoh ピアから購読できます。PC では `s1 topic echo /s1_シリアル番号/diagnostics` または `duck topic echo /duck_機体ID/diagnostics` を使います。Lichtblick には別途ブリッジが必要です。
+[S1 の新規アプリ](RoboMaster-S1/02-project.md) と [Microduck の機体のアプリ](Microduck/06-deploy.md) の実機診断は、機体内と Wi-Fi 上の Zenoh ピアから購読できます。PC では `s1 topic echo /s1_シリアル番号/diagnostics` または `duck topic echo /duck_機体ID/diagnostics` を使います。Lichtblick には別途ブリッジが必要です。
 
 ## 標準の ROS 2 コマンドで確認する
 
@@ -55,8 +55,9 @@ S1、Microduck、SIM は ROS 2 の既定ドメイン（0）を使います。`RO
 
 | パッケージ | 編集先 |
 |---|---|
-| S1 アプリ | main.cpp の control()。受け取った JSON から返す文字列を作ります |
-| Microduck アプリ | src/behavior.cpp の control() |
-| S1・Microduck 推論 | control.hpp と [任意信号の設定](signals.md)、signal_control.hpp |
+| S1・Microduck のアプリ（`project new 名前`） | io.yaml と、app.hpp の USER CODE 区画（`App::control()` など） |
+| S1・Microduck の推論アプリ（`project new 名前 --from 学習名`） | app.hpp の USER CODE 区画。最初は `policy::step(*this);` |
+| 以前の形式の Microduck の CMake アプリ | src/behavior.cpp の control() |
+| 以前の形式の学習パッケージ | control.hpp と [任意信号の設定](signals.md)、signal_control.hpp |
 
 既存のソースは自動で上書きしません。古いアプリは別名で作成し、ユーザー処理だけを移します。S1 推論は元の学習済みモデルから別名で生成します。Microduck 推論は `duck sim` で再生成されます。ROS を起動しないオフライン学習や、ROS 接続を無効にした単体バイナリは対象外です。

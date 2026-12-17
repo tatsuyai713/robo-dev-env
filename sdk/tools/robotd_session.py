@@ -98,7 +98,10 @@ def run(node, args, graph):
         bridge.pub["clock"] = node.create_publisher(Clock, "clock", 1)
         topic = "microduck/ground_truth"
         bridge.pub[topic] = node.create_publisher(PoseStamped, topic, 10)
-    cmd_vel = node.create_publisher(Twist, "microduck/cmd_vel", 10) if robotd else None
+    # Only the demo (no app, or --vx) drives. A publisher that never sends would still count as a second
+    # source at duck_bridge, which warns about every second publisher on microduck/cmd_vel.
+    drives = robotd and not args.hardware and not args.managed and (not args.program or args.vx is not None)
+    cmd_vel = node.create_publisher(Twist, "microduck/cmd_vel", 10) if drives else None
     mode = "hardware" if args.hardware else "sil"
     folder = Path("/robo-dev-env/workspace/microduck/results/recordings")
     folder.mkdir(parents=True, exist_ok=True)
@@ -156,11 +159,16 @@ def run(node, args, graph):
                         node.get_logger().error(f"duck_bridge did not start in the managed SIM: {exc}")
                     (state/'socket.tmp').replace(state/'socket')
                 start = time.monotonic()
-                goal = GoalTrial(node, args.goal, bag) if args.goal else None
+                goal = GoalTrial(node, args.goal, bag, args.until_reached) if args.goal else None
                 # robotd paces the direct backends' frames. With robotd, this loop
                 # only adds SIM time, ground truth and the mesh at robotd's 50 Hz.
                 ticks = iter(frames) if frames is not None else paced(0.02)
+                # Ctrl-C (or docker stop) ends the run like --steps does: the MCAP is finished and its path printed.
+                stopped = []
+                handlers = {sig: signal.signal(sig, lambda *_: stopped.append(1)) for sig in (signal.SIGINT, signal.SIGTERM)}
                 for tick, state in enumerate(ticks, 1):
+                    if stopped:
+                        break
                     if recorder.poll() is not None:
                         raise RuntimeError("MCAP recorder exited")
                     if relay and relay.poll() is not None:
@@ -187,16 +195,18 @@ def run(node, args, graph):
                         if app.returncode:
                             raise RuntimeError(f"Application exited with {app.returncode}")
                         break
-                    if (command and not args.managed and (not app or args.vx is not None) and tick % 5 == 0):
+                    if cmd_vel and command and tick % 5 == 0:
                         vx = (args.vx or 0.) if time.monotonic() - start >= 7 else 0.
                         # The demo drives through duck_bridge, like any ROS node would.
                         cmd_vel.publish(Twist(linear=Vector3(x=vx)))
-                    if tick == args.steps:
+                    if tick == args.steps or (goal and goal.done):
                         break
                 else:
                     if app and app.wait(timeout=3):
                         raise RuntimeError(f"Application exited with {app.returncode}")
-                if goal:
+                for sig, handler in handlers.items():
+                    signal.signal(sig, handler)
+                if goal and not stopped:
                     goal.finish()
             time.sleep(.3)
     if recorder.returncode:
@@ -219,8 +229,11 @@ class GoalTrial:
     FALLEN_Z = 0.07  # m, trunk height of a duck lying on the floor
     STANDING_Z = 0.095  # m, robotd SIM starts seated (about 0.06) and stands up first
 
-    def __init__(self, node, goal, bag):
+    def __init__(self, node, goal, bag, hold=None):
         self.node, self.goal, self.bag = node, goal, bag
+        self.hold = hold     # s: with --until-reached, end the trial once the duck has stayed within ARRIVED this long
+        self.inside = None   # SIM time since which the duck is within ARRIVED
+        self.done = False
         self.pub = node.create_publisher(Point, "microduck/goal", 10)
         self.start = None
         self.samples = []
@@ -245,6 +258,9 @@ class GoalTrial:
             self.reached = t - self.start["t"]
         if self.fell is None and z < self.FALLEN_Z:
             self.fell = t - self.start["t"]
+        self.inside = (self.inside if self.inside is not None else t) if distance <= self.ARRIVED else None
+        if self.hold is not None and self.inside is not None and self.fell is None and t - self.inside >= self.hold:
+            self.done = True  # reached and held for hold seconds: --until-reached ends the trial and judges it now
         if tick % 10 == 0:
             self.samples.append([round(t - self.start["t"], 3), round(x, 4), round(y, 4), round(yaw, 4), round(z, 4),
                                  round(distance, 4)])
@@ -253,7 +269,8 @@ class GoalTrial:
     def finish(self):
         if self.start is None:
             return
-        report = dict(goal=list(self.target), start=self.start, final=self.last,
+        report = dict(goal=list(self.target), start=self.start, final=self.last, until_reached=self.hold,
+                      ended_early=self.done,
                       final_distance=self.last["distance"], reached_seconds=self.reached, arrived_radius=self.ARRIVED,
                       fell_seconds=self.fell, fallen=self.fell is not None,
                       success=self.last["distance"] <= self.ARRIVED and self.fell is None,
@@ -288,9 +305,13 @@ def main():
     parser.add_argument('--managed', action='store_true')
     parser.add_argument("--goal", type=float, nargs=2, metavar=("X", "Y"),
                         help="publish microduck/goal (odom frame, m) and write a report from the ground truth")
+    parser.add_argument("--until-reached", type=float, metavar="HOLD",
+                        help="with --goal: end once the duck has stayed within the arrival radius for HOLD s")
     args = parser.parse_args()
     if args.goal and (args.hardware or args.backend != "robotd" or args.managed):
         parser.error("--goal is for the robotd simulator")
+    if args.until_reached is not None and (not args.goal or not 0 <= args.until_reached <= 600):
+        parser.error("--until-reached HOLD (0-600 s) needs --goal")
     if args.managed and (args.hardware or args.program or args.backend!='robotd' or args.vx is not None):
         parser.error('--managed requires the robotd simulator without a foreground program')
     if args.backend in ("mujoco", "isaac") and not args.program:

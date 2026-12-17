@@ -9,38 +9,39 @@ if [[ $sdk == /sdk && ! -d /robo-dev-env/workspace ]]; then
 fi
 usage(){
   cat <<'USAGE'
-s1 config [get KEY | set KEY VALUE | reset [KEY]]
-s1 demo (MuJoCo simulation, live view and recording)
-s1 project new NAME                    (app: then edit io.yaml and run generate)
-s1 project new NAME --training [--example goal | --from smooth-01]
-s1 project generate NAME               (write code from io.yaml; your own files are kept)
-s1 project migrate NAME [--dry-run | --replace]   (update CMakeLists.txt of an older app; keeps a .bak)
-s1 project new NAME --from TRAINING [--io FILE]   (app with the trained model)
-s1 project list [--training | --app]
-s1 project info NAME
-s1 io  (print the inference signal catalog)
-s1 sim reset [--dry-run]  (stop and clear S1 SIM only, confirmation required)
-s1 sim NAME [--engine mujoco|isaac] [--live|--no-live] [--x X --y Y] [--seconds N]
-s1 bench NAME --raised [--live]  (physical robot, wheels raised, temporary USB deployment)
-s1 project build NAME [--sim]
-s1 project deploy NAME [--sim]
-s1 project installed [--sim]
+RoboMaster S1 SDK。アプリの作成、SIM での実行、学習、実機への配布を行います。各コマンドの説明は s1 COMMAND --help。
+s1 project new NAME                    io.yaml から作る C++ アプリ（io.yaml を編集して generate）
+s1 project new NAME --training [--example goal | --from smooth-01]   学習用プロジェクト
+s1 project generate NAME               io.yaml からコードを書く（USER CODE の区画は残る）
+s1 project migrate NAME [--dry-run | --replace]   以前のアプリの CMakeLists.txt と生成コードを更新（.bak に残す）
+s1 project new NAME --from TRAINING [--io FILE]   学習結果から推論アプリを作る
+s1 project export TRAINING APP [--io FILE]        同上（s1 project new APP --from TRAINING）
+s1 project list [--training | --app]   プロジェクトの一覧
+s1 project info NAME                   プロジェクトの場所、設定と学習結果
+s1 train NAME [--engine planar|mujoco|isaac] [--seed N] [--physics-generations N] [--parallel N] [--device auto|cpu|gpu]
+s1 sim NAME [--engine mujoco|isaac] [--live|--no-live] [--x X --y Y] [--seconds N]   SIM で動かして MCAP に記録
+s1 sim reset [--dry-run]               S1 の SIM の常駐アプリ、ビルド、SIM の記録を削除（確認あり）
+s1 bench NAME --raised [--live]        実機で一時的に動かす（車輪を浮かせて固定、USB で一時配布）
+s1 project build NAME [--sim]          機体用にビルド（--sim で SIM 用）
+s1 project deploy NAME [--sim]         配布して常駐登録
+s1 project installed [--sim]           常駐登録したアプリの一覧
 s1 project start|stop|restart|status|remove|check NAME [--sim]
 s1 project logs NAME [-n N] [--sim]
 s1 project enable|disable NAME [--now] [--sim]
-s1 live [ID] [--sim]       (view running apps in Lichtblick until Ctrl+C)
-s1 record [ID] [--sim] [--seconds N] [--live]   (save MCAP from running apps)
-s1 topic list|info|echo [ARGS...] | s1 node list|info [ARGS...] (Wi-Fi peers)
-s1 train NAME [--engine mujoco|isaac] [--seed N] [--physics-generations N] [--parallel N] [--device auto|cpu|gpu]
-s1 project export TRAINING APP [--io FILE]
-s1 calib board|start|status|save|check|on|off [--help]
-s1 reboot|poweroff [ID] (explicit USB power command)
-s1 list [--usb]            (paired devices, --usb refreshes the hardware serial)
-s1 select ID               (remember target)
-s1 id                      (print current ID)
-s1 info [ID]               (device and live ROS 2 graph)
-s1 shell [ID]              (interactive USB ADB shell on the paired S1)
-s1 help --all              (advanced and maintenance commands)
+s1 live [ID] [--sim]                   動いているアプリを Lichtblick で見る（Ctrl+C まで）
+s1 record [ID] [--sim] [--seconds N] [--live]   動いているアプリを MCAP に記録
+s1 topic list|info|echo [ARGS...] | s1 node list|info [ARGS...]   Wi-Fi のピア
+s1 config [list | get KEY | set KEY VALUE | reset [KEY]]   保存した SIM と学習の設定
+s1 io                                  推論で選べる信号の一覧（io.yaml のひな形）
+s1 demo                                MuJoCo の SIM、ライブ表示と記録のデモ
+s1 calib board|start|status|save|check|on|off [--help]   カメラの校正
+s1 reboot|poweroff [ID]                USB 接続の S1 を再起動／電源オフ
+s1 list [--usb]                        ペアリング済みの機体（--usb でシリアル番号を読み直す）
+s1 select ID                           使う機体を保存
+s1 id                                  選択中の機体の ID
+s1 info [ID]                           機体の情報と ROS 2 のノード
+s1 shell [ID]                          USB で Android の root シェル
+s1 help --all                          上級者向けと保守用のコマンド
 USAGE
   [[ ${1:-} == --all ]] || return 0
   cat <<'USAGE'
@@ -139,8 +140,17 @@ case $action in
 
 esac
 case $action in
-  demo) [[ $# == 0 ]] || { usage; exit 2; }; exec "$envdir/scripts/s1-desktop" demo ;;
-  io) exec "$sdk/learn" io s1 "$@" ;;
+  demo)
+    if [[ ${1:-} == -h || ${1:-} == --help ]]; then
+      echo 's1 demo  MuJoCo の S1 の SIM を KDE で動かし、Lichtblick で見て MCAP に記録するデモ（終了は Ctrl+C）'; exit 0
+    fi
+    [[ $# == 0 ]] || { echo 's1 demo は引数を取りません（s1 demo --help）' >&2; exit 2; }
+    exec "$envdir/scripts/s1-desktop" demo ;;
+  io)
+    if [[ ${1:-} == -h || ${1:-} == --help ]]; then
+      echo 's1 io  推論アプリで選べる信号の一覧（io.yaml のひな形）を表示します。使い方は s1 project new NAME と s1 project generate NAME'; exit 0
+    fi
+    exec "$sdk/learn" io s1 "$@" ;;
   train|sim|bench) exec python3 -B "$sdk/tools/s1-project" --package "$action" "$@" ;;
   live|record) exec python3 -B "$sdk/observe" s1 "$action" "$@" ;;
   config) exec python3 -B "$sdk/tools/robot_config.py" s1 "$@" ;;

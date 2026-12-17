@@ -93,7 +93,7 @@ SSH ユーザーは `/run/robotd.sock` を読み書きできる必要があり�
 `duck project deploy` で入れるアプリ（microduck-node-名前.service）は、duck_bridge のトピックだけを使います。
 
 - 起動スクリプトが robotd のソケットの環境変数を消し、ソケットのクライアントもリンクしません。
-- ユニットは `RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK` で Unix ソケットを禁止し、`NoNewPrivileges`、`LockPersonality`、`RestrictRealtime` も付けます。Debian 13（systemd 257）のユーザーユニットで Unix ソケットの作成が拒否され（errno 97）IPv4 の接続は通ること、systemd 255 のユーザーユニットでこの設定の生成アプリが Zenoh で duck_bridge とつながり機体を歩かせることを確かめました。qemu で動かす疑似ボードでは、この制限を外しています（qemu-user は seccomp を扱えないため）。
+- ユニットは `RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK` で Unix ソケットを禁止し、`NoNewPrivileges`、`LockPersonality`、`RestrictRealtime` も付けます。実機のボードではなく PC 上で、Debian 13（systemd 257）のユーザーユニットで Unix ソケットの作成が拒否され（errno 97）IPv4 の接続は通ること、systemd 255 のユーザーユニットでこの設定の生成アプリが Zenoh で duck_bridge とつながり robotd SIM の機体を歩かせることを確かめました。どのホストやコンテナで試したかの記録は、このリポジトリにはありません。qemu で動かす疑似ボードでは、この制限を外しています（qemu-user は seccomp を扱えないため）。
 - アプリは SSH ユーザーと同じユーザーで動きます。そのため、これはプロセスの約束を固めるもので、境界ではありません。同じユーザーで別のプログラムを動かせば、robotd のソケットに接続できます。アプリを境界の外に出すには、root で `robot` グループに属さない専用ユーザーを作り、そのユーザーのユニットとしてアプリを動かします（本 SDK の deploy は対応していません）。
 - アプリは 500 ms ごとに生存を記録し、10 秒（起動直後は 15 秒）止まると終了コード 70 で終わります。ユニットの `Restart=on-failure` が 2 秒後に起動し直します。
 

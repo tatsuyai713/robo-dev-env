@@ -54,7 +54,7 @@ evaluate(model, run) を書くと、戻り値（dict）が manifest.json の eva
   run.envs('mujoco')      MuJoCo の 2 足の物理と純正の歩行ポリシー。GPU があれば GPU でまとめて計算
   run.parallel            並列数（training.json の parallel、または duck train --parallel N）
   run.device              'cpu' か 'gpu'。実際に使う装置（gpu を指定しても GPU が使えない環境では 'cpu'）
-  run.torch_device        モデルを置く torch.device。Model().to(run.torch_device) のように使います
+  run.torch_device        GPU で計算するときの torch.device。大きなモデルを Model().to(run.torch_device) のように置くとき
   run.seed                乱数の初期値
   run.log(...)            metrics.jsonl に 1 行記録
 envs の使い方。値はどれも、ダックごとに 1 行の配列です（envs.count 行）
@@ -72,10 +72,12 @@ envs の使い方。値はどれも、ダックごとに 1 行の配列です（
 """
 
 TRAIN_BODY = """    torch.manual_seed(run.seed)  # 同じ seed なら最初の重みも同じ
-    model = Model().to(run.torch_device)  # GPU が使える環境では GPU に置く
+    model = Model()  # 小さなモデルは CPU に置く（入力と出力は numpy。SIM が GPU でも、このほうが速い）
     rng = np.random.default_rng(run.seed)
-    search(run, model, run.envs('surrogate'), generations=20, population=24, sigma=0.6, rng=rng)
+    population = 24
+    search(run, model, run.envs('surrogate', population*TRIALS), generations=20, population=population, sigma=0.6, rng=rng)
     if run.engine != 'surrogate':  # 物理シミュレーターで仕上げる
+        # run.envs() は training.json の parallel 匹。8 候補で等分するので、parallel は 8 の倍数にします
         search(run, model, run.envs(), 3, population=8, sigma=0.1, rng=rng)
     return model"""
 

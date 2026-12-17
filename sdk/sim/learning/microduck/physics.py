@@ -4,7 +4,7 @@ Same body as the robotd SIM (the upstream scene_backlash.xml, 5 ms physics step,
 actuators, 4 physics steps per 20 ms robotd tick) and the same control step (control.py). On an
 NVIDIA GPU all ducks run in one MuJoCo Warp batch (mujoco_warp) and the walk policy is a PyTorch
 module on the same GPU, so a tick never leaves the GPU. Without a GPU the same code runs on the CPU
-with the MuJoCo C library, one MjData per duck stepped by a thread pool.
+with the MuJoCo C library: mujoco.rollout advances all ducks in C threads (the GIL is released).
 
 Differences to the robotd SIM, on purpose (each one measured in docs/MD/Technical/Environment/06):
   * the ducks start standing at the home pose (robotd SIM starts seated and rises with sitstand),
@@ -90,6 +90,11 @@ class WalkBodies:
             self._init_gpu()
         else:
             self._init_cpu(threads)
+        # Index tensors made once: indexing with a Python list copies it to the GPU and waits, every tick
+        self._ix_act = torch.as_tensor(self.index.actuators, dtype=torch.long, device=self.ctrl.device)
+        self._ix_qpos = torch.as_tensor(self.index.qpos, dtype=torch.long, device=self.device)
+        self._ix_qvel = torch.as_tensor(self.index.qvel, dtype=torch.long, device=self.device)
+        self._pushed = False  # push() was called since the last tick (a host flag: no GPU sync per tick)
         self.last_action = torch.zeros(count, 14, device=self.device)
         self.previous = None
         self.pushes = torch.zeros(count, 2, device=self.device)
@@ -128,35 +133,43 @@ class WalkBodies:
         del t
 
     def _init_cpu(self, threads):
-        import mujoco
-        from concurrent.futures import ThreadPoolExecutor
-        self.mujoco = mujoco
-        self.datas = [mujoco.MjData(self.model) for _ in range(self.count)]
-        self.threads = threads or max(1, min(self.count, os.cpu_count() or 1))
-        self.pool = ThreadPoolExecutor(self.threads) if self.threads > 1 else None
-        chunks = np.array_split(np.arange(self.count), self.threads)
-        self._chunks = [c for c in chunks if len(c)]
-        t = self.torch
-        self.qpos = t.zeros(self.count, self.model.nq, dtype=t.float64)
-        self.qvel = t.zeros(self.count, self.model.nv, dtype=t.float64)
-        self.ctrl = t.zeros(self.count, self.model.nu, dtype=t.float64)
+        """All ducks in one (count, state size) array advanced by mujoco.rollout in C threads.
 
-        def run(rows):
-            model, step = self.model, mujoco.mj_step
-            ctrl, qpos, qvel = self.ctrl.numpy(), self.qpos.numpy(), self.qvel.numpy()
-            for i in rows:
-                d = self.datas[i]
-                d.ctrl[:] = ctrl[i]
-                for _ in range(SUBSTEPS):
-                    step(model, d)
-                qpos[i] = d.qpos
-                qvel[i] = d.qvel
+        A thread pool of Python loops over one MjData per duck was GIL-bound (64 ducks: 7.7 ms per tick,
+        rollout 1.2 ms; docs/MD/Technical/Environment/06-learning.md). rollout starts every call from the
+        given state with a zero solver warm start (the old loop kept each duck's qacc_warmstart), so the
+        result differs from that loop at the 1e-16 level after one tick; it is deterministic.
+        """
+        import mujoco
+        from mujoco import rollout
+        self.mujoco = mujoco
+        m = self.model
+        self.threads = threads or max(1, min(self.count, os.cpu_count() or 1))
+        self._rollout = rollout.Rollout(nthread=self.threads if self.threads > 1 else 0)
+        self._datas = [mujoco.MjData(m) for _ in range(self.threads)]  # one per rollout thread
+        self._spec = mujoco.mjtState.mjSTATE_FULLPHYSICS
+        size = lambda spec: mujoco.mj_stateSize(m, spec)
+        # FULLPHYSICS is time, qpos, qvel, act, ... in this order
+        self._qpos = slice(size(mujoco.mjtState.mjSTATE_TIME), size(mujoco.mjtState.mjSTATE_TIME | mujoco.mjtState.mjSTATE_QPOS))
+        self._qvel = slice(self._qpos.stop, self._qpos.stop + m.nv)
+        reset = mujoco.MjData(m)
+        self._initial = np.empty(size(self._spec))
+        mujoco.mj_getState(m, reset, self._initial, self._spec)
+        self._state = np.tile(self._initial, (self.count, 1))
+        self._warm = np.zeros((self.count, m.nv))
+        self._controls = np.empty((self.count, SUBSTEPS, m.nu))
+        t = self.torch
+        self.qpos = t.zeros(self.count, m.nq, dtype=t.float64)
+        self.qvel = t.zeros(self.count, m.nv, dtype=t.float64)
+        self.ctrl = t.zeros(self.count, m.nu, dtype=t.float64)
 
         def physics():
-            if self.pool:
-                list(self.pool.map(run, self._chunks))
-            else:
-                run(range(self.count))
+            self._controls[:] = self.ctrl.numpy()[:, None, :]
+            states, _ = self._rollout.rollout(m, self._datas, self._state, self._controls, nstep=SUBSTEPS,
+                                              initial_warmstart=self._warm)
+            self._state = states[:, -1]
+            self.qpos.numpy()[:] = self._state[:, self._qpos]
+            self.qvel.numpy()[:] = self._state[:, self._qvel]
         self._physics = physics
 
     def _write_state(self, qpos, qvel):
@@ -167,11 +180,9 @@ class WalkBodies:
         else:
             self.qpos.copy_(qpos.cpu().double())
             self.qvel.copy_(qvel.cpu().double())
-            for i, d in enumerate(self.datas):
-                self.mujoco.mj_resetData(self.model, d)
-                d.qpos[:] = self.qpos[i].numpy()
-                d.qvel[:] = 0.
-                self.mujoco.mj_forward(self.model, d)
+            self._state = np.tile(self._initial, (self.count, 1))
+            self._state[:, self._qpos] = self.qpos.numpy()
+            self._state[:, self._qvel] = self.qvel.numpy()
 
     # ---------------------------------------------------------------- API
     def place(self, x, y, yaw, settle=SETTLE_TICKS):
@@ -186,7 +197,7 @@ class WalkBodies:
         # passive backlash joints start at 0 (zeros above)
         qvel = t.zeros(self.count, self.model.nv, device=self.device)
         self._write_state(qpos, qvel)
-        self.ctrl[:, list(ix.actuators)] = control.home(t, self.device).to(self.ctrl.dtype).to(self.ctrl.device)
+        self.ctrl[:, self._ix_act] = control.home(t, self.device).to(self.ctrl.dtype).to(self.ctrl.device)
         self.intents.reset()
         self.last_action.zero_()
         self.previous = None
@@ -209,13 +220,14 @@ class WalkBodies:
         self.last_action = action
         target = control.targets(t, action, self.previous, self.intents.mouth)
         self.previous = target
-        self.ctrl[:, list(self.index.actuators)] = target.to(self.ctrl.dtype).to(self.ctrl.device)
-        if bool((self.pushes != 0).any()):
+        self.ctrl[:, self._ix_act] = target.to(self.ctrl.dtype).to(self.ctrl.device)
+        if self._pushed:
+            self._pushed = False
             ix = self.index
             self.qvel[:, ix.trunk_dof:ix.trunk_dof + 2] += self.pushes.to(self.qvel.dtype).to(self.qvel.device)
-            if not self.gpu:
-                for i in t.nonzero(self.pushes.abs().sum(1) > 0).flatten().tolist():
-                    self.datas[i].qvel[:2] += self.pushes[i].cpu().numpy()
+            if not self.gpu:  # the trunk's x, y velocity in the rollout state
+                start = self._qvel.start + ix.trunk_dof
+                self._state[:, start:start + 2] += self.pushes.cpu().numpy()
             self.pushes.zero_()
         self._physics()
         self.ticks += 1
@@ -227,7 +239,7 @@ class WalkBodies:
         quat = qpos[:, ix.trunk + 3:ix.trunk + 7]
         return dict(pos=qpos[:, ix.trunk:ix.trunk + 3], quat=quat, linvel=qvel[:, ix.trunk_dof:ix.trunk_dof + 3],
                     gyro=qvel[:, ix.trunk_dof + 3:ix.trunk_dof + 6], gravity=gravity_in_trunk(t, quat),
-                    joint_pos=qpos[:, list(ix.qpos)], joint_vel=qvel[:, list(ix.qvel)])
+                    joint_pos=qpos[:, self._ix_qpos], joint_vel=qvel[:, self._ix_qvel])
 
     def state(self):
         """Pose (true), body-frame velocity, IMU, joints and the intents robotd applies."""
@@ -247,10 +259,11 @@ class WalkBodies:
     def push(self, dv):
         """Add a horizontal velocity (count, 2) m/s, world frame, to the trunks at the next tick."""
         self.pushes += dv.to(self.device)
+        self._pushed = True
 
     def close(self):
-        if not self.gpu and self.pool:
-            self.pool.shutdown()
+        if not self.gpu:
+            self._rollout.close()
 
 
 def describe(device):
@@ -258,4 +271,4 @@ def describe(device):
     if str(device).startswith('cuda'):
         import torch
         return dict(physics='mujoco_warp (GPU)', policy='torch (GPU)', gpu=torch.cuda.get_device_name(0))
-    return dict(physics='mujoco (CPU threads)', policy='torch (CPU)', gpu=None)
+    return dict(physics='mujoco.rollout (CPU threads)', policy='torch (CPU)', gpu=None)

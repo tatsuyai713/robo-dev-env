@@ -138,7 +138,7 @@ def bundle_tar(folder):
     return data.getvalue()
 
 
-def ssh_command(target, parser):
+def ssh_command(target, parser, probe=True):
     """Same SSH options as the other duck robot commands."""
     port = os.environ.get('MICRODUCK_PORT', '22')
     if not re.fullmatch('[0-9]{1,5}', port) or not 1 <= int(port) <= 65535:
@@ -153,10 +153,14 @@ def ssh_command(target, parser):
         if not path.is_file():
             parser.error(f'{path} がありません。{variable} を確認してください')
         return str(path)
-    return ['ssh', '-F', '/dev/null', '-p', port, '-i', ssh_path('MICRODUCK_KEY', 'id_ed25519'),
-            '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=8',
-            '-o', 'UserKnownHostsFile=' + ssh_path('MICRODUCK_KNOWN_HOSTS', 'known_hosts'),
-            '-T', '-o', 'BatchMode=yes', '-o', 'ServerAliveInterval=5', target]
+    ssh = ['ssh', '-F', '/dev/null', '-p', port, '-i', ssh_path('MICRODUCK_KEY', 'id_ed25519'),
+           '-o', 'IdentitiesOnly=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=8',
+           '-o', 'UserKnownHostsFile=' + ssh_path('MICRODUCK_KNOWN_HOSTS', 'known_hosts'),
+           '-T', '-o', 'BatchMode=yes', '-o', 'ServerAliveInterval=5', target]
+    if probe:  # before any build or upload: an unreachable robot is told at once, with ssh's own error
+        import cli_guard
+        cli_guard.ssh_reachable(ssh, target, 'duck')
+    return ssh
 
 
 def remote_script():
@@ -223,17 +227,20 @@ def robot(args, target, parser):
         except BaseException:
             settle_port(ssh, 'microduck-bridge.service', address, port, previous, target)
             raise
-        print(f'duck_bridge listens on tcp/{duck_peers.robot_ip(target)}:{port}. '
-              'View with duck live, record with duck record.', flush=True)
+        print(f'duck_bridge は tcp/{duck_peers.robot_ip(target)}:{port} で待ち受けています。'
+              'duck live で見て、duck record で記録できます', flush=True)
         print('指令（速度・有効化・スキル・頭・口）を受け付ける相手: ' +
               ('ネットワーク上のすべて（--remote-commands）' if mode == 'network' else
                'この機体の上のプロセスだけ（PC からは状態の表示と記録だけ）'), flush=True)
         return
     option = str(args.lines) if args.action == 'logs' else '-'
     if args.action == 'status':
-        out = subprocess.run([*ssh, 'sh', '-s', '--', args.action, option], input=script, text=True,
-                             stdout=subprocess.PIPE).stdout
+        status = subprocess.run([*ssh, 'sh', '-s', '--', args.action, option], input=script, text=True,
+                                stdout=subprocess.PIPE)
+        out = status.stdout
         print(out, end='')
+        if status.returncode == 255:  # ssh itself failed: never report a status that was not read
+            sys.exit(255)
         if 'Commands=network' in out:
             print('指令の受け付け: ネットワーク上のすべて（--remote-commands で配布。認証なし）')
         elif 'Commands=robot-only' in out:
@@ -273,7 +280,7 @@ def sim_verify():
     binary = Path(units.executable(str(folder)))
     digest = (folder / 'current/lib/sha256').read_text()
     if binary.is_symlink() or hashlib.sha256(binary.read_bytes()).hexdigest() != digest:
-        raise ValueError('Changed SIM bridge binary. Run duck bridge deploy --sim')
+        raise ValueError('SIM に配布した duck_bridge のファイルが変わっています。duck bridge deploy --sim で配布し直してください')
 
 
 def sim_service(action, lines=100, socket=None):
@@ -298,7 +305,7 @@ def sim_service(action, lines=100, socket=None):
         DISABLED.unlink(missing_ok=True)
         return print(units.service(str(ROOT), 'deploy', NAME, sim_upload(), runtime=sim_environment))
     if not installed:
-        raise ValueError('duck_bridge is not deployed in SIM. Run duck bridge deploy --sim')
+        raise ValueError('SIM に duck_bridge が配布されていません。duck bridge deploy --sim を実行してください')
     if action == 'logs':
         return print(units.tail(str(ROOT / NAME), lines))
     if action in ('start', 'restart'):

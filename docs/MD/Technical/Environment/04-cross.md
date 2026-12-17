@@ -45,7 +45,7 @@ docker login ghcr.io
 ./dev-env/scripts/push-android-sdk
 ```
 
-build-android-sdk は両方のイメージを作成します。SDK 作成後に配布用だけを作り直す場合は `./dev-env/scripts/build-android-runtime` を実行します。push-android-sdk は ghcr.io/tatsuyai713 の両パッケージに固定タグ `armv7-api19-r23c-arm64-api31-r28c-1289e7e-shm1` と `latest` を順に送ります。1289e7e は LWRCL のコミット、shm1 は S1 用 SHM 対応版を示します。送信が中断したら `./dev-env/scripts/push-android-sdk --resume` で再開します。
+build-android-sdk は両方のイメージを作成します。SDK 作成後に配布用だけを作り直す場合は `./dev-env/scripts/build-android-runtime` を実行します。push-android-sdk は ghcr.io/tatsuyai713 の両パッケージに固定タグ `armv7-api19-r23c-arm64-api31-r28c-50be258-shm1` と `latest` を順に送ります。50be258 は LWRCL のコミット、shm1 は S1 用 SHM 対応版を示します。送信が中断したら `./dev-env/scripts/push-android-sdk --resume` で再開します。
 
 S1 向けのビルドでは、コンテナ内で Zenoh の共有メモリ実装を Android API 19 に移植します。機体には POSIX の shm_open がないため、tmpfs 上のファイルを mmap します。サブモジュールの作業ツリーは変えません。SDK とランタイムを同じ版に更新し、ユーザーアプリも再ビルドして再配布してください。
 
@@ -62,5 +62,5 @@ file artifacts/container-build/android/robot_diagnostic
 
 基準にしているのは Android NDK r28c、API 31、`arm64-v8a` です。GHCR から取得した SDK のライブラリを使って、 `scripts/build-native android` が同じ診断ノードを Android ELF にします。前提になる利用条件は、[Android NDK](https://developer.android.com/ndk/downloads) で確かめられます。
 
-コンテナの中のライブラリは、`./scripts/workspace --profile cross run --rm android bash` でシェルに入ると見られます。配置と動作確認は、upstream の [Android 手順](https://github.com/tatsuyai713/lwrcl/blob/1289e7ef9cf4e6af54db2df1bce58e956785e659/README_JA.md)に従ってください。診断ノードを動かすには、同じ ABI の依存共有ライブラリと、アクセスできる開発用の Zenoh router が必要です。なお、既定の Compose router は外部に公開していません。
+コンテナの中のライブラリは、`./scripts/workspace --profile cross run --rm android bash` でシェルに入ると見られます。配置と動作確認は、upstream の [Android 手順](https://github.com/tatsuyai713/lwrcl/blob/50be258e2758e055a288bf9a91d364da24153610/README_JA.md)に従ってください。診断ノードを動かすには、同じ ABI の依存共有ライブラリと、アクセスできる開発用の Zenoh router が必要です。なお、既定の Compose router は外部に公開していません。
 

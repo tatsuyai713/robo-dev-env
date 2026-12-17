@@ -10,7 +10,7 @@ robotd の状態を ROS 2 と Zenoh に出すのは C++ の duck_bridge です�
 
 機体から配信するのは lwrcl 版で、Zenoh に接続します。stock 版は機体内で処理が完結します。純正 OS の詳細は [02](02-microduck-internals.md)、通信契約は [03](03-robotd-internals.md) で説明します。
 
-名前付きプロジェクトの [一時実行と起動登録](06-microduck-app.md) は、SIM と実機の両方で利用できます。
+名前付きプロジェクトの [一時実行と起動登録](06-microduck-app.md) は、SIM と実機の両方を対象にしています。実機への配布は、実機ではなく、PC の上の代わりの環境（qemu の arm64 ボードと robotd SIM。[User 09](../../User/Microduck/09-robot.md)）で確かめています。
 
 ## 02　開発 PC と実機の役割
 
@@ -30,6 +30,8 @@ robotd の状態を ROS 2 と Zenoh に出すのは C++ の duck_bridge です�
 | ホストの成果物 | ビルドキャッシュ、実行ファイル、MCAP | `dev-env/artifacts/` |
 
 ### 最初の一巡
+
+> **以前の形式**　この章の `duck new`、`duck sil`、`duck deploy`、`duck check`、`duck run` は以前の形式の CMake アプリの手順です。新しく作るアプリは `duck project new 名前` で作ります（[クイックスタート](../../User/quickstart.md)）。
 
 セットアップ済みのリポジトリ直下で、次のコマンドを実行します。初期設定では機体への出力が無効になっているので、確かめられるのは速度を計算して表示するところまでです。
 

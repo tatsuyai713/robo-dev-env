@@ -148,8 +148,10 @@ class Export(unittest.TestCase):
     def test_manifest_records_the_run(self):
         manifest = json.loads((FIXTURE/'manifest.json').read_text())
         for field in ('engine', 'device', 'requested_device', 'device_reason', 'gpu', 'simulation', 'train_seconds',
-                      'wall_seconds', 'env_steps_per_second', 'train_env_steps', 'evaluation', 'sources', 'files'):
+                      'wall_seconds', 'train_env_steps', 'evaluation', 'sources', 'files'):
             self.assertIn(field, manifest)
+        # The fixture predates the per-engine throughput; such manifests keep their one blended rate.
+        self.assertTrue('throughput' in manifest or 'env_steps_per_second' in manifest)
         self.assertEqual(sorted(manifest['sources']), ['io.yaml', 'model.py', 'train.py'])
 
 
@@ -225,6 +227,23 @@ class Launcher(unittest.TestCase):
         with mock.patch.object(duck_project, 'folder_of', return_value=duck_project.WORK/'microduck/training/g'):
             self.assertIn('--gpus', duck_project.train_command('g', duck_project.RESULTS/'g',
                                                                dict(engine='mujoco', seed=3, parallel=64, device='gpu'), True))
+        # The driver's JIT cache of Warp's kernels lives under dev-env/artifacts, so later runs start sooner.
+        self.assertIn('CUDA_CACHE_PATH=/robo-dev-env/dev-env/artifacts/microduck-training-cache/cuda', cmd)
+
+    def test_throughput_per_engine(self):
+        """One line per engine, never a rate blended over the surrogate and the physics."""
+        manifest = {'throughput': {
+            'surrogate': dict(env_steps=1200000, settle_steps=0, step_seconds=1.5, env_steps_per_second=800000,
+                              devices=['cpu'], counts=[384]),
+            'mujoco': dict(env_steps=300000, settle_steps=1000, step_seconds=60.0, env_steps_per_second=5000,
+                           devices=['cpu'], counts=[64, 128]),
+            'isaac': dict(env_steps=0, settle_steps=0, step_seconds=0.0, env_steps_per_second=None,
+                          devices=[], counts=[])}}
+        lines = duck_project.throughput_lines(manifest)
+        self.assertEqual(len(lines), 2)
+        self.assertIn('surrogate: 800,000 env-steps/s', lines[0])
+        self.assertIn('mujoco: 5,000 env-steps/s（CPU、64・128 匹', lines[1])
+        self.assertEqual(duck_project.throughput_lines({'env_steps_per_second': 1}), [])  # an older manifest
 
     def test_node_unit_script(self):
         script = duck_project.node_script()

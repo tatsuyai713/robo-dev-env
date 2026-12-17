@@ -19,7 +19,7 @@
 
 | リポジトリ | コミット | ライセンス・確認事項 |
 |---|---|---|
-| [lwrcl](https://github.com/tatsuyai713/lwrcl/tree/1289e7ef9cf4e6af54db2df1bce58e956785e659) | `1289e7ef` | Apache-2.0 |
+| [lwrcl](https://github.com/tatsuyai713/lwrcl/tree/50be258e2758e055a288bf9a91d364da24153610) | `50be258e` | Apache-2.0 |
 | [lwrclpy](https://github.com/tatsuyai713/lwrclpy/tree/b0325179711c36e118b1fcab3832d1e422f3bd6d) | `b0325179` | パッケージ別。各 LICENSE を参照 |
 | [mcap-navigator](https://github.com/tatsuyai713/mcap-navigator/tree/1dc6ce2631fc4256b93c4f0d8eea6354def3b716) | `1dc6ce26` | 要確認 |
 | [mcap_builder](https://github.com/tatsuyai713/mcap_builder/tree/d6f3662b7204341797eaeca5ff97b8f659d02bda) | `d6f3662b` | MIT |

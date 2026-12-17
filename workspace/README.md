@@ -9,8 +9,8 @@
 | `s1/results/training/名前/` | 学習済みモデルと、その試験結果 | 見る。必要なら残す |
 | `s1/results/sessions/名前/` | アプリの SIM 試験と実機試験の結果 | 見る。必要なら残す |
 | `s1/results/recordings/` | `s1 lichtblick` や `s1 demo` で保存した記録（MCAP） | 見る。必要なら残す |
-| `microduck/app/名前/` | `duck project new 名前` で作った Microduck のアプリ | **編集する** |
-| `microduck/training/名前/` | `duck project new 名前 --training` で作った学習の設定と、学習後に使う `control.hpp`、`signal_control.hpp` | **編集する** |
+| `microduck/app/名前/` | `duck project new 名前`（`--from 学習名`、`--cmake` も）で作った Microduck のアプリ。使い方は中の README.md（`--cmake` のアプリにはありません） | **編集する**（io.yaml と USER CODE 区画。`--cmake` のアプリは `src/behavior.cpp`） |
+| `microduck/training/名前/` | `duck project new 名前 --training` で作った学習用プロジェクト。使い方は中の README.md | **編集する**（io.yaml、model.py、train.py） |
 | `microduck/results/training/名前/` | 学習済みモデルと、ビルド用に生成される `project/` | 見る。必要なら残す |
 | `microduck/results/sessions/名前/` | 実機試験の結果 | 見る。必要なら残す |
 | `microduck/results/recordings/` | SIM と実機の記録（MCAP） | 見る。必要なら残す |

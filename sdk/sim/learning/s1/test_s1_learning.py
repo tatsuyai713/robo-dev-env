@@ -265,7 +265,12 @@ class LearningTest(unittest.TestCase):
         io.write_text(io.read_text().replace('  control: 50\n', '  control: 20\n  report: 500\n'))
         app_io.generate_app(app)
         s1_learning.verify_app(app)
-        self.assertIn('std::chrono::milliseconds(20), [this] { control(); }', (app/'node.hpp').read_text())
+        node = (app/'node.hpp').read_text()
+        # control() runs on each pose (model.trigger), decimated to 20 ms; the 20 ms timer is the watchdog
+        self.assertIn('std::chrono::milliseconds(20), [this] { control_on_timer_(); }', node)
+        self.assertIn('static constexpr int64_t control_period_ns_ = 20000000LL;', node)
+        self.assertIn('pose_ns_ = now().nanoseconds(); control_on_input_(); }', node)
+        self.assertIn('std::chrono::milliseconds(500), [this] { report(); }', node)
         self.assertIn('inline void App::report() {\n    // USER CODE BEGIN report\n    // USER CODE END report', (app/'app.hpp').read_text())
         io.write_text(io.read_text().replace('  control: 20\n  report: 500\n', ''))
         with self.assertRaises(ValueError):  # an inference app needs a timer for the model
@@ -326,7 +331,8 @@ class LearningTest(unittest.TestCase):
             model.write_text(original.replace(*change))
             self.forget()
             out = self.root/'bad'
-            with self.assertRaisesRegex(ValueError, message):
+            # checked before training (check_model, SystemExit) or at the export (ValueError)
+            with self.assertRaisesRegex((ValueError, SystemExit), message):
                 s1_learning.main([str(self.project), '--output', str(out), '--engine', 'planar'])
             self.assertFalse(out.exists())
 
@@ -1007,14 +1013,22 @@ class LearningTest(unittest.TestCase):
         self.assertEqual(device, 'cpu')
         self.assertIn('CPU で計算します', reason)
         for engine in ('planar', 'mujoco', 'isaac'):
-            for parallel in (1, 16, 256, 4096):
+            for parallel in (1, 16, 256, 4096, 8192, 65536):
+                if parallel > s1_learning.PARALLEL[engine]:
+                    continue
                 device, reason = choose('auto', engine, parallel, False)
                 self.assertEqual(device, 'cpu')
                 self.assertIn('CPU で計算します', reason)
+                limit = s1_learning.AUTO_GPU[engine]
                 device, reason = choose('auto', engine, parallel, True)
-                wanted = 'gpu' if engine == 'isaac' and parallel >= s1_learning.AUTO_ISAAC_GPU else 'cpu'
+                wanted = 'gpu' if limit is not None and parallel >= limit else 'cpu'
                 self.assertEqual(device, wanted, (engine, parallel))
                 self.assertIn(str(parallel), reason)
+        # Where the GPU would pay off but PyTorch is the CPU build, auto says how to get the CUDA build.
+        big = s1_learning.AUTO_GPU['planar']
+        self.assertIn('S1_SIM_TORCH=cu128', choose('auto', 'planar', big, False, cuda_build=False)[1])
+        self.assertNotIn('S1_SIM_TORCH', choose('auto', 'planar', 16, False, cuda_build=False)[1])
+        self.assertIn('S1_SIM_TORCH=cu128', choose('gpu', 'planar', 16, False, cuda_build=False)[1])
 
     def test_kit_device(self):
         """isaac_train starts Kit on the device s1_learning will use, also after the CPU fallback."""

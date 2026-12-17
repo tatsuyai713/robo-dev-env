@@ -27,7 +27,7 @@ duck sim mygoalapp --x 1.0 --y 0.5 --live
 |---|---|---|---|
 | 学習 | `duck project new 名前 --training` | io.yaml、training.json、model.py・train.py の USER CODE 区画 | なし |
 | 学習済みモデルを使う C++ アプリ | `duck project new 名前 --from 学習名` | app.hpp の USER CODE 区画（そのままでも動きます） | node.hpp、policy.hpp、main.cpp、signals.cmake、model.c、model.hpp |
-| モデルなしの C++ アプリ | `duck project new 名前 --bridge` | io.yaml、app.hpp の USER CODE 区画 | main.cpp、signals.cmake |
+| モデルなしの C++ アプリ（[05 の 4 章](05-sil.md)） | `duck project new 名前` | io.yaml、app.hpp と node.hpp の USER CODE 区画 | main.cpp、signals.cmake |
 
 ```text
 duck project new 名前 --training   ひな形と io.yaml、training.json ができる
@@ -42,7 +42,7 @@ duck project new アプリ名 --from 名前
 
 学習用プロジェクトは `workspace/microduck/training/名前/`、学習結果は `workspace/microduck/results/training/名前/` にできます。名前は英小文字で始め、英小文字、数字、ハイフン、下線だけを使います。
 
-以前の SDK で作った学習パッケージ（`control.hpp` と `weights.hpp` を使う前方目標の学習）も、そのまま `duck train` と `duck learn build` で使えます。以前の形式の学習と Isaac Lab での学習は [03](03-isaac.md) にあります。
+**以前の形式**　以前の SDK で作った学習パッケージ（`control.hpp` と `weights.hpp` を使う前方目標の学習）も、そのまま `duck train` と `duck learn build` で使えます。新しく作るときは `duck train 名前 --legacy-package` です。以前の形式の学習と Isaac Lab での学習は [03](03-isaac.md) にあります。新しく始めるときは、この章の `duck project new 名前 --training` を使ってください。
 
 ## 2　ひな形を作り、モデルの入出力を決める
 
@@ -85,7 +85,7 @@ model:
 | `model.inputs`、`model.outputs` | 「信号名.メッセージのフィールド」。書いた順が、モデルの入力 `x` と出力 `y` の並びになります |
 | 配列 | 最後に `.番号` を付けます。`head.data.2` は `/microduck/cmd_head` の 4 値のうち頭のヨーです。ほかの 3 値は 0 を送ります |
 | `orientation.yaw` | 四元数からヨー角 rad を SDK が計算して渡します（入力だけ） |
-| `timeout_ms` | この時間より古い入力しかないと、アプリは推論をやめて出力 0（停止）を送ります |
+| `timeout_ms` | この時間より古い入力しかないと、アプリは推論をやめて速度 0（停止）を 1 回送り、送信をやめます。`duck project new 名前 --training` のひな形は `timeout_ms: {default: 500}`（どの入力も 500 ms）で、書かなかった入力も 500 ms で止まります。500 ms は 10 Hz の目標の 5 周期、50 Hz の odom の 25 回ぶんで、届いている入力で止まることはなく、止まった入力には 1 秒以内に気づきます。S1 のひな形は `default: 200` です（S1 の SIM の目標試験が、オドメトリが止まってから 300 ms 以内の速度 0 を求めるため） |
 | `timers` | 最初の行の周期でアプリがモデルを呼びます。train.py の `DT` と同じ周期にしてください |
 
 学習用 SIM で使える信号は次のとおりです。それ以外の入力（目標点 `target` など）は、train.py から `envs.set()` で与えます。
@@ -120,7 +120,7 @@ io.yaml を検査して `x` と `y` の並びを表示し、model.py と train.p
 
 | 項目 | サンプルのモデル |
 |---|---|
-| 課題 | 0.6〜1.8 m 先の目標点まで歩いて、0.25 m 以内で止まる。歩いている間は頭を目標の方角へ向け、着いたら口を開ける |
+| 課題 | 目標点まで歩いて、0.25 m 以内で止まる。目標は全方位で、半分は 0.6〜1.8 m 先、半分は 0.35〜0.9 m 先（横や後ろの近い目標を含む）。歩いている間は、目標が前方にあれば頭を目標の方角へ向け（横や後ろのあいだは正面）、着いたら口を開ける |
 | 入力（5 個） | odom の位置 x、y と向き、目標点 x、y |
 | 出力（4 個） | 前後の速度、旋回の速度、頭のヨー、口の開き |
 | モデルの形 | 特徴 3（目標の方角を機体から見た向きと、近さ）→ 隠れ層 8（tanh）→ 3。止まる距離の調整を含めて重みは 60 個 |
@@ -129,6 +129,8 @@ io.yaml を検査して `x` と `y` の並びを表示し、model.py と train.p
 | 学習の方法 | 交差エントロピー法（勾配を使わない探索）。surrogate で 25 世代、続けて MuJoCo で 4 世代 |
 
 純正の歩行ポリシーは、前進の指令がおよそ 0.17 m/s 未満だと歩き出しません。その場で回ることも、後ろへ歩くこともできません。横へは上限の 0.3 m/s を指令したときだけ動きます（robotd SIM で測定。数値は [技術資料](../../Technical/Environment/06-learning.md)）。そのため、遅い指令で目標に寄せていくモデルは、目標の手前で止まったまま動かなくなります。サンプルでは、指令を不感帯の上か 0 のどちらかにして、向きは歩きながら変えます。
+
+歩きながら回るので、回れる円には最小の半径があります。robotd SIM の記録に円を当てはめると、前進 0.2 m/s・旋回 1.0 rad/s の指令で約 0.29 m、0.3 m/s では 0.42〜0.45 m、0.4 m/s では 0.46〜0.50 m でした。頭の向きでも変わり、MuJoCo の学習用 SIM で前進 0.2 m/s・右旋回 1.0 rad/s のとき、頭が正面なら 0.30 m、頭を右へ 0.6 rad 向けると 0.40 m でした（左旋回では 0.34 m と 0.32 m で、ほとんど変わりません）。横や後ろの近い目標がこの円の内側に入ると、回り続けても届かず、目標の周りを回り続けます。サンプルの学習は、目標の半分を 0.35〜0.9 m 先の近い目標にし、頭は目標が前方 ±0.6 rad にあるときだけ目標へ向け、横や後ろにあるあいだは正面に保つように報酬を決めています。頭をいつも目標の方角へ向ける報酬にすると、真横の右の目標 (0, −0.7) では頭を右へ向けたまま半径約 0.4 m の円を回り続け、届きません。
 
 ## 4　学習の方法を書く
 
@@ -150,7 +152,7 @@ train.py の `train(run)` が学習した Model を返すと、SDK がそれを�
 
 | engine | 中身 | 向いている使い方 |
 |---|---|---|
-| `mujoco` | MuJoCo の 2 足の物理と純正の歩行ポリシー。GPU があれば mujoco_warp で全部のダックをまとめて計算し、なければ CPU の MuJoCo で 1 匹ずつ計算 | 仕上げと評価。転倒も起こります |
+| `mujoco` | MuJoCo の 2 足の物理と純正の歩行ポリシー。GPU を使うときは mujoco_warp で全部のダックをまとめて計算し、CPU では MuJoCo の `rollout` でダックを CPU のスレッドに分けて計算 | 仕上げと評価。転倒も起こります |
 | `surrogate` | robotd SIM の速度応答に合わせた近似モデル。**物理シミュレーションではありません**。点の位置と向きが、指令に対して測定どおりの遅れ、不感帯、ずれで動きます。転倒は起こりません | 最初の探索。速いので候補を多く試せます |
 
 surrogate は、robotd SIM に速度指令を 42 通り送って測った応答に合わせてあります。合わせた後の誤差は、10 秒間の位置の RMS 誤差が平均 0.054 m、終了時の位置の誤差が最大 0.404 m、終了時の向きの誤差が平均 0.073 rad です（`sdk/sim/learning/microduck/surrogate.json`）。最大の誤差は、旋回と前進を同時に強く指令したときに出ます。surrogate だけで学習したモデルも、必ず MuJoCo か robotd SIM で確かめてください。
@@ -173,13 +175,15 @@ Isaac Lab は、この形式の学習では使えません。`--engine isaac` �
 | キー | 値 | 指定の方法 |
 |---|---|---|
 | `engine` | `mujoco`、`surrogate` | `duck train 名前 --engine surrogate` |
-| `device` | `auto`、`cpu`、`gpu` | `duck train 名前 --device cpu`。`auto` は、NVIDIA GPU が使えて MuJoCo の並列数が 64 以上、または surrogate の並列数が 4096 以上のとき GPU を使います |
+| `device` | `auto`、`cpu`、`gpu` | `duck train 名前 --device cpu`。`auto` は、NVIDIA GPU が使えて MuJoCo の並列数が 128 以上、または surrogate の並列数が 4096 以上のとき GPU を使います（4096 匹未満の surrogate は、そのときも CPU で計算します） |
 | `parallel` | 1〜8192 | `duck train 名前 --parallel 768`。`run.envs()` で作るダックの数 |
 | `seed` | 0 以上の整数 | `duck train 名前 --seed 1` |
 | `pass` | 合格の条件（任意） | `{"min": {"success_rate": 0.9}}`。満たさない学習結果は `.failed-日時` を付けた名前に移され、アプリは作れません |
 | `randomize` | ばらつき（任意） | 下の「ばらつきを入れて学習する」 |
 
 優先順位は、コマンドの指定、`duck config`、training.json の順です。いつも同じ装置を使うなら、`duck config set train.device gpu`、`duck config set train.parallel 768` のように保存できます（`duck config reset train.device` で元に戻ります）。`gpu` を指定しても GPU が使えない環境では CPU で学習し、manifest.json の `device` と `device_reason` にその理由が残ります。
+
+S1 の training.json にある `physics_generations`（`s1 train --physics-generations`、`s1 config set train.physics_generations`、train.py の `run.physics_generations`）は、Microduck にはありません。S1 の学習は、平面シミュレーターで学習したあと、物理シミュレーターで `physics_generations` 回仕上げる 2 段の流れで、その回数を SDK の設定で変えられます。Microduck では、どの学習用 SIM で何世代学習するかを train.py の区画 `train` に自分で書きます。ひな形は surrogate で 20 世代のあと MuJoCo で 3 世代、`--example goal` のサンプルは surrogate で 25 世代のあと MuJoCo で 4 世代です（`run.engine` が `surrogate` のときは MuJoCo の世代を飛ばします）。回数を変えるときは train.py の `search(...)` の `generations` を書き換えます。S1 の `s1 train --engine planar`（平面シミュレーターだけで学習）にあたるのは、`duck train 名前 --engine surrogate` です。
 
 ### 学習する
 
@@ -191,7 +195,7 @@ duck train mygoal
 
 ```text
 workspace/microduck/results/training/mygoal/
-├── manifest.json    設定、装置、GPU 名、時間、env-steps/s、評価、各ファイルの SHA-256
+├── manifest.json    設定、装置、GPU 名、時間、engine ごとの env-steps/s、評価、各ファイルの SHA-256
 ├── metrics.jsonl    run.log() の記録
 ├── model.onnx       学習したモデル
 ├── model.pt         PyTorch の重み
@@ -205,22 +209,30 @@ manifest.json で、まず次の値を見ます。
 |---|---|
 | `engine`、`device`、`gpu`、`device_reason` | 使った SIM と装置。`device` は実際に使った装置です |
 | `train_seconds`、`wall_seconds` | 学習の時間と、評価と書き出しを含む時間 |
-| `train_env_steps`、`env_steps_per_second` | 学習中に進めたダックの延べ歩数（50 Hz）と、その速さ |
+| `train_env_steps`、`throughput` | 学習中に進めたダックの延べ歩数（50 Hz）と、engine ごとの速さ。`throughput` の `env_steps_per_second` は、その engine の `envs.step` の中で使った時間で割った値です。surrogate は物理ではないので、mujoco と合わせた 1 つの値にはしません。`duck train` の終わりにも engine ごとに 1 行ずつ表示されます |
 | `evaluation` | `evaluate()` が返した成績。サンプルでは `success_rate`（成功率）、`falls`、`mean_distance`、`mean_seconds` と、乱れのあるダックでの `stress_success_rate` |
 
 `duck project info mygoal` でも、同じ値を表示できます。
 
+学習が止まったときの表示は、S1 の `s1 train` と同じです。
+
+| 表示 | 意味と直し方 |
+|---|---|
+| 「mygoal というプロジェクトはありません。duck project list で名前を確認してください。…」 | 名前の打ち間違いです。ない名前で学習が始まることはありません。新しく学習するときは `duck project new 名前 --training` で作ってから `duck train 名前` |
+| 自分のコードの Traceback のあとに「train.py の N 行目（自分のコード）でエラーになりました: …」 | train.py か model.py の誤りです。表示された行を直して、もう一度 `duck train mygoal` を実行します。結果は残らないので、同じ名前で実行できます |
+| 「Docker デーモンに接続できません（…）」 | Docker が動いていないか、`DOCKER_HOST` が違います。`systemctl status docker` で確かめます |
+| 「学習イメージ robot-dev-microduck:cuda12.9 がありません。先に duck stock setup を実行してください」 | 学習用のイメージがまだありません。`duck stock setup` で作ります |
+| 「中断しました」 | Ctrl+C で止めました（終了コード 130）。学習のコンテナも止まり、途中の結果は残りません |
+
 ### この PC で測った値
 
-NVIDIA RTX A2000 Laptop GPU（8 GB）の PC で、サンプルを学習したときの値です。GPU は別の作業と共有していたので、時間は目安です。
+NVIDIA RTX A2000 Laptop GPU（8 GB）と Intel Core i7-14700K の PC で、サンプルを学習したときの値です。GPU は画面の転送と共有しているので、時間は目安です。
 
 | 学習 | 装置 | 学習時間 | env-steps/s | 成功率（64 試行） | 転倒 | 乱れありの成功率 |
 |---|---|---|---|---|---|---|
-| `--engine surrogate --device cpu`、seed 43、1 | CPU | 57.3〜68.8 s | 122 万〜132 万 | 1.0 | 0 | 0.984 |
-| `--engine surrogate --device gpu`、seed 1 | GPU | 133.6 s | 56.5 万 | 1.0 | 0 | 1.0 |
-| `--engine mujoco --device gpu`、seed 43、1、2、3 | GPU | 376.9〜441.9 s | 21.2 万〜24.2 万 | 0.922〜1.0（平均 0.953） | 0 | 0.875〜1.0 |
+| `duck train 名前 --seed 43`、`--seed 1`（既定の mujoco、auto）を 2 回ずつ | surrogate は CPU、MuJoCo は GPU | 223.5〜240.3 s | surrogate 317 万〜343 万、mujoco 3.65 万〜3.91 万 | 0.922〜1.0 | 0 | 0.906〜0.969 |
 
-MuJoCo の学習でも、時間の大半は surrogate の 25 世代ではなく MuJoCo の 4 世代に使います。成功率は、学習に使った engine での評価です。サンプルの train.py は、surrogate の探索のダックの数を `16 候補 × 48 試行 = 768` と自分で決めて `run.envs('surrogate', 768)` を呼びます。training.json の `parallel`（384）と `--parallel` が決めるのは、MuJoCo で仕上げる `run.envs()` のダックの数だけです。そのため metrics.jsonl では、surrogate の世代が `"parallel": 768`、MuJoCo の世代が `"parallel": 384` になります。768 匹の surrogate は CPU のほうが速く、GPU が速くなるのは 4096 匹以上です。
+MuJoCo の学習でも、時間の大半は surrogate の 25 世代（約 26 秒）ではなく MuJoCo の 4 世代（177〜189 秒）に使います。成功率は、学習に使った engine での評価です。サンプルの train.py は、surrogate の探索のダックの数を `16 候補 × 48 試行 = 768` と自分で決めて `run.envs('surrogate', 768)` を呼びます。training.json の `parallel`（384）と `--parallel` が決めるのは、MuJoCo で仕上げる `run.envs()` のダックの数だけです。そのため metrics.jsonl では、surrogate の世代が `"parallel": 768`、MuJoCo の世代が `"parallel": 384` になります。768 匹の surrogate は CPU のほうが速く、GPU が速くなるのは 4096 匹以上です。
 
 ## 5　ばらつきを入れて学習する
 

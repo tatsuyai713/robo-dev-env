@@ -13,5 +13,5 @@ def telemetry_session():
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise SystemExit("Another Microduck session owns /microduck topics") from None
+            raise SystemExit("ほかの Microduck の SIM か記録（duck sim、duck demo、duck record など）が動いています。終わってからもう一度実行してください") from None
         yield

@@ -94,7 +94,7 @@ SDK の Zenoh 入力は、最後のコールバックから 250 ms たつと要�
 
 頭部 IMU は別系統で、機種に応じて tofd または robotd が I²C から取得します。カメラは mediad、距離センサーは tofd が担当します。`robot.state` にある `frames` はセンサーの位置と姿勢で、画像や深度データは含みません。
 
-実装は [純正機のモデルと制御処理](02-microduck-internals.md)、[歩行制御 control.rs](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/robotd/src/control.rs#L810-L983)、[純正の設定例](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/deploy/robotd.toml#L34-L52) にあります。
+実装は [純正機のモデルと制御処理](02-microduck-internals.md)、[歩行制御 control.rs](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/robotd/src/control.rs#L810-L983)、純正の設定例の[制御周期](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/deploy/robotd.toml#L96-L103)と[指令が途絶えたときの停止](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/deploy/robotd.toml#L295-L301) にあります。
 
 ## 05　Zenoh に接続する二つの経路
 
@@ -150,7 +150,7 @@ BatteryState は Jazzy と同じ型ハッシュで配信するので、rosbag2 �
 2. 新しい `robot.state` がない間は動作指令を転送しません。既定では 200 ms より古い状態を古いとみなします（`--state-timeout-ms` 50〜400、環境変数 `DUCK_BRIDGE_STATE_TIMEOUT_MS`。50 Hz で 3 フレーム分以上）。起動して最初の状態が届くまでも同じです。動いている間に状態が古くなると、速度 0 を 1 回送ります。`safety.picked_up` を含まない状態（古い robotd）では、持ち上げを判定できないので動作を止めたままにします（`safety_unknown`）。
 3. `cmd_vel` が 300 ms 途絶えると速度 0 を 1 回送り、そのあとは何も送りません。robotd の 500 ms の deadman より先に止めます。速度 0 の送信に失敗したときは、届くまで 20 ms ごとに送り直します。
 4. `picked_up`、`fallen`、`limp` の間は、速度、スキル、頭、口の指令を転送しません。理由は `status.motion_blocked` に出ます。
-5. 停止のあと（4 の状態、2 の古い状態、`cmd_enable false`、robotd との再接続）は、原因が消えてから 2 秒（`--holdoff-ms` 500〜30000、環境変数 `DUCK_BRIDGE_HOLDOFF_MS`）待ちます。そのあと、速度 0 の `cmd_vel` を 1 回受け取るか、`cmd_vel` が 300 ms 途絶えると再開します（再武装）。状態を見ずに速度を送り続けるノードは再開できません。`motion_blocked` は待ちの間 `hold_off`、再武装の前 `rearm` です。2 秒の根拠: robotd は持ち上げの停止を最短 0.3 秒続け、手を離して 80 ms で解除します。置いた直後の揺れで持ち上げと解除を繰り返すことがあり（試験では 6 回）、脱力しながらの転倒は約 1 秒かけて進みます。2 秒は、これらが収まるまでの余裕です。待ちの間はスキルも送りません。
+5. 停止のあと（4 の状態、2 の古い状態、`cmd_enable false`、robotd との再接続）は、原因が消えてから 2 秒（`--holdoff-ms` 500〜30000、環境変数 `DUCK_BRIDGE_HOLDOFF_MS`）待ちます。そのあと、速度 0 の `cmd_vel` を 1 回受け取るか、300 ms 以上途絶えたあとに次の `cmd_vel` を受け取ると再開します（再武装）。途絶えるだけでは再開せず、途絶えたあとの最初の指令はそのまま転送されます。状態を見ずに速度を送り続けるノードは再開できません。`motion_blocked` は待ちの間 `hold_off`、再武装の前 `rearm` です。2 秒の根拠: robotd は持ち上げの停止を最短 0.3 秒続け、手を離して 80 ms で解除します。置いた直後の揺れで持ち上げと解除を繰り返すことがあり、脱力しながらの転倒は約 1 秒かけて進みます。2 秒は、これらが収まるまでの余裕です。待ちの間はスキルも送りません。
 6. `cmd_enable false` は速度 0 のあとに送り、動作を止めたままにします（`disabled`）。`cmd_enable true` で解除し、5 の再武装を待ちます。
 7. 頭の 4 値は関節の可動範囲（neck_pitch −1.571〜1.047、head_pitch ±1.571、head_yaw ±2.967、head_roll ±0.436 rad、MJCF の値）に、口は 0〜1 に制限します。robotd 自身は ±π にしか制限しません。
 8. 終了時（SIGINT、SIGTERM、systemd の停止）は、直前 1 秒以内に 0 でない速度を送っていれば、新しい接続で `hello` のあと速度 0 を送ります。送信は Zenoh を閉じる前に行います。起動の途中で届いた SIGTERM でも終了します。SIGKILL や停止（SIGSTOP）では何も送れないので、robotd の 500 ms の deadman だけが機体を止めます。
@@ -178,7 +178,7 @@ BatteryState は Jazzy と同じ型ハッシュで配信するので、rosbag2 �
 - 通信の暗号化と認証はありません。状態のトピックは同じネットワークの誰でも読めます。
 - 機体にログインできる人とプロセスは、すべて信頼されます（同じ機体上の別ユーザーも含む）。
 - 拒否した指令は黙って捨てられ、送った側にはエラーが返りません。
-- `ZENOH_CONFIG_OVERRIDE` の書式が壊れていると、Zenoh は警告を出すだけで制限なしで動きます。duck-peer が作る設定は、単体テスト（test_duck_bridge.py の `PeerConfig`）で構文と内容を確かめています。
+- `ZENOH_CONFIG_OVERRIDE` の書式が壊れていると、Zenoh は警告を出すだけで制限なしで動きます。duck-peer が作る設定は、単体テスト（test_duck_bridge.py の `PeerConfig`）で構文と内容を確かめています。ただし、別のホストから送った指令を Zenoh が実際に捨てることを確かめる自動試験はなく、確かめたのは代わりの環境での手作業の試験だけです（[User 09](../../User/Microduck/09-robot.md)）。
 - 新しい指令トピックを足すときは、duck-peer のキー一覧にも足す必要があります。
 
 暗号化と認証が必要な場合は、Zenoh の TLS（`tls/` のリンク）と相互認証（mTLS、`transport/link/tls/enable_mtls`）を使います。機体と PC に証明書を配り、duck-peer の `listen/endpoints` と PC 側の `connect/endpoints` を `tls/住所:ポート` に変えます。本 SDK では試験していません。
@@ -197,7 +197,7 @@ BatteryState は Jazzy と同じ型ハッシュで配信するので、rosbag2 �
 
 `t_ns` から配信までの大半は robotd 自身の送信待ちで、ブリッジの解析と変換は 1 件あたり約 0.02 ms です。指令の遅延は 50 Hz の制御周期で決まり、ブリッジ内の処理は 0.01 ms 程度です。Zenoh の送信バッチ（最大 1 ms 待つ）を既定で切っており、これを有効にしたままだと配信 → 受信の p95 は約 1.1 ms でした。
 
-安全規則（新しい状態の確認、待ちと再武装、頭の制限）を足した版と前の版を、同じ時間帯に交互に 3 回ずつ測っても差はありませんでした（2026-12-17、ほかの作業で負荷平均 21〜25）。CPU は前の版 1.77〜1.90 %、新しい版 1.70〜1.97 %、指令の受信 → 書き込みの p50 はどちらも 0.011〜0.012 ms、`cmd_vel` → robotd の周期の p50 は 10.9〜11.6 ms と 10.6〜11.5 ms です。
+安全規則（新しい状態の確認、待ちと再武装、頭の制限）の処理を含めた測定では、CPU は 1.70〜1.97 %、指令の受信 → 書き込みの p50 は 0.011〜0.012 ms、`cmd_vel` → robotd の周期の p50 は 10.6〜11.5 ms です（2026-12-17、ほかの作業で負荷平均 21〜25 のときの値）。
 
 | 確認したいもの | トピックと意味 |
 |---|---|

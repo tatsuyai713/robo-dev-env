@@ -12,7 +12,7 @@ class UniqueLoader(yaml.SafeLoader):
     def construct_mapping(self, node, deep=False):
         result = super().construct_mapping(node, deep)
         if len(result) != len(node.value):
-            raise ValueError('Duplicate YAML key in io.yaml')
+            raise ValueError('io.yaml に同じキーが 2 回あります（行 {}）'.format(node.start_mark.line + 1))
         return result
 
 
@@ -55,26 +55,30 @@ def read(path, robot, extra=False):
     try:
         data = yaml.load(path.read_text(), Loader=UniqueLoader)
     except yaml.YAMLError as exc:
-        raise ValueError(f'{path}: {exc}') from exc
+        mark = getattr(exc, 'problem_mark', None)
+        where = f'{mark.line + 1} 行 {mark.column + 1} 文字目: ' if mark else ''
+        raise ValueError(f'{path} を YAML として読めません（{where}{getattr(exc, "problem", None) or exc}）') from None
+    except ValueError as exc:  # UniqueLoader
+        raise ValueError(f'{path}: {exc}') from None
     if not isinstance(data, dict) or data.get('robot', 's1') != robot:
-        raise ValueError(f'{path}: expected {robot} I/O')
+        raise ValueError(f'{path}: {robot} の io.yaml ではありません（robot: の行と、inputs と outputs の区画を確認してください）')
     if robot == 'microduck':
         data.pop('robot')
     selected = {}
     for group, entries in CATALOG[robot].items():
         if group not in data or (data[group] is not None and not isinstance(data[group], dict)):
-            raise ValueError(f'{path}: expected {group} mapping')
+            raise ValueError(f'{path}: {group}: の区画がないか、「名前: トピック」の形になっていません')
         ports = data[group] = data[group] or {}
         for key, (_, kind, _) in entries.items():
             if key in ports and not isinstance(ports[key], dict):  # a dict is a fixed goal-model port
                 topic = ports.pop(key)
                 if not valid_topic(topic):
-                    raise ValueError(f'{path}: invalid topic for {key} (use /name without /sim prefix)')
+                    raise ValueError(f'{path}: {key} のトピック名が正しくありません（/name の形で、/sim は付けません）')
                 selected[key] = (group, topic, kind)
     if len({v[1] for v in selected.values()}) != len(selected):
-        raise ValueError(f'{path}: duplicate topic')
+        raise ValueError(f'{path}: 同じトピックを 2 つの信号に使っています')
     if robot == 'microduck' and not extra and data != {'inputs': {}, 'outputs': {}}:
-        raise ValueError(f'{path}: unknown Microduck signal or setting')
+        raise ValueError(f'{path}: Microduck にない信号か設定があります（duck io で一覧を確認してください）')
     return data, selected
 
 
@@ -129,5 +133,5 @@ def generate(selected, dest, verify=False):
         if not verify:
             path.write_text(content)
         elif not path.is_file() or path.read_text() != content:
-            raise ValueError(f'{name} differs from io.yaml. Export again.')
+            raise ValueError(f'{name} が io.yaml と合いません。project generate か project new --from で作り直してください')
     return adapters

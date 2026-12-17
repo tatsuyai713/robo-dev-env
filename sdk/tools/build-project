@@ -75,10 +75,18 @@ mkdir -p "$local_dir"
 # Hold the lock across configure, compilation, tests and installation.
 exec 9<"$local_dir"
 flock 9
-docker run --rm --pull never --user "$(id -u):$(id -g)" -e HOME=/tmp \
+# Ctrl-C stops the build container at once. bash as its PID 1 ignores the SIGINT that docker forwards, so
+# without this the build ran on to the end after the command had returned. The container runs as a
+# background job so that this script's trap runs while it is still building.
+name="robot-dev-build-$key-$$"
+docker run --rm --pull never --name "$name" --user "$(id -u):$(id -g)" -e HOME=/tmp \
   --mount "type=bind,src=$project,dst=/project,readonly" \
   -e ROBOT_ABI="$abi" "${mounts[@]}" \
   --mount "type=bind,src=$workspace/../sdk,dst=/sdk,readonly" \
   --mount "type=bind,src=$artifacts,dst=/artifacts" \
-  "$image" bash /sdk/tools/cmake-build "$target" "$backend" "$out" "$key" "$@"
+  "$image" bash /sdk/tools/cmake-build "$target" "$backend" "$out" "$key" "$@" <&0 &
+build=$!
+trap 'docker stop -t 1 "$name" >/dev/null 2>&1; wait "$build"; exit 130' INT TERM
+wait "$build"
+trap - INT TERM
 if [[ $target == s1-zenoh ]]; then printf "%s\n" "$local_dir"; fi

@@ -149,4 +149,19 @@ if __name__=='__main__':
         p.add_argument('--'+opt,type=float)
     args=p.parse_args()
     signal.signal(signal.SIGTERM,signal.default_int_handler)
-    session(args,args.source)
+    interrupted=[]
+    def interrupt(*_):
+        interrupted.append(True)
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGINT,interrupt)
+    started=time.time()
+    try:
+        session(args,args.source)
+    except BaseException:
+        if not interrupted:
+            raise
+        # Ctrl+C: the children have finalized what they recorded. Say where it is; the caller says it stopped.
+        for path in sorted((WORK/'s1/results/sessions'/args.name).glob('*/recording/*.mcap')):
+            if path.stat().st_mtime >= started:
+                print('MCAP',path,flush=True)
+        sys.exit(130)

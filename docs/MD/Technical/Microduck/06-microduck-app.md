@@ -2,7 +2,9 @@
 
 名前付きプロジェクトで LWRCL の標準 Zenoh を使う場合は [Yocto 機体内で複数の C++ アプリを動かす](../../User/Microduck/06-deploy.md) を参照してください。
 
-開発コンテナ内で新しく作る場合は [クイックスタート](../../User/quickstart.md) の `duck project new myduck` と `duck sim myduck` が使えます。以下ではホストから配置先やバックエンドを指定します。SIM の ROS トピックには `/sim` が付きます。
+> **以前の形式**　この章の「名前付きプロジェクトの実行先」と 1〜5 節は、以前の SDK の CMake アプリ（`src/behavior.cpp`。今は `duck project new 名前 --cmake` でだけ作られる）の資料です。新しく作るアプリは、次の「io.yaml から作るアプリ」と [Microduck の 05 の 4 章](../../User/Microduck/05-sil.md) の手順を使います。
+
+開発コンテナ内で新しく作る場合は [クイックスタート](../../User/quickstart.md) の `duck project new myduck` と `duck sim myduck` が使えます（io.yaml から作るアプリ）。以下の CMake アプリの節ではホストから配置先やバックエンドを指定します。SIM の ROS トピックには `/sim` が付きます。
 
 [Microduck の制御方式を選ぶ　robotd による計測 ／ LWRCL による独自制御](05-microduck-control-workflows.md)
 
@@ -12,27 +14,28 @@ robotd の通信、サーボ、IMU、Zenoh 接続の仕組みは、[図解と仕
 
 ## io.yaml から作るアプリ
 
-`duck project new 名前 --from 学習名`（学習済みモデル）と `duck project new 名前 --bridge`（モデルなし）は、S1 と同じ io.yaml の形式のアプリを作ります。この章の CMake アプリ（`src/behavior.cpp`）とは別の種類で、`project.json` の `version: 2` で見分けます。
+`duck project new 名前 --from 学習名`（学習済みモデル）と `duck project new 名前`（モデルなし。以前の `--bridge` も受け付ける）は、S1 と同じ io.yaml の形式のアプリを作ります。この章の CMake アプリ（`src/behavior.cpp`）とは別の種類で、`project.json` の `version: 2` で見分けます。
 
 | 項目 | io.yaml から作るアプリ |
 |---|---|
 | 通信 | duck_bridge のトピックだけ（`/sim/microduck/…`、機体では `/duck_機体ID/microduck/…`）。robotd のソケットは開かない。起動時に `MICRODUCK_SOCKET` と `MICRODUCK_BACKEND` を消す |
 | 生成 | `node.hpp`、`policy.hpp`、`main.cpp`、`signals.cmake` は io.yaml から生成。`model.c` は onnx2c が model.onnx から生成 |
-| ビルド | `duck project build 名前`（x86_64、ctest で `--self-test`）、`duck project build 名前 --yocto`（aarch64、LWRCL の Zenoh） |
-| SIM | `duck sim 名前 --x X --y Y --seconds S`。robotd SIM、duck_bridge、ノードを起動し MCAP に記録。`--x`、`--y` は立ち上がった後に `microduck/goal` を 10 Hz で配信し、真値で判定した `.goal.json` を残す |
+| 推論の呼び出し | 既定は `odom` の受信で呼ぶ（io.yaml の `model.trigger`。`timers:` の周期 100 ms より短い間隔の受信は間引き、50 Hz の odom の 5 回に 1 回）。odom が周期の 1.5 倍より遅れている間はタイマーが呼ぶ。`trigger: timer` で以前のタイマーだけの呼び出し。robotd SIM の MCAP（10 回ずつ）で、指令時の odom の古さは中央値 9.4 ms から 0.19 ms。robotd の周期から `move.requested` までは、どちらも 1 周期（19.8 ms）。以前のひな形のアプリはそのままビルドでき、`duck project migrate` で今のひな形にする |
+| ビルド | `duck project build 名前`（既定。aarch64、LWRCL の Zenoh、`app_名前`）、`duck project build 名前 --sim`（x86_64、`simapp_名前`、ctest で `--self-test`）。`--yocto` は既定と同じ（以前の書き方） |
+| SIM | `duck sim 名前 --x X --y Y --seconds S`。robotd SIM、duck_bridge、ノードを起動し MCAP に記録。`--x`、`--y` は立ち上がった後に `microduck/goal` を 10 Hz で配信し、真値で判定した `.goal.json` を残す。`--until-reached [HOLD]` は 0.25 m 以内に HOLD 秒（既定 3 秒）続いた時点で終える |
 | 機体 | `duck project deploy 名前 USER@HOST`。ユーザーサービス `microduck-node-名前.service`。`After=`、`Wants=`、`PartOf=microduck-bridge.service`。duck_bridge がないか古いときは先に配る。入れ替えの前に機体の上で `--self-test` |
-| 停止 | ノードは終了時に速度 0 を送らない。duck_bridge が 300 ms の指令切れで速度 0 を送る（代わりの環境で、最後の指令から 0.87 秒で速度 0） |
+| 停止 | 学習済みモデルのアプリ（`--from`、`policy.hpp` あり）は、終了時に速度 0 を 1 回送る（[main.cpp](../../../../sdk/policy/duck_app/main.cpp)。偽の robotd を使った試験で SIGTERM から 1 ms）。モデルなしのアプリの生成コードは送らない。どちらも、送れなかったときは duck_bridge が 300 ms の指令切れで速度 0 を送る |
 
 実装は [duck_project.py](../../../../sdk/tools/duck_project.py)、[duck-node-unit](../../../../sdk/tools/duck-node-unit)、[duck_app_io.py](../../../../sdk/policy/duck_app_io.py)、[ひな形](../../../../sdk/policy/duck_app) にあります。機体なしで配布を試す arm64 の代わりの環境は [duck_standin.py](../../../../sdk/tools/duck_standin.py) です。qemu の上の systemd では、名前空間のサンドボックスと journald の資格情報が使えず（status 226、243）、補助グループを持つユーザーの sd-bus が `SO_PEERGROUPS` の `ERANGE` で止まらなくなるため、[Dockerfile](../../../../dev-env/containers/MicroduckSystemdRobot.Dockerfile) でそれらを外しています。
 
-## 名前付きプロジェクトの実行先
+## 名前付きプロジェクトの実行先（以前の形式の CMake アプリ）
 
 | 操作 | 実行場所 | 転送と後処理 |
 |---|---|---|
-| `duck sim myduck --live` | PC の仮想機体 | x86_64 をビルドして一度実行。登録は残さず記録を保存 |
-| `duck bench myduck` | ARM64 Yocto 実機 | SSH の一時ディレクトリに転送。SHA-256 を検査して起動し、終了時に撤去 |
-| `duck project deploy myduck` | ARM64 Yocto 実機 | ユーザーの systemd サービスとして登録。初回は有効化と起動 |
-| `duck project deploy myduck --sim` | PC の仮想機体 | 起動設定と実行ファイルを保存し、SIM の登録プロセスを起動 |
+| `duck sim myoldapp --live` | PC の仮想機体 | x86_64 をビルドして一度実行。登録は残さず記録を保存 |
+| `duck bench myoldapp` | ARM64 Yocto 実機 | SSH の一時ディレクトリに転送。SHA-256 を検査して起動し、終了時に撤去。以前の形式の CMake アプリだけ（io.yaml のアプリは断る） |
+| `duck project deploy myoldapp` | ARM64 Yocto 実機 | ユーザーの systemd サービスとして登録。初回は有効化と起動 |
+| `duck project deploy myoldapp --sim` | PC の仮想機体 | 起動設定と実行ファイルを保存し、SIM の登録プロセスを起動 |
 
 **実機ではアプリの内容によって機体が動く場合があります。** 先に機体を固定し、周囲を空けます。標準テンプレートは速度を robotd へ送信しません。
 

@@ -171,6 +171,8 @@ s1 project migrate myapp
 
 `--dry-run` は変更点を表示するだけです。`s1 project migrate` は自分で書き足した行を残したまま、必要な行だけを直し、元のファイルを `CMakeLists.txt.bak` に残します（すでにあれば `.bak2`、`.bak3` と番号を増やします）。直す行そのものを書き換えていて自動で直せないときは、直し方を表示して何も変えません。その場合は表示どおりに手で直すか、`s1 project migrate myapp --replace` で新しいひな形に置き換えてから、自分の変更を `.bak` から移します。
 
+学習済みモデルを使うアプリが、モデルをタイマーだけで呼ぶひな形で作られている場合は、build と sim のときに「以前のひな形で、モデルをタイマーだけで呼びます」というメモが出ます。受信で呼ぶひな形（[io.yaml の `model.trigger`](#モデルの入出力を決める)）にするときも `s1 project migrate myapp` を使います。生成されたファイル（node.hpp と app.hpp）だけを作り直し、`USER CODE` の区画は残します。`--dry-run` で何が変わるかを先に確かめられます。
+
 ## 3　アプリを登録して継続運転する
 
 ### まず SIM で試す
@@ -395,8 +397,9 @@ model:
 | `model.inputs`、`model.outputs` | 「信号名.メッセージのフィールド」。ここに書いた順が、モデルの入力 `x` と出力 `y` の並びになります。1 行に `[a, b]` と並べても、この例のように 1 個ずつ `- ` で書いても同じです |
 | 配列 | 最後に `.番号` を付けます（例 `wheel_rates.data.0`） |
 | `orientation.yaw` | 四元数からヨー角 rad を SDK が計算して渡します（入力だけ） |
-| `timeout_ms` | 書いた入力がこの時間より古いと、アプリは推論をやめて出力 0 を送ります |
-| `timers` | アプリのタイマー。「関数名: 周期 ms」。学習済みモデルを使うアプリでは、最初の行の周期でモデルが呼ばれます（ここでは 50 ms）。学習には使いません。変更は不要です |
+| `timeout_ms` | 書いた入力がこの時間より古いと、アプリは推論をやめて速度 0 を 1 回送り、送信をやめます。`default` はほかの入力すべての既定値です。`s1 project new 名前 --training` のひな形は `timeout_ms: {default: 200}` で、どの入力も 200 ms より古いか未受信なら止まります。200 ms なのは、S1 の SIM の目標到達試験（`s1 sim`）が、オドメトリが止まってから 300 ms 以内に速度 0 になることを求めるためです（500 ms では不合格）。目標（`target`）などの入力も同じ時間で止まるので、配信元はくり返し送ります（試験側は 50 ms ごとに送ります）。`timeout_ms` を書かなかった入力（`default` もない場合）は、最後に届いた値を使い続けます。Microduck のひな形は `default: 500` です |
+| `timers` | アプリのタイマー。「関数名: 周期 ms」。学習済みモデルを使うアプリでは、最初の行の関数がモデルを呼び、その周期（ここでは 50 ms）がモデルを呼ぶ最短の間隔になります。学習には使いません。変更は不要です |
+| `model.trigger` | モデルを呼ぶきっかけ（省略可）。省略すると `model.inputs` の最初の `pose` か `odom` を受信したときに呼びます。受信が周期より短い間隔で届くときは間引き、受信が周期の 1.5 倍より遅れている間はタイマーが呼びます（`timeout_ms` の判定はそのままです）。`trigger: timer` と書くと、以前のようにタイマーだけで呼びます |
 
 学習用のシミュレーターで使える信号は、次のとおりです。それ以外の入力（たとえば目標点 `target`）は、train.py から `envs.set()` で与えます。
 
@@ -405,7 +408,7 @@ model:
 | 入力 | `pose` | 車体の位置 m、向き、速度 |
 | 入力 | `imu` | 角速度 rad/s、加速度 |
 | 入力 | `joints` | `position.4` がジンバルのヨー角 rad（左が正）、`position.5` がピッチ角 rad（下が正）。`velocity.4`、`velocity.5` はその角速度。0〜3 番（車輪）は使えません |
-| 出力 | `velocity`、`cmd_vel`、`wheel_rates` | 車体を動かします。使えるのはどれか 1 つです |
+| 出力 | `velocity`、`cmd_vel`、`wheel_rates` | 車体を動かします。使えるのはどれか 1 つです。S1 の車輪は ±4 rad/s まで（車輪の半径 0.05 m、車体の前後の長さの半分と左右の幅の半分の和 k = 0.20 m）です。`velocity` と `cmd_vel` では、単独なら `linear.x` と `linear.y` は ±0.2 m/s、`angular.z` は ±1.0 rad/s、組み合わせると \|linear.x\| + \|linear.y\| + 0.2×\|angular.z\| ≤ 0.2 です。`wheel_rates` は ±4 rad/s です。これを超える出力では学習が止まる（`expected four wheel rates in [-4, 4] rad/s`）ので、model.py の区画 `compute` で出力を範囲に収めます（例 `torch.tanh(…) * 0.2`） |
 | 出力 | `gimbal` | `yaw_speed`、`pitch_speed`（rad/s）。実機と同じく、合成した速さは 180 度/s まで、ヨーは ±250 度、ピッチは上 35 度から下 20 度までで止まり、指令が 0.3 秒届かないと止まります |
 | 出力 | `led_color` | `r`、`g`、`b`（0〜1）。最後に指令した色を `envs.led` で読めます。実機と同じく、0〜1 の外の値を含む指令は無視されます |
 
@@ -869,12 +872,13 @@ train.py から使えるものは次のとおりです。`envs` の値は、ど�
 
 | 設定 | 意味 | コマンドで指定する場合 |
 |---|---|---|
-| engine | 物理シミュレーター。mujoco または isaac | `--engine mujoco` |
+| engine | 物理シミュレーター。mujoco、isaac、または planar（平面シミュレーターだけで学習） | `--engine mujoco` |
 | seed | 乱数の初期値。0 以上の整数 | `--seed 43` |
 | physics_generations | train.py に `run.physics_generations` として渡る整数。この例では物理シミュレーターで学習する回数 | `--physics-generations 3` |
-| parallel | 並列数。`run.envs()` が同時に進める車体の数。1〜4096 の整数 | `--parallel 16` |
+| parallel | 並列数。`run.envs()` が同時に進める車体の数。mujoco と isaac は 1〜4096、planar は 1〜1048576 の整数 | `--parallel 16` |
 | device | 計算に使う装置。auto（初期値）、cpu、gpu（NVIDIA GPU）。auto は、シミュレーターと並列数から速いほうを選び、選んだ装置と理由を最初に表示します（測った結果、いまの例題ではほぼ CPU になります）。gpu のときは、Isaac の物理計算と、`run.torch_device` に置いたモデルの計算を GPU で行います。GPU が使えない環境では自動で CPU に切り替わり、その旨が表示されます。MuJoCo の物理計算は常に CPU です。詳しくは [04](04-isaac.md) にあります | `--device cpu` |
 | randomize | 省略可。学習の環境に入れるばらつき（次の「ばらつきを入れて学習する」）。書かなければ、ばらつきのない今までどおりの学習です | なし（training.json に書く） |
+| pass | 省略可。合格の条件。`evaluate()` が返す dict のキーと、その下限 `min` または上限 `max`（例 `{"min": {"successes": 30}}`）。満たさない学習結果は `.failed-日時` を付けた名前（`mystop.failed-日時`）に移され、そこからはアプリを作れません（`--from` が断ります）。中身を確かめてから、同じ名前で学習し直せます | なし（training.json に書く） |
 
 ```bash
 s1 train mystop
@@ -886,7 +890,7 @@ s1 train mystop
 
 | シミュレーター | 同時に進める方法 | 並列数の目安 |
 |---|---|---|
-| 平面（`run.envs('planar')`） | 全部の車体を numpy の配列でまとめて計算。`tensors=True` で device が gpu のときは、PyTorch で GPU の上でまとめて計算 | 数千台でも軽い |
+| 平面（`run.envs('planar')`） | 全部の車体を numpy の配列でまとめて計算。device が gpu で、`tensors=True` か 16384 台以上のときは、PyTorch で GPU の上でまとめて計算 | 数千台でも軽い。GPU なら 100 万台まで |
 | MuJoCo | CPU のコアごとに別のプロセスで車体を進める | CPU のコア数まではほぼ台数に比例して速くなる。それより多いと、台数に比例して時間が延びる |
 | Isaac | 1 つのシーンに全部の車体を置き、1 回の物理計算でまとめて進める（CPU または GPU） | 数百〜数千台 |
 
@@ -908,7 +912,7 @@ model.onnx を保存しました。onnx2c で C に変換でき、PyTorch の出
 学習結果: /robo-dev-env/workspace/s1/results/training/mystop
 ```
 
-数値は実行のたびに少し変わります。最後の 2 行は、学習したモデルを ONNX に書き出し、C のコードに変換できることまで確かめた、という表示です。初めて実行したときは、onnx2c のビルドに 1〜2 分かかります（インターネット接続が必要です）。model.py に ONNX や onnx2c が扱えない演算があると、ここでエラーになります。その場合は、表示に従って model.py を直し、もう一度 `s1 train mystop` を実行してください。
+数値は実行のたびに少し変わります。最後の 2 行は、学習したモデルを ONNX に書き出し、C のコードに変換できることまで確かめた、という表示です。初めて実行したときは、onnx2c のビルドに 1〜2 分かかります（インターネット接続が必要です）。model.py に ONNX や onnx2c が扱えない演算があると、ここでエラーになります。その場合は、表示に従って model.py を直し、もう一度 `s1 train mystop` を実行してください。train.py や model.py の誤りで止まったときは、自分のコードの Traceback のあとに「train.py の N 行目（自分のコード）でエラーになりました: …」と表示されるので、その行を直してから、もう一度 `s1 train mystop` を実行します。Ctrl+C で止めると「中断しました」と表示し（終了コード 130）、学習のコンテナも止まります。Docker そのものに接続できないときは「Docker デーモンに接続できません（…）」と表示されます。
 
 ```bash
 ls /robo-dev-env/workspace/s1/results/training/mystop
@@ -1191,7 +1195,7 @@ mycontroller は新しく作る C++ アプリの名前、`--from` の後の mytr
 
 ### 受信からモデル、送信までを追う
 
-1. **node.hpp** のクラス `App` が、io.yaml の信号を `create_subscription` で購読し、受信した最新のメッセージをメンバー（`pose`、`target`）に保存します。出力は `create_publisher` で作ったメンバー（`velocity`）です。io.yaml の `timers:` に書いたタイマー（`control: 50`）が、50 ms ごとに `App::control()` を呼びます。
+1. **node.hpp** のクラス `App` が、io.yaml の信号を `create_subscription` で購読し、受信した最新のメッセージをメンバー（`pose`、`target`）に保存します。出力は `create_publisher` で作ったメンバー（`velocity`）です。`pose` を受信すると、そのコールバックが `App::control()` を呼びます。前に呼んでから 50 ms（io.yaml の `timers:` の `control: 50`）たっていない受信は間引きます。io.yaml の `timers:` に書いたタイマーは、`pose` が 75 ms（周期の 1.5 倍）より長く届かない間だけ `App::control()` を呼び、`timeout_ms` による停止を確実にします。受信の直後に推論するので、モデルが見る位置は受信から 1 ms 以内のものです（タイマーで呼んでいた以前の版では、平均で約 1 周期古い位置でした）。
 2. **app.hpp** の `App::control()` が `policy::step(*this)` を呼びます。
 3. **policy.hpp** の `step()` は、`observe()` で受信した値を `model.inputs` の順に配列 `x` へ入れ、`model::forward(x, y)` を呼び、`command()` で `y` をメッセージに入れて `publish()` で送ります。入力をまだ受信していない、`timeout_ms` より古い、値が数値でない、のどれかに当たるときは、モデルを呼ばずに 0 を送ります。
 4. **model.hpp** の `forward()` が、**model.c** の関数を呼んで計算します。model.c は、学習結果の model.onnx から onnx2c が生成した C のコードで、モデルの計算と重みが入っています。build のときに実行ファイルへ組み込まれるので、S1 に Python や追加のライブラリは要りません。
@@ -1241,7 +1245,7 @@ s1 sim mycontroller --live
 
 1. PC 用に CMake でコンパイルし、実行用のコピーを一時配置します。実機用の ARM バイナリとは別のビルドです。
 2. PC 内で ROS 2 通信、記録、MuJoCo と C++ アプリを起動します。試験の終了時に一時配置したファイルを撤去し、記録とビルド結果を残します。
-3. モデルが `pose` と `target` を入力、`velocity` を出力に使う場合（サンプルはこれに当たります）は、目標到達試験になります。試験側が目標点を配信し、アプリが出した `/sim/rl/cmd_vel` で仮想機体を動かします。仮想機体は、原点から前方 20 cm、左 10 cm の位置にある目標へ進みます。試験の途中では `/sim/odom` をわざと一時的に止め、指令がゼロに戻ることも検査しています。画面に表示せず記録だけを取る場合は、`--live` を外します。
+3. モデルが `pose` と `target` を入力、`velocity` を出力に使う場合（サンプルはこれに当たります）は、目標到達試験になります。試験側が目標点を配信し、アプリが出した `/sim/rl/cmd_vel` で仮想機体を動かします。仮想機体は、原点から前方 20 cm、左 10 cm の位置にある目標へ進みます（`--x`、`--y` で変えられます。目標は出発点から 5 cm より遠く 30 cm 以内で、S1 の目標追従の学習と試験の範囲です。範囲の外は、何も起動する前に「--x と --y の目標点は、出発点から 5 cm より遠く 30 cm 以内にしてください（指定は … cm）。… 例 --x 0.2 --y 0.1」と表示して止まります。Microduck の `duck sim` にはこの範囲はありません）。試験の途中では `/sim/odom` をわざと一時的に止め、指令がゼロに戻ることも検査しています。画面に表示せず記録だけを取る場合は、`--live` を外します。
 4. それ以外のモデルでは、アプリを 10 秒（`--seconds` で変更）動かして記録します。成否の判定はありません。
 5. ターミナルの最後に **SIM OK** と report.json の場所が表示されたら、VS Code のエクスプローラーで次のファイルを開きます。
 

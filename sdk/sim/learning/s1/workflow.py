@@ -40,15 +40,33 @@ DEVICE_DEFAULT, DEVICES = robot_config.OPTIONS['s1']['train.device'][:2]
 def waiting(path, holder, shared=False):
     """Hold a lock file. When someone else holds it, say so and wait (no error)."""
     mode = fcntl.LOCK_SH if shared else fcntl.LOCK_EX
-    with path.open('a') as handle:
-        try:
-            fcntl.flock(handle, mode | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print(f'{holder} が実行中です。終わるまで待ちます（ロック {path}）。待たずにやめるには Ctrl+C を押します。',
-                  file=sys.stderr, flush=True)
-            fcntl.flock(handle, mode)
-            print('順番が来たので始めます。', file=sys.stderr, flush=True)
-        yield
+    told = False
+    while True:
+        with path.open('a') as handle:
+            try:
+                fcntl.flock(handle, mode | fcntl.LOCK_NB)
+            except BlockingIOError:
+                if not told:
+                    print(f'{holder} が実行中です。終わるまで待ちます（ロック {path}）。待たずにやめるには Ctrl+C を押します。',
+                          file=sys.stderr, flush=True)
+                    told = True
+                fcntl.flock(handle, mode)
+            try:
+                same = os.fstat(handle.fileno()).st_ino == path.stat().st_ino
+            except FileNotFoundError:
+                same = False
+            if not same:  # the previous holder removed the file while we waited: lock the new one
+                continue
+            if told:
+                print('順番が来たので始めます。', file=sys.stderr, flush=True)
+            try:
+                yield
+            finally:
+                # An exclusive holder removes its own file while it still holds the lock.
+                # The shared file is one fixed file that others lock without this check: keep it.
+                if not shared:
+                    path.unlink(missing_ok=True)
+            return
 
 
 def pass_criteria(text):
@@ -293,10 +311,10 @@ def execute(args):
             try:
                 if args.engine == 'isaac':
                     call(DEV/'scripts/isaac', 'train-s1', args.run, *options)
-                elif args.engine == 'mujoco':
+                elif args.engine in ('mujoco', 'planar'):  # planar: the same image (PyTorch, CUDA when built so)
                     call(DEV/'scripts/workspace', 'run', '--rm', '--no-deps', '-T',
                          '--pull', 'never', '--entrypoint', '/opt/sim/bin/python', 's1-sim',
-                         '-B', *runtime, '--engine', 'mujoco',
+                         '-B', *runtime, '--engine', args.engine,
                          '--output', f'/robo-dev-env/workspace/s1/results/training/{args.run}', *options, stdin=sp.DEVNULL)
                 else:
                     call(*PY, HERE/'s1_learning.py', source, '--output', run, *options)
@@ -412,5 +430,8 @@ if __name__=='__main__':
     signal.signal(signal.SIGTERM,signal.default_int_handler)
     try:
         main()
+    except KeyboardInterrupt:
+        print('\n中断しました', file=sys.stderr)
+        sys.exit(130)
     except (OSError,ValueError,KeyError,RuntimeError,sp.SubprocessError) as exc:
         sys.exit(str(exc))

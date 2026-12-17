@@ -108,12 +108,12 @@ def select(units, requested=None):
     if requested:
         if requested in units:
             return requested
-        raise ValueError('Unknown S1 ID. Run s1 list')
+        raise ValueError(f'{requested} というペアリング済みの S1 はありません。s1 list で ID を確認してください')
     if len(units) == 1:
         return next(iter(units))
     if not units:
-        raise ValueError('No paired S1. Run s1 setup')
-    raise ValueError('Multiple S1 units. Run s1 list, then s1 select ID')
+        raise ValueError('ペアリング済みの S1 がありません。先に s1 setup を実行してください')
+    raise ValueError('ペアリング済みの S1 が複数あります。s1 list で ID を確認して s1 select ID で選んでください')
 
 
 def peer_ids():
@@ -297,19 +297,19 @@ def main():
                               ('--if-paired' in sys.argv and '--watch' not in sys.argv)))
         return
     parser = argparse.ArgumentParser(prog='s1 '+action, description={
-        'reboot':'Reboot the USB S1, including after restore.',
-        'poweroff':'Shut down the USB S1, including after restore.',
-        'select':'Remember a paired ID for this workspace.',
-        'list':'List paired devices. * marks the current target.',
-        'shell':'Open the Android root shell on one paired USB S1. An explicit ID does not change selection.',
-        'resolve':'Validate an explicit or selected ID.',
-        'id':'Print the current target ID.',
-        'info':'Inspect the selected device or another paired ID without selecting it.'
+        'reboot':'USB 接続の S1 を再起動します（restore の後も使えます）。',
+        'poweroff':'USB 接続の S1 の電源を切ります（restore の後も使えます）。',
+        'select':'このワークスペースで使う、ペアリング済みの S1 の ID を保存します。',
+        'list':'ペアリング済みの S1 の一覧を表示します。* は選択中の機体です。',
+        'shell':'ペアリング済みの S1 に USB で Android の root シェルを開きます。ID を指定しても選択は変わりません。',
+        'resolve':'指定した ID か選択中の ID を確かめます。',
+        'id':'選択中の S1 の ID を表示します。',
+        'info':'選択中か指定した S1 の情報と ROS 2 のノードを表示します（選択は変わりません）。'
     }[action])
     if action in ('select', 'info', 'resolve', 'shell', 'reboot', 'poweroff'):
         parser.add_argument('uid', metavar='ID', nargs=None if action == 'select' else '?')
     if action == 'list':
-        parser.add_argument('--usb', action='store_true', help='Read the paired robot hardware SN via USB')
+        parser.add_argument('--usb', action='store_true', help='USB でペアリング済みの機体のシリアル番号を読み直す')
         parser.add_argument('--ids', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args(sys.argv[2:])
     ROOT.mkdir(parents=True,exist_ok=True)
@@ -336,15 +336,15 @@ def main():
             if args.ids:
                 print(*names.values(), sep='\n')
                 return
-            print('  S1 ID             Wi-Fi IPv4 (setup)')
+            print('  S1 ID             Wi-Fi IPv4（setup 時）')
             for uid, address in units.items():
                 print('*' if uid == current else ' ', names[uid], ' ', address)
             if not units:
-                print('No paired S1.')
+                print('ペアリング済みの S1 はありません（s1 setup）。')
             elif current not in units:
-                print('No valid selection. Use s1 select ID.')
+                print('有効な選択がありません。s1 select ID で選んでください。')
             if override:
-                print('Target overridden by S1_ID')
+                print('環境変数 S1_ID の機体を使います（選択より優先）')
             return
         requested = resolve(getattr(args, 'uid', None)) or current
         if action in ('reboot', 'poweroff') and (not units or (requested and requested not in units)):
@@ -355,11 +355,11 @@ def main():
         uid = select(units, requested)
         if action == 'select':
             if override and override != uid:
-                parser.error('S1_ID overrides selection. Run unset S1_ID first.')
+                parser.error('環境変数 S1_ID が選択より優先されています。先に unset S1_ID を実行してください')
             with tempfile.NamedTemporaryFile(mode='w',dir=ROOT,delete=False) as tmp:
                 tmp.write(uid+'\n')
             os.replace(tmp.name, saved)
-            print('Selected:', names[uid])
+            print('選択しました:', names[uid])
             return
     if action in ('shell', 'reboot', 'poweroff'):
         device_shell(uid, action)

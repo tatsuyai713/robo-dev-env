@@ -45,6 +45,11 @@ TIMER_HELP = '''
 # 関数の中身は、app.hpp の同じ名前の USER CODE 区画に書きます。
 # 行を増やすとタイマーが増えます（例  slow: 1000）。周期は 1〜60000 ms で、小数も書けます。
 '''
+# A model app: the first timer runs the model. With model.trigger (default: the first odom or pose input) it runs
+# when that input arrives instead, thinned out to the timer's period, and the timer only covers a missing input.
+TRIGGER_HELP = ('# 学習済みモデルを使うアプリでは、最初のタイマーの関数がモデルを呼びます。既定では、model.inputs の最初の\n'
+                '# odom か pose を受信したときに呼び（周期より短い間隔の受信は間引く）、受信が周期の 1.5 倍より遅れている間だけ\n'
+                '# タイマーが呼びます。タイマーだけで呼ぶには model に trigger: timer を書きます（学習には使いません）。\n')
 DEFAULT_TIMERS = {'control': 50}  # io.yaml without a timers section, written before timers existed
 RESERVED = set('''includes init members now get_logger get_name get_namespace get_clock create_subscription create_publisher
 create_wall_timer create_timer declare_parameter get_parameter and auto bool break case catch char class const continue default
@@ -173,8 +178,8 @@ def parse_all(path, robot='s1'):
         raise ValueError(f'{path}: 一覧にない信号または設定です: {", ".join(map(str, unknown))}')
     if spec is None:
         return selected, None, timers
-    if not isinstance(spec, dict) or set(spec) - {'inputs', 'outputs', 'timeout_ms'}:
-        raise ValueError(f'{path}: model には inputs、outputs、timeout_ms を書きます')
+    if not isinstance(spec, dict) or set(spec) - {'inputs', 'outputs', 'timeout_ms', 'trigger'}:
+        raise ValueError(f'{path}: model には inputs、outputs、timeout_ms、trigger を書きます')
     model = {}
     for group in ('inputs', 'outputs'):
         values = spec.get(group) or []
@@ -194,7 +199,25 @@ def parse_all(path, robot='s1'):
         raise ValueError(f'{path}: model.timeout_ms は「モデルの入力信号: ミリ秒（1〜60000）」で書いてください'
                          '（default はほかの入力すべての既定値）')
     model['timeout_ms'] = timeouts
+    model['trigger'] = _trigger(path, spec.get('trigger'), model['inputs'])
     return selected, model, timers
+
+
+# Inputs whose arrival runs the model by default (model.trigger): the robot's own position. The first of these
+# among model.inputs is the trigger; without one the model runs on the timer alone.
+TRIGGERS = ('odom', 'pose')
+
+
+def _trigger(path, value, inputs):
+    """The model input signal whose arrival runs the model (model.trigger), or None for the timer alone."""
+    signals = list(dict.fromkeys(f.signal for f in inputs))
+    if value is None:
+        return next((name for name in signals if name in TRIGGERS), None)
+    if value == 'timer':
+        return None
+    if value not in signals:
+        raise ValueError(f'{path}: model.trigger は model.inputs の信号名（' + '、'.join(signals) + '）か timer にしてください')
+    return value
 
 
 def require_model(path, robot='s1'):
@@ -214,13 +237,16 @@ def io_template(training, robot='s1', model_help=None, timers=None):
     """timers: lines under timers: as {name: 'ms  # note'}; DEFAULT_TIMERS when None."""
     text = signal_io.template(robot) + TIMER_HELP
     if training:
-        text += '# 学習済みモデルを使うアプリでは、最初のタイマーがモデルを呼びます（学習には使いません）。\n'
+        text += TRIGGER_HELP
     text += 'timers:\n' + ''.join(f'  {name}: {ms}\n' for name, ms in (timers or DEFAULT_TIMERS).items())
     if training:
         text += (model_help or MODEL_HELP) + 'model:\n  inputs: []\n  outputs: []\n'
-        text += '  # timeout_ms: {pose: 200}  # これより古い入力では推論せず、出力 0 を送る\n' if robot == 's1' else \
-            (f'  timeout_ms: {{default: {DUCK_INPUT_TIMEOUT_MS}}}  # どの入力も、これより古いか未受信なら推論せず、'
-             '速度 0 を 1 回送って送信をやめる。信号ごとにも書ける（例 {default: 500, odom: 300}）\n')
+        # On on both robots: a stale or missing input stops the model (S1 had it commented out before).
+        limit = S1_INPUT_TIMEOUT_MS if robot == 's1' else DUCK_INPUT_TIMEOUT_MS
+        text += (f'  timeout_ms: {{default: {limit}}}  # どの入力も、これより古いか未受信なら推論せず、'
+                 '速度 0 を 1 回送って送信をやめる。信号ごとにも書ける（例 '
+                 + ('{default: 500, pose: 200}' if robot == 's1' else '{default: 500, odom: 300}') + '）\n')
+        text += '  # trigger: timer  # モデルを呼ぶきっかけ。既定は最初の odom か pose の受信。timer はタイマーだけで呼ぶ\n'
     return text
 
 
@@ -230,18 +256,68 @@ def io_template(training, robot='s1', model_help=None, timers=None):
 # the 10 Hz goal topic and 25 odometry frames: a live input never comes near it, a dead one is noticed well
 # within a second.
 DUCK_INPUT_TIMEOUT_MS = 500
+# S1: the SIM goal test (sim/learning/s1/sil.py) requires a zero command within 300 ms after the odometry stops
+# (20 Hz), as the robot's driver does; 500 ms fails it, 200 ms (the goal example's pose limit) passes.
+S1_INPUT_TIMEOUT_MS = 200
 
 
 def _ports(selected):
     return {name: signal_io.endpoint(name, *value) for name, value in selected.items()}
 
 
-def node_header(selected, timers, robot='s1'):
-    """The app as an ordinary rclcpp node class. Returns (text, link libraries, SIM adapters)."""
+def period_ns(ms):
+    return f'{round(ms*1e6)}LL'
+
+
+def trigger_members(name, trigger, ms):
+    """Private members of node.hpp that call name() when trigger arrives, at most once per period of ms."""
+    return [
+        f'    // {name}() を呼ぶ時刻（io.yaml の model.trigger: {trigger}）。',
+        f'    // {trigger} を受信するたびに、前に呼んでから周期 {ms:g} ms が過ぎていれば呼びます。受信の間隔の半分を',
+        f'    // 見込むので、周期に一番近い受信で呼びます（50 Hz の受信と 100 ms なら 5 回に 1 回、20 Hz と 50 ms なら毎回）。',
+        f'    // {trigger} が周期の 1.5 倍より長く届かない間は、タイマーが周期ごとに呼びます（古い入力の扱いは {name}() の中）。',
+        f'    rclcpp::TimerBase::SharedPtr {name}_timer_;  // 見張りのタイマー（{ms:g} ms ごと）',
+        f'    static constexpr int64_t {name}_period_ns_ = {period_ns(ms)};',
+        f'    int64_t {name}_called_ns_ = 0;  // 最後に {name}() を呼んだ時刻',
+        f'    int64_t {name}_input_ns_ = 0;   // 最後に {trigger} を受信した時刻',
+        f'    int64_t {name}_gap_ns_ = 0;     // {trigger} の受信の間隔（平均。周期を上限にする）',
+        f'    void {name}_on_input_() {{',
+        f'        const int64_t t = now().nanoseconds();',
+        f'        if ({name}_input_ns_) {{',
+        f'            const int64_t gap = std::min(t - {name}_input_ns_, {name}_period_ns_);',
+        f'            {name}_gap_ns_ = {name}_gap_ns_ ? (3 * {name}_gap_ns_ + gap) / 4 : gap;',
+        f'        }}',
+        f'        {name}_input_ns_ = t;',
+        f'        if (t - {name}_called_ns_ >= {name}_period_ns_ - {name}_gap_ns_ / 2) {{',
+        f'            {name}_called_ns_ = t;',
+        f'            {name}();',
+        f'        }}',
+        f'    }}',
+        f'    void {name}_on_timer_() {{',
+        f'        const int64_t t = now().nanoseconds();',
+        f'        if (t - {name}_input_ns_ < {name}_period_ns_ + {name}_period_ns_ / 2) return;  // 受信で呼んでいる',
+        f'        {name}_called_ns_ = t;',
+        f'        {name}();',
+        f'    }}']
+
+
+def node_header(selected, timers, robot='s1', trigger=None):
+    """The app as an ordinary rclcpp node class. Returns (text, link libraries, SIM adapters).
+
+    trigger: an input signal. Its arrival calls the first timer's function (the one that runs the model),
+    thinned out to the timer's period; the timer then only calls it while that input is late."""
     ports = _ports(selected)
+    first = next(iter(timers), None) if trigger else None
     notes = signal_io.CATALOG[robot]
     cli, namespace = ROBOTS[robot]['cli'], ROBOTS[robot]['namespace']
     includes = {'chrono', 'cmath', 'cstdint', 'memory', 'string', 'rclcpp/rclcpp.hpp'}
+    if first:
+        includes.add('algorithm')  # std::min
+
+    def when(name, ms):
+        if name == first:
+            return f'{trigger} を受信したときに呼ばれます（{ms:g} ms ごとに間引く。{trigger} が届かない間は {ms:g} ms ごと）'
+        return f'{ms:g} ms ごとに呼ばれます'
     public, private, setup = [], [], []
     if robot == 'microduck':
         includes.add('std_msgs/msg/string.hpp')
@@ -275,8 +351,9 @@ def node_header(selected, timers, robot='s1'):
                        f'    double {name}_age_ms() const {{ return {name} ? (now().nanoseconds() - {name}_ns_) / 1e6 : INFINITY; }}']
             private += [f'    rclcpp::Subscription<{typ}>::SharedPtr {name}_sub_;',
                         f'    int64_t {name}_ns_ = 0;  // {name} を受信した時刻']
+            call = f' {first}_on_input_();' if name == trigger and first else ''
             setup += [f'        {name}_sub_ = create_subscription<{typ}>("{topic}", 1,',
-                      f'            [this]({typ}::SharedPtr msg) {{ {name} = msg; {name}_ns_ = now().nanoseconds(); }});']
+                      f'            [this]({typ}::SharedPtr msg) {{ {name} = msg; {name}_ns_ = now().nanoseconds();{call} }});']
         else:
             public += ['', f'    // 出力 {name}  トピック {topic}  {notes[group][name][2]}', *json,
                        f'    rclcpp::Publisher<{typ}>::SharedPtr {name};  // {name}->publish(msg) で送信']
@@ -286,7 +363,7 @@ def node_header(selected, timers, robot='s1'):
              '//', '// このアプリのノードです。LWRCL（rclcpp 互換の API）の Node を継承した、ふつうの ROS 2 ノードです。',
              '//   コンストラクタ  io.yaml で選んだ信号の購読（create_subscription）と配信（create_publisher）を作り、',
              '//                   io.yaml の timers に書いたタイマー（create_wall_timer）を始めます',
-             *(f'//   {name}()  {ms:g} ms ごとに呼ばれます。中身は app.hpp に自分で書きます' for name, ms in timers.items()),
+             *(f'//   {name}()  {when(name, ms)}。中身は app.hpp に自分で書きます' for name, ms in timers.items()),
              *([] if timers else ['//   タイマーはありません。io.yaml の timers に「関数名: 周期 ms」を書くと増えます']),
              f'// トピック名は相対名なので、名前空間（{namespace}）が前に付きます。',
              '#pragma once', *(f'#include <{h}>' for h in sorted(includes)),
@@ -299,15 +376,21 @@ def node_header(selected, timers, robot='s1'):
              '        // USER CODE END init',
              '        // io.yaml の timers。周期ごとに、同じ名前の関数を呼びます',
              *(f'        {name}_timer_ = create_wall_timer({period_cpp(ms)}, [this] {{ {name}(); }});'
-               for name, ms in timers.items()),
+               for name, ms in timers.items() if name != first),
+             *([f'        // {first}() は {trigger} を受信したときに呼びます（io.yaml の model.trigger）。タイマーは見張りで、',
+                f'        // {trigger} が届かない間だけ {first}() を呼びます',
+                f'        {first}_timer_ = create_wall_timer({period_cpp(timers[first])}, [this] {{ {first}_on_timer_(); }});']
+               if first else []),
              '    }', '',
              '    // タイマーから呼ばれる自分の処理。中身は app.hpp に書きます。',
-             *(f'    void {name}();  // {ms:g} ms ごと' for name, ms in timers.items()), *public, '',
+             *(f'    void {name}();  // ' + (when(name, ms) if name == first else f'{ms:g} ms ごと')
+               for name, ms in timers.items()), *public, '',
              '    // 自分の変数や関数（周期をまたいで覚えておく値など）',
              '    // USER CODE BEGIN members', '    // USER CODE END members', '', 'private:',
              *private,
              *(f'    rclcpp::TimerBase::SharedPtr {name}_timer_;  // {ms:g} ms ごとに {name}() を呼ぶタイマー'
-               for name, ms in timers.items()),
+               for name, ms in timers.items() if name != first),
+             *(trigger_members(first, trigger, timers[first]) if first else []),
              '};', '']
     libraries = {port['library'] for port in ports.values() if port['library']}
     if robot == 'microduck':
@@ -434,7 +517,7 @@ def policy_header(selected, model, robot='s1', array_sizes=None):
     return '\n'.join(lines)
 
 
-def app_header(selected, model, timers, robot='s1'):
+def app_header(selected, model, timers, robot='s1', trigger=None):
     """app.hpp. One function per timer of io.yaml. Their bodies and the includes are user regions."""
     ports = _ports(selected)
     cli = ROBOTS[robot]['cli']
@@ -468,7 +551,10 @@ def app_header(selected, model, timers, robot='s1'):
         lines += ['', f'// タイマーはありません。io.yaml の timers に「関数名: 周期 ms」を書いて {cli} project generate を実行すると、',
                   '// ここにその関数ができます。']
     for name, ms in timers.items():
-        lines += ['', f'// {ms:g} ms ごとに呼ばれます（io.yaml の timers の {name}）。', f'inline void App::{name}() {{',
+        when = (f'{trigger} を受信したときに呼ばれます（io.yaml の model.trigger。{ms:g} ms ごとに間引き、{trigger} が届かない間は'
+                f'\n// io.yaml の timers の {name} の周期 {ms:g} ms ごと）。' if trigger and name == next(iter(timers))
+                else f'{ms:g} ms ごとに呼ばれます（io.yaml の timers の {name}）。')
+        lines += ['', f'// {when}', f'inline void App::{name}() {{',
                   f'    // USER CODE BEGIN {name}', *body, f'    // USER CODE END {name}', '}']
         body = []  # the model runs in the first timer
     return '\n'.join(lines) + '\n'
@@ -484,7 +570,55 @@ def generate_app(folder, check=False, robot='s1', template=TEMPLATE, extra=None,
         raise ValueError(f'{folder/"io.yaml"}: 学習済みモデルの model: がありません')
     if inference and not timers:
         raise ValueError(f'{folder/"io.yaml"}: モデルを呼ぶタイマーがありません。timers に 1 行書いてください（例 control: 50）')
-    node, (libraries, headers), adapters = node_header(selected, timers, robot)
+    files, (libraries, headers), adapters = _app_files(folder, selected, model, timers, inference, robot, template, extra,
+                                                       array_sizes, model['trigger'] if inference else None)
+    legacy = False
+    try:
+        changed = write_generated(folder, files, check, ROBOTS[robot]['cli'])
+    except ValueError:
+        # An app generated before model.trigger existed: the model runs on its timer alone. It still builds
+        # as it is; `{cli} project migrate` or `{cli} project generate` brings the trigger (user regions stay).
+        if not (check and inference and model['trigger']):
+            raise
+        old = _app_files(folder, selected, model, timers, inference, robot, template, extra, array_sizes, None)[0]
+        try:
+            changed = write_generated(folder, old, check, ROBOTS[robot]['cli'])
+        except ValueError:
+            write_generated(folder, files, check, ROBOTS[robot]['cli'])  # the message for the current template
+            raise
+        legacy = True
+    return dict(adapters=adapters, model=model if inference else None, changed=changed, timers=timers,
+                trigger=None if legacy or not inference else model['trigger'], timer_only_template=legacy,
+                signal_topics=[topic for _, topic, _ in selected.values()],
+                topics={name: topic for name, (_, topic, _) in selected.items()})
+
+
+def migrate_trigger(folder, generate, cli, dry_run=False, out=print):
+    """project migrate: an app whose model still runs on its timer alone gets the model.trigger node.
+
+    generate(folder, check) is the robot's generate_app. Only generated text changes; the user regions stay."""
+    try:
+        info = generate(folder, check=True)
+    except ValueError as error:
+        out(f'{error}')
+        return False
+    if not info['timer_only_template']:
+        return True
+    trigger, (name, ms) = info['model']['trigger'], next(iter(info['timers'].items()))
+    if dry_run:
+        out(f'node.hpp と app.hpp: {name}() を {trigger} の受信で呼ぶひな形に更新します（今はタイマーだけで {ms:g} ms ごと）。'
+            '自分のコード（USER CODE の区画）はそのまま残ります。')
+        return False
+    changed = generate(folder, check=False)['changed']
+    out(f'{" と ".join(changed)} を更新しました。{name}() は {trigger} を受信したときに呼ばれます（{ms:g} ms ごとに間引き、'
+        f'{trigger} が届かない間はタイマーが呼ぶ）。タイマーだけに戻すには io.yaml の model に trigger: timer を書いて '
+        f'{cli} project generate {folder.name} を実行します。')
+    return True
+
+
+def _app_files(folder, selected, model, timers, inference, robot, template, extra, array_sizes, trigger):
+    """The generated files of an app {name: text}, the libraries and the SIM adapters."""
+    node, (libraries, headers), adapters = node_header(selected, timers, robot, trigger)
     files = {'node.hpp': node,
              'signals.cmake': '# io.yaml から自動生成。CMakeLists.txt が読み込みます。\n'
                               '# io.yaml で選んだ信号のメッセージパッケージ\n'
@@ -494,15 +628,12 @@ def generate_app(folder, check=False, robot='s1', template=TEMPLATE, extra=None,
                               '# 学習済みモデルの C のコード（推論アプリだけ）\n'
                               'set(ROBOT_MODEL_SOURCES ' + ('model.c' if inference else '') + ')\n',
              'main.cpp': (template/'main.cpp').read_text(),
-             'app.hpp': app_header(selected, model if inference else None, timers, robot)}
+             'app.hpp': app_header(selected, model if inference else None, timers, robot, trigger)}
     if inference:
         files[POLICY] = policy_header(selected, model, robot, array_sizes)
     if extra:
         files.update(extra(selected, model if inference else None, timers))
-    changed = write_generated(folder, files, check, ROBOTS[robot]['cli'])
-    return dict(adapters=adapters, model=model if inference else None, changed=changed, timers=timers,
-                signal_topics=[topic for _, topic, _ in selected.values()],
-                topics={name: topic for name, (_, topic, _) in selected.items()})
+    return files, (libraries, headers), adapters
 
 
 # ------------------------------------------------- CMakeLists.txt of apps

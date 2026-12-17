@@ -16,7 +16,7 @@ _robot_sdk_complete() {
                 uart hdvt-audit new build firmware session probe inventory photo
                 snapshot deploy check run router zenoh exec observe test view stop'
         else
-            words+=' bench bridge setup list id info version status services logs monitor wifi-status wifi-scan pad-status policies stock'
+            words+=' bench bridge setup list id info version status services logs monitor wifi-status wifi-scan pad-status policies stock learn'
         fi
     elif [[ $action == live || $action == record ]]; then
         words='--sim'
@@ -80,7 +80,8 @@ _robot_sdk_complete() {
             fi
         fi
     elif [[ $robot == duck && $action == bench ]]; then
-        if (( n == 2 )); then groups=app; elif (( n == 3 )); then words="$("$cmd" list) --live"; else words=--live; fi
+        # duck bench is for CMake apps of the earlier SDK only (io.yaml apps run next to duck_bridge)
+        if (( n == 2 )); then groups=legacy-app; elif (( n == 3 )); then words="$("$cmd" list) --live"; else words=--live; fi
     elif [[ $robot == duck && $action == logs && $n == 2 ]]; then
         words='robotd btd configd updaterd padd mediad tofd bluetooth NetworkManager'
     elif [[ $robot == duck && $action =~ ^(setup|select|shell|info|status|services|version|logs|monitor|wifi-status|wifi-scan|pad-status|policies)$ ]]; then
@@ -127,8 +128,8 @@ _robot_sdk_complete() {
     elif [[ $prev == --example ]]; then
         words='goal'
     elif [[ $prev == --from ]]; then
-        if [[ $robot == duck && " ${COMP_WORDS[*]} " != *' --training '* ]]; then
-            words=$("$cmd" project list --complete from 2>/dev/null)  # trained io.yaml projects only
+        if [[ " ${COMP_WORDS[*]} " != *' --training '* ]]; then
+            words=$("$cmd" project list --complete from 2>/dev/null)  # trained training projects only
         else
             groups=training
         fi
@@ -152,17 +153,17 @@ _robot_sdk_complete() {
         if (( n == 2 )); then
             words='new list info build'
             if [[ $robot == s1 ]]; then words+=' generate migrate deploy start stop restart status installed enable disable remove check logs export'; fi
-            if [[ $robot == duck ]]; then words+=' generate migrate deploy check start stop restart status installed enable disable remove logs'; fi
+            if [[ $robot == duck ]]; then words+=' generate migrate deploy check start stop restart status installed enable disable remove logs export'; fi
         elif (( n == 3 )); then
             case $op in
                 installed) words='--sim' ;;
                 info|generate) groups=all ;;
                 list) words='--app --training' ;;
                 build|deploy|check|start|stop|restart|status|enable|disable|remove|logs|migrate) groups=app ;;
-                export) groups=training ;;
+                export) words=$("$cmd" project list --complete from 2>/dev/null) ;;  # trained only
             esac
-        elif [[ $robot == duck && $op != new ]]; then
-            if [[ $op == build ]]; then words='--sim --yocto'
+        elif [[ $robot == duck && $op != new && $op != export ]]; then
+            if [[ $op == build ]]; then words='--sim'
             elif [[ $op == migrate ]]; then words='--dry-run --replace'
             elif [[ $op == generate || $op == info ]]; then words=''
             else
@@ -180,7 +181,7 @@ _robot_sdk_complete() {
             case $op in
                 new) words='--training'
                      if [[ $robot == duck ]]; then
-                         words+=' --from --example --bridge'
+                         words+=' --from --example --cmake'
                          if [[ " ${COMP_WORDS[*]} " == *' --from '* ]]; then words='--io'; fi
                      fi
                      if [[ $robot == s1 ]]; then
@@ -200,16 +201,15 @@ _robot_sdk_complete() {
         words='--dry-run'
     elif [[ $action == train || $action == sim ]]; then
         if [[ $action == sim && $n == 2 ]]; then words='reset'; fi
-        if (( n == 2 )) && [[ $robot == duck ]]; then
+        if (( n == 2 )); then
+            # only the names the command accepts: untrained training projects, apps and trained packages
             words+=" $("$cmd" project list --complete "$action" 2>/dev/null)"
-        elif (( n == 2 )); then
-            groups=training
-            if [[ $action == sim ]]; then groups=sim; fi
         elif [[ $action == train ]]; then
             words='--engine --seed --parallel --device'
-            if [[ $robot == s1 ]]; then words+=' --physics-generations'; else words+=' --io'; fi
+            if [[ $robot == s1 ]]; then words+=' --physics-generations'; else words+=' --io --legacy-package'; fi
         else
             words='--engine --live --no-live --x --y --seconds'
+            if [[ $robot == duck ]]; then words+=' --until-reached'; fi
             if [[ $robot == duck ]] && ! "$cmd" project list --complete io-app 2>/dev/null | grep -qxF -- "$op"; then
                 words='--engine --live --no-live'  # --x, --y and --seconds are for io.yaml apps
             fi
@@ -258,10 +258,11 @@ _robot_sdk_complete() {
         esac
     fi
     if [[ -n $groups ]]; then
-        while read -r key kind; do
+        while read -r key kind form; do
             [[ $key == "$cur"* ]] || continue
             case $groups in
                 app) [[ $kind == app || $kind == inference ]] || continue ;;
+                legacy-app) [[ $kind == app && -n $form ]] || continue ;;  # duck: "NAME app 以前の形式"
                 sim) [[ $robot == duck || $kind != training ]] || continue ;;
                 training)
                     if [[ $action == train ]]; then

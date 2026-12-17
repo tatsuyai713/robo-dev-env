@@ -1,12 +1,14 @@
 """Named S1 projects. Named peer applications and legacy single-file packages."""
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+import cli_guard
 import robot_config as cfg
 
 SDK = Path(__file__).resolve().parents[1]
@@ -33,7 +35,7 @@ DEVICE = ('start','stop','restart','status','remove','enable','disable','check',
 SETTINGS = ('engine', 'seed', 'physics_generations', 'parallel', 'device')
 DEFAULTS = {field: cfg.OPTIONS['s1']['train.' + field][0] for field in SETTINGS}
 DEVICES = cfg.OPTIONS['s1']['train.device'][1]
-PARALLEL = cfg.OPTIONS['s1']['train.parallel'][1][1]  # most chassis run.envs() may advance together
+PARALLEL = cfg.S1_PARALLEL  # most chassis run.envs() may advance together, per engine
 OPTIONAL = ('pass', 'randomize')  # training.json keys without a CLI option or s1 config setting
 
 
@@ -113,6 +115,9 @@ def migrate(key, args):
         sys.exit(f'{key}: 以前の形式のプロジェクトです。s1 project new で作り直してください。')
     if not app_io().migrate_cmake(folder, replace=args.replace, dry_run=args.dry_run) and not args.dry_run:
         sys.exit(1)
+    if (folder/'model.hpp').is_file() and not app_io().migrate_trigger(
+            folder, app_io().generate_app, 's1', dry_run=args.dry_run) and not args.dry_run:
+        sys.exit(1)
 
 
 def check_generated(key, folder, command):
@@ -123,6 +128,9 @@ def check_generated(key, folder, command):
         info = io.generate_app(folder, check=True)
     except FileNotFoundError:
         sys.exit(f'io.yaml がありません: {folder}')
+    if info['timer_only_template']:
+        warn(f'メモ: {key} は以前のひな形で、モデルをタイマーだけで呼びます（このままビルドできます）。'
+             f'{info["model"]["trigger"]} の受信で呼ぶ今のひな形にするには s1 project migrate {key}（自分のコードは残ります）')
     if info['model']:
         learning().verify_app(folder)
     return info
@@ -132,11 +140,11 @@ def regenerate(key, kind, folder, source, io):
     """s1 project new on an existing project: as in STM32CubeMX, user code stays, generated parts are replaced."""
     spec = load(key)
     if spec.get('version') != 2:
-        sys.exit(f'Already exists: {key}。以前の形式のプロジェクトなので作り直せません。別の名前を指定してください。')
+        sys.exit(f'{key} はすでにあります。以前の形式のプロジェクトなので作り直せません。別の名前を指定してください。')
     trained = spec.get('training')
     if bool(source) != bool(trained):
-        sys.exit(f'Already exists: {key} は' + (f' {trained} から作った推論アプリです。--from {trained} を付けてください。'
-                                              if trained else '学習済みモデルのないアプリです。--from は付けられません。'))
+        sys.exit(f'{key} はすでにあり、' + (f'{trained} から作った推論アプリです。--from {trained} を付けてください。'
+                                          if trained else '学習済みモデルのないアプリです。--from は付けられません。'))
     print(f'{key} は作成済みです。自動生成部分だけを作り直します。'
           'USER CODE BEGIN から USER CODE END までの間と io.yaml は、そのまま残します。')
     if kind == 'training':
@@ -171,14 +179,14 @@ def create(key, kind, source=None, profile='goal', io=None, example=None):
     if (folder/'project.json').is_file() and profile != 'roundtrip':
         return regenerate(key, kind, folder, source, io)
     if (ROOT/key).exists() or (TRAINING/key).exists():
-        sys.exit(f'Already exists: {key}。別の名前を指定してください（s1 project list）')
+        sys.exit(f'{key} はすでにあります。別の名前を指定してください（s1 project list）')
     if kind == 'training' and (RESULTS/key).exists():
         sys.exit(f'学習結果 {RESULTS/key} がすでにあります。別の名前を指定してください')
     folder.parent.mkdir(parents=True, exist_ok=True)
     try:
         folder.mkdir()
     except FileExistsError:
-        sys.exit(f'Already exists: {folder}。別の名前を指定するか、s1 project info {key} で確認してください')
+        sys.exit(f'{folder} はすでにあります。別の名前を指定するか、s1 project info {key} で確認してください')
     template = SDK/'policy/s1_app'
     steps = []
     try:
@@ -249,9 +257,12 @@ def load(key):
     path = project_dir(key)/'project.json'
     if not path.is_file():
         sys.exit(f'{key} というプロジェクトはありません。s1 project list で名前を確認してください')
-    spec = json.loads(path.read_text())
+    try:
+        spec = cli_guard.read_json(path)
+    except cli_guard.Failure as exc:
+        sys.exit(str(exc))
     if not isinstance(spec,dict) or spec.get('type') not in ('app','training'):
-        sys.exit(f'{key}: project.json の内容が正しくありません')
+        sys.exit(f'{path} の内容が正しくありません（type は app か training）')
     if spec.setdefault('profile','goal') != 'goal' and (spec['type'],spec['profile']) != ('training','roundtrip'):
         sys.exit(f'{key}: この SDK では扱えない種類のプロジェクトです（project.json の profile）')
     return spec
@@ -277,8 +288,9 @@ def manage(argv):
     new.add_argument('--io', type=Path, help='--from と一緒に: 推論アプリの io.yaml')
     new.add_argument('--example', choices=['goal'], help='--training と一緒に: 完成したサンプルから始める')
     sub.add_parser('generate', help='io.yaml からコードを書く（USER CODE の区画は残る）').add_argument('name', type=name)
-    migrating = sub.add_parser('migrate', help='アプリの CMakeLists.txt を今のひな形に更新（元のファイルは .bak に残る）',
-                               description='アプリの CMakeLists.txt を今のひな形に更新します。自分で書き足した行は残し、元のファイルは CMakeLists.txt.bak に残します。')
+    migrating = sub.add_parser('migrate', help='アプリの CMakeLists.txt と生成コードを今のひな形に更新（元のファイルは .bak に残る）',
+                               description='アプリの CMakeLists.txt を今のひな形に更新します。自分で書き足した行は残し、元のファイルは CMakeLists.txt.bak に残します。'
+                                           '推論アプリでは、モデルを入力の受信で呼ぶ node.hpp と app.hpp にします（USER CODE の区画は残ります）。')
     migrating.add_argument('name', type=name)
     migrating.add_argument('--dry-run', action='store_true', help='書き込まずに変更を表示')
     migrating.add_argument('--replace', action='store_true',
@@ -286,6 +298,8 @@ def manage(argv):
     filters = sub.add_parser('list', help='プロジェクトの一覧（--training か --app で絞る）').add_mutually_exclusive_group()
     filters.add_argument('--training', action='store_true')
     filters.add_argument('--app', action='store_true')
+    # Tab completion: only the names each command accepts (sdk/tools/robot-completion.bash).
+    filters.add_argument('--complete', choices=('train', 'from', 'sim'), help=argparse.SUPPRESS)
     sub.add_parser('info', help='プロジェクトの場所、設定と学習結果').add_argument('name', type=name)
     app_commands(sub)
     export = sub.add_parser('export', help='学習結果から推論アプリを作る（s1 project new APP --from 学習名 と同じ）')
@@ -293,21 +307,23 @@ def manage(argv):
     export.add_argument('app', type=name)
     export.add_argument('--io', type=Path)
     args = parser.parse_args(argv)
-    if getattr(args,'sim',False) and args.action in ('installed', *DEVICE):
-        import s1_sim_units
-        return s1_sim_units.operation(args.action, getattr(args, 'name','all'), now=getattr(args,'now',False),
-                                      lines=getattr(args,'lines',100))
     if args.action in ('installed', *DEVICE):
-        import s1_onboard
-        uid = subprocess.check_output([sys.executable, '-B', SDK/'robot/s1/wifi/units.py', 'resolve'], text=True).strip()
-        return s1_onboard.dispatch(args.action, getattr(args,'name','all'), None, uid, getattr(args,'now',False),
-                                   getattr(args,'lines',100))
+        try:
+            return device_action(args)
+        except (ValueError, RuntimeError) as exc:
+            # status, logs ... of a name that is neither a project nor installed: say there is no such project
+            if ('常駐登録されていません' in str(exc) and args.action != 'installed'
+                    and not (project_dir(args.name)/'project.json').is_file()):
+                sys.exit(f'{args.name} というプロジェクトはありません（s1 project list）。常駐登録もされていません')
+            raise
     if args.action in ('build', 'deploy'):
         spec = load(args.name)
         if spec['type'] != 'app':
             parser.error(f'{args.name} は学習用プロジェクトです。s1 train {args.name} を使ってください')
         return execute_app(args.name, spec, args, parser)
     if args.action == 'export':
+        if args.io and not args.io.is_file():
+            parser.error(f'--io のファイル {args.io} がありません')
         return export_app(args.name, args, parser)
     if args.action == 'generate':
         return generate(args.name)
@@ -329,6 +345,8 @@ def manage(argv):
             parser.error('--example は --training と一緒に指定します')
         if args.io and not args.source:
             parser.error('--io は --from 学習名 と一緒に指定します')
+        if args.io and not args.io.is_file():
+            parser.error(f'--io のファイル {args.io} がありません')
         if args.source:
             if load(args.source)['type']!='training' or load(args.source)['profile']!='goal':
                 parser.error(f'{args.source} は目標追従の学習用プロジェクトではありません（s1 project list --training）')
@@ -355,17 +373,35 @@ def manage(argv):
         if (path/'model.json').exists():
             print((path/'model.json').read_text())
     else:
+        broken = False
         for key in sorted({p.name for base in (ROOT, TRAINING, BUILTINS) for p in base.glob('*') if p.is_dir()}):
             folder = project_dir(key)
             if (folder/'project.json').is_file():
-                spec=load(folder.name)
+                try:
+                    spec=load(folder.name)
+                except SystemExit as exc:  # one broken project must not hide the others
+                    warn(f'{folder.name}: {exc.code}')
+                    broken = True
+                    continue
+                if args.complete:
+                    trained = (RESULTS/key/'manifest.json').is_file() or (RESULTS/key/'model.json').is_file()
+                    if ((args.complete == 'train' and spec['type'] == 'training' and not (RESULTS/key).exists())
+                            or (args.complete == 'from' and spec['type'] == 'training' and spec['profile'] == 'goal'
+                                and (RESULTS/key/'manifest.json').is_file())
+                            or (args.complete == 'sim' and ((spec['type'] == 'app' and spec.get('runtime') == 'zenoh-peer')
+                                                     or (spec['profile'] == 'roundtrip' and trained)))):
+                        print(key)
+                    continue
                 if (args.training and spec['type'] != 'training') or (args.app and spec['type'] != 'app'):
                     continue
                 print(folder.name,'roundtrip' if spec['profile']=='roundtrip' else spec.get('template',spec['type']))
+        if broken:
+            sys.exit(1)
 
 
 def train_options(parser):
-    parser.add_argument('--engine', choices=['mujoco', 'isaac'])
+    parser.add_argument('--engine', choices=cfg.S1_ENGINES,
+                        help='planar は平面シミュレーターだけで学習（物理での仕上げなし。多い並列数向け）')
     parser.add_argument('--physics-generations', type=int)
     parser.add_argument('--seed', type=int)
     parser.add_argument('--parallel', type=int, help='同時に進める車体の数（run.envs()）')
@@ -417,11 +453,12 @@ def train_goal(key, args, parser):
         config[field] = saved.get('train.' + field, config[field])
         if getattr(args,field) is not None:
             config[field]=getattr(args,field)
-    if (config['engine'] not in ('mujoco','isaac') or type(config['seed']) is not int
+    if (config['engine'] not in PARALLEL or type(config['seed']) is not int
             or config['seed']<0 or type(config['physics_generations']) is not int
             or config['physics_generations']<1 or type(config['parallel']) is not int
-            or not 1 <= config['parallel'] <= PARALLEL or config['device'] not in DEVICES):
-        parser.error(f'engine は mujoco か isaac、seed は 0 以上、physics_generations は 1 以上、parallel は 1〜{PARALLEL} の整数、'
+            or not 1 <= config['parallel'] <= PARALLEL[config['engine']] or config['device'] not in DEVICES):
+        limits = '、'.join(f'{engine} は 1〜{limit}' for engine, limit in PARALLEL.items())
+        parser.error(f'engine は {" か ".join(PARALLEL)}、seed は 0 以上、physics_generations は 1 以上、parallel は整数（{limits}）、'
                      f'device は {" か ".join(DEVICES)} にしてください')
     opts=[v for k in DEFAULTS for v in ('--'+k.replace('_','-'),str(config[k]))]
     if criteria is not None:
@@ -438,7 +475,18 @@ def train_goal(key, args, parser):
             if not (project_dir(key)/file).is_file():
                 parser.error(f'{project_dir(key)/file} がありません')
         os.environ['S1_TRAIN_PROJECT']=key
-    os.execv(S1,[S1,'policy','train',key,*opts])
+    run = RESULTS/key
+    if run.exists() or run.is_symlink():
+        parser.error(f'学習結果 {run} がすでにあります。s1 project new APP --from {key} で使うか、'
+                     '別の名前のプロジェクトで学習してください')
+    if load(key).get('version') == 2 and config['engine'] != 'isaac':
+        cli_guard.docker_ready('robot-dev-s1-sim:jazzy', '学習イメージ robot-dev-s1-sim:jazzy がありません。'
+                               '先に ./dev-env/scripts/setup-s1-sim を実行してください')
+    else:
+        cli_guard.docker_ready()
+    cli_guard.run_child([S1,'policy','train',key,*opts], user=rf'/workspace/s1/(training|app)/{re.escape(key)}/',
+                        summary='{file} の {line} 行目（自分のコード）でエラーになりました: {error}。'
+                                '上の Traceback で場所を確かめて直し、もう一度 s1 train ' + key + ' を実行してください')
 
 
 def pass_problem(criteria):
@@ -455,7 +503,8 @@ def pass_problem(criteria):
 
 def app_commands(sub):
     for action in ('build', 'deploy'):
-        command = sub.add_parser(action)
+        command = sub.add_parser(action, help={'build': 'アプリを機体用にビルド（--sim で SIM 用）',
+                                               'deploy': 'アプリをビルドして配布し、常駐登録する（--sim で SIM）'}[action])
         command.add_argument('name', type=name)
         command.add_argument('--sim', action='store_true', help='この PC の SIM を対象にする')
     sub.add_parser('installed', help='常駐登録したアプリ、PID、自動起動の一覧').add_argument('--sim', action='store_true')
@@ -472,12 +521,24 @@ def app_commands(sub):
             cmd.add_argument('-n', '--lines', type=lines, default=100, help='表示する行数 1〜500（既定 100）')
 
 
+def device_action(args):
+    if getattr(args, 'sim', False):
+        import s1_sim_units
+        return s1_sim_units.operation(args.action, getattr(args, 'name','all'), now=getattr(args,'now',False),
+                                      lines=getattr(args,'lines',100))
+    import s1_onboard
+    uid = subprocess.check_output([sys.executable, '-B', SDK/'robot/s1/wifi/units.py', 'resolve'], text=True).strip()
+    return s1_onboard.dispatch(args.action, getattr(args,'name','all'), None, uid, getattr(args,'now',False),
+                               getattr(args,'lines',100))
+
+
 def execute_app(key, spec, args, parser):
     if spec.get('runtime') != 'zenoh-peer':
         parser.error('以前の SDK で作ったアプリです。s1 project new NAME で作り直し、自分の処理を新しいプロジェクトに移してください')
     if getattr(args, 'sim', False):
         if spec.get('version') == 2:
             check_generated(key, ROOT/key, f's1 project {args.action} --sim')
+        cli_guard.docker_ready()
         cmd = [SDK/'tools/s1-policy', 'sim-'+args.action, key]
         os.execv(cmd[0], cmd)
     folder=ROOT/key
@@ -489,8 +550,9 @@ def execute_app(key, spec, args, parser):
         project_io.verify(folder)
     target=spec.get('target')
     if not isinstance(target,str) or not re.fullmatch('[a-zA-Z0-9_][a-zA-Z0-9_.-]*',target):
-        parser.error('Invalid CMake target in project.json')
+        parser.error(f'{key}: project.json の target が正しくありません')
     cmd = [SDK/'build', folder, '--target', 's1-zenoh']
+    cli_guard.docker_ready()
     if args.action == 'build':
         os.execv(cmd[0], cmd)
     bundle = Path(subprocess.check_output(cmd, text=True).splitlines()[-1])
@@ -507,7 +569,13 @@ def main(key,*argv):
             parser = argparse.ArgumentParser(prog='s1 sim reset')
             parser.add_argument('--dry-run',action='store_true',help='止めたり削除したりせずに対象を表示')
             return s1_sim_units.reset(parser.parse_args(rest[1:]).dry_run)
-        parser = argparse.ArgumentParser(prog='s1 ' + action)
+        parser = argparse.ArgumentParser(prog='s1 ' + action, description={
+            'train': '学習用プロジェクトを学習します。S1 の車輪は ±4 rad/s までです。出力 velocity なら、単独で linear.x と '
+                     'linear.y は ±0.2 m/s、angular.z は ±1.0 rad/s（組み合わせは |linear.x| + |linear.y| + 0.2×|angular.z| ≤ 0.2）。'
+                     '超える出力では学習が止まるので、model.py で出力を範囲に収めます（例 torch.tanh(…) * 0.2）',
+            'sim': 'アプリを SIM で動かし、MCAP に記録します。推論アプリの目標点 --x --y は、出発点から 5 cm より遠く 30 cm 以内です'
+                   '（S1 の目標追従の学習と試験の範囲）',
+            'bench': '実機で一時的に動かします（車輪を浮かせて固定し --raised を付ける。USB で一時配布し、終わると削除）'}.get(action))
         parser.add_argument('package', type=name)
         if action == 'train':
             train_options(parser)
@@ -518,8 +586,8 @@ def main(key,*argv):
         else:
             parser.add_argument('--live', action='store_true')
         if action == 'sim':
-            parser.add_argument('--x', type=float, help='推論アプリ: 目標点 X m')
-            parser.add_argument('--y', type=float, help='推論アプリ: 目標点 Y m')
+            parser.add_argument('--x', type=float, help='推論アプリ: 目標点 X m（出発点から 0.05 m より遠く 0.30 m 以内。省略時 0.2）')
+            parser.add_argument('--y', type=float, help='推論アプリ: 目標点 Y m（省略時 0.1）')
             parser.add_argument('--seconds', type=float, help='目標の試験をしないアプリの実行時間 秒（既定 10）')
         if action == 'bench':
             parser.add_argument('--raised', action='store_true', required=True)
@@ -529,6 +597,14 @@ def main(key,*argv):
         spec = load(key)
         if action == 'sim' and (args.x is not None or args.y is not None) and not spec.get('training'):
             parser.error('--x と --y は推論アプリ（s1 project new APP --from 学習名）だけで使えます')
+        if action == 'sim' and (args.x is not None or args.y is not None):
+            x, y = (.2 if args.x is None else args.x), (.1 if args.y is None else args.y)
+            distance = math.hypot(x, y)
+            if not .05 < distance <= .30:  # NaN fails as well
+                parser.error(f'--x と --y の目標点は、出発点から 5 cm より遠く 30 cm 以内にしてください（指定は {distance*100:.1f} cm）。'
+                             'S1 の目標追従の学習と試験はこの範囲です。例 --x 0.2 --y 0.1')
+        if action == 'sim':
+            cli_guard.docker_ready()
         if spec['profile'] == 'roundtrip':
             if action == 'train' and any(v is not None for v in (args.engine, args.seed, args.physics_generations, args.parallel, args.device)):
                 parser.error('この往復パッケージは MuJoCo と固定の設定で学習します。オプションは付けられません')
@@ -540,6 +616,8 @@ def main(key,*argv):
             command = [SDK/'tools/s1-policy', '--package', entry, action, key]
             if action == 'sim':
                 return cfg.simulate('s1', args.engine, command + (['--live'] if args.live else []))
+            if action == 'train':
+                return cli_guard.run_child(command + rest[1:])
             os.execv(command[0], command + rest[1:])
         if action == 'train' and spec['type'] == 'training':
             return train_goal(key, args, parser)
@@ -571,21 +649,18 @@ def main(key,*argv):
         sys.exit('そのコマンドはありません。s1 help で一覧を確認してください')
     folder=project_dir(key)
     if not (folder/'project.json').is_file():
-        sys.exit(f'Unknown project: {key}. See s1 project list or s1 help')
+        sys.exit(f'{key} というコマンドもプロジェクトもありません。s1 help でコマンドを、s1 project list でプロジェクトを確認してください')
     spec=load(key)
     if spec['profile'] == 'roundtrip':
-        sys.exit(f'Use s1 train {key} or s1 sim {key}')
+        sys.exit(f's1 train {key} か s1 sim {key} を使ってください')
     if spec['type']=='app':
         # Compatibility with old scripts using s1 NAME ACTION.
         if not argv or argv[0] in ('-h', '--help'):
             return manage(['--help'])
         if argv[0] not in ('build', 'deploy'):
-            sys.exit('Use s1 project --help')
+            sys.exit(f's1 project build {key} か s1 project deploy {key} を使ってください（ほかの操作は s1 project --help）')
         return manage([argv[0], key, *argv[1:]])
     return training(key,argv)
 
 
-try:
-    main(*sys.argv[1:])
-except (OSError,ValueError,RuntimeError,subprocess.CalledProcessError) as exc:
-    sys.exit(str(exc))
+cli_guard.main(main, *sys.argv[1:])

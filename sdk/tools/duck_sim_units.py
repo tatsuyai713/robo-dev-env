@@ -40,10 +40,10 @@ def registered():
 
 def read_upload(binary):
     if binary.is_symlink() or not binary.is_file():
-        raise ValueError(f'Missing SIM application: {binary}')
+        raise ValueError(f'SIM 用のアプリがありません: {binary}（duck project build NAME --sim）')
     data = binary.read_bytes()
     if data[:6] != b'\x7fELF\x02\x01' or data[18:20] != b'\x3e\x00':
-        raise ValueError('Expected a Linux x86_64 SIM application')
+        raise ValueError(f'{binary} は SIM 用（Linux x86_64）のアプリではありません')
     digest = hashlib.sha256(data).hexdigest().encode()
     header = json.dumps([['bin/'+binary.name, len(data)], ['lib/sha256', len(digest)]]).encode()
     return io.BytesIO(header+b'\n'+data+digest)
@@ -52,11 +52,11 @@ def read_upload(binary):
 def verify(name):
     folder = ROOT/name
     if name not in registered():
-        raise ValueError('Not installed: '+name)
+        raise ValueError(f'{name} は SIM に常駐登録されていません（duck project installed --sim）')
     binary = Path(units.executable(str(folder)))
     digest = (folder/'current/lib/sha256').read_text()
     if binary.is_symlink() or not os.access(binary, os.X_OK) or hashlib.sha256(binary.read_bytes()).hexdigest()!=digest:
-        raise ValueError('Changed SIM binary: '+name)
+        raise ValueError(f'SIM に配布した {name} のファイルが変わっています。duck project deploy {name} --sim で配布し直してください')
     return binary
 
 
@@ -92,13 +92,13 @@ def launch():
     try:
         for _ in range(300):
             if proc.poll() is not None:
-                raise RuntimeError('Microduck SIM exited. See '+str(STATE/'driver.log'))
+                raise RuntimeError('Microduck の SIM が終了しました。ログ: '+str(STATE/'driver.log'))
             if SOCKET.exists():
                 cid = container()
                 if cid:
                     return cid
             time.sleep(.2)
-        raise TimeoutError('Microduck SIM startup timed out. See '+str(STATE/'driver.log'))
+        raise TimeoutError('Microduck の SIM が時間内に起動しませんでした。ログ: '+str(STATE/'driver.log'))
     except BaseException:
         if proc.poll() is None:
             proc.terminate()
@@ -123,7 +123,7 @@ def operation(action, name='all', *, now=False, lines=100):
         if action not in ('deploy','boot','installed') and name not in entries:
             raise ValueError(f'{name} は SIM に常駐登録されていません（duck project deploy {name} --sim）')
         if action=='check':
-            print('SIM SHA256 OK:',verify(name))
+            print('SIM の SHA256 は一致しています:',verify(name))
             return
         if action=='logs':
             subprocess.run(['tail','-n',str(lines),ROOT/name/'app.log'],check=True)
@@ -192,18 +192,63 @@ def once(binary):
                         child.kill()
 
 
+WORK = Path('/robo-dev-env/workspace') if SDK == Path('/sdk') else SDK.parent/'workspace'
+RESULTS = WORK/'microduck/results'
+SIM_RUN = re.compile(r'(robotd|mujoco|isaac)-sil-\d{8}-\d{6}-\d+(\.goal\.json)?')
+
+
+def cleanup_targets():
+    """What duck sim reset deletes: the same categories as s1 sim reset (s1_sim_units.cleanup_targets).
+
+    The SIM services and their state, the SIM builds (simapp_* programs and their CMake folders), the SIM
+    recordings (robotd-sil-*, with their goal reports) and SIM runs inside results/training and results/sessions.
+    Sources, training results, robot recordings (robotd-hardware-*, microduck-observe-*), bench sessions
+    and the robot registrations stay."""
+    paths = [STATE]
+    programs = ART/'bin/yocto/x86_64'
+    if programs.is_dir() and not programs.is_symlink():
+        paths += sorted(p for p in programs.glob('simapp_*') if re.fullmatch('simapp_[a-z][a-z0-9_-]*', p.name))
+    cache_root = ART/'cmake'
+    if cache_root.is_dir() and not cache_root.is_symlink():
+        for folder in sorted(cache_root.glob('*')):
+            if folder.is_symlink() or not re.fullmatch('[0-9a-f]{16}', folder.name):
+                continue
+            build = folder/'sil-zenoh'
+            cache = build/'CMakeCache.txt'
+            if build.is_symlink() or cache.is_symlink() or not cache.is_file():
+                continue
+            if re.search(r'^DUCK_NAME:[A-Z]+=simapp_[a-z][a-z0-9_-]*$', cache.read_text(errors='replace'), re.M):
+                paths.append(build)
+    recordings = RESULTS/'recordings'
+    if recordings.is_dir() and not recordings.is_symlink():
+        paths += sorted(p for p in recordings.iterdir() if SIM_RUN.fullmatch(p.name))
+    for family in ('training', 'sessions'):
+        parent = RESULTS/family
+        if not parent.is_dir() or parent.is_symlink():
+            continue
+        for project in sorted(parent.glob('*')):
+            if project.is_symlink() or not project.is_dir():
+                continue
+            paths += sorted(p for p in project.iterdir() if re.fullmatch(r'(sim|sil)(\.json|-\d{8}-\d{6}-\d+)', p.name))
+    for path in paths:
+        if path.is_symlink():
+            raise ValueError(f'{path} がシンボリックリンクです。削除しません')
+        if path.exists():
+            yield path
+
+
 def reset(dry_run):
     ART.mkdir(parents=True,exist_ok=True)
     with LOCK.open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
-        if not STATE.exists():
+        targets = list(cleanup_targets())
+        if not targets:
             print('Microduck の SIM は空です。')
             return
-        if STATE.is_symlink():
-            raise ValueError('Invalid SIM directory')
         print('Microduck の SIM の常駐アプリと仮想機体を停止し、以下を削除します。')
-        print(STATE)
-        print('ソース、学習結果、記録（workspace/microduck/results）と実機の登録は残ります。')
+        for path in targets:
+            print(path)
+        print('ソース、学習済みモデル、実機の記録（robotd-hardware-*、microduck-observe-*、bench-*）と実機の登録は残ります。')
         if dry_run:
             print('（--dry-run なので削除していません）')
             return
@@ -218,7 +263,11 @@ def reset(dry_run):
         if cid:
             in_container(cid,'shutdown','all','0')
             subprocess.run(['docker','stop','-t','30',cid],check=True,stdout=subprocess.DEVNULL)
-        shutil.rmtree(STATE)
+        for path in targets:
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink(missing_ok=True)
         print('Microduck の SIM を初期化しました。')
 
 

@@ -14,6 +14,7 @@ from .simulation import Simulation, _IDLE, _K, _WHEEL_RADIUS, _rotate
 
 # Each row projects body twist onto a 45-degree roller's traction axis.
 _J = np.array([[1, -1, -_K], [1, 1, _K], [1, 1, -_K], [1, -1, _K]])
+_WALLS = ('east', 'west', 'north', 'south')
 
 
 class Physics(Simulation):
@@ -24,6 +25,10 @@ class Physics(Simulation):
             path = Path(get_package_share_directory('s1_ros2'))/'models/s1.xml'
         self.model = mj.MjModel.from_xml_path(str(path))
         self.data = mj.MjData(self.model)
+        # Arena walls by geom id, so that the contact check in every substep is one array lookup.
+        ids = {mj.mj_name2id(self.model, mj.mjtObj.mjOBJ_GEOM, name): name for name in _WALLS}
+        self._wall_names = {index: name for index, name in ids.items() if index >= 0}
+        self._wall_ids = np.array(sorted(self._wall_names), dtype=np.int32)
         # Wheel traction: slip stiffness N per m/s and force limit N per wheel. randomize() scales them.
         self.traction_gain, self.traction_limit = 80., 4.
         self._nominal = self.model.body_mass.copy(), self.model.body_inertia.copy()
@@ -87,29 +92,33 @@ class Physics(Simulation):
         n = round(dt/m.opt.timestep)
         if n < 1 or not math.isclose(n*m.opt.timestep, dt):
             raise ValueError('expected a positive multiple of the physics timestep')
-        d.ctrl[:4] = self._rates if self._charge else _IDLE
+        # Array views taken once: every d.qvel / d.contact access builds a new object in the bindings, and this
+        # loop runs every 2 ms of simulated time (most of the training time of the MuJoCo engine went there).
+        ctrl, qpos, qvel, qfrc = d.ctrl, d.qpos, d.qvel, d.qfrc_applied
+        wall_ids, wall_names = self._wall_ids, self._wall_names
+        ctrl[:4] = self._rates if self._charge else _IDLE
         walls = set()
         if self.physx:
-            start = dict(dt=dt, position=d.qpos[:2].tolist(), velocity=d.qvel[:2].tolist())
+            start = dict(dt=dt, position=qpos[:2].tolist(), velocity=qvel[:2].tolist())
             force = np.zeros(2)
         for _ in range(n):
-            d.ctrl[4:] = -np.radians(self._gimbal_rate) if d.time < self._gimbal_until else 0.
+            ctrl[4:] = -np.radians(self._gimbal_rate) if d.time < self._gimbal_until else 0.
             # Saturating longitudinal slip force, with reaction torque at each hub.
-            u, v = _rotate(*d.qvel[:2], -d.qpos[2])
-            slip = _WHEEL_RADIUS*d.qvel[3:7] - _J @ (u, v, d.qvel[2])
+            u, v = _rotate(*qvel[:2], -qpos[2])
+            slip = _WHEEL_RADIUS*qvel[3:7] - _J @ (u, v, qvel[2])
             traction = np.clip(self.traction_gain*slip, -self.traction_limit, self.traction_limit)
             fx, fy, torque = _J.T @ traction
-            d.qfrc_applied[:2] = _rotate(fx, fy, d.qpos[2])
-            d.qfrc_applied[2] = torque
-            d.qfrc_applied[3:7] = -_WHEEL_RADIUS*traction
+            qfrc[:2] = _rotate(fx, fy, qpos[2])
+            qfrc[2] = torque
+            qfrc[3:7] = -_WHEEL_RADIUS*traction
             if self.physx:
-                force += d.qfrc_applied[:2] / n
+                force += qfrc[:2] / n
             mj.mj_step(m, d)
-            for contact in d.contact:
-                for index in contact.geom:
-                    name = m.geom(index).name
-                    if name in ('east','west','north','south'):
-                        walls.add(name)
+            if d.ncon and wall_ids.size:
+                geoms = d.contact.geom[:d.ncon]
+                hit = np.isin(geoms, wall_ids)
+                if hit.any():
+                    walls.update(wall_names[int(index)] for index in geoms[hit])
         if self.physx:
             start['force'] = force.tolist()
             self.physx.write((json.dumps(start, allow_nan=False) + '\n').encode())

@@ -55,6 +55,8 @@ def dispatch(action, name, bundle, uid, now=False, lines=100):
         if not output.startswith('S1_OK '):
             if action in ('check','logs') and output.startswith('Traceback '):
                 output = output.splitlines()[-1]
+            if 'Not installed' in output:
+                raise RuntimeError(f'{name} は機体に常駐登録されていません（s1 project deploy {name}）')
             raise RuntimeError(output or 'S1 project command failed')
         result, marker, snapshot = output[6:].rpartition('\nS1_PORTS ')
         if not marker:
@@ -67,7 +69,9 @@ def dispatch(action, name, bundle, uid, now=False, lines=100):
             raise ValueError('Invalid S1 app port snapshot')
         provision.save(units.ROOT/uid/'app-ports.json', json.dumps(ports, sort_keys=True).encode())
         if action == 'logs':
-            result = json.loads(result) or 'No log output: '+name
+            result = json.loads(result) or f'{name} のログはまだありません'
+        if result.strip() == 'No installed apps':
+            result = '機体に常駐登録したアプリはありません'
         print(result.rstrip())
         if action == 'check' and usb.pull(provision.HELPER) != Path(__file__).with_name('s1_project_device.py').read_bytes():
             print('The app manager used at boot is from another SDK version. Run s1 setup to update it.', file=sys.stderr)
