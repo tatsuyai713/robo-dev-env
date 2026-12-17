@@ -204,6 +204,7 @@ services:
       - ${ROBOT_HOST_WORKSPACE:-.}/config/desktop/duck-sim-services.desktop:/etc/xdg/autostart/duck-sim-services.desktop:ro
       - desktop-config:/config
       - desktop-x11:/tmp/.X11-unix
+      - desktop-pulse:/run/pulse
       - type: bind
         source: ${ROBOT_HOST_HOME:-${HOME}}
         target: /home/${ROBOT_DESKTOP_USER:-${USER:-robot}}/host_home
@@ -243,6 +244,7 @@ services:
     entrypoint: ["sleep", "infinity"]
     environment:
       HOME: /profile
+      PULSE_SERVER: unix:/run/pulse/native
       DISPLAY: ":1"
       CHROME_EXTRA_FLAGS: "--no-first-run --no-default-browser-check --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader"
     cap_drop: [ALL]
@@ -252,6 +254,7 @@ services:
     shm_size: 1gb
     volumes:
       - desktop-x11:/tmp/.X11-unix:ro
+      - desktop-pulse:/run/pulse:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/../sdk:/sdk:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/artifacts:/robo-dev-env/dev-env/artifacts:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/../samples:/samples:ro
@@ -458,4 +461,5 @@ volumes:
   chrome-profile:
   desktop-config:
   desktop-x11:
+  desktop-pulse:
   isaac-cache:
