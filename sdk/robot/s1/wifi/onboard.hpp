@@ -16,28 +16,41 @@ inline long long milliseconds() {
 // stdlib directories are not listable by the app UID. Import system modules
 // only, then drop privileges before opening the SDK manager or any user data.
 struct Manager { int fd; pid_t pid; };
-inline Manager prepare(int preview) {
+inline Manager prepare(int preview, int projects) {
     int pair[2];
     if (socketpair(AF_UNIX,SOCK_STREAM,0,pair)) return {-1,-1};
     const long limit = sysconf(_SC_OPEN_MAX);
     auto pid = fork();
     if (!pid) {
         if (dup2(pair[1],STDIN_FILENO)<0 || chdir("/")) _exit(126);
-        for (int fd=3;fd<limit;++fd) if(fd!=preview) close(fd);
-        if(fcntl(preview,F_SETFD,0)) _exit(126);
+        for (int fd=3;fd<limit;++fd) if(fd!=preview && fd!=projects) close(fd);
+        if(fcntl(preview,F_SETFD,0) || fcntl(projects,F_SETFD,0)) _exit(126);
+        setenv("S1_PROJECT_FD",std::to_string(projects).c_str(),1);
         setenv("S1_PREVIEW_FD",std::to_string(preview).c_str(),1);
-        constexpr auto script = R"PY(import os, sys, fcntl, re, socket, json, shutil, signal, subprocess, tempfile, time
+        constexpr auto script = R"PY(import os, sys, fcntl, io, re, socket, json, shutil, signal, subprocess, tempfile, time
 # Only the dedicated microphone process gets Android audio access.
 if os.read(0,1)!=b'1': sys.exit(126)
+projects = int(os.environ.pop('S1_PROJECT_FD'))
 mic = os.fork() == 0
 os.setgroups([3003,1005] if mic else [3003])
 if mic:
+    os.close(projects)
     os.environ['S1_MIC_ONLY']='1'
     os.close(int(os.environ.pop('S1_PREVIEW_FD')))
+else:
+    import hashlib
 os.setgid(29051)
 os.setuid(29051)
 if os.getuid()!=29051 or os.geteuid()!=29051:
     sys.exit(126)
+if not mic:
+    if os.fork() == 0:
+        os.close(int(os.environ.pop('S1_PREVIEW_FD')))
+        os.close(0)
+        os.open('/dev/null',os.O_RDONLY)
+        sys.argv[1:]=['wifi', str(projects)]
+    else:
+        os.close(projects)
 path='/data/s1-launcher/units.py'
 exec(compile(open(path,'rb').read(),path,'exec'))
 )PY";

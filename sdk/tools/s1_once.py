@@ -33,6 +33,13 @@ class Session:
 @contextmanager
 def launch(bundle, uid=None, *, prepare=None):
     name = 'once_'+secrets.token_hex(12)
+    if uid is not None:
+        import s1_onboard as onboard
+        if onboard.via_wifi():
+            import projects
+            with projects.launch(uid, name, onboard.pack(bundle), prepare) as app:
+                yield app
+            return
     with tempfile.TemporaryDirectory(prefix=name) as tmp:
         root = Path(tmp)
         path = root/'app.log'

@@ -115,4 +115,16 @@ bash sdk/robot/s1/ros2/s1_ros2/test/lwrcl_contract.sh
 
 ## 実機と SIM で同じ C++ を試す
 
-[プロジェクト作成手順](../../../../docs/MD/User/RoboMaster-S1/02-project.md) に従って `myapp` を作成し、`s1 sim myapp --live` で試します。実機では USB と Wi-Fi の両方を維持し、四輪を浮かせて機体を固定してから `s1 bench myapp --raised --live` で一時転送・実行します。実機側の C++ アプリが終了したら、今回の実行用コピーを撤去します。
+[プロジェクト作成手順](../../../../docs/MD/User/RoboMaster-S1/02-project.md) に従って `myapp` を作成し、`s1 sim myapp --live` で試します。登録済みの実機では Wi-Fi 接続を維持し、四輪を浮かせて機体を固定してから `s1 bench myapp --raised --live` で一時転送・実行します。実機側の C++ アプリが終了したら、今回の実行用コピーを撤去します。
+
+### 配布先と ROS 2 の接続先
+
+| 操作 | 実行場所 | PC が観測する名前空間 |
+|---|---|---|
+| `s1 sim myapp` | 開発環境の x86_64 プロセス | `/sim/` |
+| `s1 bench myapp --raised` | S1 の一時ディレクトリ | `/s1_<機体ID>/` |
+| `s1 project deploy myapp` | S1 の常駐登録先 | `/s1_<機体ID>/` |
+
+PC は TLS で Launcher に管理要求を送り、トピックは機体上の Zenoh ピアから直接受信します。配布が成功してもトピックが見えない場合は、`s1 project status myapp` で稼働状態とポートを、`s1 topic list -t` で名前空間と型を確認します。
+
+[技術資料 12](../../../../docs/MD/Technical/RoboMaster-S1/12-s1-deployment.md) で、実行パス、共有ライブラリの探索先、機体内の入出力を確認できます。

@@ -94,7 +94,7 @@ class Transport:
                 for i in range(0,len(data),8192):
                     self.stream.sendall(data[i:i+8192])
             result = bytearray()
-            limit = 4 * 1024 * 1024 if cmd == 'VIDEO' else 8192
+            limit = 4 * 1024 * 1024 if cmd in ('VIDEO','POLL','CANCEL') or cmd[:1].isdigit() else 8192
             while len(result) < limit:
                 try:
                     chunk = self.stream.recv(16384)

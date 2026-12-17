@@ -290,6 +290,35 @@ def device_shell(uid, action="shell"):
             raise SystemExit(result.returncode)
 
 
+def wifi_control(uid, action):
+    import projects
+    if action in ('poweroff','reboot'):
+        with projects.locked(uid), projects.connection(uid) as agent:
+            if agent.request(action.upper()) != 'ACCEPTED':
+                raise ValueError('Wi-Fi 電源操作に対応するランチャーが必要です。s1 setup と再起動を確認してください。')
+        print(uid, action, 'requested. Check the device power indicator.')
+        return
+    print('S1 Wi-Fi SDK console  |  id, uptime, ps, df, installed, status NAME, logs NAME, check NAME, exit')
+    while True:
+        try:
+            parts = input('s1> ').split()
+        except EOFError:
+            return
+        if not parts:
+            continue
+        if parts == ['exit']:
+            return
+        if len(parts)==1 and parts[0] in ('id','uptime','ps','df','installed'):
+            cmd, name = ('installed','all') if parts[0]=='installed' else ('diagnostic',parts[0])
+        elif len(parts)==2 and parts[0] in ('status','logs','check') and re.fullmatch('[a-z][a-z0-9_-]{0,48}',parts[1]):
+            cmd, name = parts
+        else:
+            print('Unknown SDK command')
+            continue
+        with projects.locked(uid), projects.connection(uid) as agent:
+            print(projects.request(agent,cmd,name,100 if cmd=='logs' else 0)['result'])
+
+
 def main():
     os.umask(0o077)
     action = sys.argv[1]
@@ -303,17 +332,19 @@ def main():
                               ('--if-paired' in sys.argv and '--watch' not in sys.argv)))
         return
     parser = argparse.ArgumentParser(prog='s1 '+action, description={
-        'reboot':'USB 接続の S1 を再起動します（restore の後も使えます）。',
-        'poweroff':'USB 接続の S1 の電源を切ります（restore の後も使えます）。',
+        'reboot':'Wi-Fi で S1 を再起動します。',
+        'poweroff':'Wi-Fi で S1 の電源を切ります。',
         'select':'このワークスペースで使う、ペアリング済みの S1 の ID を保存します。',
         'list':'ペアリング済みの S1 の一覧を表示します。* は選択中の機体です。',
-        'shell':'ペアリング済みの S1 に USB で Android の root シェルを開きます。ID を指定しても選択は変わりません。',
+        'shell':'Wi-Fi で SDK 診断コンソールを開きます。ID を指定しても選択は変わりません。',
         'resolve':'指定した ID か選択中の ID を確かめます。',
         'id':'選択中の S1 の ID を表示します。',
         'info':'選択中か指定した S1 の情報と ROS 2 のノードを表示します（選択は変わりません）。'
     }[action])
     if action in ('select', 'info', 'resolve', 'shell', 'reboot', 'poweroff'):
         parser.add_argument('uid', metavar='ID', nargs=None if action == 'select' else '?')
+    if action in ('shell','reboot','poweroff'):
+        parser.add_argument('--usb', action='store_true', help='USB 保守用。shell は Android root シェル')
     if action == 'list':
         parser.add_argument('--usb', action='store_true', help='USB でペアリング済みの機体のシリアル番号を読み直す')
         parser.add_argument('--ids', action='store_true', help=argparse.SUPPRESS)
@@ -368,7 +399,7 @@ def main():
             print('選択しました:', names[uid])
             return
     if action in ('shell', 'reboot', 'poweroff'):
-        device_shell(uid, action)
+        (device_shell if args.usb else wifi_control)(uid, action)
     elif action in ('id', 'resolve'):
         print(names[uid] if action == 'id' else uid)
     else:
@@ -378,5 +409,5 @@ def main():
 if __name__=='__main__':
     try:
         main()
-    except (OSError,ValueError,subprocess.SubprocessError) as exc:
+    except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as exc:
         sys.exit(str(exc))

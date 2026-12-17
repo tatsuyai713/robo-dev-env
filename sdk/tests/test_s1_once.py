@@ -64,6 +64,7 @@ m.once(m.BASE+'/work/once', m.BASE+'/work/projects', sys.stdin.buffer, None)
             with self.assertRaises(ValueError):
                 device.free_port([], 17677)
 
+    @patch.dict('os.environ', S1_APP_TRANSPORT='usb')
     def test_device_port_is_prepared_before_exec(self):
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)

@@ -5,7 +5,7 @@
 | 機種 | PC から機体へ | 機体内の SDK と純正側の接点 |
 |---|---|---|
 | [Microduck](../Microduck/01-microduck-architecture.md) | SSH で配布・ソケット転送。lwrcl 版は Zenoh でも通信 | 純正 robotd の Unix ソケットで JSON-RPC |
-| [RoboMaster S1](../RoboMaster-S1/01-s1-architecture.md) | 導入・アプリ管理は USB、観測は Wi-Fi Zenoh（TCP 17674～17677 とアプリ別ポート）、TLS は TCP 38652 | 純正 Scratch の起動処理と DUSS の計測配信 |
+| [RoboMaster S1](../RoboMaster-S1/01-s1-architecture.md) | 導入と復元は USB、アプリ管理は Wi-Fi TLS、観測は Wi-Fi Zenoh（TCP 17674～17677 とアプリ別ポート）、TLS は TCP 38652 | 純正 Scratch の起動処理と DUSS の計測配信 |
 
 ## PC 上の開発環境
 
@@ -29,7 +29,7 @@ flowchart LR
     GHCR --> ARM
     KDE --> Project["CMake · RobotSDK"]
     Project -->|Android NDK| NDK["S1 · ARMv7 / ARM64"]
-    NDK --> Client["S1 アプリの USB 配布"]
+    NDK --> Client["S1 アプリの Wi-Fi 配布"]
     KDE --> Peer["S1 を直接購読する Zenoh ピア"]
 
 

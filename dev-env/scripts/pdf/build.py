@@ -57,7 +57,7 @@ def make(p,browser):
   return 'href="https://pdf.local/'+os.path.relpath(t.resolve(),output.resolve())+'"'
  s=re.sub('href="([^"]+)"',link,s)
  book=p.stem.endswith('-workflow')
- fixed=book or re.sub(r"^\d+-","",p.stem) in ('robotd-internals','microduck-architecture','development-guide','microduck-development','capacity','s1-architecture') or p in (docs/"User/README.md",docs/"Technical/README.md")
+ fixed=book or re.sub(r"^\d+-","",p.stem) in ('robotd-internals','microduck-architecture','development-guide','microduck-development','capacity','s1-architecture','s1-deployment') or p in (docs/"User/README.md",docs/"Technical/README.md")
  if fixed:
   if book:
    s=re.sub(r'(?=<h2>(システム|[AB][1-6]\.|試験結果)|<h3>(記録から|速度指令))','</section><section>',s)
@@ -87,6 +87,10 @@ def make(p,browser):
  page.pdf(path=str(work/'temp.pdf'),format='A4',prefer_css_page_size=True,print_background=True,outline=True,display_header_footer=True,header_template=band('SDK RESEARCH' if 'Research' in out.parts else 'TECHNICAL REFERENCE' if 'Technical' in out.parts else 'ROBOT DEVELOPMENT',head),footer_template=band(out.stem,'<span class="pageNumber"></span>   /   <span class="totalPages"></span>'))
  page.close()
  doc=fitz.open(str(work/'temp.pdf'))
+ if p.stem=='12-s1-deployment':
+  headings=re.findall(r'^## (.+)$',txt,re.M)
+  if len(doc)!=len(headings): raise ValueError(f"Expected one page per section in {out}")
+  doc.set_toc([[1,heading,i] for i,heading in enumerate(headings,1)])
  for pg in doc:
   pg.set_rotation(0)
   if pg.rect.width >= pg.rect.height: raise ValueError(f"Expected portrait page in {out}")

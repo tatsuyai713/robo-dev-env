@@ -44,6 +44,8 @@ s1 sim mycontroller
 s1 project build mycontroller
 ```
 
+機体では推論コードと重みを組み込んだ ARMv7 の実行ファイルが動きます。配布先の `current/bin/`、アプリ専用の `current/lib/`、一時実行時の撤去については [Wi-Fi 配布と機体内実行](../../../../docs/MD/Technical/RoboMaster-S1/12-s1-deployment.md) を参照してください。
+
 [機体への配布と停止](../../../../docs/MD/User/RoboMaster-S1/02-project.md) と [Zenoh の接続設定](../../../robot/s1/ros2/README.md) を参照してください。
 
 ## サンプル（goal）の学習の仕組み

@@ -62,7 +62,17 @@ struct AndroidInit {
     }
     void watch() {
         if(send(channel,"Y",1,MSG_NOSIGNAL)!=1) return;
-        while(getppid()==parent) usleep(250000);
+        // The private descriptor accepts only the two fixed power actions.
+        while(getppid()==parent) {
+            pollfd p{channel,POLLIN,0};
+            if(poll(&p,1,250)<=0) continue;
+            char op;
+            if(recv(channel,&op,1,0)!=1) return;
+            if((op!='R' && op!='P') || !enabled()) continue;
+            sync();
+            if(op=='P') execl("/system/bin/reboot","reboot","-p",nullptr);
+            else execl("/system/bin/reboot","reboot",nullptr);
+        }
     }
 };
 
@@ -91,7 +101,7 @@ inline bool activate(int fd) {
     pollfd p{fd,POLLIN,0};
     bool ok=send(fd,"Y",1,MSG_NOSIGNAL)==1 && poll(&p,1,12000)>0 &&
             recv(fd,&reply,1,0)==1 && reply=='Y';
-    close(fd);
+    if(!ok) close(fd);
     return ok;
 }
 #endif

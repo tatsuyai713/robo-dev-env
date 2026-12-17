@@ -575,7 +575,7 @@ def main(key,*argv):
                      '超える出力では学習が止まるので、model.py で出力を範囲に収めます（例 torch.tanh(…) * 0.2）',
             'sim': 'アプリを SIM で動かし、MCAP に記録します。推論アプリの目標点 --x --y は、出発点から 5 cm より遠く 30 cm 以内です'
                    '（S1 の目標追従の学習と試験の範囲）',
-            'bench': '実機で一時的に動かします（車輪を浮かせて固定し --raised を付ける。USB で一時配布し、終わると削除）'}.get(action))
+            'bench': '実機で一時的に動かします（車輪を浮かせて固定し --raised を付ける。Wi-Fi で一時配布し、終わると削除）'}.get(action))
         parser.add_argument('package', type=name)
         if action == 'train':
             train_options(parser)

@@ -128,7 +128,7 @@ io.yaml を編集せずに `s1 sim myapp` や `duck sim myduck` を実行する�
 
 ## 4　機体の中でアプリを動かす
 
-**S1**　新規の通常・推論アプリは SIM と同じソースを ARMv7、Android API 19 向けにビルドします。登録済みの S1 を USB で接続し、`s1 project deploy myapp` で常駐登録します。初回は自動で起動し、停止済みなら `s1 project start myapp` で再開できます。USB を外しても動作を続けます。停止するときは再接続して `s1 project stop myapp` を実行します。
+**S1**　新規の通常・推論アプリは SIM と同じソースを ARMv7、Android API 19 向けにビルドします。登録済みの S1 に Wi-Fi で接続し、`s1 project deploy myapp` で常駐登録します。初回は自動で起動し、停止済みなら `s1 project start myapp` で再開できます。PC を切断しても動作を続けます。停止するときは Wi-Fi に再接続して `s1 project stop myapp` を実行します。
 
 機体内と Wi-Fi 上で Zenoh ピアを探索できます。PC では `s1 topic list -t` を使います。計測値は機体の `s1_telemetry` から直接受信します。[機体の選択と複数アプリの起動手順](RoboMaster-S1/02-project.md) を参照してください。
 

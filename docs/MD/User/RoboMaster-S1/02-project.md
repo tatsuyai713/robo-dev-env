@@ -232,14 +232,14 @@ s1 sim reset
 
 ### 自作アプリを実機で一度だけ動かす
 
-[01](01-drive.md) で登録した S1 を 1 台だけ USB 接続し、Wi-Fi も維持します。**編集内容によっては車輪が回ります。** 四輪を浮かせて機体を固定し、周囲を空けてください。2 章のアプリは車輪を動かしません。
+[01](01-drive.md) で登録した S1 を選び、Wi-Fi 接続を維持します。**編集内容によっては車輪が回ります。** 四輪を浮かせて機体を固定し、周囲を空けてください。2 章のアプリは車輪を動かしません。
 
 ```bash
 s1 id
 s1 bench myapp --raised --live
 ```
 
-`s1 id` で選択したシリアル番号を確認してから、2 行目を実行します。Android 用にビルドしたアプリを S1 に転送し、機体内で起動します。表示と記録は PC が担当します。終了処理が済むまで USB を抜かないでください。
+`s1 id` で選択したシリアル番号を確認してから、2 行目を実行します。Android 用にビルドしたアプリを S1 に転送し、機体内で起動します。表示と記録は PC が担当します。終了処理が済むまで Wi-Fi を切らないでください。
 
 ### 実機での通信
 
@@ -251,14 +251,14 @@ ros2 node list
 ros2 topic list -t
 ```
 
-実機の名前空間は `/s1_シリアル番号` です。複数の機体はそれぞれ独立し、SIM の名前空間は `/sim` です。PC 側で変換する IMU やオドメトリなどは、PC 切断時の機体内で利用できるかを別途確認してください。
+実機の名前空間は `/s1_シリアル番号` です。複数の機体はそれぞれ独立し、SIM の名前空間は `/sim` です。IMU とオドメトリは機体の `s1_telemetry` が配信するため、PC 切断後も機体内で購読できます。PC から目標点を送るアプリでは、入力が途切れたときの動作を決めてください。
 
 ### 機体を選ぶ
 
-[01 の手順 4](01-drive.md) で登録した S1 を USB で 1 台だけ接続します。`s1 list --usb` は接続した機体のシリアル番号を読み取り、登録情報を更新します。通常の `s1 list` は保存された一覧を表示します。旧形式の ID が表示される機体は、1 台ずつ接続して更新してください。
+[01 の手順 4](01-drive.md) で登録した S1 と PC を同じ Wi-Fi に接続し、登録一覧から機体を選びます。
 
 ```bash
-s1 list --usb
+s1 list
 # 「シリアル番号」を一覧に表示された値に置き換える
 s1 select シリアル番号
 s1 id
@@ -267,11 +267,11 @@ s1 info
 
 登録が 1 台だけなら自動で選ばれます。`s1 list` の `*` は選択中の機体です。`s1 select` の選択はワークスペースのほかの端末にも反映されます。環境変数 `S1_ID` が設定されていればそちらが優先されます。切り替える前に `unset S1_ID` を実行してください。
 
-`s1 info シリアル番号` は選択を変えずに照会します。表示される ROS 2 ノードは PC の Zenoh ピアから見える範囲です。機体の端末を開くには、USB 接続中に `s1 shell` または `s1 shell シリアル番号` を使います。Android の root シェルを終了するには `exit` と入力します。
+`s1 info シリアル番号` は選択を変えずに照会します。表示される ROS 2 ノードは PC の Zenoh ピアから見える範囲です。`s1 shell` は Wi-Fi 診断コンソールです。`installed`、`status myapp`、`logs myapp` などを使い、`exit` で終了します。
 
 ### 実機でアプリを管理する
 
-**注意**　初回 deploy 直後と機体起動時にアプリが実行されます。動作を確認し、機体を固定してから操作します。USB で選択中の機体を接続します。
+**注意**　初回 deploy 直後と機体起動時にアプリが実行されます。動作を確認し、機体を固定してから操作します。
 
 ```bash
 s1 project deploy myapp
@@ -283,7 +283,7 @@ s1 project start myapp
 
 実機では `--sim` を外します。ビルド先は Android ARMv7 API 19 です。登録情報は機体の `/data/s1-launcher/work/projects/myapp/unit.json`、現在のバイナリは `current/bin/`、ログは `app.log` にあります。別名で deploy すれば複数登録できます。同じ名前で deploy するとそのアプリだけを更新します。更新後の起動確認に失敗すると旧版への切り戻しを試みます。
 
-起動後に USB を抜いても実行は続きます。実機のアプリを登録から外すときは USB を再接続し、`s1 project remove myapp` を実行します。PC のプロジェクトは残ります。`s1 project list` は PC のソース一覧、`s1 project installed` は機体の登録一覧です。
+起動後に PC を切断しても実行は続きます。実機のアプリを登録から外すときは Wi-Fi で機体に接続し、`s1 project remove myapp` を実行します。PC のプロジェクトは残ります。`s1 project list` は PC のソース一覧、`s1 project installed` は機体の登録一覧です。
 
 ## 4　学習プロジェクトを作り、モデルを書いて学習する
 
@@ -1272,7 +1272,7 @@ s1 project info myapp
 
 1. ターミナルから `s1` を起動します。
 2. `s1 project build myapp` の場合、[プロジェクトを読み込むプログラム](../../../../sdk/tools/s1-project) が myapp の project.json を開き、生成されたファイルが io.yaml と一致するかを確かめてから、`s1-zenoh` のビルドを使います。
-3. `s1 train mytraining` は training.json を読み、[学習の実行部](../../../../sdk/sim/learning/s1/s1_learning.py) がプロジェクトの train.py の `train(run)` を呼んで、返された重みを保存します。`s1 project start myapp` は、USB 接続中の機体が選択した機体と一致することを確認し、指定したアプリを起動します。
+3. `s1 train mytraining` は training.json を読み、[学習の実行部](../../../../sdk/sim/learning/s1/s1_learning.py) がプロジェクトの train.py の `train(run)` を呼んで、返された重みを保存します。`s1 project start myapp` は、選択した機体を Wi-Fi で認証し、指定したアプリを起動します。
 
 [技術資料でコマンドを調べる](../../Technical/RoboMaster-S1/03-s1-development.md)
 

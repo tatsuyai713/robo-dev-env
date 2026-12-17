@@ -1,5 +1,6 @@
 """S1 bundled Python entry point. Open the verified upload, then drop privileges."""
 import fcntl
+import io
 import re
 import socket
 import json
@@ -114,7 +115,12 @@ def deploy(folder, upload):
     # cannot import further modules, and never deploys.
     import hashlib
     hashes = {}
-    entries = json.loads(upload.readline().decode())
+    header = upload.readline(65537)
+    if len(header)>65536 or not header.endswith(b'\n'):
+        raise ValueError('Invalid bundle header')
+    entries = json.loads(header.decode())
+    if not isinstance(entries, list) or not entries or len(entries)>512:
+        raise ValueError('Invalid bundle manifest')
     buffer = memoryview(bytearray(65536))
     os.makedirs(folder, exist_ok=True)
     stage = tempfile.mkdtemp(dir=folder)
@@ -122,7 +128,7 @@ def deploy(folder, upload):
         for sub in ('bin', 'lib'):
             os.mkdir(stage+'/'+sub)
         for path, size in entries:
-            if not re.fullmatch(r'(bin|lib)/[A-Za-z0-9_+.-]+',path) or path.split('/')[1] in ('.','..') or type(size) != int or size < 0:
+            if path in hashes or not re.fullmatch(r'(bin|lib)/[A-Za-z0-9_+.-]+',path) or path.split('/')[1] in ('.','..') or type(size) != int or size < 0:
                 raise ValueError('Invalid bundle entry')
             digest = hashlib.sha256()
             with open(stage+'/'+path, 'wb') as output:
@@ -136,6 +142,8 @@ def deploy(folder, upload):
                     size -= len(data)
             hashes[path] = digest.hexdigest()
             os.chmod(stage+'/'+path, 0o700 if path.startswith('bin/') else 0o600)
+        if upload.read(1) or sum(path.startswith('bin/') for path in hashes)!=1:
+            raise ValueError('Invalid bundle contents')
         with open(stage+'/'+HASHES, 'w') as output:
             json.dump(hashes, output, sort_keys=True)
         current = folder+'/current'
@@ -418,15 +426,16 @@ def service(root, action, name, upload=None, wifi=None, now=False, runtime=None,
     return status(root, name)
 
 
-def once(folder, root, upload, wifi, requested=None):
+def once(folder, root, upload, wifi, requested=None, link=None):
     # Run in the foreground so even short-lived apps return their actual status.
     # No project registration, persistent symlink or autostart entry is created.
     os.mkdir(folder, 0o700)
     child = None
+    log = None
     cancelled = [False]
     def interrupt(signum, frame):
         cancelled[0] = True
-    for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+    for sig in (() if link else (signal.SIGHUP, signal.SIGTERM, signal.SIGINT)):
         signal.signal(sig, interrupt)
     try:
         deploy(folder, upload)
@@ -446,17 +455,26 @@ def once(folder, root, upload, wifi, requested=None):
             # written, so a partial line of app output can never hide the marker from the host.
             # exec keeps the PID that S1_READY reports. EOF (supervisor died) exits without starting.
             shell = '/system/bin/sh' if os.path.exists('/system/bin/sh') else '/bin/sh'
+            if link:
+                log = tempfile.TemporaryFile(dir=folder)
             gate, release = os.pipe()
             try:
                 child = subprocess.Popen(
                     [shell, '-c', 'read -r go || exit 125; exec "$0" </dev/null', executable(folder)],
-                    cwd=folder, env=env, stdin=gate, start_new_session=True, close_fds=True)
-                print('S1_READY %d %d' % (child.pid, port), flush=True)
+                    cwd=folder, env=env, stdin=gate, stdout=log, stderr=log, start_new_session=True, close_fds=True)
+                if link:
+                    reply(link, dict(ready=port))
+                else:
+                    print('S1_READY %d %d' % (child.pid, port), flush=True)
                 os.write(release, b'go\n')
             finally:
                 os.close(gate)
                 os.close(release)
-        while child.poll() is None:
+        while link:
+            if link.readline(16) != b'POLL\n' or child.poll() is not None:
+                break
+            reply(link, dict(running=True))
+        while not link and child.poll() is None:
             if cancelled[0] or os.path.exists(folder+'/cancel'):
                 break
             time.sleep(.1)
@@ -468,9 +486,105 @@ def once(folder, root, upload, wifi, requested=None):
             except subprocess.TimeoutExpired:
                 child.kill()
                 child.wait()
+        if log:
+            log.seek(max(0, os.fstat(log.fileno()).st_size-262144))
+            output = log.read().decode('utf-8','replace')
+            log.close()
         shutil.rmtree(folder)
         reclaim_shm()
+    if link:
+        return dict(exit=child.returncode, log=output)
     print('\nS1_EXIT %d' % child.returncode, flush=True)
+
+
+def reply(link, value):
+    data = json.dumps(value, ensure_ascii=True).encode('ascii')
+    if len(data) > 2*1024*1024:
+        data = b'{"error":"Response too large"}'
+    link.write(data+b'\n')
+    link.flush()
+
+
+def wifi_request(link, root, args, upload):
+    action, name, arg = args
+    if action == 'diagnostic' and name in ('id','uptime','ps','df'):
+        data = subprocess.check_output(['/system/bin/'+name], timeout=5)
+        return dict(result=data[:262144].decode('utf-8','replace'))
+    if action == 'port':
+        return dict(port=free_port([]))
+    if action == 'once':
+        if not re.fullmatch('once_[0-9a-f]{24}', name):
+            raise ValueError('Invalid temporary session')
+        return once(BASE+'/work/'+name, root, upload, wlan_address(), arg or None, link)
+    if action not in ('deploy','installed','status','start','stop','restart','enable',
+                      'disable','remove','check','logs'):
+        raise ValueError('Unknown project action')
+    if action == 'logs' and not 1 <= arg <= 500:
+        raise ValueError('Invalid log length')
+    if action != 'logs' and arg not in ((0,1) if action in ('enable','disable') else (0,)):
+        raise ValueError('Invalid project argument')
+    with open(BASE+'/work/units.lock','a') as mutex:
+        fcntl.flock(mutex, fcntl.LOCK_EX)
+        result = service(root, action, name, upload, wlan_address(), bool(arg) if action!='logs' else False,
+                         lines=arg if action=='logs' else 100)
+        return dict(result=result, ports=active_ports(root))
+
+
+class BundleStream(io.RawIOBase):
+    """Read exactly one upload, including partial blocks, without a spool file."""
+    def __init__(self, link, length):
+        self.link = link
+        self.remaining = length
+        self.block = 0
+
+    def readable(self):
+        return True
+
+    def readinto(self, buf):
+        if not self.remaining:
+            return 0
+        if not self.block:
+            marker = self.link.read(1)
+            if marker == b'-':
+                self.remaining = 0
+                raise ValueError('Upload interrupted')
+            if marker != b'+':
+                raise EOFError('Invalid upload block')
+            self.block = min(16384, self.remaining)
+        n = self.link.readinto(memoryview(buf)[:self.block])
+        if not n:
+            raise EOFError('Truncated upload')
+        self.remaining -= n
+        self.block -= n
+        return n
+
+
+def wifi_loop(link, root):
+    # One request at a time on the launcher's private socket, after UID drop.
+    while True:
+        header = link.readline(256)
+        if not header:
+            return
+        size, command = header.decode('ascii').rstrip('\n').split(' ', 1)
+        length = int(size)
+        if not 0 <= length <= 64*1024*1024:
+            raise ValueError('Invalid upload size')
+        with io.BufferedReader(BundleStream(link, length), 16384) as upload:
+            try:
+                action, name, arg = command.split()
+                if bool(length) != (action in ('once','deploy')):
+                    raise ValueError('Unexpected bundle size')
+                reclaim_shm()
+                result = wifi_request(link, root, (action,name,int(arg)), upload)
+            except Exception as exc:
+                # A rejected manifest must not leave bytes in the next request.
+                try:
+                    while upload.read(65536):
+                        pass
+                except ValueError:
+                    pass
+                result = dict(error=str(exc))
+            reply(link, result)
 
 
 def dispatch():
@@ -492,6 +606,10 @@ def dispatch():
     with open(BASE+'/unit-id') as source:
         uid = source.read().strip()
     os.environ['S1_NAMESPACE'] = '/s1_'+uid.replace('-', '_')
+    if action == 'wifi':
+        with socket.socket(fileno=int(name)) as channel:
+            with channel.makefile('rwb') as link:
+                return wifi_loop(link, root)
     if action == 'boot':
         prepare_shm()
         telemetry = BASE+'/telemetry'

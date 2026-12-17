@@ -83,7 +83,7 @@ s1 ros2 topic echo /sim/odom --once
 
 ## 3. Wi-Fi の実機を表示する
 
-[初回セットアップ](04-robomaster-s1.md) を済ませます。観測だけなら USB は不要です。別の Lichtblick セッションを終了し、KDE のターミナルで実行します。
+[初回セットアップ](04-robomaster-s1.md) を済ませます。観測と試験に USB は不要です。別の Lichtblick セッションを終了し、KDE のターミナルで実行します。
 
 ```bash
 s1 list
@@ -112,12 +112,12 @@ flowchart LR
     M["MCAP レコーダー"]
     B -->|WebSocket| L
   end
-  D -. USB 配布・撤去 .-> A
+  D -. Wi-Fi 配布・撤去 .-> A
   T & I -->|Wi-Fi Zenoh| B
   T & I -->|Wi-Fi Zenoh| M
 ```
 
-[実機の往復試験](../../User/RoboMaster-S1/09-shuttle.md) では、C++ アプリは機体内で車輪の回転量を読み、速度を決めます。PC は転送、実行管理、観測と記録を担当します。試験の終了処理が終わるまで USB と Wi-Fi を維持してください。SIM の場合は同じソースを PC 向けにビルドして仮想機体に接続します。
+[実機の往復試験](../../User/RoboMaster-S1/09-shuttle.md) では、C++ アプリは機体内で車輪の回転量を読み、速度を決めます。PC は転送、実行管理、観測と記録を担当します。試験の終了処理が終わるまで Wi-Fi 接続を維持してください。SIM の場合は同じソースを PC 向けにビルドして仮想機体に接続します。
 
 ## 5. 記録と問題の切り分け
 

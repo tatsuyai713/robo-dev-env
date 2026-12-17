@@ -143,6 +143,7 @@ class Onboard(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'Not installed'):
                 device.service(self.projects,action,'missing')
 
+    @patch.dict('os.environ', S1_APP_TRANSPORT='usb')
     def test_host_check_and_logs(self):
         from types import SimpleNamespace
         replies = []
@@ -188,6 +189,7 @@ class Onboard(unittest.TestCase):
             query.side_effect = OSError
             self.assertIsNone(device.wlan_address())
 
+    @patch.dict('os.environ', S1_APP_TRANSPORT='usb')
     def test_verified_usb(self):
         self.enterContext(patch.object(host.units, 'ROOT', self.root))
         key = b'A'*32

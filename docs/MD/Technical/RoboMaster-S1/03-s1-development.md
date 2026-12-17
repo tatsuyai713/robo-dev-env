@@ -12,6 +12,8 @@ SIM は標準で ROS Namespace `/sim` を使います。`io.yaml` には実機�
 
 `[ ]` で囲んだ部分は省略できます。ID は登録済みの機体シリアル番号、SERIAL は ADB の端末番号、RUN は実験名、NAME は登録名を表します。保存先は、特に断りがなければ、KDE では `/robo-dev-env/dev-env/artifacts/`、ホストでは `dev-env/artifacts/` からの相対パスで書いています。どちらのパスも同じファイルを指します。
 
+通常の開発で USB を使うのは `setup` と `restore` です。登録後の `project` 操作と `bench` は Wi-Fi を使います。PC 内の `--sim` 操作には機体との接続が不要です。[転送先とプロセスの構成](12-s1-deployment.md) も参照してください。
+
 ### 初回登録と接続の確認
 
 | s1 に続ける引数 | 処理と確認点 |
@@ -22,7 +24,8 @@ SIM は標準で ROS Namespace `/sim` を使います。`io.yaml` には実機�
 | `list [--usb]`、`id` | 登録一覧と選択中の機体を表示します。`s1 list --usb` で登録済みの 1 台から機体シリアル番号を取得して更新します。 |
 | `select ID` | 登録済みの機体を選択します。選択はワークスペースに保存されます。`S1_ID` が設定済みならそちらが優先されます。 |
 | `info [ID]` | 登録情報と機体の接続先、PC から見える ROS 2 グラフを照会します。 |
-| `shell [ID]` | 登録済みの S1 を USB で 1 台接続します。ID が一致すると Android の root シェルが開きます。`exit` で終了します。 |
+| `shell [ID]` | Wi-Fi 診断コンソール。`id`、`uptime`、`ps`、`df`、`installed`、`status NAME`、`logs NAME`、`check NAME` に対応し、`exit` で終了します。Android の root シェルは保守用の `shell --usb` でのみ開けます。 |
+| `reboot [ID]`、`poweroff [ID]` | Wi-Fi で登録機体の再起動または Android のシャットダウンを要求します。 |
 | `wifi-status [ID] [--watch --seconds N]` | Launcher に TLS で接続します。TLS paired と CPU の表示が出たら USB を抜き、もう一度実行して同じ表示を確かめます。watch を付けると N 秒間監視します。 |
 
 機体ごとの鍵とアドレス、USB 作業のたびに取るバックアップは `s1-pair/ID/` に残ります。ただし、登録情報が PC にあっても、機体の電源が切れていれば通信はできません。なお、接続を確かめるだけならカメラや車輪は動きません。
@@ -46,6 +49,8 @@ PC の VS Code から Dev Containers で desktop に接続し、統合ターミ�
 | `project start / stop / restart NAME [--sim]` | 登録済みプロセスを起動、停止、再起動します。 |
 | `project enable / disable NAME [--sim] [--now]` | 次回起動の設定を変更。now 指定時は現在のプロセスにも反映します。 |
 | `project installed [--sim]`、`project status NAME [--sim]` | 登録一覧と個別の稼働状態を照会します。 |
+| `project check NAME [--sim]` | 配布時の SHA-256 と配置先のファイルを照合します。 |
+| `project logs NAME [-n N] [--sim]` | アプリのログを末尾から N 行表示します。既定は 100 行です。 |
 | `project remove NAME [--sim]` | 対象を停止し、登録と実行ファイルを削除します。 |
 | `train NAME [--engine mujoco] [--seed 43]` | 指定した学習用プロジェクトで学習を始めます。Isaac を使う場合は `--engine isaac` を付けます。seed は乱数の初期値です。結果は `workspace/s1/results/training/NAME/` に保存されます。 |
 | `project export NAME APPNAME` | `project new APPNAME --from NAME` と同じです。以降の build、deploy、start は APPNAME に対して実行します。 |
@@ -58,7 +63,7 @@ PC の VS Code から Dev Containers で desktop に接続し、統合ターミ�
 |---|---|
 | `train RUN` | MuJoCo で速度モデルを学習し、`workspace/s1/results/training/RUN/model.json` に保存します。同じ名前の有効な結果があれば再利用します。 |
 | `sim RUN [--live]` | 仮想機体を往復させます。live を付けると KDE の Lichtblick が開きます。 |
-| `bench RUN --raised [--live]` | **実機の車輪が回ります。** 四輪を浮かせ機体を固定します。USB で一時配置し、機体内で実行。Wi-Fi で観測し、終了時に一時コピーを撤去します。 |
+| `bench RUN --raised [--live]` | **実機の車輪が回ります。** 四輪を浮かせ機体を固定します。Wi-Fi で一時配置し、機体内で実行。Wi-Fi で観測し、終了時に一時コピーを撤去します。 |
 
 記録先は `workspace/s1/results/training/RUN/` で、試験ごとのフォルダに report.json と recording が残ります。実機の往復試験で求めるのは、四輪の角度変化から計算した前後方向の仮想距離です。床の上を実際に動いた量は測れません。
 
@@ -78,6 +83,10 @@ PC の VS Code から Dev Containers で desktop に接続し、統合ターミ�
 | `policy train RUN --engine mujoco`、`policy sil RUN` | ホストで目標追従モデルを学習し、検証します。結果は workspace/s1/results/training/RUN に保存されます。機体への配布には project deploy を使います。 |
 
 ### 保守と USB ADB 経路
+
+`s1 devices` と `s1 usb auto` は導入・復元に使う ADB の確認用です。`s1 list --usb` は登録情報を再取得する保守操作です。通常は `s1 list` で機体を選択し、`s1 project installed` で Wi-Fi のアプリ管理機能まで確認します。Wi-Fi の認証や配布に失敗しても USB に自動で切り替わりません。
+
+保守のために `S1_APP_TRANSPORT=usb` を明示すると、配布と一時実行に USB を使います。通常の Wi-Fi 運用に戻すには、その端末で `unset S1_APP_TRANSPORT S1_BENCH_OBSERVATION` を実行します。
 
 - FAT32 microSD の直下に空の `S1SAFE.TXT` を置くと、次回起動時に SDK の自動起動を抑止できます。機体内のファイルは復元しません。
 - 純正状態に戻す場合は対象の機体だけを USB で接続し、`s1 restore` を実行します。手順は [復旧手順](04-robomaster-s1.md) を見てください。
@@ -130,8 +139,8 @@ KDE に Lichtblick が開きます。機体は 3 秒待ってから、毎秒 6 c
 |---|---|
 | PC のセットアップ、シミュレーション、学習、記録の再生 | 機体への接続は不要。初回のダウンロードにはインターネットが必要 |
 | 初回の機体登録 | 先に S1 を Wi-Fi に接続。PC から機体に届く状態で USB もつなぎ、登録完了まで両方を維持 |
-| 常駐登録・起動・停止 | USB。常駐アプリ起動後は取り外し可能 |
-| bench | 一時配置から撤去まで USB と Wi-Fi の両方を維持 |
+| 常駐登録・起動・停止 | Wi-Fi。常駐アプリの起動後は PC を切断可能 |
+| bench | 一時配置から撤去まで Wi-Fi を維持 |
 | 映像受信・ネットワーク上のピアとの通信 | Wi-Fi |
 | Launcher 更新・SDK 撤去 | 更新は USB と Wi-Fi、撤去は USB。microSD による起動抑止はどちらも不要 |
 
@@ -145,7 +154,7 @@ KDE に Lichtblick が開きます。機体は 3 秒待ってから、毎秒 6 c
    s1 devices
    ```
 
-3. **ここで機体の起動設定が変わります。** 次のコマンドは、PC にバックアップを保存した後、機体に Launcher を導入します。Launcher が動いている間は純正カメラと画像認識が止まりますが、スマホとの通信サービスは動いたままです。このコマンドを実行するのは初回だけです。
+3. **ここで機体の起動設定が変わります。** 次のコマンドは、PC にバックアップを保存した後、機体に Launcher を導入します。Launcher が動いている間は純正カメラと画像認識が止まりますが、スマホとの通信サービスは動いたままです。Launcher の更新にもこのコマンドを使います。
 
    ```bash
    s1 setup
@@ -154,11 +163,11 @@ KDE に Lichtblick が開きます。機体は 3 秒待ってから、毎秒 6 c
 4. 初回は USB をつないだまま、KDE で次の 2 行を実行します。1 行目は PC に保存した機体 ID を表示し、2 行目は Wi-Fi の通信をテストします。
 
 ```bash
-s1 list --usb
+s1 list
 s1 wifi-status
 ```
 
-USB を外すのはここです。`setup` が完了し、`wifi-status` に `TLS paired` と表示されたら、PC と S1 をつなぐ USB ケーブルを抜きます。抜いた状態でもう一度 `s1 wifi-status` を実行し、同じ表示が出れば、センサーの観測は Wi-Fi だけで行えます。機体シリアル番号を控えてください。手順 6 では USB を再接続します。
+USB を外すのはここです。`setup` が完了し、`wifi-status` に `TLS paired` と表示されたら、PC と S1 をつなぐ USB ケーブルを抜きます。抜いた状態でもう一度 `s1 wifi-status` を実行し、同じ表示が出れば、センサーの観測は Wi-Fi だけで行えます。機体シリアル番号を控えてください。手順 6 のアプリ管理にも Wi-Fi を使います。
 
 この表示が出ないうちは、ID が表示されていても通信の確認は終わっていません。PC と S1 の接続先、機体の電源、登録した IP アドレスを見直してください。機体が一覧に出ない場合は、登録を進めないでください。その場合も PC のデモは続けられます。純正映像に戻す場合は [導入・復旧ガイドの第 5 節](04-robomaster-s1.md) を見てください。
 
@@ -216,17 +225,17 @@ s1 sim myapp
 s1 project build myapp
 ```
 
-登録済みの機体を USB で 1 台だけ接続し、一覧のシリアル番号を選択します。
+PC と登録済みの機体を同じ Wi-Fi に接続し、一覧のシリアル番号を選択します。**初回の配布でアプリが起動します。四輪を浮かせて固定し、周囲を空けてください。**
 
 ```bash
-s1 list --usb
+s1 list
 s1 select シリアル番号
 s1 id
 s1 project deploy myapp
 s1 project status myapp
 ```
 
-起動後に USB を外してもプロジェクトは動作します。別名で作成したアプリを並行して起動できます。停止時は同じ機体を USB で接続して `s1 project stop myapp` を実行します。[通信の仕組みと更新手順](04-robomaster-s1.md) も確認してください。
+起動後に PC を切断してもプロジェクトは動作します。別名で作成したアプリを並行して起動できます。停止時は同じ機体に Wi-Fi で接続して `s1 project stop myapp` を実行します。[通信の仕組みと更新手順](04-robomaster-s1.md) も確認してください。
 
 ### 機体内と SIM の起動管理
 

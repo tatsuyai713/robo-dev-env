@@ -33,6 +33,7 @@ Microduck と RoboMaster S1 の構成、通信、SDK の仕様を掲載してい
 | [09　S1 の強化学習と機体上の推論](../../../sdk/sim/learning/s1/README.md) | [PDF](../../PDF/Technical/RoboMaster-S1/09-s1-learning.pdf) |
 | [10　S1 URDF とメッシュの出典](../../../sdk/robot/s1/ros2/robomaster_description/NOTICE.md) | [PDF](../../PDF/Technical/RoboMaster-S1/10-s1-description-notice.pdf) |
 | [11　S1 ROS 2 メッセージの出典](../../../sdk/robot/s1/ros2/robomaster_msgs/NOTICE.md) | [PDF](../../PDF/Technical/RoboMaster-S1/11-s1-msgs-notice.pdf) |
+| [12　S1 の Wi-Fi 配布と機体内実行](RoboMaster-S1/12-s1-deployment.md) | [PDF](../../PDF/Technical/RoboMaster-S1/12-s1-deployment.pdf) |
 
 ## 開発環境とツール
 

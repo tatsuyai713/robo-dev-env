@@ -100,7 +100,9 @@ def session(args, source, weights=None):
                     stack.enter_context(lb['child']([sys.executable,'-B',SDK/'sim/learning/s1/adapters.py',json.dumps(adapters)]))
             app=stack.enter_context(s1_once.launch(bundle,uid,prepare=observe if bench else None))
             try:
-                lease=stack.enter_context(connection(uid)) if bench else None
+                lease=None
+                if bench:
+                    lease=getattr(app,'agent',None) or stack.enter_context(connection(uid))
                 deadline=time.monotonic()+seconds if seconds else None
                 last_keep=None
                 while (code:=app.poll()) is None:
@@ -122,6 +124,8 @@ def session(args, source, weights=None):
                     else:
                         time.sleep(.1)
             finally:
+                if hasattr(app,'agent') and app.code is None:
+                    app.poll(cancel=True)
                 log=app.log()
                 (run/'app.log').write_text(log)
                 print(log,flush=True)

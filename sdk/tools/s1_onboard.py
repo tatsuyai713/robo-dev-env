@@ -1,8 +1,9 @@
-"""Verified USB deployment for independent S1 Zenoh projects."""
+"""Paired deployment for independent S1 Zenoh projects."""
 from contextlib import contextmanager
 import fcntl
 import json
 import ipaddress
+import os
 from pathlib import Path
 import re
 import shlex
@@ -36,12 +37,26 @@ def pack(bundle):
     return b''.join([json.dumps(files).encode(), b'\n', *contents])
 
 
+def via_wifi():
+    mode = os.environ.get('S1_APP_TRANSPORT','wifi')
+    if mode not in ('wifi','usb'):
+        raise ValueError('S1_APP_TRANSPORT must be wifi or usb')
+    return mode == 'wifi'
+
+
 def dispatch(action, name, bundle, uid, now=False, lines=100):
     if action not in ('deploy','start','stop','restart','status','enable','disable','installed','remove','check','logs') or not re.fullmatch('[a-z][a-z0-9_-]{0,48}', name):
         raise ValueError('Invalid S1 project command')
     if not re.fullmatch('s1-[a-f0-9]{12}|[A-Z0-9]{10,32}', uid):
         raise ValueError('Expected resolved S1 ID')
     payload = pack(bundle) if action == 'deploy' else None
+    if via_wifi():
+        import projects
+        with projects.locked(uid), projects.connection(uid) as agent:
+            reply = projects.request(agent, action, name, lines if action=='logs' else int(now), payload or b'')
+            ports, result = reply['ports'], reply['result']
+            show_result(uid, action, name, ports, result)
+        return
     with staging(uid, payload, require_active=action in ('start', 'restart', 'deploy') or (action == 'enable' and now)) as (usb, command):
         args = action+' '+name
         if action in ('start','restart','deploy') or now:
@@ -63,19 +78,23 @@ def dispatch(action, name, bundle, uid, now=False, lines=100):
         if not marker:
             raise RuntimeError('Missing S1 app port snapshot: '+output)
         ports = json.loads(snapshot)
-        if not isinstance(ports, dict) or not all(
-                re.fullmatch('[a-z][a-z0-9_-]{0,48}', app)
-                and type(port) is int and 17678 <= port <= 65535
-                for app, port in ports.items()):
-            raise ValueError('Invalid S1 app port snapshot')
-        provision.save(units.ROOT/uid/'app-ports.json', json.dumps(ports, sort_keys=True).encode())
-        if action == 'logs':
-            result = json.loads(result) or f'{name} のログはまだありません'
-        if result.strip() == 'No installed apps':
-            result = '機体に常駐登録したアプリはありません'
-        print(result.rstrip())
+        show_result(uid, action, name, ports, json.loads(result) if action=='logs' else result)
         if action == 'check' and usb.pull(provision.HELPER) != Path(__file__).with_name('s1_project_device.py').read_bytes():
             print('The app manager used at boot is from another SDK version. Run s1 setup to update it.', file=sys.stderr)
+
+
+def show_result(uid, action, name, ports, result):
+    if not isinstance(ports, dict) or not all(
+            re.fullmatch('[a-z][a-z0-9_-]{0,48}', app)
+            and type(port) is int and 17678 <= port <= 65535
+            for app, port in ports.items()):
+        raise ValueError('Invalid S1 app port snapshot')
+    provision.save(units.ROOT/uid/'app-ports.json', json.dumps(ports, sort_keys=True).encode())
+    if action == 'logs':
+        result = result or f'{name} のログはまだありません'
+    if result.strip() == 'No installed apps':
+        result = '機体に常駐登録したアプリはありません'
+    print(result.rstrip())
 
 
 def wifi_address(usb):
@@ -88,6 +107,10 @@ def observation_address(usb):
     """Prefer paired USB Ethernet for bench telemetry, never for TLS control."""
     import os
     mode = os.getenv('S1_BENCH_OBSERVATION', 'auto')
+    if usb is None and mode in ('auto','wifi'):
+        return None
+    if usb is None and mode=='usb':
+        raise ValueError('USB observation requires S1_APP_TRANSPORT=usb')
     if mode not in ('auto', 'wifi', 'usb'):
         raise ValueError('S1_BENCH_OBSERVATION must be auto, wifi or usb')
     if mode == 'wifi':

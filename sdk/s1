@@ -21,9 +21,9 @@ s1 project info NAME                   プロジェクトの場所、設定と�
 s1 train NAME [--engine planar|mujoco|isaac] [--seed N] [--physics-generations N] [--parallel N] [--device auto|cpu|gpu]
 s1 sim NAME [--engine mujoco|isaac] [--live|--no-live] [--x X --y Y] [--seconds N]   SIM で動かして MCAP に記録
 s1 sim reset [--dry-run]               S1 の SIM の常駐アプリ、ビルド、SIM の記録を削除（確認あり）
-s1 bench NAME --raised [--live]        実機で一時的に動かす（車輪を浮かせて固定、USB で一時配布）
+s1 bench NAME --raised [--live]        実機で一時的に動かす（車輪を浮かせて固定、Wi-Fi で一時配布）
 s1 project build NAME [--sim]          機体用にビルド（--sim で SIM 用）
-s1 project deploy NAME [--sim]         配布して常駐登録
+s1 project deploy NAME [--sim]         Wi-Fi で配布して常駐登録
 s1 project installed [--sim]           常駐登録したアプリの一覧
 s1 project start|stop|restart|status|remove|check NAME [--sim]
 s1 project logs NAME [-n N] [--sim]
@@ -35,12 +35,12 @@ s1 config [list | get KEY | set KEY VALUE | reset [KEY]]   保存した SIM と�
 s1 io                                  推論で選べる信号の一覧（io.yaml のひな形）
 s1 demo                                MuJoCo の SIM、ライブ表示と記録のデモ
 s1 calib board|start|status|save|check|on|off [--help]   カメラの校正
-s1 reboot|poweroff [ID]                USB 接続の S1 を再起動／電源オフ
+s1 reboot|poweroff [ID]                Wi-Fi で S1 を再起動／電源オフ
 s1 list [--usb]                        ペアリング済みの機体（--usb でシリアル番号を読み直す）
 s1 select ID                           使う機体を保存
 s1 id                                  選択中の機体の ID
 s1 info [ID]                           機体の情報と ROS 2 のノード
-s1 shell [ID]                          USB で Android の root シェル
+s1 shell [ID]                          Wi-Fi 診断コンソール（--usb は保守用 root シェル）
 s1 help --all                          上級者向けと保守用のコマンド
 USAGE
   [[ ${1:-} == --all ]] || return 0
@@ -63,7 +63,8 @@ s1 session SERIAL hello|video-info|trial|activate|run|rollback|stock|status|reco
 s1 probe SERIAL | inventory SERIAL
 s1 photo SERIAL OUTPUT.jpg
 s1 snapshot SERIAL /dev/videoN
-s1 deploy SERIAL [NAME] | check SERIAL [NAME]
+s1 deploy NAME | check NAME            s1 project deploy / check の短縮形
+s1 deploy --usb SERIAL [NAME] | check --usb SERIAL [NAME]
 s1 run SERIAL PC_WIFI_IP [FRAMES] [--sensors]   (S1_APP=s1_node)
 s1 router PC_WIFI_IP
 s1 zenoh SERIAL ROUTER_IP [NAME]   (deploy NAME first, default s1_lwrcl)
@@ -214,7 +215,13 @@ case $action in
     "$ws" up -d --no-recreate --no-build --pull never --wait router
     if [[ $action == observe && -n $("$ws" ps -q desktop) ]]; then view; fi
     exec "$ws" run --name "$name" --rm --no-deps -T --pull never "${ports[@]}" s1-observer python3 -m tools.s1_observer "${args[@]}" ;;
-  devices|usb|connect|disconnect|probe|inventory|snapshot|zenoh|deploy|check|run|exec) ;;
+  deploy|check)
+    if [[ ${1:-} == --usb ]]; then
+      shift
+    elif [[ $# == 1 && -z ${S1_LWRCL_BACKEND:-} && $1 =~ ^[a-z][a-z0-9_-]{0,48}$ ]]; then
+      exec "$sdk/s1" project "$action" "$1"
+    fi ;;
+  devices|usb|connect|disconnect|probe|inventory|snapshot|zenoh|run|exec) ;;
   *) exec python3 -B "$sdk/tools/s1-project" "$action" "$@" ;;
 esac
 mkdir -p "$envdir/artifacts/bin/s1"

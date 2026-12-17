@@ -231,6 +231,16 @@ class DeviceCommands(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][1:], ['exec', 's1-adb', *device.adb, 'shell'])
         self.assertEqual(self.cli('id').strip(), a)
 
+    def test_wifi_power_commands(self):
+        with patch('projects.connection') as connect, patch('provision.USB') as usb:
+            agent = connect.return_value.__enter__.return_value
+            agent.request.return_value = 'ACCEPTED'
+            for action in ('reboot','poweroff'):
+                self.cli(action, self.ids[0])
+                connect.assert_called_with(self.ids[0])
+                agent.request.assert_called_with(action.upper())
+            usb.assert_not_called()
+
     def test_explicit_power_commands(self):
         a, b = self.ids
         with patch('provision.USB') as usb, patch('subprocess.run'):
@@ -239,11 +249,11 @@ class DeviceCommands(unittest.TestCase):
             device.inspect.return_value = {provision.KEY: True}
             device.pull.return_value = (self.root/a/'key').read_bytes()
             with self.assertRaises(ValueError):
-                self.cli('poweroff', b)
+                self.cli('poweroff', b, '--usb')
             device.shell.assert_not_called()
-            self.cli('reboot', a)
+            self.cli('reboot', a, '--usb')
             device.run.assert_called_once_with(device.adb + ['reboot'])
-            self.cli('poweroff', a)
+            self.cli('poweroff', a, '--usb')
             device.shell.assert_called_once_with('/system/bin/reboot -p')
 
     def test_power_after_restore(self):

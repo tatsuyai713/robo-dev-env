@@ -3,6 +3,7 @@
 #include "capture.hpp"
 #include "hardware.hpp"
 #include "onboard.hpp"
+#include "projects.hpp"
 #include "service_guard.hpp"
 #include <mbedtls/ssl.h>
 #include <mbedtls/net_sockets.h>
@@ -55,9 +56,15 @@ struct Channel {
     }
 };
 
-void session(Channel& c,int camera,int mic) {
+void session(Channel& c,int camera,int mic,int projects,int power) {
     std::string cmd;
     if(!c.command(cmd)) return;
+    if(cmd=="APP1") { s1::projects::session(c,projects); return; }
+    if(cmd=="REBOOT" || cmd=="POWEROFF") {
+        const char op=cmd=="REBOOT"?'R':'P';
+        c.send(send(power,&op,1,MSG_NOSIGNAL)==1?"ACCEPTED\n":"FAILED\n");
+        return;
+    }
     if(cmd=="CPU_STATUS") { c.send(cpu_profile+"\n"); return; }
     if(cmd=="CALIB_STATUS") {
         const auto saved=capture::read_calibration(capture::live_calibration);
@@ -158,7 +165,11 @@ int main() {
     int mic=capture::start(false,camera);
     if(camera<0 || mic<0 || !s1::hardware::start(camera,mic)) return 5;
     if(chdir("/data/s1-launcher/work")) return 1;
-    auto manager=s1::onboard::prepare(preview[0]);
+    int projects[2];
+    if(socketpair(AF_UNIX,SOCK_STREAM,0,projects)) return 5;
+    auto manager=s1::onboard::prepare(preview[0],projects[1]);
+    close(projects[1]);
+    int power=-1;
     close(preview[0]);
     unsigned char key[32];
     if(!std::ifstream("../key",std::ios::binary).read((char*)key,32)) return 1;
@@ -210,6 +221,7 @@ int main() {
         if(bind(listener,(sockaddr*)&addr,sizeof(addr)) || listen(listener,2)) {close(listener);return 4;}
         if(guard>=0) {
             if(!s1::guard::activate(guard)) { close(listener); return 8; }
+            power=guard;
             guard=-1;
             s1::onboard::boot(manager);
         }
@@ -222,7 +234,7 @@ int main() {
             setsockopt(c.peer.fd,SOL_SOCKET,SO_SNDTIMEO,&tv,sizeof(tv));
             setsockopt(c.peer.fd,IPPROTO_TCP,TCP_NODELAY,&yes,sizeof(yes));
             mbedtls_ssl_set_bio(&c.ssl,&c.peer,mbedtls_net_send,mbedtls_net_recv,mbedtls_net_recv_timeout);
-            if(!mbedtls_ssl_handshake(&c.ssl)) {session(c,camera,mic);mbedtls_ssl_close_notify(&c.ssl);}
+            if(!mbedtls_ssl_handshake(&c.ssl)) {session(c,camera,mic,projects[0],power);mbedtls_ssl_close_notify(&c.ssl);}
         }
         close(listener);
     }

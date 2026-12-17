@@ -1,6 +1,6 @@
 # 04　クロスコンパイル
 
-[RoboMaster S1 ｜ Android C++ アプリの作成・USB 転送・観測](../RoboMaster-S1/04-robomaster-s1.md)
+[RoboMaster S1 ｜ Android C++ アプリの作成・Wi-Fi 転送・観測](../RoboMaster-S1/04-robomaster-s1.md)
 
 KDE の中でビルドする場合は、ターミナルで `cd /robo-dev-env/dev-env` に移動してから `./scripts/build-native android` を実行します。この章の残りは、専用コンテナを使う場合の手順です。
 
