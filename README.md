@@ -9,7 +9,7 @@ Microduck と RoboMaster S1 向けの開発環境と SDK です。Docker で開�
 Ubuntu 24.04 の PC に Git、Docker Engine、Compose v2 を用意します。初めて取得するときは次を実行します。
 
 ```bash
-git clone --branch robo-dev-env/upstream-zenoh https://github.com/tatsuyai713/robo-dev-env.git
+git clone --branch main https://github.com/tatsuyai713/robo-dev-env.git
 cd robo-dev-env
 ```
 
