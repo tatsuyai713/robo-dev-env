@@ -64,7 +64,8 @@ class Model(torch.nn.Module):
         mouth_data = torch.zeros_like(x[:, 0])
         # USER CODE BEGIN compute
         # 前処理: 目標までの差を機体から見た向き（前が x、左が y）に直し、距離で正規化
-        dx, dy = target_x - odom_x, target_y - odom_y
+        odom_scale = 1.05  # Midpoint of the training odometry scale range.
+        dx, dy = target_x - odom_x/odom_scale, target_y - odom_y/odom_scale
         distance = torch.sqrt(dx*dx + dy*dy)
         c, s = torch.cos(odom_yaw), torch.sin(odom_yaw)
         norm = torch.clamp(distance, min=0.05)

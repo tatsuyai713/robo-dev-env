@@ -464,10 +464,17 @@ class Workers:
         # Separate Python processes: MuJoCo's step for the S1 spends most of its time in Python, so threads
         # would not run in parallel. The workers get the import path of this process.
         environment = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p), OMP_NUM_THREADS='1')
-        self.children = [subprocess.Popen([sys.executable, '-B', __file__, engine, str(size)], env=environment,
-                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) for size in sizes]
+        self.children = []
         self.params = None
-        self._collect()
+        try:
+            for size in sizes:
+                self.children.append(subprocess.Popen(
+                    [sys.executable, '-B', __file__, engine, str(size)], env=environment,
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE))
+            self._collect()
+        except BaseException:
+            self.close()
+            raise
 
     def _collect(self):
         results = []
@@ -513,17 +520,20 @@ class Workers:
         return self._merge(self._call('step', extra=(dt,)))
 
     def close(self):
-        for child in self.children:
+        children, self.children = self.children, []
+        for child in children:
             try:
-                pickle.dump(('close', ()), child.stdin)
-                child.stdin.close()
+                with child.stdin:
+                    pickle.dump(('close', ()), child.stdin)
             except OSError:
                 pass
-        for child in self.children:
+        for child in children:
+            child.stdout.close()
             try:
                 child.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 child.kill()
+                child.wait()
 
 
 class IsaacBodies:

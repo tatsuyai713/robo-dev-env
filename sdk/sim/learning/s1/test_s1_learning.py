@@ -197,7 +197,9 @@ class LearningTest(unittest.TestCase):
         x, yaw = np.linspace(-.5, .5, count), np.linspace(-2., 2., count)
         command = np.stack([np.linspace(-.1, .1, count), np.full(count, .05)], axis=1)
         seen = []
-        for bodies in (batch.Workers('planar', count, processes=2), batch.Bodies('planar', count)):
+        workers = batch.Workers('planar', count, processes=2)
+        children = list(workers.children)
+        for bodies in (workers, batch.Bodies('planar', count)):
             try:
                 self.assertEqual(bodies.count, count)
                 envs = s1_learning.Envs(bodies, model, 'planar')
@@ -209,6 +211,10 @@ class LearningTest(unittest.TestCase):
                 seen.append(envs.observe())
             finally:
                 bodies.close()
+        workers.close()  # shutdown is idempotent
+        for child in children:
+            self.assertTrue(child.stdin.closed and child.stdout.closed)
+            self.assertEqual(child.returncode, 0)
         self.assertEqual(seen[0].tolist(), seen[1].tolist())
 
     def test_parallel_setting(self):

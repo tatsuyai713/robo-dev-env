@@ -152,17 +152,9 @@ s1 project build myapp
 
 実機向けには Android NDK のコンテナで ARMv7（armeabi-v7a、API 19）用の実行ファイルとライブラリを用意します。ここまでの操作では、機体には何も書き込まれません。`s1 project build myapp --sim` は PC 用のコンパイルだけを行います。ソースファイルを増やしたときは、CMakeLists.txt の `add_executable(s1_app main.cpp)` の main.cpp の後ろにファイル名を書き足します。
 
-### SDK を更新したあとの CMakeLists.txt
+### CMakeLists.txt を確認する
 
-CMakeLists.txt は自分のファイルなので、`s1 project generate` は書き換えません。1 行目の `# s1-app-template 2` はひな形の版です。この行は消さないでください。SDK を更新したあと、古い版のまま残っていると、`s1 project build`、`s1 project generate`、`s1 sim` と `s1 project new 名前 --from 学習名` で次のように扱います。
-
-| CMakeLists.txt の状態 | 扱い |
-|---|---|
-| 古いひな形から一切変えていない | 自動で新しいひな形に置き換え、元の内容は `CMakeLists.txt.bak` に残す |
-| 古いひな形に自分で書き足した | そのまま使い、警告を表示する。S1 と SIM のビルドはそのまま通る |
-| 最新の版 | 何もしない |
-
-古い版（2026 年 12 月 16 日より前に作ったアプリ）は、ROS 2（colcon build）でビルドするときに robomaster_msgs を探さないため、ジンバル（`GimbalCommand`）を使うコードがビルドできません。警告が出たら、次のコマンドで更新します。
+`s1 project generate` は自分で編集した CMakeLists.txt を保持します。1 行目の `# s1-app-template 2` はひな形の版を示すので残してください。ROS 2（colcon build）でジンバル（`GimbalCommand`）を使う場合は robomaster_msgs が必要です。ひな形について警告が出たら、次の手順で変更点を確認し、必要な設定を反映します。
 
 ```bash
 s1 project migrate myapp --dry-run
@@ -171,7 +163,7 @@ s1 project migrate myapp
 
 `--dry-run` は変更点を表示するだけです。`s1 project migrate` は自分で書き足した行を残したまま、必要な行だけを直し、元のファイルを `CMakeLists.txt.bak` に残します（すでにあれば `.bak2`、`.bak3` と番号を増やします）。直す行そのものを書き換えていて自動で直せないときは、直し方を表示して何も変えません。その場合は表示どおりに手で直すか、`s1 project migrate myapp --replace` で新しいひな形に置き換えてから、自分の変更を `.bak` から移します。
 
-学習済みモデルを使うアプリが、モデルをタイマーだけで呼ぶひな形で作られている場合は、build と sim のときに「以前のひな形で、モデルをタイマーだけで呼びます」というメモが出ます。受信で呼ぶひな形（[io.yaml の `model.trigger`](#モデルの入出力を決める)）にするときも `s1 project migrate myapp` を使います。生成されたファイル（node.hpp と app.hpp）だけを作り直し、`USER CODE` の区画は残します。`--dry-run` で何が変わるかを先に確かめられます。
+モデルを呼ぶタイミングは [io.yaml の `model.trigger`](#モデルの入出力を決める) で指定します。
 
 ## 3　アプリを登録して継続運転する
 
@@ -1195,7 +1187,7 @@ mycontroller は新しく作る C++ アプリの名前、`--from` の後の mytr
 
 ### 受信からモデル、送信までを追う
 
-1. **node.hpp** のクラス `App` が、io.yaml の信号を `create_subscription` で購読し、受信した最新のメッセージをメンバー（`pose`、`target`）に保存します。出力は `create_publisher` で作ったメンバー（`velocity`）です。`pose` を受信すると、そのコールバックが `App::control()` を呼びます。前に呼んでから 50 ms（io.yaml の `timers:` の `control: 50`）たっていない受信は間引きます。io.yaml の `timers:` に書いたタイマーは、`pose` が 75 ms（周期の 1.5 倍）より長く届かない間だけ `App::control()` を呼び、`timeout_ms` による停止を確実にします。受信の直後に推論するので、モデルが見る位置は受信から 1 ms 以内のものです（タイマーで呼んでいた以前の版では、平均で約 1 周期古い位置でした）。
+1. **node.hpp** のクラス `App` が、io.yaml の信号を `create_subscription` で購読し、受信した最新のメッセージをメンバー（`pose`、`target`）に保存します。出力は `create_publisher` で作ったメンバー（`velocity`）です。`pose` を受信すると、そのコールバックが `App::control()` を呼びます。前に呼んでから 50 ms（io.yaml の `timers:` の `control: 50`）たっていない受信は間引きます。io.yaml の `timers:` に書いたタイマーは、`pose` が 75 ms（周期の 1.5 倍）より長く届かない間だけ `App::control()` を呼び、`timeout_ms` による停止を確実にします。S1 SIM で目標 (0.2, 0.15) m への走行を各 10 回記録し、直近の odom から速度指令までの MCAP 記録時刻の差を調べました。各回の中央値は受信時に呼ぶと 0.13〜0.26 ms、50 ms のタイマーだけで呼ぶと 3.05〜49.10 ms でした。受信が途切れている間は差が大きくなります。
 2. **app.hpp** の `App::control()` が `policy::step(*this)` を呼びます。
 3. **policy.hpp** の `step()` は、`observe()` で受信した値を `model.inputs` の順に配列 `x` へ入れ、`model::forward(x, y)` を呼び、`command()` で `y` をメッセージに入れて `publish()` で送ります。入力をまだ受信していない、`timeout_ms` より古い、値が数値でない、のどれかに当たるときは、モデルを呼ばずに 0 を送ります。
 4. **model.hpp** の `forward()` が、**model.c** の関数を呼んで計算します。model.c は、学習結果の model.onnx から onnx2c が生成した C のコードで、モデルの計算と重みが入っています。build のときに実行ファイルへ組み込まれるので、S1 に Python や追加のライブラリは要りません。

@@ -10,6 +10,7 @@ Prints one JSON line per measurement. Used for the numbers in docs/MD/Technical/
 for duck_learning.AUTO_*.
 """
 import argparse
+import io
 import json
 from pathlib import Path
 import sys
@@ -29,7 +30,7 @@ def measure(engine, device, count, seconds, seed=0):
     import torch
     _, model = duck_learning.duck_app_io.require_model(IO)
     args = NS(engine=engine, seed=seed, parallel=count, device=device, randomize=None)
-    run = duck_learning.Run(args, model, open('/dev/null', 'w'))
+    run = duck_learning.Run(args, model, io.StringIO())
     try:
         made = time.monotonic()
         envs = run.envs(engine, count)

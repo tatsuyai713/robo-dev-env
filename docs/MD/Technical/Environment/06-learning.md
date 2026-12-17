@@ -121,9 +121,9 @@ mujoco の GPU は、最初の周期までに約 7.6 秒（64 匹、カーネル
 
 | 学習 | 学習時間 | env-steps/s | 成功率（64 試行） | 転倒 | 乱れありの成功率 |
 |---|---|---|---|---|---|
-| mujoco（auto: surrogate は CPU、MuJoCo は GPU）、seed 43 と 1 を 2 回ずつ | 223.5〜240.3 s | surrogate 317 万〜343 万（25 世代で 25〜26 s）、mujoco 3.65 万〜3.91 万 | 0.922〜1.0 | 0 | 0.906〜0.969 |
+| mujoco（auto）、seed 43、1、2 を各 1 回 | 228.3〜239.2 s | surrogate 318 万〜357 万（CPU）、MuJoCo 3.58 万〜3.73 万（GPU） | 0.922〜1.000 | 0 | 0.906〜0.969 |
 
-成功率は、学習に使った engine で、固定の 64 個の目標（全方位。半分は 0.6〜1.8 m 先、半分は 0.35〜0.9 m 先）に対して測りました。時間の大半は MuJoCo の 4 世代（384 匹で 177〜189 s）です。サンプルの train.py は、候補の計算を `torch.func.vmap` で 1 回にまとめ、小さなモデルを CPU に置いています。surrogate の 25 世代は約 38 s です。
+評価は MuJoCo で、全方位の 64 個の目標（半分は 0.6〜1.8 m 先、半分は 0.35〜0.9 m 先）に対して行いました。[seed ごとの成績](../../User/Microduck/02-mujoco.md#この-pc-で測った値)と [robotd SIM での到達試験](../../User/Microduck/04-application.md#robotd-sim-で測った値)は利用者向けの手順にあります。学習中、surrogate の 25 世代に 21.6〜25.1 s、MuJoCo の 4 世代に 181.6〜192.0 s かかりました。サンプルの train.py は、候補の計算を `torch.func.vmap` で 1 回にまとめ、小さなモデルを CPU に置いています。
 
 ### ばらつき（randomization）
 

@@ -6,6 +6,7 @@ Needs PyTorch and MuJoCo: run it in the training image, e.g.
       robot-dev-microduck:cuda12.9 /robo-dev-env/dev-env/artifacts/microduck-training-env/bin/python -B -m unittest test_duck_learning
 On the host python3 (no torch) it is reported as skipped. GPU tests run only when CUDA is available.
 """
+import io
 import json
 from pathlib import Path
 import shutil
@@ -28,7 +29,7 @@ EXAMPLE = HERE.parents[2]/'policy/duck_app/examples/goal'
 def run_for(engine='surrogate', device='cpu', count=8, randomize=None, seed=0):
     _, model = duck_learning.duck_app_io.require_model(IO)
     args = NS(engine=engine, seed=seed, parallel=count, device=device, randomize=randomize)
-    return duck_learning.Run(args, model, open('/dev/null', 'w'))
+    return duck_learning.Run(args, model, io.StringIO())
 
 
 def walk(envs, vx, wz=0., seconds=6.):
@@ -150,7 +151,7 @@ class Devices(unittest.TestCase):
                                                   ('auto', duck_learning.AUTO_SURROGATE_GPU, False, 'cuda')):
             # device gpu as on a GPU machine: envs_device only decides, it needs no GPU
             args = NS(engine='mujoco', seed=0, parallel=64, device='gpu', requested_device=requested, randomize=None)
-            run = duck_learning.Run(args, model, open('/dev/null', 'w'))
+            run = duck_learning.Run(args, model, io.StringIO())
             self.assertEqual(run.envs_device('surrogate', count, tensors).type, wanted, (requested, count, tensors))
             self.assertEqual(run.envs_device('mujoco', 64).type, 'cuda')
 
