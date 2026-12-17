@@ -111,14 +111,11 @@ def cuda_available():
         return False
 
 
-# Where `device: auto` computes, measured on an RTX A2000 Laptop GPU and 28 CPU threads
-# (docs/MD/Technical/Environment/06-learning.md, Microduck). mujoco env-steps/s, GPU (mujoco_warp) vs CPU
-# (mujoco.rollout): 64 ducks 11.5k vs 12.6k-19.6k, 128: 19.6k vs 14.6k, 256: 30.3k vs 23k, 1024: 51k vs 44k
-# (the CPU numbers were taken with other work on the machine). The surrogate needs thousands of ducks before
-# the GPU pays: bench.py at 768 ducks 1.8M (GPU) vs 1.3M (CPU) alone, but the goal example's 16 model copies
-# run 3.2M env-steps/s on the CPU; at 4096 ducks 9.2M (GPU) vs 4.9M (CPU).
+# Heuristics for CUDA-capable PCs, not hardware-specific crossover guarantees.
+# The surrogate has a much lower per-body cost. Keep small NumPy batches on CPU.
+# See docs/MD/Technical/Environment/06-learning.md for measured ranges.
 AUTO_MUJOCO_GPU = 128
-AUTO_SURROGATE_GPU = 4096
+AUTO_SURROGATE_GPU = 8192
 
 
 def choose_device(requested, engine, parallel, cuda):

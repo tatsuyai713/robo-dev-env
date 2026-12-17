@@ -200,6 +200,15 @@ class Settings(unittest.TestCase):
         self.assertEqual(choose('auto', 'surrogate', 768, True)[0], 'cpu')
         self.assertEqual(choose('auto', 'surrogate', 768, False)[0], 'cpu')
 
+    def test_device_boundaries_and_explicit_override(self):
+        choose = duck_learning.choose_device
+        for engine, limit in [('mujoco', 128), ('surrogate', 8192)]:
+            self.assertEqual(choose('auto', engine, limit - 1, True)[0], 'cpu')
+            self.assertEqual(choose('auto', engine, limit, True)[0], 'gpu')
+            self.assertEqual(choose('auto', engine, limit, False)[0], 'cpu')
+            self.assertEqual(choose('gpu', engine, limit - 1, True)[0], 'gpu')
+            self.assertEqual(choose('cpu', engine, limit, True)[0], 'cpu')
+
     def test_surrogate_fit_is_recorded(self):
         fitted = json.loads((HERE/'surrogate.json').read_text())
         self.assertEqual(fitted['summary']['steps'], 42)

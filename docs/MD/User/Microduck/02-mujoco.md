@@ -176,7 +176,7 @@ Isaac Lab は、この形式の学習では使えません。`--engine isaac` �
 | キー | 値 | 指定の方法 |
 |---|---|---|
 | `engine` | `mujoco`、`surrogate` | `duck train 名前 --engine surrogate` |
-| `device` | `auto`、`cpu`、`gpu` | `duck train 名前 --device cpu`。`auto` は、NVIDIA GPU が使えて MuJoCo の並列数が 128 以上、または surrogate の並列数が 4096 以上のとき GPU を使います（4096 匹未満の surrogate は、そのときも CPU で計算します） |
+| `device` | `auto`、`cpu`、`gpu` | `duck train 名前 --device cpu`。`auto` は、NVIDIA GPU が使えて MuJoCo の並列数が 128 以上、または surrogate の並列数が 8192 以上のとき GPU を使います（NumPy を使う 8192 匹未満の surrogate は、そのときも CPU で計算します） |
 | `parallel` | 1〜8192 | `duck train 名前 --parallel 768`。`run.envs()` で作るダックの数 |
 | `seed` | 0 以上の整数 | `duck train 名前 --seed 1` |
 | `pass` | 合格の条件（任意） | `{"min": {"success_rate": 0.9}}`。満たさない学習結果は `.failed-日時` を付けた名前に移され、アプリは作れません |
@@ -235,11 +235,11 @@ NVIDIA RTX A2000 Laptop GPU（8 GB）と Intel Core i7-14700K の PC で、サ�
 
 | seed | 学習時間 | surrogate（CPU、env-steps/s） | MuJoCo（GPU、env-steps/s） | 通常の成功数 | 乱れありの成功数 |
 |---|---:|---:|---:|---:|---:|
-| 43（既定） | 239.2 秒 | 3,182,238 | 36,006 | 59 / 64 | 58 / 64 |
-| 1 | 230.4 秒 | 3,566,926 | 35,752 | 64 / 64 | 62 / 64 |
-| 2 | 228.3 秒 | 3,433,093 | 37,250 | 60 / 64 | 60 / 64 |
+| 43（既定） | 334.2 秒 | 2,709,086 | 25,910 | 60 / 64 | 59 / 64 |
+| 1 | 227.4 秒 | 3,582,267 | 36,142 | 64 / 64 | 62 / 64 |
+| 2 | 226.7 秒 | 3,502,654 | 37,115 | 59 / 64 | 59 / 64 |
 
-surrogate の 25 世代には 21.6〜25.1 秒、MuJoCo の 4 世代には 181.6〜192.0 秒かかりました。サンプルの train.py は、surrogate の探索のダックの数を `16 候補 × 48 試行 = 768` と自分で決めて `run.envs('surrogate', 768)` を呼びます。training.json の `parallel`（384）と `--parallel` が決めるのは、MuJoCo で仕上げる `run.envs()` のダックの数だけです。そのため metrics.jsonl では、surrogate の世代が `"parallel": 768`、MuJoCo の世代が `"parallel": 384` になります。768 匹の surrogate は CPU のほうが速く、GPU が速くなるのは 4096 匹以上です。
+サンプルの train.py は、surrogate の探索のダックの数を `16 候補 × 48 試行 = 768` と自分で決めて `run.envs('surrogate', 768)` を呼びます。training.json の `parallel`（384）と `--parallel` が決めるのは、MuJoCo で仕上げる `run.envs()` のダックの数だけです。そのため metrics.jsonl では、surrogate の世代が `"parallel": 768`、MuJoCo の世代が `"parallel": 384` になります。この例の `auto` では 768 匹の surrogate に CPU、384 匹の MuJoCo に GPU を使います（CUDA が使えるとき）。
 
 ## 5　ばらつきを入れて学習する
 
@@ -290,7 +290,7 @@ train.py から `run.randomize(...)` や `run.envs(randomize=...)` で指定す�
 | MuJoCo を GPU で動かすと、メモリが足りずに止まる | mujoco_warp の既定では、接触と拘束の領域を大きく確保する | 1 匹あたり接触 24、拘束 128 に絞った（2048 匹で動作を確認） |
 | C のコードがビルドできない | 重みの 0 を `0f` と書き出していた | `0.000000000e+00f` の形で書き出すように直した |
 | 目標の手前で止まる | robotd SIM では odom が移動量を約 1.1 倍に読む | サンプルでは学習時に `odometry_scale` を変え、モデル内で位置を補正する。[04 の測定値](04-application.md#robotd-sim-で測った値)で目標ごとの誤差を確認できる |
-| surrogate を GPU で学習すると CPU より遅い | 768 匹では GPU の呼び出しの手間が計算より大きい | `device: auto` では、surrogate は 4096 匹以上のときだけ GPU を使う |
+| surrogate を GPU で学習すると CPU より遅い | 768 匹では GPU の呼び出しの手間が計算より大きい | `device: auto` では、surrogate は 8192 匹以上のときだけ GPU を使う |
 
 ---
 

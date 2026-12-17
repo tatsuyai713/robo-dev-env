@@ -46,7 +46,7 @@ S1 の学習は `sdk/sim/learning/s1/s1_learning.py` が受け持ちます。利
 `train.device`（`sdk/tools/robot_config.py` の `OPTIONS` が既定値の唯一の定義です）は `auto`、`cpu`、`gpu` のどれかです。選んだ装置と理由は、`s1 train` が「計算に使う装置: …（…）」と表示し、`manifest.json` の `device`（実際に使った装置）と `requested_device`（指定）に記録します。
 
 - `gpu` を指定しても、PyTorch から CUDA を使えない環境では、表示を出して CPU に切り替えます。Isaac の Kit（PhysX）も、`isaac_train.kit_device` が同じ判定で装置を決めてから起動します。
-- `auto` は、エンジンと並列数から、測って速かったほうを選びます（`s1_learning.choose_device`）。しきい値は `sdk/tools/robot_config.py` の `S1_AUTO_GPU` だけに書きます。NVIDIA RTX A2000 Laptop GPU（8 GB）と Intel Core i7-14700K（28 スレッド）で、planar の 1 ステップ（入力、モデル、出力、物理）は、numpy の値のまま CPU と GPU が 8192 台で並び（どちらも 1.9 ms）、16384 台で GPU が 1.6 倍、65536 台で 2.2 倍、1048576 台で 3 倍速くなりました（`tensors=True` なら 6 倍と 10 倍）。そのため planar は 16384 台から GPU を選びます。Isaac は上限の 4096 台まで CPU のほうが速く（60 秒と 64 秒）、MuJoCo の物理は CPU で計算するので、どちらも CPU を選びます。PyTorch が CPU 版で GPU のほうが速い並列数のときは、CPU で計算したうえで CUDA 版の入れ方を表示します。数値は [04 の測った時間](../../User/RoboMaster-S1/04-isaac.md#測った時間) にあります。
+- `auto` は、エンジンと並列数から、計算に使う装置を選びます（`s1_learning.choose_device`）。しきい値は `sdk/tools/robot_config.py` の `S1_AUTO_GPU` だけに書きます。NVIDIA RTX A2000 Laptop GPU（8 GB）と Intel Core i7-14700K（28 スレッド）で、planar の 1 ステップ（入力、モデル、出力、物理）は、numpy の値のまま CPU と GPU が 8192 台で並び（どちらも 1.9 ms）、16384 台で GPU が 1.6 倍、65536 台で 2.2 倍、1048576 台で 3 倍速くなりました（`tensors=True` なら 6 倍と 10 倍）。そのため planar は 16384 台から GPU を選びます。Isaac は上限の 4096 台まで CPU のほうが速く（60 秒と 64 秒）、MuJoCo の物理は CPU で計算するので、どちらも CPU を選びます。PyTorch が CPU 版で GPU のほうが速い並列数のときは、CPU で計算したうえで CUDA 版の入れ方を表示します。数値は [04 の測った時間](../../User/RoboMaster-S1/04-isaac.md#測った時間) にあります。
 - s1-sim イメージの PyTorch は、既定では CPU 版です。`S1_SIM_TORCH=cu128` を付けて `./scripts/workspace build s1-sim` を実行すると CUDA 12.8 版になります。コンテナへの GPU の受け渡しは、`./scripts/workspace` が NVIDIA GPU（`/dev/nvidiactl`、または WSL2 の `/dev/dxg` と `/usr/lib/wsl/lib/libcuda.so.1`）を見つけたときに行います。CUDA 版のイメージは約 14.8 GB で、CPU 版（約 4.7 GB）より約 10 GB 大きくなります。
 
 `run.envs(engine, count, tensors=True)` は、観測と報酬を `run.torch_device` 上の PyTorch のテンソルで返します（既定の `tensors=False` は numpy の配列で、以前と同じ結果になります）。テンソルのまま計算すると GPU との転送が減ります。この車体とモデルの大きさでは、数千台までは速くなりませんが、planar の 65536 台では 1 ステップが numpy の値の GPU 7.0 ms に対して 2.7 ms、1048576 台では 135 ms に対して 41 ms でした。
@@ -99,23 +99,34 @@ surrogate は、これらを点の位置と向きのモデルに当てはめた�
 
 ### 計算に使う装置と速さ
 
-PyTorch から CUDA を使えるとき、`train.device` が `auto` なら、`mujoco` は並列数 128 以上、`surrogate` は 4096 以上で GPU を選びます（`duck_learning.choose_device`）。`auto` で GPU を選んだ学習でも、NumPy 配列を使う `surrogate` は 4096 匹未満なら CPU で動きます。`tensors=True` で作る環境と、`device: gpu` を明示して GPU が使える場合は、この切り替えを行いません（`Run.envs_device`）。
+PyTorch から CUDA を使えるとき、`train.device` が `auto` なら、`mujoco` は並列数 128 以上、`surrogate` は 8192 以上で GPU を選びます（`duck_learning.choose_device`）。`auto` で GPU を選んだ学習でも、NumPy 配列を使う `surrogate` は 8192 匹未満なら CPU で動きます。`tensors=True` で作る環境と、`device: gpu` を明示して GPU が使える場合は、この切り替えを行いません（`Run.envs_device`）。
 
-次の表は NVIDIA RTX A2000 Laptop GPU（8 GB）と 28 スレッドの CPU で測った、1 秒あたりの env-step 数です。1 env-step はダック 1 匹を 20 ms 進めることです。`sdk/sim/learning/microduck/bench.py` は準備運転を 3 回行い、`observe()`、一定の速度指令を渡す `act()`、`step(0.1)` の繰り返しを計測します。1 回で 1 匹あたり 5 env-step 進みます。環境の初期化、モデルの推論、報酬の計算は含みません。
+並列数は目安です。CPU や GPU、学習するモデルによって速い装置は変わります。`duck train 学習名 --device cpu` または `--device gpu` で指定できます。
 
-| engine | 装置 | 16 匹 | 64 匹 | 128 匹 | 256 匹 | 1024 匹 | 2048 匹 |
-|---|---|---|---|---|---|---|---|
-| mujoco | GPU（mujoco_warp） | 3,500 | 11,400〜11,700 | 19,600 | 30,100〜30,500 | 51,100〜51,600 | 55,000〜55,700 |
-| mujoco | CPU（mujoco.rollout、28 スレッド） | 11,500 | 12,600〜19,600 | 14,600 | 23,000 | 44,000 | — |
+Core i7-14700K（28 スレッド）と RTX A2000 Laptop GPU（8 GB）を使い、`sdk/sim/learning/microduck/bench.py` で各条件を 10 秒ずつ 3 回、seed 0 で測りました。表は 1 秒に進められた env-step 数の最小〜最大です。1 env-step は 1 匹を 20 ms 進めることです。観測と指令を 10 Hz で行い、学習モデルの更新と初期化は含めません。
 
-CPU の MuJoCo は、`mujoco.rollout` でダックをスレッドに分けて進めます（スレッドごとに MjData を 1 つ持ち、毎周期 warmstart を 0 から始めるので、同じ入力なら結果は毎回同じです）。この表では 64 匹で CPU、128 匹で GPU のほうが速く、128 匹を切り替えの目安にしています。CPU の測定は別の作業と重なったため、負荷が低いときには結果が変わる可能性があります。
+| MuJoCo（匹） | CPU | GPU |
+|---:|---:|---:|
+| 64 | 3,982〜13,784 | 11,261〜11,583 |
+| 80 | 5,816〜15,219 | 13,292〜13,794 |
+| 96 | 7,255〜14,222 | 15,365〜15,963 |
+| 112 | 8,227〜13,947 | 17,452〜17,994 |
+| 128 | 7,337〜15,697 | 19,070〜19,935 |
+| 192 | 15,212〜20,370 | 25,397〜26,252 |
+| 256 | 17,400〜23,253 | 29,392〜30,885 |
+| 384 | 17,719〜28,197 | 36,806〜37,991 |
 
-| engine | 装置 | 64 匹 | 256 匹 | 768 匹 | 4096 匹 | 16384 匹 | 65536 匹 |
-|---|---|---|---|---|---|---|---|
-| surrogate | GPU | 14.9 万 | 58.8 万 | 178 万 | 918 万 | 3,340 万 | 9,700 万 |
-| surrogate | CPU | 44.2 万 | 165 万 | 131 万 | 494 万 | 1,130 万 | 2,350 万 |
+| 代理モデル（匹） | CPU | GPU |
+|---:|---:|---:|
+| 64 | 457,102〜467,361 | 191,032〜191,710 |
+| 256 | 1,703,756〜1,771,207 | 752,135〜760,280 |
+| 768 | 4,166,653〜4,287,419 | 2,252,952〜2,292,179 |
+| 2,048 | 8,963,979〜9,010,288 | 5,970,372〜6,065,476 |
+| 4,096 | 12,997,412〜13,182,398 | 11,848,478〜11,951,110 |
+| 16,384 | 23,016,167〜23,330,430 | 44,658,403〜45,676,588 |
+| 65,536 | 25,159,293〜34,307,523 | 119,934,653〜122,188,083 |
 
-surrogate の 4096 匹は自動選択の目安です。表では 768 匹でも GPU が上回りますが、学習時には推論や報酬計算とデータ転送にも時間がかかるので、自分のモデルでは同じ条件で学習時間を比較してください。
+MuJoCo は 80 匹で測定範囲が重なり、96 匹以上では GPU が上回りました。`auto` は小さいバッチの起動コストも考慮し、128 匹を目安にします。代理モデルは 4,096 匹で CPU、16,384 匹で GPU が速く、間の 8,192 匹を切り替えの目安にしています。8,192 匹は推定値です。CPU の測定は特に実行時の負荷で変動します。
 
 学習時に端末、`manifest.json` の `throughput`、`metrics.jsonl` に記録する速度は、エンジンごとの `envs.step()` 内の時間から計算します。`observe()` と `act()` は含まれないため、上の表とは測定範囲が異なります。
 
