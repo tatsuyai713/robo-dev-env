@@ -277,11 +277,17 @@ def check(args):
             before = probe.status()['bridge']['rejected']
             with probe.lock:
                 seen_from = len(probe.requested)
-            # Zenoh does not order samples across two topics, so make cmd_vel the holder first.
+            # A status sample may still describe the preceding walk. Confirm the new
+            # command at robotd before publishing on the unordered competing topic.
             end = time.monotonic() + 3
-            while time.monotonic() < end and probe.status()['bridge'].get('cmd_holder') != 'microduck/cmd_vel':
+            while time.monotonic() < end:
                 probe.twist(0.1)
                 time.sleep(.05)
+                with probe.lock:
+                    if len(probe.requested) > seen_from and probe.requested[-1][2] == 0.1:
+                        break
+            else:
+                raise AssertionError('robotd did not confirm the first cmd_vel source')
             end = time.monotonic() + 1
             while time.monotonic() < end:
                 probe.twist(0.1)
@@ -295,10 +301,8 @@ def check(args):
             st = probe.status()
             with probe.lock:
                 requested = [r[2] for r in probe.requested[seen_from:]]
-            # Every value robotd was asked for in that second comes from one source: whichever
-            # topic Zenoh delivered first holds the robot (0.1 on cmd_vel or -0.3 on sdk/cmd_vel),
-            # plus zeros. Both values, or a NaN, would show up here. The other source and the NaN
-            # are rejected, 20 each (a few may be lost on the way).
+            # Only cmd_vel owns the robot here. Count both rejected inputs per cycle,
+            # allowing for a few lost samples.
             ok('second source and NaN never reach robotd, and are counted',
                requested and set(requested) <= {0.0, 0.1} and 0.1 in requested
                and st['bridge']['rejected'] - before >= 30,
@@ -513,7 +517,10 @@ def session(args):
         if topic == NS + '/microduck/robot_state':
             ticks.append(json.loads(deserialize_message(data, String).data)['t_ns'])
         elif topic == NS + '/microduck/odom':
-            x.append(deserialize_message(data, Odometry).pose.pose.position.x)
+            # The walk curves over time. Use the same initial 15 s as the short
+            # regression test, since the robot can turn back on a long run.
+            if args.steps <= 750 or counts.get(NS + '/clock', 0) < 750:
+                x.append(deserialize_message(data, Odometry).pose.pose.position.x)
     steps = counts.get(NS + '/clock', 0)
     gaps = [(b - a) / 1e6 for a, b in zip(ticks, ticks[1:])]
     absent = [t for t in TOPICS if not counts.get(f'{NS}/{t}')]

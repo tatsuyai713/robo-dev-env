@@ -420,12 +420,15 @@ def run(args):
             # R9: two topics, and the sdk/cmd_vel alias.
             time.sleep(0.4)
             t9 = now()
-            # Zenoh does not order samples across two topics, so make cmd_vel the holder first:
-            # publish it alone until status reports it, then add the second source without a gap.
+            # Confirm a new command at robotd, not a cached holder from an earlier test.
             deadline = now() + 3
-            while now() < deadline and (a.status or {}).get('bridge', {}).get('cmd_holder') != 'microduck/cmd_vel':
+            while now() < deadline:
                 a.twist(0.2)
                 time.sleep(0.05)
+                if any(p['vx'] == 0.2 for _, _, p in fake.moves(t9)):
+                    break
+            else:
+                raise AssertionError('robotd did not confirm the first cmd_vel source')
             for _ in range(20):
                 a.twist(0.2)
                 a.twist(-0.2, sdk=True)
