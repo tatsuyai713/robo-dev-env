@@ -9,7 +9,10 @@ struct CompressedVideo {
     using SharedPtr=std::shared_ptr<CompressedVideo>;
     builtin_interfaces::msg::Time timestamp;
     std::string frame_id;
-    std::vector<uint8_t> data;
+    // Borrowed only for the synchronous serialize_to_vector call. Zenoh
+    // owns the resulting CDR bytes, never the camera shared-memory slot.
+    const uint8_t* data=nullptr;
+    uint32_t size=0;
     std::string format="h264";
 };
 }
@@ -26,8 +29,9 @@ template<> inline std::string get_type_hash<foxglove_msgs::msg::CompressedVideo>
 template<> class Serialization<foxglove_msgs::msg::CompressedVideo> {
 public:
     static std::vector<uint8_t> serialize_to_vector(const foxglove_msgs::msg::CompressedVideo& msg) {
-        std::vector<uint8_t> out{0,1,0,0}; // CDR_LE
-        out.reserve(msg.data.size()+msg.frame_id.size()+40);
+        std::vector<uint8_t> out;
+        out.reserve(msg.size+msg.frame_id.size()+40);
+        out.insert(out.end(),{0,1,0,0}); // CDR_LE
         auto word=[&](uint32_t value) {
             while(out.size()%4) out.push_back(0);
             for(int shift=0;shift<32;shift+=8) out.push_back(uint8_t(value>>shift));
@@ -40,8 +44,8 @@ public:
         word(msg.timestamp.sec);
         word(msg.timestamp.nanosec);
         text(msg.frame_id);
-        word(msg.data.size());
-        out.insert(out.end(),msg.data.begin(),msg.data.end());
+        word(msg.size);
+        if(msg.size) out.insert(out.end(),msg.data,msg.data+msg.size);
         text(msg.format);
         return out;
     }

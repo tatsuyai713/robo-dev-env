@@ -72,8 +72,7 @@ inline void preview(rclcpp::Node& node,const std::string& ns,bool (*running)(int
         msg.timestamp.sec=frame.stamp/1000000000;
         msg.timestamp.nanosec=frame.stamp%1000000000;
         if(frame.size>capacity) { source.reset(); continue; }
-        if(frame.size) msg.data.assign(frame.packet,frame.packet+frame.size);
-        bool encoded=frame.size!=0;
+
         std::optional<robot::zero_copy::Loan> pixels;
         if(frame.raw) {
             image.header.stamp=msg.timestamp;
@@ -82,9 +81,13 @@ inline void preview(rclcpp::Node& node,const std::string& ns,bool (*running)(int
             pixels.emplace(raw.loan(image,nv12));
             memcpy(pixels->pixels(),frame.pixels,nv12);
         }
-        // Return ownership before publishing so H1 can process the next frame.
+        if(frame.size) {
+            msg.data=frame.packet;
+            msg.size=frame.size;
+            pub->publish(msg);
+            msg.data=nullptr;
+        }
         if(send(source->sync,&demand,1,MSG_NOSIGNAL)!=1) source.reset();
-        if(encoded) pub->publish(msg);
         if(pixels) raw.publish(std::move(*pixels));
     }
 }

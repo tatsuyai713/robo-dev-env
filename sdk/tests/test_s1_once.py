@@ -87,7 +87,8 @@ m.once(m.BASE+'/work/once', m.BASE+'/work/projects', sys.stdin.buffer, None)
             @contextmanager
             def stage(*args, **kwargs):
                 yield Fake(), 'helper'
-            def prepare(port):
+            def prepare(port, usb):
+                self.assertIsInstance(usb, Fake)
                 self.assertEqual(port,19999)
                 self.assertFalse(trace.exists())
             with patch.object(s1_onboard, 'staging', stage), \

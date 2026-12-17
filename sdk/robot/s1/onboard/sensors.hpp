@@ -58,7 +58,12 @@ struct Sensors {
     Pub<JointState> wheels,joints;
     Pub<UInt32> flags;
     Pub<TFMessage> tf;
-    std::string prefix;
+    // One bus reader owns these objects. publish() serializes before return.
+    Imu m{};
+    JointState wheel{},j{};
+    Odometry o{};
+    TFMessage transforms{};
+    Power power{};
     bool first=true;
     std::array<double,4> previous{};
     GimbalJoints gimbal;
@@ -69,41 +74,52 @@ struct Sensors {
         wheels(n.create_publisher<JointState>("sdk/wheels",1)),
         joints(n.create_publisher<JointState>("joint_states",1)),
         flags(n.create_publisher<UInt32>("sdk/chassis_flags",1)),
-        tf(n.create_publisher<TFMessage>("tf",1)), prefix(ns.substr(1)+"/") {}
+        tf(n.create_publisher<TFMessage>("tf",1)) {
+        const auto prefix=ns.substr(1)+"/";
+        m.header.frame_id=prefix+"base_link";
+        wheel.header.frame_id=j.header.frame_id=power.header.frame_id=m.header.frame_id;
+        wheel.name={"front_left_wheel_joint","front_right_wheel_joint","rear_left_wheel_joint","rear_right_wheel_joint"};
+        j.name=wheel.name;
+        j.name.insert(j.name.end(),{"gimbal_joint","blaster_joint"});
+        wheel.position.resize(4); wheel.velocity.resize(4);
+        j.position.resize(6); j.velocity.resize(6);
+        o.header.frame_id=prefix+"odom";
+        o.child_frame_id=m.header.frame_id;
+        transforms.transforms.resize(1);
+        transforms.transforms[0].header.frame_id=o.header.frame_id;
+        transforms.transforms[0].child_frame_id=o.child_frame_id;
+    }
     void publish(const std::vector<uint8_t>& data) {
         if(data.size()!=151) return;
         auto b=data.data()+2;
         const auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
-        Imu m{};
         m.header.stamp.sec=ns/1000000000;
         m.header.stamp.nanosec=ns%1000000000;
-        m.header.frame_id=prefix+"base_link";
         constexpr double tau=6.283185307179586;
-        JointState j{};
-        j.header=m.header;
-        j.name={"front_left_wheel_joint","front_right_wheel_joint","rear_left_wheel_joint","rear_right_wheel_joint"};
+        wheel.header.stamp=j.header.stamp=m.header.stamp;
+        int index=0;
         for(int i:{1,0,2,3}) {
             const double sign=(i==1||i==2)?-1:1;
             const double angle=sign*field<int16_t>(b,8+2*i)*tau/32768.;
             previous[i]=first?angle:previous[i]+std::remainder(angle-previous[i],tau);
-            j.position.push_back(previous[i]);
-            j.velocity.push_back(sign*field<int16_t>(b,2*i)*tau/60.);
+            wheel.position[index]=j.position[index]=previous[i];
+            wheel.velocity[index]=j.velocity[index]=sign*field<int16_t>(b,2*i)*tau/60.;
+            ++index;
         }
         first=false;
-        wheels->publish(j);
-        // The wheel indices are the same in both messages.
+        if(wheels->get_subscription_count()) wheels->publish(wheel);
         gimbal.update(b);
-        j.name.insert(j.name.end(),{"gimbal_joint","blaster_joint"});
-        j.position.insert(j.position.end(),gimbal.position.begin(),gimbal.position.end());
-        j.velocity.insert(j.velocity.end(),gimbal.velocity.begin(),gimbal.velocity.end());
-        joints->publish(j);
+        if(joints->get_subscription_count()) {
+            std::copy_n(gimbal.position.begin(),2,j.position.begin()+4);
+            std::copy_n(gimbal.velocity.begin(),2,j.velocity.begin()+4);
+            joints->publish(j);
+        }
         UInt32 status{};
         status.data=field<uint32_t>(b,108);
-        flags->publish(status);
-        if(field<uint16_t>(b,139)>0 && b[147]<=100) {
-            Power power{};
-            power.header=m.header;
+        if(flags->get_subscription_count()) flags->publish(status);
+        if(battery->get_subscription_count() && field<uint16_t>(b,139)>0 && b[147]<=100) {
+            power.header.stamp=m.header.stamp;
             power.voltage=field<uint16_t>(b,139)/1000.f;
             power.temperature=field<int16_t>(b,141)/10.f;
             power.current=field<int32_t>(b,143)/1000.f;
@@ -113,6 +129,8 @@ struct Sensors {
             power.design_capacity=2.4f;
             battery->publish(power);
         }
+        const bool send_imu=imu->get_subscription_count(),send_odom=odom->get_subscription_count(),send_tf=tf->get_subscription_count();
+        if(!send_imu && !send_odom && !send_tf) return;
         float a[18];
         std::memcpy(a,b+36,sizeof a);
         for(float value:a) if(!std::isfinite(value)) return;
@@ -128,26 +146,22 @@ struct Sensors {
         m.angular_velocity.x=a[12];
         m.angular_velocity.y=-a[13];
         m.angular_velocity.z=-a[14];
-        imu->publish(m);
-        Odometry o{};
-        o.header=m.header;
-        o.header.frame_id=prefix+"odom";
-        o.child_frame_id=m.header.frame_id;
+        if(send_imu) imu->publish(m);
+        if(!send_odom && !send_tf) return;
+        o.header.stamp=m.header.stamp;
         o.pose.pose.position.x=a[0];
         o.pose.pose.position.y=-a[1];
         o.pose.pose.orientation=q;
         o.twist.twist.angular=m.angular_velocity;
         o.twist.twist.linear.x=a[6];
         o.twist.twist.linear.y=-a[7];
-        odom->publish(o);
-        TFMessage transforms{};
-        geometry_msgs::msg::TransformStamped t{};
-        t.header=o.header;
-        t.child_frame_id=o.child_frame_id;
+        if(send_odom) odom->publish(o);
+        if(!send_tf) return;
+        auto& t=transforms.transforms.front();
+        t.header.stamp=m.header.stamp;
         t.transform.translation.x=a[0];
         t.transform.translation.y=-a[1];
         t.transform.rotation=q;
-        transforms.transforms.push_back(t);
         tf->publish(transforms);
     }
 };

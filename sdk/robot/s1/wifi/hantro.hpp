@@ -26,6 +26,8 @@ class Hantro {
     P lib=nullptr,ewl=nullptr,enc=nullptr;
     Linear raw{},out{};
     Input input{};
+    using Encode=int(*)(P,Input*,Output*,P,P);
+    Encode encode_frame=nullptr;
     std::vector<uint8_t> headers;
     std::unique_ptr<s1::gal::CameraScale> scale;
     bool reduced=false;
@@ -66,6 +68,7 @@ public:
         if(!lib) throw std::runtime_error("H1_load");
         for(auto name:{"EWLRelease","EWLFreeLinear","H264EncRelease"})
             if(!dlsym(lib,name)) throw std::runtime_error(name);
+        encode_frame=symbol<Encode>("H264EncStrmEncode");
         U client=1;
         ewl=symbol<P(*)(U*)>("EWLInit")(&client);
         if(!ewl) throw std::runtime_error("EWLInit");
@@ -102,18 +105,34 @@ public:
         }
         return scale->submit();
     }
-    std::vector<uint8_t> encode(const uint8_t* scaled,unsigned i){
+private:
+    U submit(const uint8_t* scaled,unsigned i){
         if(reduced) std::memcpy(raw.bytes,scaled,640*360*2);
         input.increment=i?1:0;
         input.type=i%interval?1:0;
         input.ipf=input.type?3:2;
         Output info{};
-        int rc=symbol<int(*)(P,Input*,Output*,P,P)>("H264EncStrmEncode")(enc,&input,&info,nullptr,nullptr);
+        int rc=encode_frame(enc,&input,&info,nullptr,nullptr);
         if(rc!=1 || !info.size || info.size>input.capacity)
             throw std::runtime_error("H1_encode="+std::to_string(rc));
+        return info.size;
+    }
+public:
+    // The shared preview slot is owned exclusively until the F notification.
+    U encode_into(uint8_t* dst,U capacity,unsigned i) {
+        const U size=submit(nullptr,i);
+        const size_t prefix=input.type?0:headers.size();
+        if(prefix>capacity || size>capacity-prefix) throw std::runtime_error("H1 packet too large");
+        if(prefix) std::memcpy(dst,headers.data(),prefix);
+        std::memcpy(dst+prefix,out.bytes,size);
+        return prefix+size;
+    }
+    std::vector<uint8_t> encode(const uint8_t* scaled,unsigned i){
+        const U size=submit(scaled,i);
         std::vector<uint8_t> packet;
+        packet.reserve(size+(input.type?0:headers.size()));
         if(!input.type) packet=headers;
-        packet.insert(packet.end(),out.bytes,out.bytes+info.size);
+        packet.insert(packet.end(),out.bytes,out.bytes+size);
         return packet;
     }
 };

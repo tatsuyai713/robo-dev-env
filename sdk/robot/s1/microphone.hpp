@@ -42,8 +42,9 @@ public:
         } catch(...) { release(); throw; }
     }
     ~Microphone(){ release(); }
-    void read(Block& block) {
-        if(read_pcm(pcm,block.data(),sizeof(block))!=0) throw std::runtime_error("pcm_read failed");
+    template<class Buffer> void read(Buffer& block) {
+        static_assert(sizeof(block[0])==sizeof(int16_t));
+        if(block.size()!=960 || read_pcm(pcm,block.data(),sizeof(Block))!=0) throw std::runtime_error("pcm_read failed");
     }
 };
 }

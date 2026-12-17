@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shlex
 import stat
+import socket
 import subprocess
 import sys
 
@@ -18,7 +19,7 @@ import units
 
 def pack(bundle):
     files = []
-    contents = bytearray()
+    contents = []
     for directory in ('bin', 'lib'):
         folder = bundle/directory
         if folder.is_symlink() or not folder.is_dir():
@@ -29,10 +30,10 @@ def pack(bundle):
                 raise ValueError('Invalid bundle entry: '+str(path))
             data = path.read_bytes()
             files.append((directory+'/'+path.name, len(data)))
-            contents.extend(data)
+            contents.append(data)
         if directory == 'bin' and len(files) != 1:
             raise ValueError('Expected one executable in bin/')
-    return json.dumps(files).encode()+b'\n'+contents
+    return b''.join([json.dumps(files).encode(), b'\n', *contents])
 
 
 def dispatch(action, name, bundle, uid, now=False, lines=100):
@@ -81,6 +82,36 @@ def wifi_address(usb):
     addr = usb.shell('ip -4 addr show wlan0')
     match = re.search(r'\binet\s+([0-9.]+)/', addr)
     return str(ipaddress.IPv4Address(match[1])) if match else None
+
+
+def observation_address(usb):
+    """Prefer paired USB Ethernet for bench telemetry, never for TLS control."""
+    import os
+    mode = os.getenv('S1_BENCH_OBSERVATION', 'auto')
+    if mode not in ('auto', 'wifi', 'usb'):
+        raise ValueError('S1_BENCH_OBSERVATION must be auto, wifi or usb')
+    if mode == 'wifi':
+        return None
+    match = re.search(r'\binet\s+([0-9.]+)/', usb.shell('ip -4 addr show rndis0'))
+    if match:
+        ip = ipaddress.IPv4Address(match[1])
+        if ip.is_private and not (ip.is_loopback or ip.is_unspecified or ip.is_multicast):
+            # A host may have several interfaces with the same private subnet.
+            # Check that a new connection actually reached this paired device.
+            endpoint = ip.packed[::-1].hex().upper()+':450D'
+            def connected():
+                rows = (line.split() for line in usb.shell('cat /proc/net/tcp').splitlines())
+                return {row[2] for row in rows if len(row)>3 and row[1]==endpoint and row[3]=='01'}
+            before = connected()
+            try:
+                with socket.create_connection((str(ip), 17677), timeout=.35):
+                    if connected()-before:
+                        return str(ip)
+            except OSError:
+                pass
+    if mode == 'usb':
+        raise RuntimeError('Cannot verify paired S1 USB Ethernet. Check rndis0.')
+    return None
 
 
 @contextmanager

@@ -12,11 +12,16 @@ tar -C "$sdk" --exclude=meshes --exclude=__pycache__ -cf - robot | docker exec -
 docker exec -i "$name" bash -se "$@" <<'TEST'
 cd /tmp
 # RPATH has priority over LD_LIBRARY_PATH, where ROS 2 puts another libzenohc.
+compile() {
 g++ -std=c++17 -O1 -Wall -Wextra -pthread -DZENOHCXX_ZENOHC -I/sdk/robot/s1 -I/sdk/robot \
-  -isystem /opt/zenoh-libs/include -isystem /opt/zenoh/include /sdk/robot/s1/onboard/main.cpp \
+  -isystem /opt/zenoh-libs/include -isystem /opt/zenoh/include "$1" \
   -L/opt/zenoh-libs/lib -L/opt/zenoh/lib -Wl,--disable-new-dtags,-rpath,/opt/zenoh-libs/lib:/opt/zenoh/lib \
   -llwrcl -lsensor_msgs -lnav_msgs -ltf2_msgs -lgeometry_msgs -lstd_msgs -lbuiltin_interfaces \
-  -lyaml-cpp -lzenohc -llwrcl_cdr -ldl -o s1_telemetry
+  -lyaml-cpp -lzenohc -llwrcl_cdr -ldl -o "$2"
+}
+compile /sdk/robot/s1/ros2/s1_ros2/test/telemetry_cdr.cpp test_cdr
+./test_cdr
+compile /sdk/robot/s1/onboard/main.cpp s1_telemetry
 set +u
 source /opt/ros/jazzy/setup.bash
 colcon build --base-paths /sdk/robot/s1/ros2/robomaster_msgs /sdk/robot/s1/ros2/foxglove_msgs >build.log 2>&1 || { cat build.log; exit 1; }

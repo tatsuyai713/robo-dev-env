@@ -210,8 +210,9 @@ public:
             if (receive(1,ack,100) && !ack.empty()) return "camera_ack_"+std::to_string(ack[0]);
         return "ack_timeout";
     }
+    enum class History { Keep, FramesOnly };
     void start(std::function<void(const std::string&)> stream={},
-               std::function<void(const Bytes&)> frame={}) {
+               std::function<void(const Bytes&)> frame={}, History history=History::Keep) {
         if (reason!="disabled") return;
         if (!bind_client()) return;
         Bytes request{0xc9,0,0,0,10};
@@ -234,12 +235,23 @@ public:
         }
     
         streaming=bool(stream);
-        if (id>=0) worker=std::thread([this,stream,frame] {
+        if (id>=0) worker=std::thread([this,stream,frame,history] {
             Bytes data;
             while (!stop.load()) {
                 if (!receive(8,data,50,stream) || data.size()!=151 || data[1]!=id) continue;
+                const auto ns=now();
+                // Update the actuator freshness guard before any ROS work.
+                // Only diagnostic clients need the text snapshot and replay queue.
+                {
+                    std::lock_guard<std::mutex> lock(guard);
+                    for(unsigned i=0;i<4;++i) {
+                        unsigned t=0;
+                        std::memcpy(&t,data.data()+18+i*4,sizeof t);
+                        if(t!=esc_time[i]) { esc_time[i]=t; esc_stamp[i]=ns; }
+                    }
+                }
                 if (frame) frame(data);
-                auto ns=now();
+                if (history==History::FramesOnly && !stream) continue;
                 std::string hex;
                 hex.reserve(302);
                 for (auto v:data) {
@@ -249,11 +261,6 @@ public:
                 {
                     std::lock_guard<std::mutex> lock(guard);
                     camera_sample=s1::camera_attitude(data.data(),data.size(),ns);
-                    for(unsigned i=0;i<4;++i) {
-                        unsigned t=0;
-                        for(unsigned j=0;j<4;++j) t|=unsigned(data[18+i*4+j])<<(8*j);
-                        if(t!=esc_time[i]) { esc_time[i]=t; esc_stamp[i]=ns; }
-                    }
                     reception.observe(wire_seq,ns);
                     latest={reception.received,wire_seq,ns,std::move(hex)};
                     if (pending.size()==128) { pending.pop_front(); ++lost; }

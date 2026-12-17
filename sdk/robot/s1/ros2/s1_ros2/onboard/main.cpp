@@ -112,6 +112,7 @@ template<> class Publisher<onboard::Power,std::allocator<void>> {
     std::shared_ptr<GenericPublisher> generic;
 public:
     explicit Publisher(std::shared_ptr<GenericPublisher> p):generic(std::move(p)) {}
+    size_t get_subscription_count() const { return generic->get_subscription_count(); }
     void publish(const onboard::Power& power) {
         const auto bytes=lwrcl::Serialization<onboard::Power>::serialize_to_vector(power);
         SerializedMessage message(bytes.size());
@@ -226,7 +227,7 @@ public:
     ~Microphone() { munmap(const_cast<Sound*>(sound),sizeof(Sound)); }
     Microphone(const Microphone&)=delete;
     Microphone& operator=(const Microphone&)=delete;
-    void read(Block& block) {
+    template<class Buffer> void read(Buffer& block) {
         // Like a capture period: one block every 10 ms, without drift.
         constexpr auto period=std::chrono::milliseconds(10);
         const auto now=std::chrono::steady_clock::now();

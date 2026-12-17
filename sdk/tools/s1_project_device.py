@@ -115,6 +115,7 @@ def deploy(folder, upload):
     import hashlib
     hashes = {}
     entries = json.loads(upload.readline().decode())
+    buffer = memoryview(bytearray(65536))
     os.makedirs(folder, exist_ok=True)
     stage = tempfile.mkdtemp(dir=folder)
     try:
@@ -126,9 +127,10 @@ def deploy(folder, upload):
             digest = hashlib.sha256()
             with open(stage+'/'+path, 'wb') as output:
                 while size:
-                    data = upload.read(min(size, 65536))
-                    if not data:
+                    count = upload.readinto(buffer[:size])
+                    if not count:
                         raise ValueError('Incomplete S1 bundle')
+                    data = buffer[:count]
                     output.write(data)
                     digest.update(data)
                     size -= len(data)

@@ -1,5 +1,6 @@
 #pragma once
 #include "hantro.hpp"
+#include "../cpu_placement.h"
 #include "../camera_frame.hpp"
 #include <sys/ioctl.h>
 #include "calibration_store.hpp"
@@ -192,10 +193,7 @@ inline bool live_frames(int preview,unsigned count,const Calibration& profile) {
         if(demand=='R') encoded=0;
         else {
             if(rectify) rectify->nv12(luma,chroma,encoder.luma(),encoder.chroma());
-            auto packet=encoder.encode(nullptr,encoded++);
-            if(packet.size()>capacity) return false;
-            memcpy(frame.packet,packet.data(),packet.size());
-            frame.size=packet.size();
+            frame.size=encoder.encode_into(frame.packet,capacity,encoded++);
         }
         if(send(sync[0],"F",1,MSG_NOSIGNAL)!=1) return false;
     }
@@ -258,6 +256,7 @@ inline void broker(int fd,bool video,int preview) {
             if(!hal) {
                 close(fd);
                 prctl(PR_SET_PDEATHSIG,SIGKILL);
+                if(viewing) s1_place_current(S1_MEDIA_CPU);
                 const auto n=std::to_string(count);
                 execl("/system/bin/test_cam_hal","test_cam_hal","-r","1280","720","-fps",viewing?"30":"15","1","-c",n.c_str(),"-t","cam",(char*)nullptr);
                 _exit(127);
@@ -268,6 +267,7 @@ inline void broker(int fd,bool video,int preview) {
             alarm(video?28+count/4:count+10);
             if(viewing) {
                 close(fd);
+                s1_place_current(S1_MEDIA_CPU);
                 try { _exit(live_frames(preview,count,profile)?0:1); }
                 catch(const std::exception& e) {
                     send(preview,e.what(),strlen(e.what()),MSG_NOSIGNAL);

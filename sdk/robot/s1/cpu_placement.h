@@ -4,6 +4,9 @@
 #include <unistd.h>
 
 #define S1_DEFAULT_APP_CPUS ((1u << 2) | (1u << 3))
+// The live camera FIFO and its encoder share one isolated core. Keep the
+// sensor bus off that core and leave CPU 0/1 to the stock firmware.
+#define S1_MEDIA_CPU (1u << 3)
 #define S1_DEFAULT_HW_CPU (1u << 4)
 
 // Android API 16, ARMv7. Only the calling thread is changed. The original

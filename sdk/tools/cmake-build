@@ -57,12 +57,21 @@ if [[ $target == s1-zenoh || $target == s1-lwrcl || $target == android ]]; then
       linked=/opt/android/zenoh/$abi/lib/$dep
       [[ $dep != libc++_shared.so ]] || linked=$runtime/$dep
       cmp -s "$source" "$linked" || { echo "Android SDK/runtime mismatch: $dep" >&2; exit 1; }
-      cp "$source" "$staging/$dep"
+      if [[ $target == s1-zenoh ]]; then
+        "$ndk/bin/llvm-strip" --strip-unneeded -o "$staging/$dep" "$source"
+      else
+        cp "$source" "$staging/$dep"
+      fi
       bundle "$staging/$dep"
     done < <(sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' <<<"$info")
   }
   while read -r binary || [[ -n $binary ]]; do
-    if [[ -f $binary && -x $binary ]]; then bundle "$binary"; fi
+    if [[ -f $binary && -x $binary ]]; then
+      bundle "$binary"
+      if [[ $target == s1-zenoh && $binary == "$dest"/bin/* && ! -L $binary ]]; then
+        "$ndk/bin/llvm-strip" --strip-unneeded "$binary"
+      fi
+    fi
   done < "$build/install_manifest.txt"
   mkdir -p "$dest/lib"
   if [[ $target == s1-zenoh && -f $build/bundled-libraries ]]; then

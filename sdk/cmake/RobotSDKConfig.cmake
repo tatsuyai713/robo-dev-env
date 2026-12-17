@@ -8,6 +8,12 @@ if(ROBOT_TARGET STREQUAL "s1-zenoh")
   target_compile_features(RobotSDK::lwrcl INTERFACE cxx_std_17)
   target_compile_definitions(RobotSDK::lwrcl INTERFACE ZENOHCXX_ZENOHC)
   target_include_directories(RobotSDK::lwrcl INTERFACE "${types}/include" "${CMAKE_CURRENT_LIST_DIR}/../robot")
+  include("${CMAKE_CURRENT_LIST_DIR}/S1Cdr.cmake")
+  set(s1_cdr "${CMAKE_CURRENT_BINARY_DIR}/s1_cdr_stream.hpp")
+  s1_cdr_header("${types}/include/org/eclipse/cyclonedds/core/cdr/cdr_stream.hpp" "${s1_cdr}")
+  # basic_cdr_ser.hpp includes its sibling by quoted path. Load the guarded
+  # replacement first without changing the shared, prebuilt SDK.
+  target_compile_options(RobotSDK::lwrcl INTERFACE "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${s1_cdr}>")
   target_link_directories(RobotSDK::lwrcl INTERFACE "${types}/lib")
   target_link_libraries(RobotSDK::lwrcl INTERFACE lwrcl zenohc std_msgs builtin_interfaces rosgraph_msgs yaml-cpp lwrcl_cdr log atomic)
   return()

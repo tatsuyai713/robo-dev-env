@@ -6,6 +6,12 @@
 #include <rclcpp/rclcpp.hpp>
 #include <std_msgs/msg/string.hpp>
 #include <std_msgs/msg/int16_multi_array.hpp>
+#ifdef __ANDROID__
+#include "cpu_placement.h"
+#endif
+#if defined(ZENOHCXX_ZENOHC) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+#include "telemetry_cdr.hpp"
+#endif
 #include "microphone.hpp"
 #include "raw.hpp"
 #include "system.hpp"
@@ -51,14 +57,13 @@ static void microphone(Node node) {
     using Message=std_msgs::msg::Int16MultiArray;
     auto pub=node->create_publisher<Message>("audio",1);
     Message m;
-    s1::Microphone::Block block;
+    m.data.resize(960);
     while(running(250)) {
         if(!pub->get_subscription_count()) continue;
         try {
             s1::Microphone input;
             while(running(0) && pub->get_subscription_count()) {
-                input.read(block);
-                m.data.assign(block.begin(),block.end());
+                input.read(m.data);
                 pub->publish(m);
             }
         } catch(const std::exception& e) {
@@ -71,11 +76,22 @@ static void microphone(Node node) {
 static void telemetry(Node node,const std::string& ns) {
     onboard::Sensors sensors(*node,ns);
     s1::SensorSubscription bus;
-    bus.start({},[&](const auto& data){ sensors.publish(data); });
+    bus.start({},[&](const auto& data){ sensors.publish(data); },s1::SensorSubscription::History::FramesOnly);
     onboard::Controls controls(*node,bus);
     std::string lease;
-    while(rclcpp::ok() && std::getline(std::cin,lease)) {
-        controls.authorize(lease=="BENCH");
+    // The launcher updates permission at 10 Hz. Dispatch 20 Hz commands
+    // independently; only a real lease line may refresh the deadline.
+    bool active=false;
+    while(rclcpp::ok()) {
+        pollfd input{STDIN_FILENO,POLLIN,0};
+        int ready=poll(&input,1,active?5:100);
+        if(ready<0 && errno==EINTR) continue;
+        if(ready<0 || (input.revents&(POLLHUP|POLLERR|POLLNVAL))) break;
+        if(ready) {
+            if(!std::getline(std::cin,lease)) break;
+            active=lease=="BENCH";
+            controls.authorize(active);
+        }
         rclcpp::spin_some(node);
     }
 }
@@ -85,6 +101,11 @@ int main(int argc,char** argv) {
     if(!ns || !*ns || argc!=1) return 2;
     std::string role=argv[0];
     prctl(PR_SET_NAME,role.c_str(),0,0,0);
+#ifdef __ANDROID__
+    // Set before Zenoh creates its worker threads. Never change parent policy.
+    if(s1_place_current(role=="s1_telemetry"?S1_DEFAULT_HW_CPU:S1_MEDIA_CPU))
+        std::cerr<<role<<": CPU placement unavailable"<<std::endl;
+#endif
     rclcpp::init(0,nullptr);
     {
         auto node=std::make_shared<rclcpp::Node>(role,ns);

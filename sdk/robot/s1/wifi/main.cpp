@@ -70,8 +70,13 @@ void session(Channel& c,int camera,int mic) {
     }
     if(cmd=="STATUS") { c.send("S1-WIFI-1 29051\n"); return; }
     if(cmd=="BENCH_KEEP") {
+        // A delayed TCP burst must never revive a previously expired lease.
+        long long deadline=0;
         do {
-            s1::onboard::bench_until.store(s1::onboard::milliseconds()+400);
+            const auto now=s1::onboard::milliseconds();
+            if(deadline && now>=deadline) { c.send("EXPIRED\n"); break; }
+            deadline=now+400;
+            s1::onboard::bench_until.store(deadline);
             if(!c.send("OK\n")) break;
         } while(c.command(cmd) && cmd=="BENCH_KEEP");
         s1::onboard::bench_until.store(0);

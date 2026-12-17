@@ -24,7 +24,9 @@ template<> inline std::string get_type_hash<onboard::Power>() {
 template<> class Serialization<onboard::Power> {
 public:
     static std::vector<uint8_t> serialize_to_vector(const onboard::Power& m) {
-        std::vector<uint8_t> out{0,1,0,0};
+        std::vector<uint8_t> out;
+        out.reserve(72+m.header.frame_id.size());
+        out.insert(out.end(),{0,1,0,0});
         auto word=[&](auto v) {
             static_assert(sizeof(v)==4);
             while(out.size()%4) out.push_back(0);

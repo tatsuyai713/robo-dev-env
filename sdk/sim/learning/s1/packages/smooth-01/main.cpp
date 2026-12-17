@@ -1,5 +1,8 @@
 // Same program on S1 and in SIM. No host-side velocity loop.
 #include <rclcpp/rclcpp.hpp>
+#ifdef __ANDROID__
+#include <s1/cpu_placement.h>
+#endif
 #include <geometry_msgs/msg/twist.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <std_msgs/msg/color_rgba.hpp>
@@ -23,6 +26,10 @@ int main() {
     constexpr double weights[]={POLICY_WEIGHTS};
     static_assert(sizeof(weights)/sizeof(double)==5);
     const auto [cruise,rise,fall,offset,shape]=weights;
+#ifdef __ANDROID__
+    // Keep this single inference loop off the firmware and media cores.
+    if(s1_place_current(1u<<2)) std::cerr<<"CPU placement unavailable"<<std::endl;
+#endif
     rclcpp::init(0,nullptr);
     auto node=std::make_shared<rclcpp::Node>("smooth_roundtrip",ns);
     auto drive=node->create_publisher<Twist>("cmd_vel",1);
@@ -51,8 +58,12 @@ int main() {
     while(rclcpp::ok() && leg<2) {
         rclcpp::spin_some(node);
         auto now=Clock::now();
-        if(now<next) {std::this_thread::sleep_for(3ms); continue;}
-        next=now+50ms;
+        if(now<next) {
+            std::this_thread::sleep_until(std::min(next,now+10ms));
+            continue;
+        }
+        // Absorb small wake-up delays without sending a burst after a stall.
+        next=std::max(next+50ms,now+45ms);
         double x;
         {
             std::lock_guard<std::mutex> lock(mutex);

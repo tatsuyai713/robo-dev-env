@@ -167,7 +167,7 @@ def duck_endpoints():
         sys.path.pop(0)
 
 
-def robot_endpoints(uid, app_port=None):
+def robot_endpoints(uid, app_port=None, *, observation_ip=None):
     import ipaddress
     try:
         address = (ROOT/uid/'address').read_text().strip()
@@ -177,20 +177,26 @@ def robot_endpoints(uid, app_port=None):
     ip = ipaddress.IPv4Address(address)
     if not ip.is_private or ip.is_multicast or ip.is_unspecified:
         raise ValueError('Expected private S1 address')
-    ports = {17674, 17675, 17676, 17677}
+    # Only the four built-in publishers listen on both interfaces. User
+    # projects and the temporary app still listen on Wi-Fi and loopback.
+    builtins = {17674, 17675, 17676, 17677}
+    media = ipaddress.IPv4Address(observation_ip) if observation_ip else ip
+    ports = builtins.copy()
     if app_port is not None:
         ports.add(app_port)
     manifest = ROOT/uid/'app-ports.json'
     if manifest.is_file():
         ports.update(json.loads(manifest.read_text()).values())
-    return [f'tcp/{ip}:{p}' for p in sorted(ports) if 1024<=p<=65535]
+    return [f'tcp/{media if p in builtins else ip}:{p}' for p in sorted(ports) if 1024<=p<=65535]
 
 
-def peer_config(ids=None, include_sim=False, *, snapshot=False, duck_only=False, app_port=None):
+def peer_config(ids=None, include_sim=False, *, snapshot=False, duck_only=False, app_port=None, observation_ip=None):
     endpoints = duck_endpoints() if ids is None else []
     robots = peer_ids() if ids is None and not duck_only else ids or []
+    if observation_ip and len(robots)!=1:
+        raise ValueError('USB observation requires one paired S1')
     for uid in robots:
-        endpoints.extend(robot_endpoints(uid, app_port))
+        endpoints.extend(robot_endpoints(uid, app_port, observation_ip=observation_ip))
     if snapshot:
         endpoints = reachable_endpoints(endpoints)
     autoconnect = '[]'

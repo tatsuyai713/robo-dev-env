@@ -71,7 +71,7 @@ def launch(bundle, uid=None, *, prepare=None):
                     port = int(response.split()[1])
                     if not 17678 <= port <= 65535:
                         raise RuntimeError('Invalid device port')
-                    prepare(port)
+                    prepare(port, usb)
                 workspace = onboard.provision.DEV_ENV/'scripts/workspace'
                 cmd = [workspace, 'exec', '-T', 's1-adb', *usb.adb, 'shell',
                        command+' once '+name+' '+addr+(' '+str(port) if port else '')]

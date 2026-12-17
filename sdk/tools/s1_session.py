@@ -82,10 +82,14 @@ def session(args, source, weights=None):
             binary=bundle/'bin'/target if bench else bundle
             result['digest']=hashlib.sha256(binary.read_bytes()).hexdigest()
             workers=[]
-            def observe(port=None):
+            def observe(port=None, usb=None):
                 if port is not None:
                     from robot.s1.wifi.units import peer_config
-                    os.environ['ZENOH_CONFIG_OVERRIDE']=peer_config([uid],app_port=port)
+                    from s1_onboard import observation_address
+                    ip=observation_address(usb)
+                    result['observation']='USB RNDIS' if ip else 'Wi-Fi'
+                    print('S1 onboard observation:',result['observation'],'/ TLS: Wi-Fi',flush=True)
+                    os.environ['ZENOH_CONFIG_OVERRIDE']=peer_config([uid],app_port=port,observation_ip=ip)
                 workers.extend(stack.enter_context(lb['live_session'](int(os.environ['S1_ROS_PORT']),
                     run/'recording',show=args.live,simulation=not bench,namespace=ns,
                     record_camera=not args.no_camera)))
@@ -98,15 +102,25 @@ def session(args, source, weights=None):
             try:
                 lease=stack.enter_context(connection(uid)) if bench else None
                 deadline=time.monotonic()+seconds if seconds else None
+                last_keep=None
                 while (code:=app.poll()) is None:
                     if deadline and time.monotonic()>=deadline:
                         code=0  # leaving the launch context stops the app
                         break
                     if any(w.poll() is not None for w in workers):
                         raise RuntimeError('Observation process exited')
-                    if bench and lease.request('BENCH_KEEP')!='OK':
-                        raise RuntimeError('S1 bench authorization failed')
-                    time.sleep(.1)
+                    if bench:
+                        sent=time.monotonic()
+                        if last_keep is not None and sent-last_keep>=.4:
+                            raise RuntimeError('S1 bench authorization expired')
+                        if lease.request('BENCH_KEEP')!='OK':
+                            raise RuntimeError('S1 bench authorization failed')
+                        elapsed=time.monotonic()-sent
+                        result['max_keep_ms']=round(max(result.get('max_keep_ms',0),elapsed*1000),3)
+                        last_keep=sent
+                        time.sleep(max(0,.1-elapsed))
+                    else:
+                        time.sleep(.1)
             finally:
                 log=app.log()
                 (run/'app.log').write_text(log)

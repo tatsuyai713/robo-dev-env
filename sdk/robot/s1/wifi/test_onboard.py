@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]/'tools'))
 import s1_onboard as host
@@ -27,6 +27,36 @@ class Onboard(unittest.TestCase):
         self.binary = self.bundle/'bin/node'
         self.binary.write_bytes(b'node')
         self.projects = str(self.root/'projects')
+
+    def test_usb_observation_requires_new_connection_on_paired_device(self):
+        usb = Mock()
+        ip = 'inet 192.168.42.2/24'
+        old = '0: 022AA8C0:450D 012AA8C0:0001 01'
+        new = '1: 022AA8C0:450D 012AA8C0:0002 01'
+        with patch.dict(os.environ, S1_BENCH_OBSERVATION='auto'), patch.object(host.socket, 'create_connection'):
+            usb.shell.side_effect = [ip, old, old, ip, old, old+'\n'+new]
+            self.assertIsNone(host.observation_address(usb))
+            self.assertEqual(host.observation_address(usb), '192.168.42.2')
+
+    def test_usb_observation_fallback_and_override(self):
+        usb = Mock()
+        with patch.dict(os.environ, S1_BENCH_OBSERVATION='wifi'):
+            self.assertIsNone(host.observation_address(usb))
+            usb.shell.assert_not_called()
+        usb.shell.return_value = ''
+        with patch.dict(os.environ, S1_BENCH_OBSERVATION='usb'):
+            with self.assertRaisesRegex(RuntimeError,'rndis0'):
+                host.observation_address(usb)
+
+    def test_usb_route_preserves_wifi_apps(self):
+        pair = self.root/'S1TEST'
+        pair.mkdir()
+        (pair/'address').write_text('192.168.23.5')
+        (pair/'app-ports.json').write_text('{"demo":18000}')
+        with patch.object(host.units, 'ROOT', self.root):
+            endpoints = host.units.robot_endpoints('S1TEST', 17678, observation_ip='192.168.42.2')
+            self.assertEqual(endpoints, ['tcp/192.168.42.2:%d'%i for i in range(17674,17678)] +
+                             ['tcp/192.168.23.5:17678','tcp/192.168.23.5:18000'])
 
     def deploy(self, name):
         return device.manage(self.projects, 'deploy', name, io.BytesIO(host.pack(self.bundle)))
@@ -192,6 +222,16 @@ class Onboard(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 host.dispatch('start','app',None,uid)
             self.assertIn('rmdir',robot.checked.call_args.args[0])
+
+    def test_bundle_chunk_boundaries(self):
+        library = self.bundle/'lib/libtest.so'
+        library.write_bytes(bytes(range(256))*257)
+        self.binary.write_bytes(b'x'*65536)
+        self.deploy('app')
+        folder = self.root/'projects/app'
+        for path in (self.binary, library):
+            self.assertEqual((folder/'current'/path.relative_to(self.bundle)).read_bytes(), path.read_bytes())
+        self.assertIn('SHA256 OK', device.check(str(folder), 'app'))
 
     def test_atomic_deploy(self):
         self.deploy('app')
