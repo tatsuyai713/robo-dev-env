@@ -41,6 +41,8 @@ S1 の学習は `sdk/sim/learning/s1/s1_learning.py` が受け持ちます。利
 | mujoco | s1-sim コンテナ | `batch.Workers`。CPU のコアごとに MuJoCo のプロセスを立て、車体を分けて並列に進めます。常に CPU です。並列数は 4096 まで |
 | isaac | isaac コンテナ | `batch.IsaacBodies`。並列数ぶん（最低 64 台）の車体を 1 つの PhysX シーンに置き、まとめて進めます |
 
+S1 の学習コンテナが異常終了したとき、途中の出力があればホストが学習名に `.interrupted-日時` を付けた場所に移し、その場所を表示します。同じ名前でもう一度学習できます。
+
 ### 計算に使う装置
 
 `train.device`（`sdk/tools/robot_config.py` の `OPTIONS` が既定値の唯一の定義です）は `auto`、`cpu`、`gpu` のどれかです。選んだ装置と理由は、`s1 train` が「計算に使う装置: …（…）」と表示し、`manifest.json` の `device`（実際に使った装置）と `requested_device`（指定）に記録します。
@@ -69,7 +71,7 @@ training.json の `randomize`、または `train.py` の中の `run.randomize(..
 
 io.yaml から作った Microduck の学習用プロジェクト（`duck project new 名前 --training`）は、`sdk/sim/learning/microduck/duck_learning.py` が受け持ちます。利用者の API（`train(run)`、`evaluate(model, run)`、`run.envs()`、`envs.observe()`、`envs.act()`、`envs.step()`）は S1 と同じ形です。手順は [Microduck の 02](../../User/Microduck/02-mujoco.md) にあります。S1 のファイル（`sdk/sim/learning/s1/`）は変えていません。ONNX への書き出しは `s1_learning.export_onnx` と同じ処理を写しています。
 
-`duck train` はホストの Docker で `robot-dev-microduck:cuda12.9` のコンテナを起動し、その中の Python 環境で学習します。Docker に NVIDIA のランタイムがあり、device が `cpu` でないときは `--gpus all` を付けます。同時に動く学習は 1 つで、2 つ目は `.duck-train.lock` で待ちます。学習後に model.onnx を onnx2c で変換できるかを PC 側で確かめ、training.json の `pass` を満たさない結果は `.failed-日時` に移します。
+`duck train` はホストの Docker で `robot-dev-microduck:cuda12.9` のコンテナを起動し、その中の Python 環境で学習します。Docker に NVIDIA のランタイムがあり、device が `cpu` でないときは `--gpus all` を付けます。同時に動く学習は 1 つで、2 つ目は `.duck-train.lock` で待ちます。先に同じ名前の学習が成功すると、待っていた側は結果を上書きせず終了します。学習中の出力は一時ディレクトリに置き、検査に通った結果だけを学習名のディレクトリに保存します。学習後に model.onnx を onnx2c で変換できるかを PC 側で確かめ、training.json の `pass` を満たさない結果は `.failed-日時` に移します。
 
 | ファイル | 役割 |
 |---|---|

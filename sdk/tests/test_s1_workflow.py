@@ -76,6 +76,27 @@ class Gate(unittest.TestCase):
             workflow.execute(args)
         return out.getvalue()
 
+    def test_killed_container_preserves_partial_metrics_and_allows_retry(self):
+        run = self.results/'training/demo'
+
+        def killed(*args, **kwargs):
+            run.mkdir(parents=True)
+            (run/'metrics.jsonl').write_text('{"epoch": 1}\n')
+            raise subprocess.CalledProcessError(137, 'docker')
+
+        with patch.object(workflow, 'call', killed), patch('sys.stderr', io.StringIO()) as err:
+            with self.assertRaises(SystemExit) as stopped:
+                self.train(None)
+        self.assertEqual(stopped.exception.code, 137)
+        self.assertFalse(run.exists())
+        kept, = run.parent.glob('demo.interrupted-*')
+        self.assertIn(str(kept), err.getvalue())
+        self.train(None)
+        self.assertTrue(run.is_dir())
+        self.assertEqual((kept/'metrics.jsonl').read_text(), '{"epoch": 1}\n')
+        with self.assertRaises(FileExistsError):
+            self.train(None)
+
     def test_passes(self):
         self.evaluation = {'success_rate': 1.0}
         self.assertIn('満たしています', self.train({'min': {'success_rate': 0.9}}))
@@ -106,6 +127,8 @@ class Waiting(unittest.TestCase):
                                        'sys.stdin.read()', str(lock)],
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
             self.addCleanup(holder.wait)
+            self.addCleanup(holder.stdout.close)
+            self.addCleanup(holder.stdin.close)
             self.assertEqual(holder.stdout.readline().strip(), 'held')
             entered, err = threading.Event(), io.StringIO()
 
@@ -120,6 +143,7 @@ class Waiting(unittest.TestCase):
                 holder.stdin.close()
                 thread.join(30)
             self.assertTrue(entered.is_set())
+            self.assertFalse(lock.exists())
             self.assertIn('s1 train demo が実行中です。終わるまで待ちます', err.getvalue())
             self.assertIn('順番が来たので始めます', err.getvalue())
 

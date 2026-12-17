@@ -527,6 +527,11 @@ def session(args):
     gaps = [(b - a) / 1e6 for a, b in zip(ticks, ticks[1:])]
     absent = [t for t in TOPICS if not counts.get(f'{NS}/{t}')]
     ok('every bridge topic is recorded', not absent, 'missing: ' + ' '.join(absent))
+    # The raw frame goes first. Drops later in the same burst do not leave gaps in t_ns.
+    streams = ['tf', *('microduck/' + t for t in ('joint_states', 'joint_targets', 'imu', 'odom',
+                                                   'base_pose', 'clock', 'cmd_vel_applied'))]
+    mismatches = {t: counts.get(f'{NS}/{t}', 0) for t in streams if counts.get(f'{NS}/{t}') != len(ticks)}
+    ok('every state stream matches robot_state', not mismatches, f'{len(ticks)} frames, mismatches: {mismatches}')
     ok('session ran the requested ticks', steps == args.steps, f'{steps} /sim/clock')
     # The session enables robotd only after the bridge streams, so the first frame is recorded too.
     ok('robot_state count matches the ticks', args.steps <= len(ticks) <= args.steps + 5,

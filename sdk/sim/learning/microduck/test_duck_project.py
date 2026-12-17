@@ -223,6 +223,27 @@ class Settings(unittest.TestCase):
 
 
 class Launcher(unittest.TestCase):
+    def test_interrupted_output_and_waiting_writer(self):
+        parser = mock.Mock()
+        parser.error.side_effect = ValueError
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(duck_project, 'ART', Path(tmp)):
+            final = Path(tmp)/'goal'
+            with self.assertRaises(SystemExit):
+                with duck_project.training_output(final, parser) as run:
+                    run.mkdir()
+                    (run/'metrics.jsonl').touch()
+                    raise SystemExit(137)
+            self.assertFalse(run.parent.exists())
+            self.assertFalse(final.exists())
+            with duck_project.training_output(final, parser) as run:
+                run.mkdir()
+                (run/'manifest.json').touch()
+                self.assertFalse(final.exists())
+            with self.assertRaises(ValueError):
+                with duck_project.training_output(final, parser):
+                    self.fail('A waiting trainer must not overwrite the completed result')
+            self.assertTrue((final/'manifest.json').is_file())
+
     def test_train_command(self):
         with mock.patch.object(duck_project, 'folder_of', return_value=duck_project.WORK/'microduck/training/g'):
             cmd = duck_project.train_command('g', duck_project.RESULTS/'g',

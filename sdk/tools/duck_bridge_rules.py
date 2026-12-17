@@ -135,6 +135,7 @@ class FakeRobotd:
                 except OSError:
                     pass
             self.conns, self.subs = [], []
+            return self.n
 
     def calls(self, method, since=0.0):
         with self.lock:
@@ -492,14 +493,20 @@ def run(args):
             a.stream_value = 0.3
             time.sleep(0.5)
             t11 = now()
-            fake.drop_all()
+            previous = fake.drop_all()
             time.sleep(1.5)
-            hellos = fake.calls('hello', t11)
-            moves = [p for t, _, p in fake.moves(t11) if nonzero(p) and t > t11 + 0.2]
-            first = fake.everything(t11)
+            # Old sockets may still drain buffered input after shutdown. Check
+            # the handshake on *each* new connection, including its first move.
+            first = {}
+            moves = []
+            for t, n, method, params in fake.everything(t11):
+                if n > previous:
+                    first.setdefault(n, method)
+                if method == 'robot.move' and nonzero(params) and (n > previous or t > t11 + 0.2):
+                    moves.append(params)
             ok('robotd drops the connection: the bridge reconnects with hello first and waits for a re-arm',
-               len(hellos) >= 2 and first and first[0][2] == 'hello' and not moves,
-               f'{len(hellos)} hellos, {len(moves)} non-zero moves after reconnect, motion_blocked={a.blocked()}')
+               len(first) >= 2 and all(m == 'hello' for m in first.values()) and not moves,
+               f'first calls {first}, {len(moves)} non-zero moves after reconnect, motion_blocked={a.blocked()}')
             a.stream_value = None
             a.wait_status(lambda s: s['motion_blocked'] == 'rearm', HOLDOFF + 2, 'rearm after disconnect')
             a.twist(0.0)

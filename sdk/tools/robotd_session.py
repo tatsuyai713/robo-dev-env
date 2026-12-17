@@ -82,9 +82,16 @@ def duck_bridge(args, path, namespace):
         return
     if not BRIDGE.is_file():
         raise RuntimeError("Missing duck_bridge. Run sdk/build sdk/robot/microduck/bridge --target sil")
+    # A SIM frame publishes nine topics back to back without batching. Reserve
+    # queue slots for the whole burst without blocking the bridge on a slow reader.
+    env = {}
+    queue = "transport/link/tx/queue/size/data"
+    current = os.environ.get("ZENOH_CONFIG_OVERRIDE", "")
+    if not args.hardware and queue + "=" not in current:
+        env["ZENOH_CONFIG_OVERRIDE"] = ";".join(filter(None, [current, queue + "=16"]))
     # A physical robot forwarded over SSH stays read-only, as robotd-live always was.
     with process([str(BRIDGE), *(["--observe"] if args.hardware else [])], MICRODUCK_SOCKET=path,
-                 DUCK_NAMESPACE=namespace,
+                 DUCK_NAMESPACE=namespace, **env,
                  LD_LIBRARY_PATH="/tools/native:" + os.environ.get("LD_LIBRARY_PATH", "")) as proc:
         yield proc
 

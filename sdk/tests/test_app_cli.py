@@ -471,8 +471,11 @@ printf '%s ' "${COMPREPLY[@]}"
         status, out = train('--engine', 'surrogate', '--device', 'cpu')
         self.assertIn('--engine surrogate --seed 43 --parallel 384 --device cpu', out)
         self.assertNotIn('--gpus', out)  # device cpu, and this docker has no NVIDIA runtime
-        self.assertIn('/robo-dev-env/workspace/microduck/training/goal1 --output '
-                      '/robo-dev-env/workspace/microduck/results/training/goal1', out)
+        self.assertRegex(out, r'/robo-dev-env/workspace/microduck/training/goal1 --output '
+                              r'/robo-dev-env/workspace/microduck/results/training/\.goal1-[a-z0-9_]+/output --engine ')
+        results = self.root/'workspace/microduck/results/training'
+        self.assertFalse((results/'goal1').exists())
+        self.assertEqual(list(results.glob('.goal1-*')), [])
         self.assertNotEqual(status, 0)  # the stand-in docker wrote no manifest.json
         self.cli('duck', 'config', 'set', 'train.parallel', '128')
         self.assertIn('--parallel 128', train()[1])

@@ -321,8 +321,16 @@ def execute(args):
                 else:
                     call(*PY, HERE/'s1_learning.py', source, '--output', run, *options)
             except sp.CalledProcessError as error:
-                if args.engine == 'isaac' and run.is_dir() and not any(run.iterdir()):
-                    run.rmdir()  # created for the container mount. Free the name for the next attempt
+                # SIGKILL bypasses the trainer's exception handler. The experiment
+                # was absent under the name lock before launch. Keep partial data
+                # for inspection without making it look like a finished model.
+                if run.is_dir() and not run.is_symlink():
+                    if any(run.iterdir()):
+                        kept = run.with_name(f'{run.name}.interrupted-{datetime.now():%Y%m%d-%H%M%S-%f}')
+                        run.rename(kept)
+                        print(f'学習途中の出力を {kept} に移しました。同じ名前でもう一度学習できます。', file=sys.stderr)
+                    else:
+                        run.rmdir()  # e.g. an empty Isaac mount
                 sys.exit(error.returncode)  # the training runtime has printed the reason
             if s1_learning.load(run)['engine'] != args.engine:
                 raise RuntimeError('Training engine mismatch')

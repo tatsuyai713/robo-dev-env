@@ -27,6 +27,8 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
+from contextlib import contextmanager
 from datetime import datetime
 
 import robot_config as cfg
@@ -404,11 +406,33 @@ def settings_of(key, args, parser):
     return config, criteria
 
 
+def require_unused(run, key, parser):
+    if run.exists() or run.is_symlink():
+        parser.error(f'学習結果 {run} がすでにあります。duck project new APP --from {key} で使うか、'
+                     '別の名前のプロジェクトで学習してください')
+
+
+@contextmanager
+def training_output(final, parser):
+    # Publish only a validated result. A killed container cannot clean its own partial files.
+    with (ART/'.duck-train.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print('ほかの duck train が実行中です。終わるのを待っています…', file=sys.stderr, flush=True)
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        require_unused(final, final.name, parser)
+        with tempfile.TemporaryDirectory(dir=final.parent, prefix=f'.{final.name}-') as staging:
+            run = Path(staging)/'output'
+            yield run
+            run.rename(final)
+
+
 def train(key, args, parser):
     spec = spec_of(key)
     if spec['type'] != 'training':
         parser.error(f'{key} はアプリです。学習するのは duck project new NAME --training で作ったプロジェクトです')
-    folder, run = folder_of(key), RESULTS/key
+    folder, final = folder_of(key), RESULTS/key
     settings, criteria = settings_of(key, args, parser)
     if any(not (folder/file).is_file() for file in ('model.py', 'train.py', 'io.yaml')):
         parser.error(f'io.yaml を編集してから duck project generate {key} を実行してください')
@@ -417,9 +441,7 @@ def train(key, args, parser):
         duck.check_training(*duck.require_model(folder/'io.yaml'))
     except ValueError as error:
         parser.error(str(error))
-    if run.exists() or run.is_symlink():
-        parser.error(f'学習結果 {run} がすでにあります。duck project new APP --from {key} で使うか、'
-                     '別の名前のプロジェクトで学習してください')
+    require_unused(final, key, parser)
     import cli_guard
     # The daemon first: an unreachable daemon is not a missing image.
     cli_guard.docker_ready(IMAGE, f'学習イメージ {IMAGE} がありません。先に duck stock setup を実行してください')
@@ -430,12 +452,7 @@ def train(key, args, parser):
         print('この環境の Docker は NVIDIA GPU を渡せません。CPU で学習します', flush=True)
     RESULTS.mkdir(parents=True, exist_ok=True)
     ART.mkdir(parents=True, exist_ok=True)
-    with (ART/'.duck-train.lock').open('a') as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print('ほかの duck train が実行中です。終わるのを待っています…', file=sys.stderr, flush=True)
-            fcntl.flock(lock, fcntl.LOCK_EX)
+    with training_output(final, parser) as run:
         cmd = train_command(key, run, settings, gpu)
         print('学習:', ' '.join(f'{k}={settings[k]}' for k in SETTINGS), '（GPU を渡す）' if gpu else '', flush=True)
         container = cmd[cmd.index('--name') + 1]
@@ -447,32 +464,29 @@ def train(key, args, parser):
                                          f'上の Traceback で場所を確かめて直し、もう一度 duck train {key} を実行してください')
         if status == cli_guard.INTERRUPTED:
             stop()
-            if run.is_dir() and not (run/'manifest.json').is_file():
-                shutil.rmtree(run, ignore_errors=True)
-    if status:
-        sys.exit(status)
-    manifest = json.loads((run/'manifest.json').read_text())
-    try:
-        error = duck.convert(run)[3]
-    except ValueError as problem:
-        shutil.rmtree(run)
-        sys.exit(f'{problem}\nmodel.py を直してから、もう一度 duck train {key} を実行してください。')
-    print(f'model.onnx を保存しました。onnx2c で C に変換でき、PyTorch の出力と一致します（最大差 {error:.2g}）')
-    print(f'エンジン {manifest["engine"]}、装置 {manifest["device"]}' + (f'（{manifest["gpu"]}）' if manifest['device'] == 'gpu' else '')
-          + f'、学習 {manifest["train_seconds"]} 秒')
-    for line in throughput_lines(manifest):
-        print(line)
-    if manifest.get('evaluation') is not None:
-        print('評価:', json.dumps(manifest['evaluation'], ensure_ascii=False))
-    if criteria is not None:
-        failed = judge(manifest.get('evaluation'), criteria)
-        if failed:
-            kept = run.with_name(f'{run.name}.failed-{datetime.now():%Y%m%d-%H%M%S}')
-            run.rename(kept)
-            sys.exit('評価が training.json の pass（合格基準）を満たしませんでした。\n' + ''.join(f'  {line}\n' for line in failed)
-                     + f'学習結果は {kept} に移しました。train.py や training.json を直して、もう一度 duck train {key} を実行してください。')
-        print('評価は training.json の pass（合格基準）を満たしています。')
-    print(f'学習結果: {run}\n次の手順: duck project new APP --from {key}  （APP は新しい名前）')
+        if status:
+            sys.exit(status)
+        manifest = json.loads((run/'manifest.json').read_text())
+        try:
+            error = duck.convert(run)[3]
+        except ValueError as problem:
+            sys.exit(f'{problem}\nmodel.py を直してから、もう一度 duck train {key} を実行してください。')
+        print(f'model.onnx を保存しました。onnx2c で C に変換でき、PyTorch の出力と一致します（最大差 {error:.2g}）')
+        print(f'エンジン {manifest["engine"]}、装置 {manifest["device"]}' + (f'（{manifest["gpu"]}）' if manifest['device'] == 'gpu' else '')
+              + f'、学習 {manifest["train_seconds"]} 秒')
+        for line in throughput_lines(manifest):
+            print(line)
+        if manifest.get('evaluation') is not None:
+            print('評価:', json.dumps(manifest['evaluation'], ensure_ascii=False))
+        if criteria is not None:
+            failed = judge(manifest.get('evaluation'), criteria)
+            if failed:
+                kept = final.with_name(f'{final.name}.failed-{datetime.now():%Y%m%d-%H%M%S}')
+                run.rename(kept)
+                sys.exit('評価が training.json の pass（合格基準）を満たしませんでした。\n' + ''.join(f'  {line}\n' for line in failed)
+                         + f'学習結果は {kept} に移しました。train.py や training.json を直して、もう一度 duck train {key} を実行してください。')
+            print('評価は training.json の pass（合格基準）を満たしています。')
+    print(f'学習結果: {final}\n次の手順: duck project new APP --from {key}  （APP は新しい名前）')
 
 
 def throughput_lines(manifest):

@@ -404,7 +404,7 @@ class BridgeInSim(unittest.TestCase):
     def test_session_records_every_frame(self):
         """robotd_session as duck sim runs it: robot_state samples == ticks, no gaps, demo walks."""
         self.assertEqual(self.build.returncode, 0)
-        self.assertEqual(self.bench('session', '--steps', '750')['passed'], 6)
+        self.assertEqual(self.bench('session', '--steps', '750')['passed'], 7)
 
 
 if __name__ == '__main__':
