@@ -23,7 +23,7 @@ _robot_sdk_complete() {
         if [[ $action == record ]]; then words+=' --seconds --live'; fi
         if [[ $prev == --seconds ]]; then words=''
         elif (( n == 2 )); then
-            if [[ $robot == s1 ]]; then words+=" $("$cmd" list --ids 2>/dev/null)"; else words+=" $("$cmd" list 2>/dev/null)"; fi
+            words+=" $("$cmd" list --ids 2>/dev/null)"
         fi
     elif [[ $robot == duck && $action == stock ]]; then
         if (( n == 2 )); then
@@ -54,11 +54,11 @@ _robot_sdk_complete() {
                             export|play|deploy) words+=" $("$cmd" stock list --names 2>/dev/null)" ;;
                             train) words+=" $("$cmd" stock list --names 2>/dev/null)" ;;
                             sim|check) words+=" $("$cmd" stock list --names --shipped 2>/dev/null)" ;;
-                            reset|push) words+=" $("$cmd" list 2>/dev/null)" ;;
+                            reset|push) words+=" $("$cmd" list --ids 2>/dev/null)" ;;
                             fake-robot) words='up down logs' ;;
                         esac
                     elif (( n == 4 )) && [[ $op == deploy ]]; then
-                        words+=" $("$cmd" list 2>/dev/null)"
+                        words+=" $("$cmd" list --ids 2>/dev/null)"
                     fi ;;
             esac
         fi
@@ -76,16 +76,16 @@ _robot_sdk_complete() {
             if [[ " ${COMP_WORDS[*]} " == *' --sim '* ]]; then
                 words=${words/--sim/}
             elif (( n == 3 )); then
-                words+=" $("$cmd" list 2>/dev/null)"
+                words+=" $("$cmd" list --ids 2>/dev/null)"
             fi
         fi
     elif [[ $robot == duck && $action == bench ]]; then
         # duck bench is for CMake apps of the earlier SDK only (io.yaml apps run next to duck_bridge)
-        if (( n == 2 )); then groups=legacy-app; elif (( n == 3 )); then words="$("$cmd" list) --live"; else words=--live; fi
+        if (( n == 2 )); then groups=legacy-app; elif (( n == 3 )); then words="$("$cmd" list --ids) --live"; else words=--live; fi
     elif [[ $robot == duck && $action == logs && $n == 2 ]]; then
         words='robotd btd configd updaterd padd mediad tofd bluetooth NetworkManager'
     elif [[ $robot == duck && $action =~ ^(setup|select|shell|info|status|services|version|logs|monitor|wifi-status|wifi-scan|pad-status|policies)$ ]]; then
-        if (( n == 2 )) || [[ $action == logs && $n == 3 ]]; then words=$("$cmd" list 2>/dev/null); fi
+        if (( n == 2 )) || [[ $action == logs && $n == 3 ]]; then words=$("$cmd" list --ids 2>/dev/null); fi
         case $action in
             setup|select|shell|services) ;;
             logs) words+=' --lines --json' ;;
@@ -168,7 +168,7 @@ _robot_sdk_complete() {
             elif [[ $op == generate || $op == info ]]; then words=''
             else
                 if [[ " ${COMP_WORDS[*]} " != *' --sim '* ]]; then
-                    if (( n == 4 )); then words=$("$cmd" list); fi
+                    if (( n == 4 )); then words=$("$cmd" list --ids); fi
                     words+=' --sim'
                 fi
                 case $op in

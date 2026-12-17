@@ -106,6 +106,40 @@ duck record --live
 
 この PC から `duck project deploy` と `duck bridge deploy` で登録した接続先を使います。別の PC から登録した機体では、この PC からも一度 `deploy` を実行してください。表示やデータの受信ができない場合は失敗として終了します。
 
+### 複数台を使う
+
+S1 のシリアル番号にあたる指定は、Microduck では SSH の接続先です。各機体に別のホスト名を付け、[01](01-drive.md) の手順でそれぞれ SSH 接続を確認します。以下の `user@duck-a` と `user@duck-b` は、自分の接続先に置き換えてください。
+
+```bash
+duck setup user@duck-a
+duck setup user@duck-b
+duck list
+duck select user@duck-a
+duck id
+duck project deploy myduck
+duck project deploy myduck user@duck-b
+duck bridge status user@duck-b
+duck id
+```
+
+最後の `duck id` も `user@duck-a` です。コマンドの末尾に接続先を書くと、その操作だけが指定した機体に向かいます。機体ごとに duck_bridge とアプリが動き、同名のアプリでも個別に停止・再開できます。配信先は機体ごとに `/duck_機体ID`（機体 ID は `/etc/machine-id` の先頭 12 桁）に分かれます。SIM は 1 台で、名前空間は `/sim` です。
+
+**2 台を同時に記録する場合**は、次のコマンドを別々の端末で実行します。Lichtblick のライブ表示は 1 台ずつです。
+
+端末 A で 1 台目を表示しながら記録します。
+
+```bash
+DUCK_ID=user@duck-a duck record --seconds 30 --live
+```
+
+端末 B で 2 台目を記録します。
+
+```bash
+DUCK_ID=user@duck-b duck record --seconds 30
+```
+
+MCAP は機体ごとに別のフォルダに保存されます。接続先は、コマンドに書いた接続先、環境変数 `DUCK_ID`、ワークスペース共通の `duck select` の順に優先されます。端末ごとに固定するには `export DUCK_ID=user@duck-a` を実行します。`duck select` で切り替える前に `unset DUCK_ID` で解除してください。
+
 ### SIM と実機のコマンド対応
 
 | 目的 | SIM | 実機 |

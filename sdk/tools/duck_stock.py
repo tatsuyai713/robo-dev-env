@@ -761,9 +761,8 @@ def open_in_desktop(url):
 
 def ssh_base(target, parser):
     """The same SSH options as duck status / duck policies (sdk/duck remote())."""
-    if not target:
-        selected = WORK / 'settings/duck-ssh-target'
-        target = selected.read_text().strip() if selected.is_file() else None
+    from duck_peers import selected_target
+    target = target or selected_target(WORK)
     if not target or not re.fullmatch(r'[a-zA-Z0-9_][a-zA-Z0-9_.-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*', target):
         parser.error('USER@HOST を指定するか、先に duck select USER@HOST を実行してください')
     port = os.environ.get('MICRODUCK_PORT', '22')

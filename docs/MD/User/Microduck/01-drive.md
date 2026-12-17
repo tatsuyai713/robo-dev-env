@@ -68,7 +68,7 @@ duck status
 duck shell
 ```
 
-`duck setup` は SSH で CPU の種類と robotd ソケットの存在を確認し、成功したときだけ接続先を PC に保存します。機体へのインストールは行いません。`duck list` は保存済みの候補、`duck id` は現在の接続先です。`duck select user@robot-host` は接続テストを省いて既定の配布先とシェル接続先を切り替えます。
+`duck setup` は SSH で CPU の種類と robotd ソケットの存在を確認し、成功したときだけ接続先を PC に保存します。機体へのインストールは行いません。`duck list` は保存済みの候補を表示し、選択中の機体に `*` を付けます。`duck list --ids` は接続先だけを表示します。登録が 1 台だけなら自動で選ばれます。`duck id` で現在の接続先を確認できます。[複数台を使う手順](06-deploy.md#複数台を使う)も参照してください。`duck select user@robot-host` は接続テストを省いて既定の配布先とシェル接続先を切り替えます。
 
 `duck status` は機体の健康状態を表示します。`robotctl: not found` と出た場合は、`duck shell` で機体に入り、`command -v robotctl` と `robotctl --help` で導入状況と対応コマンドを確認してください。
 

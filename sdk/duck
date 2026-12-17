@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Microduck SDK。C++ アプリの作成、SIM での実行、学習、実機への配布を行います。"""
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -17,6 +18,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(SDK / 'tools'))
 import robot_config as cfg
 import cli_guard
+from duck_peers import selected_target
 from duck_project import BUILD_HELP
 
 DEV = Path('/robo-dev-env/dev-env') if SDK == Path('/sdk') else SDK.parent / 'dev-env'
@@ -133,8 +135,7 @@ def simulate(args, binary):
 
 
 def ssh_target(target):
-    if not target and SELECTED.is_file():
-        target = SELECTED.read_text().strip()
+    target = target or selected_target(WORK)
     if not target or not re.fullmatch(r'[a-zA-Z0-9_][a-zA-Z0-9_.-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*', target):
         raise ValueError('機体を USER@HOST で指定するか、先に duck select USER@HOST を実行してください')
     return target
@@ -146,8 +147,13 @@ def remote(args, parser):
     except ValueError as exc:
         parser.error(str(exc))
     if args.action == 'select':
-        save(TARGETS, '\n'.join(sorted(set(targets()) | {target})))
-        save(SELECTED, target)
+        if os.getenv('DUCK_ID') and os.environ['DUCK_ID'] != target:
+            parser.error('環境変数 DUCK_ID が選択より優先されています。先に unset DUCK_ID を実行してください')
+        TARGETS.parent.mkdir(parents=True, exist_ok=True)
+        with TARGETS.with_suffix('.lock').open('a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            save(TARGETS, '\n'.join(sorted(set(targets()) | {target})))
+            save(SELECTED, target)
         print('選択しました:', target)
         return
     port = os.environ.get('MICRODUCK_PORT', '22')
@@ -275,7 +281,8 @@ def main(argv):
     sub.add_parser('live', help='動いている機体（--sim で SIM）を Lichtblick で見る')
     sub.add_parser('record', help='動いている機体（--sim で SIM）を MCAP に記録する')
     sub.add_parser('bridge', help='robotd と ROS 2 をつなぐ duck_bridge: deploy|start|stop|restart|status|logs|remove [USER@HOST] [--sim]')
-    sub.add_parser('list', help='保存した SSH の接続先の一覧（接続しない）')
+    listing = sub.add_parser('list', help='保存した SSH の接続先の一覧（* は選択中。接続しない）')
+    listing.add_argument('--ids', action='store_true', help='接続先だけを 1 行ずつ表示')
     sub.add_parser('id', help='選択中の SSH の接続先を表示')
     for action in (*QUERIES, 'setup', 'services'):
         help_text = {'setup': 'SSH と robotd のソケットを確かめてから接続先に選ぶ',
@@ -402,13 +409,17 @@ def main(argv):
         return duck_sim_units.reset(reset.parse_args(argv[2:]).dry_run)
     args = parser.parse_args(argv)
     if args.action == 'list':
+        current = selected_target(WORK)
         for entry in targets():
-            print(entry)
+            print(entry if args.ids else ('* ' if entry == current else '  ') + entry)
+        if not args.ids and os.getenv('DUCK_ID'):
+            print('環境変数 DUCK_ID の機体を使います（選択より優先）', current)
         return
     if args.action == 'id':
-        if not SELECTED.is_file():
-            parser.error('先に duck select USER@HOST を実行してください')
-        print(SELECTED.read_text().strip())
+        try:
+            print(ssh_target(None))
+        except ValueError as exc:
+            parser.error(str(exc))
         return
     if args.action in ('select', 'shell', 'setup', 'services', *QUERIES):
         return remote(args, parser)

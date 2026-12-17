@@ -35,7 +35,7 @@ class AppCommands(unittest.TestCase):
         (stub/'docker').chmod(0o755)
         import os
         from unittest.mock import patch
-        path = patch.dict(os.environ, PATH=f'{stub}:{os.environ["PATH"]}')
+        path = patch.dict(os.environ, PATH=f'{stub}:{os.environ["PATH"]}', DUCK_ID='')
         path.start()
         self.addCleanup(path.stop)
 
@@ -44,6 +44,26 @@ class AppCommands(unittest.TestCase):
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return result.stdout
+
+    def test_duck_selection(self):
+        import os
+        from unittest.mock import patch
+        one, two = 'u@duck-a', 'u@duck-b'
+        with patch.dict(os.environ, DUCK_ID=''):
+            self.cli('duck', 'select', one)
+            saved = self.root/'workspace/settings/duck-ssh-target'
+            saved.unlink()
+            self.assertEqual(self.cli('duck', 'id').strip(), one)
+            self.cli('duck', 'select', two)
+            self.assertEqual(self.cli('duck', 'list', '--ids').splitlines(), [one, two])
+            self.assertIn('* ' + two, self.cli('duck', 'list'))
+            with patch.dict(os.environ, DUCK_ID=one):
+                self.assertEqual(self.cli('duck', 'id').strip(), one)
+                self.assertIn('* ' + one, self.cli('duck', 'list'))
+                self.cli('duck', 'select', two, ok=False)
+            self.assertEqual(self.cli('duck', 'id').strip(), two)
+            saved.unlink()
+            self.cli('duck', 'id', ok=False)
 
     def test_sim_reset_is_scoped(self):
         art = self.root/'dev-env/artifacts'
@@ -162,6 +182,11 @@ class AppCommands(unittest.TestCase):
                 with self.assertRaises(subprocess.CalledProcessError):
                     cli(['setup', 'user@bad'])
             self.assertEqual(self.cli('duck', 'id').strip(), 'user@robot.local')
+            with patch.dict(os.environ, DUCK_ID='user@terminal'):
+                cli(['shell'])
+                self.assertEqual(execute.call_args.args[1][-1], 'user@terminal')
+                cli(['shell', 'user@explicit'])
+                self.assertEqual(execute.call_args.args[1][-1], 'user@explicit')
             for extra, target in [([], 'user@robot.local'), (['user@other'], 'user@other'), ([], 'user@robot.local')]:
                 cli(['shell', *extra])
                 cmd = execute.call_args.args[1]

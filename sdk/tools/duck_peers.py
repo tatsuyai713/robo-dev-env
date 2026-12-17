@@ -21,6 +21,21 @@ ROOT = DEV/'artifacts/duck-peers'
 TOPICS = '^/duck_[0-9a-f]{12}/'
 
 
+def selected_target(work):
+    """Terminal override, workspace selection, or the only registered robot."""
+    if os.getenv('DUCK_ID'):
+        return os.environ['DUCK_ID']
+    selected = work/'settings/duck-ssh-target'
+    if selected.is_file():
+        return selected.read_text().strip()
+    registry = work/'settings/duck-targets'
+    if registry.is_file():
+        entries = set(registry.read_text().splitlines()) - {''}
+        if len(entries) == 1:
+            return entries.pop()
+    return None
+
+
 def endpoint(target, name):
     return ROOT/hashlib.sha256((target+'/'+name).encode()).hexdigest()
 
@@ -94,7 +109,8 @@ def target_endpoints(target):
     ip = robot_ip(target)
     legacy = {endpoint(target,p.name) for p in (WORK/'microduck/app').glob('*')}
     ports = {entry[0].rsplit(':',1)[1] for path in ROOT.glob('*') if (entry:=load(path)) and
-             (entry[1] == target or path in legacy or entry[0].startswith(f'tcp/{ip}:'))}
+             (entry[1] == target or
+              (entry[1] is None and (path in legacy or entry[0].startswith(f'tcp/{ip}:'))))}
     if not ports:
         raise ValueError(f'この PC から {target} に配布したアプリがありません。先に duck project deploy NAME を実行してください')
     return [f'tcp/{ip}:{port}' for port in sorted(ports)]

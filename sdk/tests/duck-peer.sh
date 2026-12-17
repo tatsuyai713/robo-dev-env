@@ -32,14 +32,14 @@ sed -e 's/argc!=2/argc!=1/' -e 's/argv\[1\]/argv[0]/' -e 's/=="first"/==".\/firs
   -e "s/msg->data == other/msg->data == other+std::string(4096,'x')/" \
   /sdk/tests/zenoh_peer/peer.cpp >/tmp/test.cpp
 [ "$(grep -c '4096' /tmp/test.cpp)" = 2 ]
-g++ -std=c++17 -pthread -DZENOHCXX_ZENOHC -I/src/zenoh/lwrcl/include -I/src/common/include \
+g++ -DDUCK_ACL_TEST -std=c++17 -pthread -DZENOHCXX_ZENOHC -I/src/zenoh/lwrcl/include -I/src/common/include \
   -I/opt/zenoh-libs/include -I/opt/zenoh/include /tmp/test.cpp /src/zenoh/lwrcl/src/lwrcl.cpp \
   /src/common/src/common_runtime.cpp -L/opt/zenoh-libs/lib -L/opt/zenoh/lib \
   -lstd_msgs -lrosgraph_msgs -lbuiltin_interfaces -lyaml-cpp -lzenohc -llwrcl_cdr -o first
 cp first second
 # Two apps on one robot. The soft limit must be raised by the launcher.
 pair() { # on|off
-  (ulimit -S -l 64; exec sh /sdk/tools/duck-peer ./first) >first.log 2>&1 &
+  (ulimit -S -l 64; export DUCK_PEER_ROLE=bridge; exec sh /sdk/tools/duck-peer ./first) >first.log 2>&1 &
   first=$!
   (ulimit -S -l 64; exec sh /sdk/tools/duck-peer ./second) >second.log 2>&1 &
   second=$!
@@ -52,6 +52,7 @@ pair() { # on|off
   wait "$first"
   wait "$second"
   for node in first second; do
+    grep -Ex "^$node commands=[1-9][0-9]*" "$node.log"
     grep -x "Zenoh shared memory: $1.*" "$node.log"
     # 100 messages at 25 Hz. Silent loss would leave only a few.
     grep -E "^$node received=([7-9][0-9]|100)$" "$node.log"
@@ -64,7 +65,7 @@ cp first /home/plain/first
 cp first /home/plain/second
 chown -R plain /home/plain
 cd /home/plain
-su plain -s /bin/sh -c '(sh /sdk/tools/duck-peer ./first & sh /sdk/tools/duck-peer ./second; wait)' >plain.log 2>&1
+su plain -s /bin/sh -c '(DUCK_PEER_ROLE=bridge sh /sdk/tools/duck-peer ./first & sh /sdk/tools/duck-peer ./second; wait)' >plain.log 2>&1
 [ "$(grep -cx 'Zenoh shared memory: off (/dev/shm is not writable)' plain.log)" = 2 ]
 [ "$(grep -cE '^(first|second) received=([7-9][0-9]|100)$' plain.log)" = 2 ]
 grep -E 'shared memory|received' plain.log
@@ -78,7 +79,7 @@ docker exec -i "$prefix-low" bash -se <<'TEST'
 echo 123456789012345678901234567890ab >/etc/machine-id
 cd /tmp
 cp first second
-sh /sdk/tools/duck-peer ./first >first.log 2>&1 &
+DUCK_PEER_ROLE=bridge sh /sdk/tools/duck-peer ./first >first.log 2>&1 &
 first=$!
 sh /sdk/tools/duck-peer ./second >second.log 2>&1
 wait "$first"
@@ -108,7 +109,8 @@ echo "    inet $(hostname -I | cut -d' ' -f1)/24"
 IP
 chmod +x /tmp/bin/ip
 cd /tmp
-PATH="/tmp/bin:$PATH" sh /sdk/tools/duck-peer "./$1" >"$1.log" 2>&1 || { cat "$1.log"; exit 1; }
+DUCK_PEER_ROLE=bridge PATH="/tmp/bin:$PATH" sh /sdk/tools/duck-peer "./$1" >"$1.log" 2>&1 || { cat "$1.log"; exit 1; }
+grep -x "$1 commands=0" "$1.log"
 grep -E "^$1 received=[1-9][0-9]+" "$1.log"
 TEST
 }

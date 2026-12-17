@@ -66,6 +66,14 @@ class DuckServices(unittest.TestCase):
         self.assertIn(' disable --now microduck-app_test.service',log)
         self.assertFalse((self.root/'.microduck/zenoh/bin/app_test').exists())
 
+    def test_standin_instances(self):
+        import argparse
+        import duck_standin
+        self.assertNotEqual(duck_standin.state_dir('a'), duck_standin.state_dir('b'))
+        for name in ('', '.', '..', '/tmp', 'a/b'):
+            with self.subTest(name=name), self.assertRaises(argparse.ArgumentTypeError):
+                duck_standin.state_dir(name)
+
     def test_per_app_peers(self):
         with patch.object(duck_peers,'ROOT',self.root):
             address='test@192.168.2.3'
@@ -93,6 +101,8 @@ class DuckServices(unittest.TestCase):
                     duck_peers.target_endpoints(moved)
                 duck_peers.write(legacy,'tcp/192.168.2.3:21002',moved)
                 self.assertEqual(duck_peers.target_endpoints(moved),['tcp/192.168.2.9:21002'])
+            # An address reused by another board must not resurrect the old port.
+            self.assertEqual(duck_peers.target_endpoints(one), [f'tcp/192.168.2.3:{port}'])
             config = duck_peers.peer_config(expected)
             self.assertIn('multicast/enabled=false',config)
             self.assertIn('gossip/autoconnect=[]',config)

@@ -1,7 +1,7 @@
 """An arm64 Debian 13 board stand-in with systemd, for trying `duck project deploy APP HOST` without a robot.
 
   python3 sdk/tools/duck_standin.py up [--name SUFFIX]     start it, print the duck environment variables
-  python3 sdk/tools/duck_standin.py goal NAME X Y SECONDS  publish microduck/goal, record MCAP and ground truth
+  python3 sdk/tools/duck_standin.py goal X Y SECONDS [--name SUFFIX]  publish microduck/goal, record MCAP and ground truth
   python3 sdk/tools/duck_standin.py down [--name SUFFIX]   remove its containers
 
 Three containers share one network namespace (on robot-dev-env_default, so the dev container can reach it):
@@ -17,10 +17,12 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import time
+import uuid
 
 SDK = Path(__file__).resolve().parents[1]
 INSIDE = SDK == Path('/sdk')
@@ -40,12 +42,20 @@ def host_path(path):
     return str(Path(host)/Path(path).relative_to(DEV)) if INSIDE and host else str(path)
 
 
+def board_name(value):
+    # up() replaces the instance directory, so the name must be a single component.
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,54}', value):
+        raise argparse.ArgumentTypeError('機体名は英数字で始め、英数字、ハイフン、下線で 55 文字以内にしてください')
+    return value
+
+
 def names(suffix):
+    board_name(suffix)
     return {part: f'robot-dev-duck-standin-{suffix}-{part}' for part in ('body', 'robotd', 'board')}
 
 
 def state_dir(suffix):
-    return DEV/'artifacts/duck-standin'/suffix
+    return DEV/'artifacts/duck-standin'/board_name(suffix)
 
 
 def run(*cmd, **kwargs):
@@ -92,6 +102,8 @@ def up(suffix='test', build=False):
     shutil.rmtree(folder, ignore_errors=True)
     (folder/'shared').mkdir(parents=True)
     (folder/'shared').chmod(0o777)
+    # Clones of the board image must not share their ROS namespace.
+    (folder/'machine-id').write_text(uuid.uuid4().hex + '\n')
     keys = folder/'keys'
     keys.mkdir()
     for path, comment in ((keys/'id_ed25519', 'duck-standin-client'), (keys/'ssh_host_ed25519_key', 'duck-standin')):
@@ -127,6 +139,7 @@ def up(suffix='test', build=False):
         # eth0 needs NET_ADMIN. The board is a local test container on robot-dev-env_default, nothing else.
         run('docker', 'run', '-d', '--name', name['board'], '--platform', 'linux/arm64', '--privileged',
             '--cgroupns', 'private', '--tmpfs', '/run', '--tmpfs', '/run/lock', '--network', f'container:{name["body"]}',
+            '-v', f'{host_path(folder)}/machine-id:/etc/machine-id:ro',
             '-v', f'{host_path(folder)}/keys:/keys:ro', '-v', f'{host_path(folder)}/shared:/shared', BOARD_IMAGE,
             stdout=subprocess.DEVNULL)
         deadline = time.monotonic() + 600
@@ -219,14 +232,14 @@ def main():
     sub = parser.add_subparsers(dest='action', required=True)
     for action in ('up', 'down'):
         p = sub.add_parser(action)
-        p.add_argument('--name', default='manual')
+        p.add_argument('--name', type=board_name, default='manual')
         if action == 'up':
             p.add_argument('--build', action='store_true')
     g = sub.add_parser('goal')
     g.add_argument('x', type=float)
     g.add_argument('y', type=float)
     g.add_argument('seconds', type=int)
-    g.add_argument('--name', default='manual')
+    g.add_argument('--name', type=board_name, default='manual')
     g.add_argument('--out', type=Path, default=WORK/f'microduck/results/recordings/standin-{time.strftime("%Y%m%d-%H%M%S")}')
     args = parser.parse_args()
     if args.action == 'up':
