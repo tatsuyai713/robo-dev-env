@@ -4,11 +4,11 @@ S1・Microduck の SDK、配布物、開発コンテナ、学習・評価、資�
 
 ## LWRCL と機体内通信
 
-**LWRCL** は S1 と Microduck の C++ アプリ、SIL、機体内中継で使用します。[Git サブモジュール](../../.gitmodules) と [Android SDK の固定版](../../dev-env/config/lwrcl-android.rev) は同じコミットです。Yocto SDK の既定タグは [wrynose-50be258](../../dev-env/scripts/setup-lwrcl-yocto) です。
+**LWRCL** は S1 と Microduck の C++ アプリ、SIL、機体内中継で使用します。[Git サブモジュール](../../.gitmodules) と [Android SDK の固定版](../../dev-env/config/lwrcl-android.rev) は同じコミットです。Yocto SDK の既定タグは [wrynose-2433980](../../dev-env/scripts/setup-lwrcl-yocto) です。
 
 | 対象 | 版・コミット | ライセンスと適用範囲 |
 |---|---|---|
-| [LWRCL](https://github.com/tatsuyai713/lwrcl/blob/50be258e2758e055a288bf9a91d364da24153610/LICENSE) | `50be258e` | Apache-2.0。Native のプロセス間通信と Zenoh バックエンド |
+| [LWRCL](https://github.com/tatsuyai713/lwrcl/blob/24339807c2d74dff50d5b5fb55dcc654a77e4bdf/LICENSE) | `24339807` | Apache-2.0。Native のプロセス間通信と Zenoh バックエンド |
 | [yaml-cpp](https://github.com/jbeder/yaml-cpp/blob/80ea0028c7ba35e6a267e1778eab78a3ee82e8b9/LICENSE) | `80ea0028` | MIT。LWRCL の設定読み込み |
 | [ros-data-types-cyclonedds](https://github.com/tatsuyai713/ros-data-types-cyclonedds/blob/cb650180afb5f60fa3c9eccb75ec392f3e906eb3/LICENSE) | `cb650180` | Apache-2.0。ROS メッセージの型定義 |
 | [Cyclone DDS](https://github.com/eclipse-cyclonedds/cyclonedds/blob/11.1.0/LICENSE)・[Cyclone DDS C++](https://github.com/eclipse-cyclonedds/cyclonedds-cxx/blob/11.1.0/LICENSE) | 11.1.0 | EPL-2.0 または EDL-1.0。IDL 生成・CDR 処理 |
@@ -16,7 +16,7 @@ S1・Microduck の SDK、配布物、開発コンテナ、学習・評価、資�
 | [Zenoh C++](https://github.com/eclipse-zenoh/zenoh-cpp/blob/1e343e61b92a73af3bc247c178214bcc1042c34c/LICENSE) | `1e343e61` | Apache-2.0 または EPL-2.0 |
 | [eclipse-zenoh](https://pypi.org/project/eclipse-zenoh/1.10.2/) | 1.10.2 | Apache-2.0 または EPL-2.0。S1 の Python 通信ツール |
 
-Zenoh と Cyclone DDS は LWRCL の [Linux 用スクリプト](https://github.com/tatsuyai713/lwrcl/blob/50be258e2758e055a288bf9a91d364da24153610/scripts/install_zenoh.sh) と [Android 用スクリプト](https://github.com/tatsuyai713/lwrcl/blob/50be258e2758e055a288bf9a91d364da24153610/scripts/install_zenoh_android.sh) の既定値です。ビルド済みイメージの収録物はイメージの版に依存します。
+Zenoh と Cyclone DDS は LWRCL の [Linux 用スクリプト](https://github.com/tatsuyai713/lwrcl/blob/24339807c2d74dff50d5b5fb55dcc654a77e4bdf/scripts/install_zenoh.sh) と [Android 用スクリプト](https://github.com/tatsuyai713/lwrcl/blob/24339807c2d74dff50d5b5fb55dcc654a77e4bdf/scripts/install_zenoh_android.sh) の既定値です。ビルド済みイメージの収録物はイメージの版に依存します。
 
 ## ROS 2 と S1 の通信・映像
 

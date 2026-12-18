@@ -19,7 +19,7 @@ case ${1:-} in
       --max-p99-us "${NATIVE_MAX_P99_US:-1000}" --max-miss-rate "${NATIVE_MAX_MISS_RATE:-0.01}"
     ;;
   qemu)
-    tag=wrynose-50be258
+    tag=wrynose-2433980
     docker run "${mounts[@]}" "ghcr.io/tatsuyai713/lwrcl-yocto-sdk:$tag" bash -ec \
       'export CMAKE_TOOLCHAIN_FILE="$OECORE_NATIVE_SYSROOT/usr/share/cmake/OEToolchainConfig.cmake"
        test -f "$CMAKE_TOOLCHAIN_FILE"
