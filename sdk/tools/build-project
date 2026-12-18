@@ -58,6 +58,8 @@ fi
 mounts=()
 case "$target/$backend" in
   yocto/native) ;;
+  android/*|s1-zenoh/*|s1-lwrcl/*)
+    mounts+=(--mount "type=bind,src=$workspace/vendor/lwrcl/lwrcl/common/include/lwrcl,dst=/lwrcl-api/lwrcl,readonly") ;;
   sil/*|yocto/*)
     mounts+=(--mount "type=bind,src=$workspace/vendor/lwrcl,dst=/lwrcl,readonly") ;;
 esac

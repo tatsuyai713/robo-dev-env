@@ -100,6 +100,14 @@ function scopedLayout<T>(layout: T, prefix: string, framed: boolean): T {
 
 // Wait for Lichtblick to restore the user's layout before selecting the robot layout.
 export function RobotLayout({ children, robotd = false, s1 = false, playback = false }: PropsWithChildren<{robotd?: boolean; s1?: boolean; playback?: boolean}>) {
+  // Select the same panels for live and recorded fixed-size ROS messages.
+  // Preserve the existing robot dashboards when regular telemetry is present.
+  const fixed = useMessagePipeline(({ playerState }) => {
+    const topics = playerState.activeData?.topics ?? [];
+    if (topics.some(t => /\/(sdk\/raw|microduck\/imu|camera\/image_color)$/.test(t.name))) return "";
+    return topics.filter(t => /^fixedsized_msgs\/(msg\/)?/.test(t.schemaName ?? ""))
+      .map(t => [t.name, t.schemaName].join("\t")).sort().join("\n");
+  });
   const prefix = useMessagePipeline(({ playerState }) => {
     const pattern = s1 ? /^\/(sim|s1_\w+)\/(odom|sdk\/raw|imu|rl\/goal)$/ : /^\/(sim|duck_\w+)\/microduck\//;
     const topic = playerState.activeData?.topics.find(({ name }) => pattern.test(name));
@@ -109,7 +117,7 @@ export function RobotLayout({ children, robotd = false, s1 = false, playback = f
   const currentSim = useMessagePipeline(({ playerState }) => playerState.activeData?.topics.some(
     ({ name }) => /^\/sim\/(sim\/state|audio|sdk\/(system|services))$/.test(name)) ?? false);
   const framed = s1 && (prefix.startsWith("/s1_") || (prefix === "/sim" && (!playback || currentSim)));
-  const name = (prefix === "/sim" ? (framed ? "SIM • 3D + Camera • " : "SIM • ") : prefix ? prefix.slice(1) + (s1 ? " • 3D + Camera • " : " • ") : "") + "Diagnostics • " + (s1 ? (playback ? "RoboMaster S1 • MCAP" : "RoboMaster S1 • Live")
+  const name = fixed ? "FixedSize • " + fixed.split("\n").map(t => t.split("\t")[0]).join(", ") : (prefix === "/sim" ? (framed ? "SIM • 3D + Camera • " : "SIM • ") : prefix ? prefix.slice(1) + (s1 ? " • 3D + Camera • " : " • ") : "") + "Diagnostics • " + (s1 ? (playback ? "RoboMaster S1 • MCAP" : "RoboMaster S1 • Live")
     : robotd ? "Microduck • robotd + duck_bridge" : "Microduck • Kinematics and IMU");
   const manager = useLayoutManager();
   const { setSelectedLayoutId } = useCurrentLayoutActions();
@@ -121,7 +129,23 @@ export function RobotLayout({ children, robotd = false, s1 = false, playback = f
     void (async () => {
       // robot.state has orientation and gyro, but no accelerometer samples.
       // duck_bridge adds the safety state (status) and robotd odometry.
-      const layoutData = s1 ? (prefix.startsWith("/s1_") ? s1DeviceLayout : s1Layout) : robotd ? { ...data, configById: {
+      const entries = fixed.split("\n").map(t => t.split("\t"));
+      const image = entries.find(([, type]) => type?.includes("/FixedImage"))?.[0];
+      const cloud = entries.find(([, type]) => type?.endsWith("PointCloud"))?.[0];
+      const extra = entries.find(([, type]) => type && !type.includes("/FixedImage") && !type.endsWith("PointCloud"))?.[0];
+      const panels = [image && "Image!fixed", cloud && "3D!fixed", extra && "RawMessages!fixed"].filter(Boolean) as string[];
+      const fixedLayout = {
+        layout: panels.length === 3
+          ? { direction: "row" as const, first: panels[0]!, second: {direction:"column" as const, first:panels[1]!,second:panels[2]!} }
+          : panels.length === 2 ? {direction:"row" as const,first:panels[0]!,second:panels[1]!} : panels[0] ?? "RawMessages!fixed",
+        configById: {
+          "Image!fixed": { imageMode: { imageTopic: image } },
+          "3D!fixed": { topics: cloud ? { [cloud]: {visible:true} } : {} },
+          "RawMessages!fixed": { topicPath: extra, expansion: "none" },
+        },
+        globalVariables: {}, playbackConfig: {speed:1}, userNodes: {},
+      };
+      const layoutData = fixed ? fixedLayout : s1 ? (prefix.startsWith("/s1_") ? s1DeviceLayout : s1Layout) : robotd ? { ...data, configById: {
         ...data.configById, "Plot!accel": imu("orientation", "quat"),
         "Tab!duckStatus": { activeTabIdx: 0, tabs: [
           { title: "Status", layout: "RawMessages!bridgeStatus" },
@@ -133,9 +157,9 @@ export function RobotLayout({ children, robotd = false, s1 = false, playback = f
       } } : data;
       const layouts = await manager.getLayouts();
       const layout = layouts.find((item) => item.name === name) ??
-        await manager.saveNewLayout({ name, data: prefix ? scopedLayout(layoutData, prefix, framed) : layoutData, permission: "CREATOR_WRITE" });
+        await manager.saveNewLayout({ name, data: prefix && !fixed ? scopedLayout(layoutData, prefix, framed) : layoutData, permission: "CREATOR_WRITE" });
       if (started.current === name) setSelectedLayoutId(layout.id);
     })();
-  }, [ready, manager, setSelectedLayoutId, name, robotd, s1, prefix, framed]);
+  }, [ready, manager, setSelectedLayoutId, name, robotd, s1, prefix, framed, fixed]);
   return <>{children}</>;
 }

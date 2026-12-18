@@ -1,0 +1,8 @@
+robot: s1
+inputs:
+  camera_yuy2: /camera/image_yuy2
+  joints: /joint_states
+outputs: {}
+timers: {}
+relay:
+  zenoh_to_native: [camera_yuy2, joints]

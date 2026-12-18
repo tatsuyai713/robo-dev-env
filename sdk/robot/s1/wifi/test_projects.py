@@ -78,6 +78,18 @@ class Wireless(unittest.TestCase):
                 child.stdin.close()
                 self.assertEqual(child.wait(timeout=10),0)
 
+    def test_registered_session(self):
+        host.dispatch('deploy','sample',self.bundle,self.uid)
+        with projects.launch(self.uid,'sample',None,None) as app:
+            for _ in range(30):
+                if app.poll() is not None:
+                    break
+                time.sleep(.02)
+            self.assertEqual(app.code,6)
+            self.assertEqual(app.log(),'hello\n')
+        self.assertTrue((self.work/'projects/sample/current/bin/app').exists())
+        host.dispatch('remove','sample',None,self.uid)
+
     def test_temporary(self):
         ports = []
         with s1_once.launch(self.bundle,self.uid,prepare=lambda p,u: ports.append((p,u))) as app:
@@ -89,24 +101,26 @@ class Wireless(unittest.TestCase):
                 time.sleep(.02)
             self.assertEqual(app.poll(),6)
             self.assertEqual(app.log(),'hello\n')
-        self.assertFalse(list(self.work.glob('once_*')))
+        self.assertFalse(list(self.work.glob('projects/once_*')))
 
     def test_disconnect(self):
         self.binary.write_text('#!/bin/sh\nexec /bin/sleep 30\n')
+        host.dispatch('deploy','sample',self.bundle,self.uid)
         with self.connect(self.uid) as agent:
-            response = projects.request(agent,'once','once_'+'a'*24,0,host.pack(self.bundle))
+            response = projects.request(agent,'supervised','sample')
             self.assertIn('ready',response)
             self.assertTrue(projects.result(agent.request('POLL'))['running'])
-        self.assertFalse(list(self.work.glob('once_*')))
+        self.assertFalse(list(self.work.glob('projects/once_*')))
 
     def test_expired_permission_ends_session(self):
         self.binary.write_text('#!/bin/sh\nexec /bin/sleep 30\n')
+        host.dispatch('deploy','sample',self.bundle,self.uid)
         with self.connect(self.uid) as agent:
-            projects.request(agent,'once','once_'+'a'*24,0,host.pack(self.bundle))
+            projects.request(agent,'supervised','sample')
             self.assertEqual(agent.request('BENCH_KEEP'),'OK')
             time.sleep(.45)
             self.assertIn('exit',projects.result(agent.request('BENCH_KEEP')))
-        self.assertFalse(list(self.work.glob('once_*')))
+        self.assertFalse(list(self.work.glob('projects/once_*')))
 
     def test_invalid_bundle_does_not_desynchronize_next_request(self):
         for payload in (b'[]\n'+bytes(50000), host.pack(self.bundle)+b'extra', host.pack(self.bundle)[:-1]):
@@ -114,6 +128,63 @@ class Wireless(unittest.TestCase):
                 projects.request(agent,'deploy','invalid',0,payload)
             with self.connect(self.uid) as agent:
                 self.assertEqual(projects.request(agent,'installed','all')['ports'],{})
+
+    def test_two_projects_start_independently_after_both_deploys(self):
+        subprocess.run(['cc','-x','c','-','-o',self.binary],check=True,
+                       input=b'#include <unistd.h>\nint main(){for(;;)pause();}')
+        ids=('vision','plan')
+        def running():
+            return [bool(device.running(str(self.work/'projects'/key))) for key in ids]
+        def call(action, key):
+            host.dispatch(action,key,self.bundle,self.uid)
+        for key in ids:
+            call('deploy',key)
+        try:
+            self.assertEqual(running(),[False,False])
+            device.service(str(self.work/'projects'),'boot','all')
+            self.assertEqual(running(),[False,False])
+            call('start','vision')
+            self.assertEqual(running(),[True,False])
+            call('start','plan')
+            self.assertEqual(running(),[True,True])
+            call('deploy','plan')
+            self.assertEqual(running(),[True,False])
+            call('start','plan')
+            call('stop','vision')
+            self.assertEqual(running(),[False,True])
+        finally:
+            for key in reversed(ids):
+                call('remove',key)
+
+    def test_bulk_lifecycle(self):
+        subprocess.run(['cc','-x','c','-','-o',self.binary],check=True,
+                       input=b'#include <unistd.h>\nint main(){write(1,"OK",2);for(;;)pause();}')
+        def batch(action, now=False):
+            from contextlib import redirect_stdout
+            from io import StringIO
+            with redirect_stdout(StringIO()) as out:
+                host.dispatch(action,'all',None,self.uid,now=now)
+            return out.getvalue()
+        for key in ('vision','plan'):
+            host.dispatch('deploy',key,self.bundle,self.uid)
+        try:
+            with self.connect(self.uid) as agent, self.assertRaisesRegex(RuntimeError,'Reserved'):
+                projects.request(agent,'remove','all')
+            self.assertEqual(batch('status').count(' inactive disabled '),2)
+            self.assertEqual(batch('check').count('SHA256 OK'),2)
+            self.assertEqual(batch('enable').count(' inactive enabled '),2)
+            self.assertEqual(batch('disable').count(' inactive disabled '),2)
+            self.assertEqual([line.split()[0] for line in batch('start').splitlines()],['vision','plan'])
+            self.assertEqual(batch('status').count(' active disabled '),2)
+            self.assertIn('[plan]\nOK',batch('logs'))
+            self.assertEqual(batch('restart').count(' active disabled '),2)
+            self.assertEqual([line.split()[0] for line in batch('stop').splitlines()],['plan','vision'])
+            self.assertEqual(batch('enable',True).count(' active enabled '),2)
+            self.assertEqual(batch('disable',True).count(' inactive disabled '),2)
+            self.assertEqual(batch('remove').splitlines(),['plan removed','vision removed'])
+            self.assertIn('ありません',batch('status'))
+        finally:
+            batch('remove')
 
     def test_management(self):
         # A service must stay running and retain its executable identity.
@@ -123,6 +194,14 @@ class Wireless(unittest.TestCase):
             host.dispatch(action,'demo',self.bundle,self.uid)
         call('deploy')
         try:
+            folder = str(self.work/'projects/demo')
+            self.assertFalse(device.running(folder))
+            self.assertFalse(device.registration(folder)['enabled'])
+            call('start')
+            self.assertTrue(device.running(folder))
+            call('deploy')
+            self.assertFalse(device.running(folder))
+            call('start')
             call('installed')
             call('status')
             call('logs')

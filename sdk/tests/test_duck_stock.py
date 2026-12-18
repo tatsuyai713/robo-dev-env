@@ -382,12 +382,15 @@ class FakeRobotDeploy(unittest.TestCase):
     def test_deploy_then_reset(self):
         self.assertEqual(self.walk_path(), '/opt/robot/policies/current/velstand.onnx')
         out = self.run_cli('deploy', 'velstand', self.target)
-        self.assertIn('/home/microduck/policies/velstand.onnx', out)
-        self.assertEqual(self.walk_path(), '/home/microduck/policies/velstand.onnx')
+        path = '/home/microduck/policies/velstand-'+stock.sha256(SHIPPED / 'velstand.onnx')+'.onnx'
+        self.assertIn(path, out)
+        self.assertEqual(self.walk_path(), '/opt/robot/policies/current/velstand.onnx')
+        self.assertEqual(self.remote('sudo robotctl policy load walk '+path).returncode,0)
+        self.assertEqual(self.walk_path(), path)
         # Upstream keeps a robot's own settings in /var/lib/robot/robotd.toml, layered over /etc/robot.
-        remote = self.remote('sha256sum policies/velstand.onnx; cat /var/lib/robot/robotd.toml')
+        remote = self.remote('sha256sum '+path+'; cat /var/lib/robot/robotd.toml')
         self.assertIn(stock.sha256(SHIPPED / 'velstand.onnx'), remote.stdout)
-        self.assertIn('/home/microduck/policies/velstand.onnx', remote.stdout)
+        self.assertIn(path, remote.stdout)
         self.run_cli('reset', self.target, '--slot', 'walk')
         self.assertEqual(self.walk_path(), '/opt/robot/policies/current/velstand.onnx')
 

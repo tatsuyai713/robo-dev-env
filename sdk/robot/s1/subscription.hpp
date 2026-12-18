@@ -1,5 +1,6 @@
 #pragma once
 #include "gimbal.hpp"
+#include "mecanum.hpp"
 #include <cstddef>
 #include <cstdio>
 #include <chrono>
@@ -317,7 +318,7 @@ public:
     int wheel_output(const std::array<double,4>& rates) {
         Bytes payload;
         for(double rate:{rates[1],-rates[0],-rates[2],rates[3]}) {
-            if(!std::isfinite(rate) || std::abs(rate)>4) return -4;
+            if(!std::isfinite(rate) || std::abs(rate)>drive_wheel_rad_s) return -4;
             append(payload,static_cast<unsigned>(std::lround(rate*30/3.141592653589793)),2);
         }
         if(rates!=std::array<double,4>{} && !esc_fresh()) return -5;

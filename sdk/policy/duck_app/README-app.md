@@ -2,7 +2,7 @@
 
 このフォルダは、Microduck の上で動く C++ アプリです。使う信号を `io.yaml` で選び、`duck project generate NAME` で通信のコードを作ってから、`app.hpp` に自分の処理を書きます。SIM と機体で同じソースを使います。
 
-アプリが使うのは duck_bridge のトピック（`microduck/odom`、`microduck/cmd_vel` など）だけです。robotd のソケットや関節を直接は触りません。歩かせる指令は duck_bridge が制限してから robotd に渡し、関節は純正の歩行ポリシーが動かします。
+アプリが使うのは duck_bridge のトピック（`microduck/odom`、`microduck/cmd_vel` など）だけです。robotd のソケットや関節を直接は触りません。歩かせる指令は duck_bridge が値を変えずに robotd に渡し、関節は純正の歩行ポリシーが動かします。
 
 場所: `FOLDER`
 
@@ -40,7 +40,7 @@ STM32CubeMX と同じ決まりです。生成されるファイルには、次�
 ```text
 robotd（SIM では MuJoCo、機体では純正の robotd）
   ↑↓
-duck_bridge   microduck/odom などを配信。microduck/cmd_vel などを制限して robotd に渡す
+duck_bridge   microduck/odom などを配信。microduck/cmd_vel などをそのまま robotd に渡す
   ↑↓ ROS 2（LWRCL、Zenoh）
 このアプリ     io.yaml で選んだトピックだけを購読・配信
 ```
@@ -141,7 +141,7 @@ duck project deploy NAME USER@HOST     # 機体に duck_bridge と一緒に常�
 - 生成されるファイル（`node.hpp`、`app.hpp`、`main.cpp`、`signals.cmake`）では、USER CODE の区画の外を編集しない（次の生成で作り直される）。
 - タイマーの関数は、その周期より短い時間で戻る。待ち合わせや無限ループを書かない。
 - トピック名は相対名で、名前空間が前に付く（SIM は `/sim`、機体は `/duck_機体ID`）。コードにトピック名を直接書かず、`io.yaml` の信号を使う。
-- 歩かせる出力は `velocity`（`microduck/cmd_vel`、m/s と rad/s）。duck_bridge が前後 ±0.4 m/s、左右 ±0.3 m/s、旋回 ±1.0 rad/s に制限し、NaN を含む指令は捨てる。純正の歩行ポリシーは、前進の指令がおよそ 0.17 m/s 未満だと歩き出さない。
+- 歩かせる出力は `velocity`（`microduck/cmd_vel`、m/s と rad/s）。robotd が適用値を決め、NaN を含む指令は捨てる。純正の歩行ポリシーは、前進の指令がおよそ 0.17 m/s 未満だと歩き出さない。
 - 速度は毎周期送る。300 ms 届かないと duck_bridge が速度 0 を送る。
 - 持ち上げ、転倒、脱力の間、duck_bridge は速度、頭、口、スキルの指令を転送しない。止まったあとは原因が消えてから 2 秒待ち、速度 0 を 1 回受け取るか、速度の送信が 300 ms 止まると再開する。`bridge_blocked()` が空でない間は速度 0 を送るようにすると、自動で再開できる（上の例）。
 - duck_bridge は robotd を自分から有効にしない。機体で歩かせる前に、純正の操作か `microduck/cmd_enable` で有効にする。

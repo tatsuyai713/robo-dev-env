@@ -1,0 +1,12 @@
+robot: s1
+inputs:
+  camera_yuy2: /camera/image_yuy2
+  joints: /joint_states
+outputs:
+  led_color: /leds/color
+  follow_rates: /local/follow_rates
+timers:
+  control: 20
+relay:
+  zenoh_to_native: [camera_yuy2, joints]
+  native_to_zenoh: [follow_rates, led_color]

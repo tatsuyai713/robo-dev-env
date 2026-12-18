@@ -1,0 +1,27 @@
+# S1 Android 4.4 has ashmem but lacks memfd_create. Adapt the pinned Native
+# header in the build tree only. Keep DMA-BUF validation and mapping intact.
+function(s1_ashmem target scope)
+  set(src "/opt/android/zenoh/armeabi-v7a/native/include/memory/linux_buffer.hpp")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${src}")
+  file(READ "${src}" code)
+  string(REGEX REPLACE "syscall\\(SYS_memfd_create,[^)]*\\)" "open(\"/dev/ashmem\", O_RDWR | O_CLOEXEC)" code "${code}")
+  string(REPLACE "ftruncate(fd_->get(), size)" "ioctl(fd_->get(), _IOW(0x77,3,size_t), size)" code "${code}")
+  string(REPLACE "fcntl(fd_->get(), F_ADD_SEALS, seals)" "ioctl(fd_->get(), _IOW(0x77,5,unsigned long), PROT_READ)" code "${code}")
+  string(REPLACE "(checked(fcntl(fd->get(), F_GET_SEALS), \"get seals\") & seals) != seals"
+    "checked(ioctl(fd->get(), _IO(0x77,6)), \"ashmem protection\") != PROT_READ" code "${code}")
+  string(REPLACE "st.st_size < static_cast<off_t>(size)"
+    "(dma ? st.st_size < static_cast<off_t>(size) : ioctl(fd->get(), _IO(0x77,4)) != static_cast<int>(size))" code "${code}")
+  string(FIND "${code}" "    auto fd = std::make_shared<Fd>(checked(open" start)
+  string(FIND "${code}" "  inline BufferHandle SharedLoan::commit()" end)
+  if(start LESS 0 OR end LESS start)
+    message(FATAL_ERROR "Unexpected LWRCL sealed_copy implementation")
+  endif()
+  string(SUBSTRING "${code}" 0 ${start} prefix)
+  string(SUBSTRING "${code}" ${end} -1 suffix)
+  set(code "${prefix}    SharedLoan loan(size); std::memcpy(loan.data(), data, size); return loan.commit();\n  }\n${suffix}")
+  if(code MATCHES "SYS_memfd_create|F_GET_SEALS|F_ADD_SEALS|ftruncate\\(" OR NOT code MATCHES "ashmem protection")
+    message(FATAL_ERROR "Unexpected LWRCL Android buffer header")
+  endif()
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/ashmem/memory/linux_buffer.hpp" "${code}")
+  target_include_directories(${target} BEFORE ${scope} "${CMAKE_CURRENT_BINARY_DIR}/ashmem")
+endfunction()

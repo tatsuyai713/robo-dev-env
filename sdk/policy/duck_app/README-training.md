@@ -124,7 +124,7 @@ model:
 | `envs.reset(x, y, yaw)` | 立った姿勢で試行を始める位置 m と向き rad。数値 1 個か、長さ `envs.count` の配列 |
 | `envs.set('target', x=..., y=...)` | 学習用 SIM が作らない入力を与える。数値 1 個か、長さ `envs.count` の配列 |
 | `envs.observe()` | モデルの入力 `x`。形 `(envs.count, 入力数)`（numpy の float32。列は `model.inputs` の順） |
-| `envs.act(y)` | モデルの出力 `y`（形 `(envs.count, 出力数)`。列は `model.outputs` の順）を duck_bridge と同じ制限で送る（0.3 秒以上送らないと止まる） |
+| `envs.act(y)` | モデルの出力 `y`（形 `(envs.count, 出力数)`。列は `model.outputs` の順）を robotd を使わない学習 SIM の設定で送る（0.3 秒以上送らないと止まる） |
 | `envs.step(dt)` | 全部のダックを `dt` 秒進める（robotd の 20 ms 周期の整数倍） |
 | `envs.stop()` | 停止（速度 0） |
 | `envs.x`、`envs.y`、`envs.yaw` | 真の位置 m と向き rad（長さ `envs.count` の配列）。報酬の計算に使える |
@@ -160,7 +160,7 @@ model:
 ## 制約
 
 - 学習用 SIM が値を作る入力は `odom`、`pose`、`imu`、`joints`、`applied`。ほかの入力（目標点 `target` など）をモデルに使うときは、毎試行 `envs.set()` で値を与える。`ground_truth` は SIM の評価用で、機体にはないのでモデルの入力に使えない。
-- 学習用 SIM を動かせる出力は `velocity`（`linear.x`、`linear.y`、`angular.z`）、`head`（`data.0`〜`data.3`。首のピッチ、頭のピッチ、ヨー、ロール rad）、`mouth`（`data`。0 閉〜1 開）。`velocity` は必ず 1 つは使う。速度は duck_bridge と同じく前後 ±0.4 m/s、左右 ±0.3 m/s、旋回 ±1.0 rad/s に制限される（超えても学習は止まらない）。
+- 学習用 SIM を動かせる出力は `velocity`（`linear.x`、`linear.y`、`angular.z`）、`head`（`data.0`〜`data.3`。首のピッチ、頭のピッチ、ヨー、ロール rad）、`mouth`（`data`。0 閉〜1 開）。`velocity` は必ず 1 つは使う。速度は robotd を使わない SIM では前後 ±0.4 m/s、左右 ±0.3 m/s、旋回 ±1.0 rad/s に制限される（超えても学習は止まらない）。
 - `engine` は `mujoco`、`surrogate`、`isaac`。surrogate だけで学習したモデルも、必ず MuJoCo か robotd SIM（`duck sim`）で確かめる。
 - `duck train` は専用のコンテナ（`robot-dev-microduck:cuda12.9`）で動く。そこで使えるのは PyTorch、numpy、Python 標準ライブラリ。イメージがないときは「学習イメージ … がありません。先に duck stock setup を実行してください」、Docker そのものに接続できないときは「Docker デーモンに接続できません（…）」と表示される。
 - 同じ名前では学習し直せない（結果を上書きしない）。やり直すときは新しい名前でプロジェクトを作り、ファイルをコピーする。学習が途中で失敗した場合（ONNX への書き出しの失敗を含む）は、結果が残らないので、直してから同じ名前でもう一度実行できる。

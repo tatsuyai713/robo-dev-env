@@ -134,11 +134,10 @@ public:
             double x=m->linear.x,y=m->linear.y,w=m->angular.z;
             if(!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(w)||
                m->linear.z || m->angular.x || m->angular.y || !(x||y||w)) return apply("STOP");
-            double scale=std::max({1.,std::abs(x)/.15,std::abs(y)/.15,std::abs(w)/.4,
-                     (std::abs(x)+std::abs(y)+.2*std::abs(w))/.19999});
+            auto velocity=s1::body_command(x,y,w);
             std::ostringstream out;
             out.imbue(std::locale::classic());
-            out<<"DRIVE "<<x/scale<<" "<<y/scale<<" "<<w/scale;
+            out<<"DRIVE "<<velocity[0]<<" "<<velocity[1]<<" "<<velocity[2];
             apply(out.str());
         });
         wheels=n.create_subscription<Float64MultiArray>("sdk/cmd_wheels",1,[this](Float64MultiArray::SharedPtr m){

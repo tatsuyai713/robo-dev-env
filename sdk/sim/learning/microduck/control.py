@@ -3,15 +3,14 @@
 Every engine of the Microduck learning environment goes through this module, so the model sees
 the same intent path as on the robot:
 
-    model output -> duck_bridge (clamp, 300 ms watchdog) -> robotd intents (EMA, alpha 0.2)
+    model output -> duck_bridge (300 ms watchdog) -> robotd intents (EMA, alpha 0.2)
                  -> walk policy observation -> stock walk policy -> targets (home + 0.9 action,
                     low-pass 0.5 head / 0.7 legs) -> joints
 
 Sources (never modified): dev-env/vendor/microduck/robotd/src/control.rs (apply_action, low-pass,
 tuning defaults), robotd/src/main.rs (slew/ramp of the twist and head intents, cmd_alpha and
 head_alpha 0.2), duck-control/src/obs.rs (Observation::build, command_block), duck-control/src/
-model.rs (DEFAULT_POSITION, mouth_target), and sdk/robot/microduck/bridge/safety.hpp (limits,
-watchdog). The stock walk policy (velstand.onnx) is a legacy 61 -> 14 network: the mouth is not
+model.rs (DEFAULT_POSITION, mouth_target), and sdk/robot/microduck/bridge/safety.hpp (watchdog). The stock walk policy (velstand.onnx) is a legacy 61 -> 14 network: the mouth is not
 part of its observation or action, robotd drives the mouth servo directly.
 """
 import math
@@ -35,7 +34,7 @@ HEAD_LOWPASS = 0.5     # tuning.head_lowpass
 LEGS_LOWPASS = 0.7     # tuning.legs_lowpass
 CMD_ALPHA = 0.2        # [control] cmd_alpha: EMA of the twist intent per tick
 HEAD_ALPHA = 0.2       # [control] head_alpha: EMA of the head intent per tick
-LIMITS = (0.4, 0.3, 1.0)  # duck_bridge clamps cmd_vel: |vx| <= 0.4 m/s, |vy| <= 0.3 m/s, |wz| <= 1 rad/s
+LIMITS = (0.4, 0.3, 1.0)  # Local simulation without robotd: |vx| <= 0.4 m/s, |vy| <= 0.3 m/s, |wz| <= 1 rad/s
 WATCHDOG = 0.3         # s: duck_bridge sends one zero move when cmd_vel stops for this long
 HEAD_RANGE = 1.0       # rad: cmd_head values are kept within +-1 rad here (robotd passes them to the policy)
 
@@ -75,7 +74,7 @@ class Intents:
         self.age.fill_(1e9)
 
     def move(self, twist, rows=None):
-        """microduck/cmd_vel: clamped like duck_bridge, resets its watchdog."""
+        """microduck/cmd_vel: simulate policy limits locally when robotd is absent."""
         twist = self.torch.maximum(self.torch.minimum(twist, self.limits), -self.limits)
         if rows is None:
             self.twist.copy_(twist)

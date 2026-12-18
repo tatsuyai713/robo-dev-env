@@ -171,7 +171,7 @@ def remote_script():
 REMOTE_WARNING = (
     '警告: --remote-commands を付けると、この機体と同じネットワークにいる誰でも、duck_bridge に速度（cmd_vel）、'
     '有効化（cmd_enable）、スキル、頭、口の指令を送れます。認証も暗号化もありません。'
-    'duck_bridge の安全規則（速度の制限、見張り、持ち上げや転倒での停止と再開の手順）は働きますが、'
+    'duck_bridge の安全規則（指令切れの見張り、持ち上げや転倒での停止と再開の手順）は働きますが、'
     '誰が送ったかは区別しません。閉じた、信頼できるネットワークだけで使ってください。'
     '付けずに配布し直すと、機体の上のプロセスからの指令だけに戻ります。')
 
@@ -294,10 +294,10 @@ def sim_service(action, lines=100, socket=None):
         if DISABLED.exists():
             return
         if not installed:
-            return print(units.service(str(ROOT), 'deploy', NAME, sim_upload(), runtime=runtime))
-        if units.registration(str(ROOT / NAME))['enabled']:
-            sim_verify()
-            print(units.service(str(ROOT), 'start', NAME, runtime=runtime))
+            print(units.service(str(ROOT), 'deploy', NAME, sim_upload(), runtime=runtime))
+        # The managed SIM was explicitly started. Its bridge is a dependency.
+        sim_verify()
+        print(units.service(str(ROOT), 'start', NAME, runtime=runtime))
         return
     if action == 'active':
         return print('active' if installed and units.running(str(ROOT / NAME)) else 'inactive')
@@ -339,12 +339,14 @@ def sim(args):
                     return print('SIM の duck_bridge を削除しました')
                 return print(f'{NAME} {"inactive" if installed else "not deployed"}（SIM は動いていません）')
             if args.action == 'deploy':
-                DISABLED.unlink(missing_ok=True)
+                (ROOT / NAME / 'process').unlink(missing_ok=True)
+                PINNED.unlink(missing_ok=True)
+                return sim_service('deploy')
             # Starting the managed SIM boots the bridge (and enabled apps) by itself.
             cid = duck_sim_units.launch()
-        if args.action in ('deploy', 'start', 'restart'):
+        if args.action in ('start', 'restart'):
             PINNED.touch()
-        elif args.action in ('stop', 'remove'):
+        elif args.action in ('stop', 'remove', 'deploy'):
             PINNED.unlink(missing_ok=True)
         try:
             subprocess.run(['docker', 'exec', cid, 'python3', '-B', '/sdk/tools/duck_bridge.py', 'sim-service',

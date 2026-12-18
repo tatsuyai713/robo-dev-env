@@ -261,11 +261,11 @@ static Gate armed_gate() {
 
 static void test_gate_values() {
     Gate g = armed_gate();
-    // Clamping to the trained ranges and NaN rejection.
+    // Pass-through to robotd and NaN rejection.
     feed(g, 3001 * ms, 6000 * ms);
     auto d = g.on_cmd_vel(kCmdVel, 1.0, -1.0, 3.0, 3100 * ms);
-    CHECK(d.verdict == Verdict::Forward && d.clamped);
-    CHECK(d.twist.vx == 0.4 && d.twist.vy == -0.3 && d.twist.wz == 1.0);
+    CHECK(d.verdict == Verdict::Forward);
+    CHECK(d.twist.vx == 1.0 && d.twist.vy == -1.0 && d.twist.wz == 3.0);
     g.sent(d.twist, 3100 * ms);
     const auto rejected = g.rejected();
     CHECK(g.on_cmd_vel(kCmdVel, NAN, 0, 0, 3120 * ms).verdict == Verdict::Rejected);
@@ -301,23 +301,22 @@ static void test_gate_values() {
     // No negative zero on the wire.
     d = g.on_cmd_vel(kSdkCmdVel, -0.0, 0, 0, 5050 * ms);
     CHECK(!std::signbit(d.twist.vx));
-    // Head: shape, NaN, then the joint ranges of the MJCF, exactly.
+    // Head: shape, NaN, then pass-through.
     double head[4] = {1e300, -50, 3e10, 0};
     d = g.on_head(head, 4, 5100 * ms);
-    CHECK(d.verdict == Verdict::Forward && d.clamped);
-    CHECK(head[0] == kHeadRanges[0].hi && head[1] == kHeadRanges[1].lo && head[2] == kHeadRanges[2].hi && head[3] == 0);
+    CHECK(d.verdict == Verdict::Forward);
+    CHECK(head[0] == 1e300 && head[1] == -50 && head[2] == 3e10 && head[3] == 0);
     double inside[4] = {0.1, -0.2, 0.3, -0.4};
     d = g.on_head(inside, 4, 5100 * ms);
-    CHECK(d.verdict == Verdict::Forward && !d.clamped && inside[3] == -0.4);
+    CHECK(d.verdict == Verdict::Forward && inside[3] == -0.4);
     double roll[4] = {0, 0, 0, -1};
-    CHECK(g.on_head(roll, 4, 5100 * ms).clamped && roll[3] == kHeadRanges[3].lo);
+    CHECK(g.on_head(roll, 4, 5100 * ms).verdict == Verdict::Forward && roll[3] == -1);
     CHECK(g.on_head(head, 3, 5100 * ms).reason == Reason::BadShape);
     double nan_head[4] = {0, 0, NAN, 0};
     CHECK(g.on_head(nan_head, 4, 5100 * ms).reason == Reason::NonFinite);
-    double mouth;
-    CHECK(g.on_mouth(1.7, mouth, 5100 * ms).verdict == Verdict::Forward && mouth == 1.0);
-    CHECK(g.on_mouth(-1, mouth, 5100 * ms).verdict == Verdict::Forward && mouth == 0.0);
-    CHECK(g.on_mouth(NAN, mouth, 5100 * ms).reason == Reason::NonFinite);
+    CHECK(g.on_mouth(1.7, 5100 * ms).verdict == Verdict::Forward);
+    CHECK(g.on_mouth(-1, 5100 * ms).verdict == Verdict::Forward);
+    CHECK(g.on_mouth(NAN, 5100 * ms).reason == Reason::NonFinite);
     CHECK(g.on_skill(false, 5100 * ms).reason == Reason::NotAllowed);
     CHECK(g.on_skill(true, 5100 * ms).verdict == Verdict::Forward);
 }
@@ -333,9 +332,9 @@ static void test_gate_startup() {
     CHECK(d.verdict == Verdict::Absorbed);  // zero is absorbed, never counted
     CHECK(g.rejected() == before + 1);
     CHECK(!g.tick(30 * ms));  // never moved: nothing to stop
-    double head[4] = {0, 0, 0, 0}, mouth;
+    double head[4] = {0, 0, 0, 0};
     CHECK(g.on_head(head, 4, 30 * ms).reason == Reason::Blocked);
-    CHECK(g.on_mouth(0.5, mouth, 30 * ms).reason == Reason::Blocked);
+    CHECK(g.on_mouth(0.5, 30 * ms).reason == Reason::Blocked);
     CHECK(g.on_skill(true, 30 * ms).reason == Reason::Blocked);
     bool zero_first = true;
     CHECK(g.on_enable(true, 30 * ms, zero_first).reason == Reason::Blocked && !zero_first);
@@ -431,9 +430,9 @@ static void test_gate_conditions() {
         g.on_state(c.known, c.fallen, c.limp, c.picked_up, 3120 * ms);
         CHECK(g.on_cmd_vel(kCmdVel, 0.2, 0, 0, 3120 * ms).reason == Reason::Blocked);
         CHECK(g.on_cmd_vel(kCmdVel, 0, 0, 0, 3121 * ms).verdict == Verdict::Absorbed);
-        double head[4] = {0, 0, 0, 0}, mouth;
+        double head[4] = {0, 0, 0, 0};
         CHECK(g.on_head(head, 4, 3120 * ms).reason == Reason::Blocked);
-        CHECK(g.on_mouth(0.5, mouth, 3120 * ms).reason == Reason::Blocked);
+        CHECK(g.on_mouth(0.5, 3120 * ms).reason == Reason::Blocked);
         CHECK(g.on_skill(true, 3120 * ms).reason == Reason::Blocked);
         bool zero_first = false;
         CHECK(g.on_enable(true, 3120 * ms, zero_first).reason == Reason::Blocked);  // not relayed while fallen etc.
@@ -555,10 +554,7 @@ static void test_gate_config() {
     CHECK(blocked(g, 1499 * ms) == "hold_off");
     CHECK(blocked(g, 1580 * ms) == "rearm");
     CHECK(blocked(g, 1681 * ms) == "stale_state");
-    Gate limits(Limits{0.1, 0.1, 0.1});
-    feed(limits, 0, 3001 * ms);
-    auto d = limits.on_cmd_vel(kCmdVel, 0.3, 0, 0, 3000 * ms);  // first command after silence
-    CHECK(d.verdict == Verdict::Forward && d.twist.vx == 0.1);
+
 }
 
 static void test_gate() {

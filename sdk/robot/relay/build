@@ -31,6 +31,19 @@ def generate(path, robot):
             libs.add(port['library'])
             libs.update(app_io.MESSAGE_DEPENDS.get(port['library'], ()))
         sensor = ', Sensor::' + port['sensor'] if 'sensor' in port else ''
+        if robot == 's1' and topic == '/local/follow_rates' and direction == 'native_to_zenoh':
+            if port['type'] != 'geometry_msgs::msg::TwistStamped':
+                raise ValueError('Unexpected follow_rates type')
+            libs.add('std_msgs')
+            headers.update(('robomaster_msgs/msg/gimbal_command.hpp', 'geometry_msgs/msg/twist.hpp', 'std_msgs/msg/string.hpp'))
+            body.append('    relay.template follow<geometry_msgs::msg::TwistStamped>(ns);')
+            continue
+        if port.get('sensor') in ('gal_gray', 'gal_yuy2'):
+            headers.add('sensor_msgs/msg/image.hpp')
+            libs.update(('sensor_msgs', 'geometry_msgs', 'std_msgs'))
+            args = port["type"] + (", true" if port["sensor"] == "gal_yuy2" else "")
+            body.append(f'    relay.template raw_image<{args}>(ns + "{topic}", {port["qos"]});')
+            continue
         if port.get('auth'):
             signed = True
             direction = 'authenticated'
@@ -43,6 +56,8 @@ def generate(path, robot):
             sensor = ', Motion::velocity' if topic == '/microduck/cmd_vel' else ', Motion::auxiliary'
         body.append(f'    relay.template {direction}<{port["type"]}{sensor}>(ns + "{topic}", {port["qos"]});')
     header = '\n'.join(['#pragma once', *(f'#include <{h}>' for h in sorted(headers)),
+                        *(['#define ROBOT_FOLLOW 1'] if any('relay.template follow<' in line for line in body) else []),
+                        *(['#define ROBOT_RAW_IMAGE 1'] if any('relay.template raw_image<' in line for line in body) else []),
                         f'constexpr auto namespace_env = "{env}";',
                         f'constexpr auto namespace_prefix = "{prefix}";',
                         'template<class Relay> void routes(Relay& relay, const std::string& ns) {',

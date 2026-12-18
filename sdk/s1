@@ -26,7 +26,7 @@ s1 workflow NAME [--algorithm ppo|sac|bc|cem] [--model compact|wide] [--engine i
 s1 play NAME [--engine isaac|mujoco] [--live]   学習結果を C++ SIM で再生し MCAP に記録
 s1 build NAME [--sim] [--backend zenoh|native]                 学習結果から ARM 用アプリをビルド（--sim は PC 用）
 s1 deploy NAME [--sim] [--backend zenoh|native]                推論アプリを Wi-Fi 配布（--sim は PC 内に登録）
-s1 verify NAME [--sim] [--backend zenoh|native]                速度を配信しない静止推論試験
+s1 verify NAME [--sim]                                       速度を配信しない静止推論試験
 s1 review NAME [--compare OTHER] [--json]  評価と C の出力を比較
 s1 results [NAME] [--json]             学習・評価・SIM の結果
 s1 train NAME [--engine planar|mujoco|isaac] [--seed N] [--physics-generations N | --iterations N] [--parallel N] [--device auto|cpu|gpu]
@@ -35,11 +35,12 @@ s1 sim NAME [--engine mujoco|isaac] [--live|--no-live] [--x X --y Y] [--seconds 
 s1 sim reset [--dry-run]               S1 の SIM の常駐アプリ、ビルド、SIM の記録を削除（確認あり）
 s1 bench NAME --raised [--live]        実機で一時的に動かす（車輪を浮かせて固定、Wi-Fi で一時配布）
 s1 project build NAME [--sim] [--backend zenoh|native]          機体用にビルド（--sim で SIM 用）
-s1 project deploy NAME [--sim] [--backend zenoh|native]         Wi-Fi で配布して常駐登録
+s1 project deploy NAME [--sim] [--backend zenoh|native]         Wi-Fi で停止状態に登録。起動は s1 project start NAME
 s1 project installed [--sim]           常駐登録したアプリの一覧
-s1 project start|stop|restart|status|remove|check NAME [--sim]
-s1 project logs NAME [-n N] [--sim]
-s1 project enable|disable NAME [--now] [--sim]
+s1 project start|stop|restart|status|remove|check NAME|all [--sim]
+s1 project start NAME --supervised    監視付き起動（個別指定）
+s1 project logs NAME|all [-n N] [--sim]
+s1 project enable|disable NAME|all [--now] [--sim]
 s1 live [ID] [--sim]                   動いているアプリを Lichtblick で見る（Ctrl+C まで）
 s1 record [ID] [--sim] [--seconds N] [--live]   動いているアプリを MCAP に記録
 s1 topic list|info|echo [ARGS...] | s1 node list|info [ARGS...]   Wi-Fi のピア

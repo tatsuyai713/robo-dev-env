@@ -135,7 +135,7 @@ class BridgeUnit(unittest.TestCase):
         self.assertIn('ExecStart=%h/.microduck/bridge/current/peer %h/.microduck/bridge/current/bin/run', unit)
         self.assertIn('DUCK_NAMESPACE', (self.home / '.microduck/bridge/current/peer').read_text())
         first = (self.home / '.microduck/bridge/current').resolve()
-        self.deploy()  # an update restarts the running unit and drops the old release
+        self.deploy()  # an update drops the old release
         self.assertFalse(first.exists())
         for action in ('stop', 'start', 'restart'):
             self.run_unit(action)
@@ -143,7 +143,7 @@ class BridgeUnit(unittest.TestCase):
         self.run_unit('remove')
         self.assertFalse((self.home / '.microduck/bridge').exists())
         log = (self.home / 'ctl').read_text()
-        self.assertEqual(log.count('enable --now microduck-bridge.service'), 1)
+        self.assertEqual(log.count('enable --now microduck-bridge.service'), 0)
         self.assertIn('restart microduck-bridge.service', log)
         self.assertIn('disable --now microduck-bridge.service', log)
 
@@ -161,17 +161,12 @@ class BridgeUnit(unittest.TestCase):
         self.assertIn('Commands=network', self.run_unit('status'))
         self.run_unit('deploy', hashlib.sha256(self.payload).hexdigest(), '21900', 'everyone', data=self.payload, ok=False)
 
-    def test_failed_restart_restores_the_previous_release(self):
+    def test_deploy_does_not_launch(self):
         self.deploy()
-        first = (self.home / '.microduck/bridge/current').resolve()
-        self.deploy()  # running unit -> restart, which fails now
-        second = (self.home / '.microduck/bridge/current').resolve()
-        out = self.deploy(ok=False, FAIL_RESTART='1')
-        self.assertIn('previous release was restored', out)
-        self.assertEqual((self.home / '.microduck/bridge/current').resolve(), second)
-        releases = [p.name for p in (self.home / '.microduck/bridge').iterdir() if p.name.startswith('release-')]
-        self.assertEqual(len(releases), 1, releases)  # nothing orphaned
-        self.assertFalse(first.exists())
+        self.deploy()
+        log=(self.home/'ctl').read_text()
+        self.assertNotRegex(log, r' (start|restart|enable) ')
+        self.assertIn('disable --now microduck-bridge.service', log)
 
     def test_remove_disables_apps_and_start_brings_them_back(self):
         self.deploy()
@@ -384,7 +379,7 @@ class BridgeInSim(unittest.TestCase):
         self.assertGreaterEqual(self.bench('check')['passed'], 18)
 
     def test_safety_rules_against_fake_robotd(self):
-        """What reaches robotd: no state, stale state, hold-off and re-arm, pick-up flaps, NaN, head ranges,
+        """What reaches robotd: no state, stale state, hold-off and re-arm, pick-up flaps, NaN, unscaled head and mouth targets,
         skills, enable while fallen, enable latch, two sources, watchdog, reconnect, API skew, SIGTERM."""
         self.assertEqual(self.build.returncode, 0)
         self.assertEqual(self.bench(module='tools.duck_bridge_rules')['passed'], 29)

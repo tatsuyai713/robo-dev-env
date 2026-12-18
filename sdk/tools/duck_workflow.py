@@ -143,7 +143,7 @@ def main(argv):
     elif action == 'review':
         p.add_argument('--json', action='store_true')
     else:
-        p.add_argument('--sim', action='store_true', help='PC の SIM を使用。deploy で省略すると機体へ配布し起動します')
+        p.add_argument('--sim', action='store_true', help='PC の SIM を使用。deploy で省略すると機体に停止状態で登録します')
         if action in ('deploy', 'build'):
             project.cfg.backend_option(p)
         if action == 'deploy':

@@ -18,10 +18,10 @@ def _rotate(x, y, angle):
     return c*x - s*y, s*x + c*y
 
 
-def _rates(values):
+def _rates(values, maximum=4.0):
     if len(values) != 4 or any(type(v) not in (float, int) or not math.isfinite(v)
-                               or abs(v) > 4.0 + 1e-9 for v in values):
-        raise ValueError('expected four wheel rates in [-4, 4] rad/s')
+                               or abs(v) > maximum + 1e-9 for v in values):
+        raise ValueError(f'expected four wheel rates in [{-maximum:g}, {maximum:g}] rad/s')
     return tuple(values)
 
 
@@ -110,9 +110,11 @@ class Simulation(Display):
             self._rates = _IDLE
             if op == 'drive':
                 x, y, w = (fields[k] for k in ('vx', 'vy', 'wz'))
+                if not all(math.isfinite(t) for t in (x,y,w)) or math.hypot(x,y)>1.5+1e-6 or abs(w)>math.pi/2+1e-6:
+                    raise ValueError('S1 velocity exceeds 1.5 m/s or 90 deg/s')
                 turn = _K*w
                 self._rates = _rates([(x-y-turn)/_WHEEL_RADIUS, (x+y+turn)/_WHEEL_RADIUS,
-                                      (x+y-turn)/_WHEEL_RADIUS, (x-y+turn)/_WHEEL_RADIUS])
+                                      (x+y-turn)/_WHEEL_RADIUS, (x-y+turn)/_WHEEL_RADIUS], maximum=49.)
             elif op == 'wheels':
                 self._rates = _rates(fields['rad_s'])
         elif op == 'led':

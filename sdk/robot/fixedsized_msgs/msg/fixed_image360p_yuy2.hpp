@@ -1,0 +1,7 @@
+#ifndef FIXEDSIZED_MSGS__MSG__FIXED_IMAGE360P_YUY2_HPP
+#define FIXEDSIZED_MSGS__MSG__FIXED_IMAGE360P_YUY2_HPP
+
+#include "dds/dds.hpp"
+#include "FixedImage360pYuy2_cyclone.hpp"
+
+#endif  // FIXEDSIZED_MSGS__MSG__FIXED_IMAGE360P_YUY2_HPP

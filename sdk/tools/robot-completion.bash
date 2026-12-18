@@ -180,7 +180,10 @@ _robot_sdk_complete() {
                 installed) words='--sim' ;;
                 info|generate) groups=all ;;
                 list) words='--app --training' ;;
-                build|deploy|check|start|stop|restart|status|enable|disable|remove|logs|migrate) groups=app ;;
+                build|deploy|migrate) groups=app ;;
+                check|start|stop|restart|status|enable|disable|remove|logs)
+                    groups=app
+                    if [[ $robot == s1 ]]; then words=all; fi ;;
                 export) words=$("$cmd" project list --complete from 2>/dev/null) ;;  # trained only
             esac
         elif [[ $robot == duck && $op != new && $op != export ]]; then

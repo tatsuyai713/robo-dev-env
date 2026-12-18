@@ -315,8 +315,11 @@ int main(void) { for (;;) pause(); }
         def cmd(action, name='one', now=False):
             payload = io.BytesIO(host.pack(self.bundle)) if action == 'deploy' else None
             return device.service(self.projects,action,name,payload,now=now)
-        self.assertIn('active enabled', cmd('deploy'))
+        self.assertIn('one inactive disabled', cmd('deploy'))
         cmd('deploy','two')
+        self.assertFalse(children)
+        cmd('start')
+        cmd('enable','two',now=True)
         self.assertIn('two active enabled',cmd('installed'))
         self.assertEqual(set(device.active_ports(self.projects)), {'one','two'})
         self.assertIn('one active disabled',cmd('disable'))
@@ -332,10 +335,11 @@ int main(void) { for (;;) pause(); }
         self.assertIsNone(children[1].poll())
         original = self.binary.read_bytes()
         self.binary.write_bytes(b'invalid-binary')
+        self.assertIn('one inactive disabled',cmd('deploy'))
         with self.assertRaises(OSError):
-            cmd('deploy')
-        self.assertIn('one active enabled',cmd('status'))
-        self.assertIn('revision=2',cmd('status'))
+            cmd('start')
+        self.assertIn('one inactive disabled',cmd('status'))
+        self.assertIn('revision=3',cmd('status'))
         self.binary.write_bytes(original)
         self.assertIn('one inactive disabled',cmd('disable',now=True))
         self.assertIn('one inactive disabled',cmd('deploy'))

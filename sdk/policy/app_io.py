@@ -349,15 +349,20 @@ def node_header(selected, timers, robot='s1', trigger=None):
         includes.add(port['include'])
         json = [f'    // 実機の型は {kind}。SIM では JSON 文字列で届きます。'] if port['adapter'] else []
         if group == 'inputs':
+            ptr = 'ConstSharedPtr' if name == 'camera_yuy2' else 'SharedPtr'
             public += ['', f'    // 入力 {name}  トピック {topic}  {notes[group][name][2]}', *json,
-                       f'    {typ}::SharedPtr {name};  // 受信した最新のメッセージ。未受信は nullptr',
+                       f'    {typ}::{ptr} {name};  // 受信した最新のメッセージ。未受信は nullptr',
                        f'    // 最後に受信してからの時間 ms。未受信は無限大',
                        f'    double {name}_age_ms() const {{ return {name} ? (now().nanoseconds() - {name}_ns_) / 1e6 : INFINITY; }}']
             private += [f'    rclcpp::Subscription<{typ}>::SharedPtr {name}_sub_;',
                         f'    int64_t {name}_ns_ = 0;  // {name} を受信した時刻']
             call = f' {first}_on_input_();' if name == trigger and first else ''
+            if robot == 's1' and name in ('camera_yuy2', 'camera_gray', 'camera_patches', 'camera_small'):
+                includes.add('functional')
+                public.append(f'    std::function<void(const {typ}&)> on_{name}_;')
+                call += f' if (on_{name}_) on_{name}_(*msg);'
             setup += [f'        {name}_sub_ = create_subscription<{typ}>("{topic}", {signal_io.qos_cpp(selected, name)},',
-                      f'            [this]({typ}::SharedPtr msg) {{ {name} = msg; {name}_ns_ = now().nanoseconds();{call} }});']
+                      f'            [this]({typ}::{ptr} msg) {{ {name} = msg; {name}_ns_ = now().nanoseconds();{call} }});']
         else:
             public += ['', f'    // 出力 {name}  トピック {topic}  {notes[group][name][2]}', *json,
                        f'    rclcpp::Publisher<{typ}>::SharedPtr {name};  // {name}->publish(msg) で送信']

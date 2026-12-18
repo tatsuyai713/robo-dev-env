@@ -15,17 +15,17 @@ inline unsigned sum8(uint8x8_t v) {
 }
 #endif
 
-inline float logit(const uint8_t* p) {
-    // Eight luma samples in one 16-byte aligned YUY2 block. Measure
+template<int step> inline float logit(const uint8_t* p) {
+    // Eight luma samples, packed or interleaved. Measure
     // alternating texture using four absolute differences between pixel pairs.
 #ifdef __ARM_NEON
-    auto y = vld2_u8(p).val[0];
+    auto y = step == 1 ? vld1_u8(p) : vld2_u8(p).val[0];
     unsigned total = sum8(y);
     unsigned diff = sum8(vabd_u8(y, vrev16_u8(y))) >> 1;
 #else
     unsigned total = 0, diff = 0;
-    for (unsigned i=0; i<16; i+=4) {
-        int a=p[i], b=p[i+2];
+    for (unsigned i=0; i<8*step; i+=2*step) {
+        int a=p[i], b=p[i+step];
         total += a+b;
         diff += std::abs(a-b);
     }
@@ -34,16 +34,16 @@ inline float logit(const uint8_t* p) {
 }
 } // namespace
 
-Result infer(const uint8_t* yuy2) {
+template<int step, bool patches=false> static Result detect(const uint8_t* yuy2, int stride) {
     if (!yuy2) return {};
     float xsum=0, ysum=0, sum=0;
     unsigned hits=0;
     // One sparse pass over 40 x 30 patches. Skip the sigmoid for rejected
     // patches and for saturated probabilities to avoid per-pixel libm calls.
     for (int y=6; y<360; y+=12) {
-        const auto* row=yuy2 + y*1280;
+        const auto* row=yuy2 + (patches ? y/12 : y)*stride;
         for (int x=0; x<640; x+=16) {
-            float z=logit(row + 2*x);
+            float z=logit<step>(row + (patches ? x/2 : step*x));
             if (z < 1.38629436f) continue; // logit(0.8)
             float p=z>=12.f ? 1.f : 1.f/(1.f+std::exp(-z));
             xsum += p*(x+4);
@@ -55,4 +55,8 @@ Result infer(const uint8_t* yuy2) {
     if (hits<3) return {};
     return {xsum/(sum*640.f), ysum/(sum*360.f), sum/hits};
 }
+Result infer(const uint8_t* yuy2) { return detect<2>(yuy2, 1280); }
+Result infer_nv12(const uint8_t* pixels) { return detect<2>(pixels, 2560); }
+Result infer_gray(const uint8_t* pixels) { return detect<1>(pixels, 640); }
+Result infer_patches(const uint8_t* pixels) { return detect<1,true>(pixels, 320); }
 } // namespace s1::vision

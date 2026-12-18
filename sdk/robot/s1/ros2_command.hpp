@@ -49,11 +49,8 @@ inline std::string motion(const std::string& type, const std::string& hex) {
         const auto v = decode<double,6>(hex);
         const double x=v[0], y=v[1], w=v[5];
         if (!x && !y && !w) return "STOP";
-        const double peak = std::abs(x)+std::abs(y)+.2*std::abs(w);
-        const double scale = std::max({1.,std::abs(x)/.15,std::abs(y)/.15,
-                                       std::abs(w)/.4,peak/(.05*4*(1-1e-8))});
-        if (!std::isfinite(scale)) throw std::invalid_argument("ROS velocity overflow");
-        command << "DRIVE " << x/scale << ' ' << y/scale << ' ' << w/scale;
+        auto velocity=body_command(x,y,w);
+        command << "DRIVE " << velocity[0] << ' ' << velocity[1] << ' ' << velocity[2];
     } else if (type=="CMD_WHEELS") {
         const auto v = decode<float,4>(hex);
         double peak = 0;

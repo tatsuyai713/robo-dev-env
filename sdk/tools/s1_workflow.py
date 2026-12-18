@@ -54,6 +54,8 @@ def parse(argv):
     p.add_argument('--x', type=float, default=.2)
     p.add_argument('--y', type=float, default=.1)
     a = p.parse_args(argv)
+    if a.name == 'all':
+        p.error('all は予約語です')
     if not re.fullmatch('[a-z][a-z0-9_-]{0,44}', a.name):
         p.error('名前は英小文字で始まる 1〜45 文字の英小文字・数字・_・- です')
     if a.teacher and (a.algorithm != 'bc' or not re.fullmatch('[a-z][a-z0-9_-]{0,48}', a.teacher)):

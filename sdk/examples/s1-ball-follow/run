@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Compile and run locally. Default project is read-only. Motion requires a dedicated build.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../.." && pwd)
+if [[ $root == / ]]; then root=/robo-dev-env; fi
+cd "$root"
+[[ $# -ge 1 && $# -le 4 && $1 =~ ^[a-z][a-z0-9_-]*$ ]] || { echo "usage: $0 TRAINING [NEW_APP [led|track|raised|long-track|test-pattern|check-track|check-test-pattern]]" >&2; exit 2; }
+source_dir="workspace/s1/results/ball-follow/$1"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+python3 "$here/export.py" "$source_dir" "$tmp"
+c++ -std=c++17 -O3 -I"$tmp" "$here/test_tracker.cpp" -o "$tmp/test"
+"$tmp/test"
+c++ -std=c++17 -O3 -I"$tmp" "$here/test_raised.cpp" -o "$tmp/test_raised"
+"$tmp/test_raised"
+if (( $# >= 2 )); then
+    app="workspace/s1/app/$2"
+    [[ $2 =~ ^[a-z][a-z0-9_-]*$ && ! -e $app && ! -L $app ]] || { echo "Choose a new app name" >&2; exit 2; }
+    mode=${3:-preview}
+    dry=0
+    seconds=${4:-0}
+    [[ $seconds =~ ^(0|[1-9][0-9]*)$ ]] || exit 2
+    raised=0
+    if [[ $mode == raised ]]; then raised=1; mode=long-track; fi
+    if [[ $mode == long-track ]]; then mode=track; fi
+    if [[ $mode == check-* ]]; then dry=1; mode=${mode#check-}; fi
+    [[ $mode == led || $mode == preview || $mode == track || $mode == test-pattern ]] || exit 2
+    sdk/s1 project new "$2"
+    cp "$here"/{io.yaml,observe.hpp,follow.hpp} "$tmp/actor.hpp" "$app/"
+    cat >>"$app/CMakeLists.txt" <<'CMAKE'
+if(ANDROID AND CMAKE_ANDROID_ARCH_ABI STREQUAL "armeabi-v7a")
+    target_compile_options(s1_app PRIVATE -mfpu=neon)
+endif()
+CMAKE
+    if [[ $mode != preview ]]; then
+        cp "$here/motion.yaml" "$app/io.yaml"
+        cp "$here"/{tracker.hpp,motion.hpp,timing.hpp} "$app/"
+    fi
+    sdk/s1 project generate "$2"
+    if [[ $mode == preview ]]; then
+    sed -i '/USER CODE BEGIN includes/a #include "observe.hpp"' "$app/node.hpp"
+    sed -i '/USER CODE BEGIN init/a\        on_camera_yuy2_ = [this](const auto& m) { if(joints && joints->position.size()==6 && joints_age_ms()<=100) observe(m,joints->position[4]); };' "$app/node.hpp"
+    else
+        sed -i '/USER CODE BEGIN includes/a #include "motion.hpp"' "$app/app.hpp"
+        sed -i '/USER CODE BEGIN control/a\    step_motion(*this);' "$app/app.hpp"
+        if [[ $mode == led ]]; then
+            echo 'target_compile_definitions(s1_app PRIVATE BALL_LED_ONLY=1)' >>"$app/CMakeLists.txt"
+        fi
+        if (( raised )); then
+            echo 'target_compile_definitions(s1_app PRIVATE BALL_RAISED=1)' >>"$app/CMakeLists.txt"
+        fi
+        echo "target_compile_definitions(s1_app PRIVATE BALL_SECONDS=$seconds)" >>"$app/CMakeLists.txt"
+        if (( dry )); then
+            echo 'target_compile_definitions(s1_app PRIVATE BALL_CHECK_ONLY=1)' >>"$app/CMakeLists.txt"
+        fi
+        if [[ $mode == test-pattern ]]; then
+            echo 'target_compile_definitions(s1_app PRIVATE BALL_TEST_PATTERN=1)' >>"$app/CMakeLists.txt"
+        fi
+    fi
+fi

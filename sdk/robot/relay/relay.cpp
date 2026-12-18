@@ -124,6 +124,118 @@ struct Relay {
             }));
     }
 #endif
+#ifdef ROBOT_FOLLOW
+    template<class T> void follow(const std::string& ns) {
+        const auto once=std::getenv("S1_ONESHOT");
+        if (!once || std::strcmp(once,"1")) throw std::runtime_error("follow requires a temporary session");
+        using Drive=geometry_msgs::msg::Twist;
+        using Head=robomaster_msgs::msg::GimbalCommand;
+        auto wheels=peer->create_publisher<Drive>(ns+"/cmd_vel",1);
+        auto head=peer->create_publisher<Head>(ns+"/cmd_gimbal",1);
+        using Status=std_msgs::msg::String;
+        subscriptions.push_back(peer->create_subscription<Status>(ns+"/sdk/ack",5,
+            [last=std::string{}](Status::SharedPtr msg) mutable {
+                if(last!=msg->data && msg->data.find("enabled")==std::string::npos) {
+                    last=msg->data;
+                    std::fprintf(stderr,"%s ack %.180s\n",last.find("led_status")==std::string::npos?"drive":"led",last.c_str());
+                }
+            }));
+        subscriptions.push_back(local->create_subscription<T>(ns+"/local/follow_rates",rclcpp::QoS(1),
+            [wheels,head,last=int64_t{0},stops=0](std::shared_ptr<const T> in,const lwrcl::MessageInfo&) mutable {
+                const auto& s=in->header.stamp;
+                const int64_t stamp=int64_t(s.sec)*1000000000LL+s.nanosec;
+                const auto age=wall_ns()-stamp;
+                const auto& v=in->twist;
+                Drive d{}; Head h{};
+                if (stamp>last && s.nanosec<1000000000 && age>=0 && age<=80000000 &&
+                    finite_vector(v.linear) && !v.linear.z && finite_vector(v.angular)) {
+                    last=stamp;
+                    constexpr double omega=1.5707963267948966;
+                    const double scale=std::max(1.,std::hypot(v.linear.x,v.linear.y)/1.5);
+                    d.linear.x=v.linear.x/scale;
+                    d.linear.y=v.linear.y/scale;
+                    // Local follow_rates packs chassis yaw in angular.x and head yaw in z.
+                    d.angular.z=std::clamp(v.angular.x,-omega,omega);
+                    h.yaw_speed=std::clamp(v.angular.z,-omega,omega);
+                    h.pitch_speed=std::clamp(v.angular.y,-omega,omega);
+                }
+                wheels->publish(d);
+                if(h.yaw_speed || h.pitch_speed) stops=0;
+                if(stops<3) head->publish(h);
+                if(!h.yaw_speed && !h.pitch_speed && stops<3) ++stops;
+            }));
+    }
+#endif
+#ifdef ROBOT_RAW_IMAGE
+    template<class T, bool color = false> void raw_image(const std::string& topic, const rclcpp::QoS& qos) {
+        auto monitor = monitors.emplace_back(std::make_shared<Monitor>(topic));
+        auto writer = local->create_publisher<T>(topic, qos);
+        static_assert(!color || lwrcl::native::mapped_idl<T>, "FixedImage requires mapped IDL");
+        if (color && !writer->can_loan_messages())
+            throw std::runtime_error("FixedImage requires Native SHM loans");
+        using Image = sensor_msgs::msg::Image;
+        // Accept only frames the camera on this robot wrote into shared memory.
+        subscriptions.push_back(peer->create_subscription<Image>(
+            topic.substr(0, topic.rfind('/')) + (color?"/gal_yuy2":"/gal_gray"), qos,
+            [writer, monitor, output = topic.substr(topic.rfind('/')), gate = Ingress{}](
+                std::shared_ptr<const Image> in, const rclcpp::MessageInfo& info) mutable {
+                const auto start = Monotonic::now();
+                const auto now = wall_ns();
+                if (info.delivery_path != lwrcl::DeliveryPath::SharedMemory || in->data.size() != (color?460800u:230400u) ||
+                    !(color ? gate.accept<Sensor::gal_yuy2>(*in, now)
+                            : gate.accept<Sensor::gal_gray>(*in, now))) return monitor->drop();
+                if constexpr (color) {
+                    auto loan=writer->borrow_loaned_message();
+                    auto& frame=loan.get();
+                    const auto& id=in->header.frame_id;
+                    if(id.size()>frame.header.frame_id.data.size() || in->encoding.size()>frame.encoding.data.size() || in->data.size()!=frame.data.size())
+                        return monitor->drop();
+                    frame.header.stamp.sec=in->header.stamp.sec;
+                    frame.header.stamp.nanosec=in->header.stamp.nanosec;
+                    frame.header.frame_id.size=id.size();
+                    std::copy(id.begin(),id.end(),frame.header.frame_id.data.begin());
+                    frame.width=in->width;
+                    frame.height=in->height;
+                    frame.step=in->step;
+                    frame.encoding.size=in->encoding.size();
+                    std::copy(in->encoding.begin(),in->encoding.end(),frame.encoding.data.begin());
+                    std::memcpy(frame.data.data(),in->data.data(),frame.data.size());
+                    writer->publish(std::move(loan));
+                } else {
+                    auto msg = std::make_shared<T>();
+                    msg->header = in->header;
+                    msg->height = in->height;
+                    msg->width = in->width;
+                    msg->encoding = in->encoding;
+                    msg->is_bigendian = in->is_bigendian;
+                    msg->step = in->step;
+                    if (output == "/image_small") {
+                        msg->width = msg->step = 160;
+                        msg->height = 90;
+                        msg->data.resize(160*90);
+                        for (unsigned y=0;y<90;++y) {
+                            const auto* row=in->data.data()+(4*y+1)*640+1;
+                            for (unsigned x=0;x<160;++x,row+=4)
+                                msg->data[160*y+x]=(row[0]+row[1]+row[640]+row[641]+2)/4;
+                        }
+                    } else if (output == "/patches") {
+                        msg->width = msg->step = 320;
+                        msg->height = 30;
+                        msg->data.resize(320*30);
+                        for (unsigned y=0; y<30; ++y) {
+                            const auto* row = in->data.data() + 640*(12*y+6);
+                            for (unsigned i=0; i<40; ++i)
+                                std::memcpy(msg->data.data()+320*y+8*i, row+16*i, 8);
+                        }
+                    } else {
+                        msg->data.assign(in->data.data(),in->data.data()+in->data.size());
+                    }
+                    writer->publish(std::shared_ptr<const T>(std::move(msg)));
+                }
+                monitor->record(now, gate.last, start);
+            }));
+    }
+#endif
     template<class T, Sensor kind> void zenoh_to_native(const std::string& topic, const rclcpp::QoS& qos) {
         auto monitor = monitors.emplace_back(std::make_shared<Monitor>(topic));
         auto writer = local->create_publisher<T>(topic, qos);

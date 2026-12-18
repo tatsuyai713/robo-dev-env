@@ -18,7 +18,7 @@
 //               a zero cmd_vel, or a cmd_vel after at least kWatchdogNs of
 //               silence. A node that keeps publishing the same non-zero velocity
 //               never satisfies either, so it cannot restart the robot by itself.
-//   None        armed: cmd_vel is clamped, rate limited and forwarded.
+//   None        armed: cmd_vel is coalesced and forwarded without magnitude changes.
 //
 // While anything blocks motion, a zero cmd_vel is absorbed (not forwarded, not
 // counted as rejected): zero is always safe, and it is how a cooperating node
@@ -29,24 +29,7 @@
 
 namespace duck_bridge {
 
-struct Limits {
-    // Command ranges of the trained walking policy.
-    double vx = 0.4, vy = 0.3, wz = 1.0;
-};
-
-// Head joint ranges of the Microduck MJCF (robot_walk.xml): neck_pitch, head_pitch,
-// head_yaw, head_roll in radians. robotd itself only clamps to the actuator's travel
-// (±pi), so the bridge holds requests inside the joints' own ranges.
-struct HeadRange { double lo, hi; };
-constexpr HeadRange kHeadRanges[4] = {
-    {-1.5707963267948966, 1.0471975511965976},
-    {-1.5707963267949108, 1.5707963267948823},
-    {-2.967059728390409, 2.9670597283903115},
-    {-0.4363323129985753, 0.4363323129985895},
-};
-
 struct Config {
-    Limits limits;
     // Motion needs a robot.state younger than this. 200 ms is ten frames at the
     // 50 Hz subscription: robotd's loop jitter never comes near it, and a stall
     // is caught (plus at most one 50 ms control tick) before robotd's 500 ms deadman.
@@ -109,7 +92,6 @@ struct Decision {
     Verdict verdict = Verdict::Rejected;
     Reason reason = Reason::None;
     Twist twist{};
-    bool clamped = false;
 };
 
 // Velocity sources. A source is the topic a command arrived on; LWRCL does not
@@ -127,7 +109,6 @@ public:
     static constexpr std::int64_t kRetryNs = 20'000'000;        // a zero move that did not go out
 
     explicit Gate(Config config = {}) : config_(config) {}
-    explicit Gate(Limits limits) { config_.limits = limits; }
 
     const Config& config() const { return config_; }
 
@@ -178,8 +159,8 @@ public:
             if (zero) { d.verdict = Verdict::Absorbed; return d; }
             return reject(d, b == Block::Rearm ? Reason::NeedsRearm : Reason::Blocked);
         }
-        d.twist = {clamp(vx, config_.limits.vx, d.clamped), clamp(vy, config_.limits.vy, d.clamped),
-                   clamp(wz, config_.limits.wz, d.clamped)};
+        // robotd owns the walking policy and all actuator ranges.
+        d.twist = {vx == 0 ? 0. : vx, vy == 0 ? 0. : vy, wz == 0 ? 0. : wz};
         holder_ = source;
         last_cmd_ = now;
         watch_ = true;
@@ -245,31 +226,22 @@ public:
         return false;
     }
 
-    // Head targets are limited to the joints' ranges (clamped is set when one was).
-    Decision on_head(double* values, std::size_t count, std::int64_t now) {
+    Decision on_head(const double* values, std::size_t count, std::int64_t now) {
         Decision d;
         if (count != 4) return reject(d, Reason::BadShape);
         for (std::size_t i = 0; i < count; ++i)
             if (!std::isfinite(values[i])) return reject(d, Reason::NonFinite);
         refresh(now);
         if (condition(now) != Block::None) return reject(d, Reason::Blocked);
-        for (std::size_t i = 0; i < count; ++i) {
-            const double v = values[i] < kHeadRanges[i].lo ? kHeadRanges[i].lo
-                           : values[i] > kHeadRanges[i].hi ? kHeadRanges[i].hi : values[i];
-            d.clamped = d.clamped || v != values[i];
-            values[i] = v == 0 ? 0.0 : v;
-        }
         d.verdict = Verdict::Forward;
         return d;
     }
 
-    Decision on_mouth(double open, double& clamped, std::int64_t now) {
+    Decision on_mouth(double open, std::int64_t now) {
         Decision d;
         if (!std::isfinite(open)) return reject(d, Reason::NonFinite);
         refresh(now);
         if (condition(now) != Block::None) return reject(d, Reason::Blocked);
-        clamped = open < 0 ? 0 : open > 1 ? 1 : open;
-        d.clamped = clamped != open;
         d.verdict = Verdict::Forward;
         return d;
     }
@@ -365,11 +337,6 @@ private:
         if (motion_armed_) return Block::None;
         if (now - clear_since_ < config_.holdoff_ns) return Block::HoldOff;
         return Block::Rearm;
-    }
-    double clamp(double v, double limit, bool& clamped) {
-        if (v > limit) { clamped = true; return limit; }
-        if (v < -limit) { clamped = true; return -limit; }
-        return v == 0 ? 0.0 : v;  // no negative zero on the wire
     }
     Decision& reject(Decision& d, Reason reason) {
         d.verdict = Verdict::Rejected;

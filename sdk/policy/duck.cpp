@@ -17,9 +17,9 @@ int main(int argc,char** argv) try {
     using Clock = std::chrono::steady_clock;
     robot::Policy model;
     if (argc==2 && std::string(argv[1])=="--self-test") {
-        auto v=robot::step(model,robot::observe(0,0,0,.2f,0),control);
+        auto v=robot::checked_action(model,robot::observe(0,0,0,.2f,0),control);
         std::cout<<"forward="<<v.x<<" lateral="<<v.y<<std::endl;
-        return v.x>0 && v.x<=s1_policy::speed ? 0:1;
+        return v.x>0 ? 0:1;
     }
 #ifdef ROBOT_LWRCL
     rclcpp::init(argc,argv);
@@ -94,8 +94,15 @@ int main(int argc,char** argv) try {
             }
             distance=std::hypot(gx-x,gy-y);
             reached = reached || distance <= s1_policy::goal_tolerance;
-            if (!reached) v=robot::step(model,robot::observe(x,y,yaw,gx,gy),control);
-            v.y=std::clamp(v.y,-.05f,.05f);
+            if (!reached) {
+                const auto obs=robot::observe(x,y,yaw,gx,gy);
+                if (client.uses_robotd()) {
+                    v=robot::checked_action(model,obs,control);
+                } else {
+                    v=robot::step(model,obs,control);
+                    v.y=std::clamp(v.y,-.05f,.05f);
+                }
+            }
             if (v.x>0) ++active;
         }
         client.move(v.x,v.y,0);

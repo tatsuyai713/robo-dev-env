@@ -133,7 +133,7 @@ def operation(action, name='all', *, now=False, lines=100):
             # Container PIDs must never be interpreted in the host PID namespace.
             for k in entries:
                 (ROOT/k/'process').unlink(missing_ok=True)
-            if action in ('deploy','start','restart','boot') or (action=='enable' and now):
+            if action in ('start','restart','boot') or (action=='enable' and now):
                 cid=launch()
             else:
                 return operate(action,name,now)

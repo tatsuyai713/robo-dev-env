@@ -95,7 +95,7 @@ def relay_routes(path, spec, selected, robot):
             if direction == 'zenoh_to_native':
                 # Zenoh peers do not authenticate commands. Restrict inbound traffic to
                 # timestamped observations with a known schema and a canonical topic.
-                checked = {'s1': {'pose': 'odometry', 'imu': 'imu'},
+                checked = {'s1': {'pose': 'odometry', 'imu': 'imu', 'camera_yuy2': 'gal_yuy2', 'camera_gray': 'gal_gray', 'camera_patches': 'gal_gray', 'camera_small': 'gal_gray', 'joints': 'joints', 'pair_features': 'features'},
                            'microduck': {'odom': 'odometry', 'pose': 'pose', 'imu': 'imu'}}[robot]
                 if group != 'inputs' or name not in checked or topic != CATALOG[robot]['inputs'][name][0]:
                     raise ValueError(f'{path}: zenoh_to_native は標準トピックの {", ".join(checked)} のみです。'
@@ -147,9 +147,14 @@ def read(path, robot, extra=False, relay_out=None):
             if not inputs:
                 raise ValueError(f'{path}: relay_auth requires zenoh_to_native inputs')
             for port in inputs:
+                if port.get('sensor') not in ('imu', 'odometry'):
+                    raise ValueError(f'{path}: This input has no HMAC signature')
                 port['auth'] = True
         if relay_out is not None:
             relay_out.update(routes)
+    for name in ('camera_yuy2', 'camera_gray', 'camera_patches', 'camera_small'):
+        if robot == 's1' and name in selected and name not in selected.ingress:
+            raise ValueError(f'{path}: {name} requires relay.zenoh_to_native')
     if robot == 'microduck' and not extra and data != {'inputs': {}, 'outputs': {}}:
         raise ValueError(f'{path}: Microduck にない信号か設定があります（duck io で一覧を確認してください）')
     return data, selected
@@ -185,9 +190,10 @@ def render(selected):
             libraries.add(port['library'])
         typ, topic = port['type'], port['topic']
         if direction == 'inputs':
-            members += [f'    {typ}::SharedPtr {name};', f'    std::shared_ptr<void> sub_{name};']
+            ptr = 'ConstSharedPtr' if name == 'camera_yuy2' else 'SharedPtr'
+            members += [f'    {typ}::{ptr} {name};', f'    std::shared_ptr<void> sub_{name};']
             setup.append(f'        sub_{name} = node->create_subscription<{typ}>("{topic}", {qos_cpp(selected, name)}, '
-                         f'[this]({typ}::SharedPtr msg) {{ std::atomic_store(&{name}, msg); }});')
+                         f'[this]({typ}::{ptr} msg) {{ std::atomic_store(&{name}, msg); }});')
         else:
             members.append(f'    std::shared_ptr<rclcpp::Publisher<{typ}>> {name};')
             setup.append(f'        {name} = node->create_publisher<{typ}>("{topic}", {qos_cpp(selected, name)});')

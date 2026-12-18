@@ -27,8 +27,9 @@ class Robot(unittest.TestCase):
             source.write_text('#include <unistd.h>\nint main(){write(1,"ready",5); for (;;) pause();}')
             subprocess.run(['cc', source, '-o', root/'sample'], check=True)
             try:
-                self.assertIn('active', launch('deploy', root/'sample'))
+                self.assertIn(' inactive ', launch('deploy', root/'sample'))
                 self.assertIn('revision=1', launch('version'))
+                self.assertIn(' active ', launch('start'))
                 self.assertIn('ready', launch('logs'))
                 self.assertIn('inactive', launch('stop'))
                 self.assertIn(' active ', launch('start'))

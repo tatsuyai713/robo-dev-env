@@ -34,8 +34,6 @@ now = time.monotonic
 # The bridge's documented defaults (safety.hpp Config).
 HOLDOFF = 2.0
 STATE_TIMEOUT = 0.2
-HEAD_RANGES = [(-1.5707963267948966, 1.0471975511965976), (-1.5707963267949108, 1.5707963267948823),
-               (-2.967059728390409, 2.9670597283903115), (-0.4363323129985753, 0.4363323129985895)]
 
 
 class FakeRobotd:
@@ -359,7 +357,7 @@ def run(args):
                    f'{len(leaks)} leaked, rejected +{delta}')
 
         if wanted('head'):
-            # R6: head clamped to the joint ranges, exact values; mouth to 0..1.
+            # R6: robotd receives finite head and mouth commands unchanged.
             t4 = now()
             a.head.publish(Float64MultiArray(data=[1e300, -50.0, 3.0e10, -1.0]))
             time.sleep(0.2)
@@ -370,14 +368,13 @@ def run(args):
             a.mouth.publish(Float32(data=7.0))
             time.sleep(0.3)
             heads = [p for _, _, p in fake.calls('robot.head', t4)]
-            clamped = dict(neck_pitch=HEAD_RANGES[0][1], head_pitch=HEAD_RANGES[1][0],
-                           head_yaw=HEAD_RANGES[2][1], head_roll=HEAD_RANGES[3][0])
+            raw = dict(neck_pitch=1e300, head_pitch=-50., head_yaw=3e10, head_roll=-1.)
             exact = dict(neck_pitch=0.1, head_pitch=0.2, head_yaw=0.3, head_roll=-0.2)
             close = lambda p, q: all(abs(p[k] - q[k]) < 1e-8 for k in q)
-            ok('cmd_head: out-of-range values clamped to the joint ranges, in-range values exact, NaN/shape refused',
-               len(heads) == 2 and close(heads[0], clamped) and close(heads[1], exact), str(heads))
+            ok('cmd_head: finite values unchanged, NaN/shape refused',
+               len(heads) == 2 and close(heads[0], raw) and close(heads[1], exact), str(heads))
             mouths = [p for _, _, p in fake.calls('robot.mouth', t4)]
-            ok('cmd_mouth clamped to 0..1', mouths == [dict(open=1)], str(mouths))
+            ok('cmd_mouth passed to robotd', mouths == [dict(open=7)], str(mouths))
 
         if wanted('skill'):
             # R7: an allowed skill is relayed, a disallowed one is not; nothing while fallen.

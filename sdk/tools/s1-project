@@ -40,9 +40,15 @@ OPTIONAL = ('pass', 'randomize')  # training.json keys without a CLI option or s
 
 
 def name(value):
+    if value == 'all':
+        raise argparse.ArgumentTypeError('all は登録済みアプリの一括操作に使う予約語です')
     if not re.fullmatch('[a-z][a-z0-9_-]{0,48}', value):
         raise argparse.ArgumentTypeError('英小文字で始まる 1〜49 文字の英小文字・数字・_・- で指定してください')
     return value
+
+
+def installed_target(value):
+    return value if value == 'all' else name(value)
 
 
 def lines(value):
@@ -171,6 +177,8 @@ def regenerate(key, kind, folder, source, io):
 
 
 def create(key, kind, source=None, profile='goal', io=None, example=None, model=None, algorithm='ppo'):
+    if key == 'all':
+        raise ValueError('all は予約語です')
     if re.search(r'^  (?:[a-z0-9_-]+\|)*'+re.escape(key)+r'(?:\||\))',S1.read_text(),re.M):
         sys.exit(f'{key} は s1 のコマンド名なので使えません。別の名前を指定してください')
     if (BUILTINS/key/'project.json').is_file():
@@ -312,7 +320,9 @@ def manage(argv):
     new.add_argument('--io', type=Path, help='--from と一緒に: 推論アプリの io.yaml')
     new.add_argument('--model', choices=['compact', 'wide'], help='目標追従の隠れ層 compact (64)、wide (128, 64)')
     new.add_argument('--algorithm', choices=['ppo', 'sac', 'bc'], help='目標追従の学習方法（bc には demonstrations.npz が必要）')
-    new.add_argument('--example', choices=['goal', 'ppo'], help='--training と一緒に: 完成したサンプルから始める')
+    new.add_argument('--example', choices=['goal','ppo','ball-vision','ball-plan','ball-drive'],
+                     help='学習テンプレート、または --from 実験名 と組み合わせる画像推論アプリ')
+    new.add_argument('--backend', choices=['native','zenoh'], help='画像推論アプリの通信方式')
     sub.add_parser('generate', help='io.yaml からコードを書く（USER CODE の区画は残る）').add_argument('name', type=name)
     migrating = sub.add_parser('migrate', help='アプリの CMakeLists.txt と生成コードを今のひな形に更新（元のファイルは .bak に残る）',
                                description='アプリの CMakeLists.txt を今のひな形に更新します。自分で書き足した行は残し、元のファイルは CMakeLists.txt.bak に残します。'
@@ -333,6 +343,8 @@ def manage(argv):
     export.add_argument('app', type=name)
     export.add_argument('--io', type=Path)
     args = parser.parse_args(argv)
+    if getattr(args,'supervised',False) and args.name=='all':
+        parser.error('--supervised と all は併用できません。個別のアプリ名を指定してください')
     if args.action in ('installed', *DEVICE):
         try:
             return device_action(args)
@@ -358,6 +370,19 @@ def manage(argv):
     if args.action=='new':
         if args.name in ('training', 'inference', 'app') and len(argv) == 2:
             parser.error('種類の後ろにプロジェクト名を指定してください')
+        if args.example in ('ball-vision','ball-plan','ball-drive'):
+            if not args.source or not args.backend or args.training or args.io or args.model or args.algorithm:
+                parser.error('画像推論アプリは --from 実験名 --backend native|zenoh を指定してください')
+            sys.path.insert(0,str(SDK/'examples/s1-ball-follow'))
+            import pair
+            folder=WORK/'s1/results/ball-follow'/args.source
+            if (ROOT/args.name).exists():
+                parser.error(f'{args.name} は作成済みです')
+            print(pair.emit(folder,args.name,args.backend,args.example=='ball-vision',pair.state(folder),
+                            30 if args.example=='ball-drive' else 0))
+            return
+        if args.backend:
+            parser.error('--backend は通信方式を指定する画像推論サンプル用です')
         if args.algorithm:
             if args.example and args.example != 'ppo':
                 parser.error('--algorithm は --example goal と併用できません')
@@ -563,7 +588,7 @@ def pass_problem(criteria):
 def app_commands(sub):
     for action in ('build', 'deploy'):
         command = sub.add_parser(action, help={'build': 'アプリを機体用にビルド（--sim で SIM 用）',
-                                               'deploy': 'アプリをビルドして配布し、常駐登録する（--sim で SIM）'}[action])
+                                               'deploy': 'アプリをビルドして配布し、停止状態で登録する（--sim で SIM）'}[action])
         command.add_argument('name', type=name)
         cfg.backend_option(command)
         command.add_argument('--sim', action='store_true', help='この PC の SIM を対象にする')
@@ -573,8 +598,10 @@ def app_commands(sub):
                                           'start': '起動', 'stop': '停止', 'restart': '再起動', 'status': '状態を表示',
                                           'enable': '自動起動を有効にする', 'disable': '自動起動を無効にする',
                                           'remove': '常駐登録を削除'}.get(action))
-        cmd.add_argument('name', type=name)
+        cmd.add_argument('name', type=installed_target, metavar='NAME|all', help='登録名。all は選択した実行先の登録済みアプリすべて')
         cmd.add_argument('--sim', action='store_true')
+        if action == 'start':
+            cmd.add_argument('--supervised', action='store_true', help='登録済みのアプリを通信監視付きで実行し、切断時に終了')
         if action in ('enable','disable'):
             cmd.add_argument('--now', action='store_true')
         if action == 'logs':
@@ -582,6 +609,11 @@ def app_commands(sub):
 
 
 def device_action(args):
+    if getattr(args, 'supervised', False):
+        if args.sim:
+            raise ValueError('--supervised は実機用です')
+        import s1_onboard
+        return s1_onboard.start_supervised(args.name)
     if getattr(args, 'sim', False):
         import s1_sim_units
         return s1_sim_units.operation(args.action, getattr(args, 'name','all'), now=getattr(args,'now',False),
@@ -593,6 +625,11 @@ def device_action(args):
 
 
 def execute_app(key, spec, args, parser):
+    required = spec.get('required_backend')
+    if required:
+        if getattr(args,'backend',None) not in (None,required):
+            parser.error(f'{key} は {required} 用です')
+        args.backend = required
     native = None
     if spec.get('version') == 2:
         native = cfg.native_command('s1', ROOT/key, args, parser)

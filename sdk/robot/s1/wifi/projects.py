@@ -76,15 +76,24 @@ def launch(uid, name, payload, prepare):
             if type(port) is not int or not 17678 <= port <= 65535:
                 raise ValueError('Invalid Wi-Fi project port')
             prepare(port, None)
-        with connection(uid) as agent:
-            ready = request(agent, 'once', name, port, payload)
-            agent.stream.raw.settimeout(6)
-            app = TemporaryApp(agent)
-            try:
-                if not 17678 <= ready['ready'] <= 65535 or (port and ready['ready'] != port):
-                    raise ValueError('Unexpected Wi-Fi project port')
-                print('S1 Wi-Fi temporary app', name, 'started on', uid, flush=True)
-                yield app
-            finally:
-                app.poll(cancel=True)
-                print('S1 Wi-Fi temporary app', name, 'removed', flush=True)
+        temporary = payload is not None
+        if temporary:
+            with connection(uid) as agent:
+                request(agent, 'deploy', name, 2, payload)
+        try:
+            with connection(uid) as agent:
+                ready = request(agent, 'supervised', name, port)
+                agent.stream.raw.settimeout(6)
+                app = TemporaryApp(agent)
+                try:
+                    if not 17678 <= ready['ready'] <= 65535 or (port and ready['ready'] != port):
+                        raise ValueError('Unexpected Wi-Fi project port')
+                    print('S1 Wi-Fi app', name, 'started on', uid, flush=True)
+                    yield app
+                finally:
+                    app.poll(cancel=True)
+        finally:
+            if temporary:
+                with connection(uid) as agent:
+                    request(agent,'remove',name)
+            print('S1 Wi-Fi app', name, 'removed' if temporary else 'stopped', flush=True)

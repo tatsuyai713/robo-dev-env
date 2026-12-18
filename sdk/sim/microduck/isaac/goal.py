@@ -71,7 +71,7 @@ def episode(env, theta, goal, steps):
     remaining = 0.
     for k in range(steps):
         velocity = command(theta, target - pos, yaw)
-        # Same lateral limit as the Microduck runtime (sdk/policy/duck.cpp).
+        # Local lateral limit for the standalone simulation without robotd.
         velocity[1] = np.clip(velocity[1], -LATERAL, LATERAL)
         pos, yaw, fallen = env.step(velocity)
         dist = float(np.linalg.norm(target - pos))

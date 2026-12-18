@@ -146,8 +146,13 @@ class TestSimulation(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.sim.apply('wheels', rad_s=[float('nan')]*4)
         self.assertEqual(self.sim.step(.1)['esc']['speed_raw'], [0]*4)
-        with self.assertRaises(ValueError):
-            self.sim.apply('drive', vx=.2, vy=.2, wz=.2)
+        component = 1.5 / math.sqrt(2)
+        self.sim.apply('drive', vx=component, vy=component, wz=math.pi/2)
+        self.assertGreater(max(self.sim._rates),48.)
+        for x,y,w in [(1.1,1.1,0.),(0.,0.,1.58),(0.,float('nan'),0.)]:
+            with self.assertRaises(ValueError):
+                self.sim.apply('drive', vx=x, vy=y, wz=w)
+            self.assertEqual(self.sim._rates, (0.,)*4)
         for value in (0., -.1, float('nan'), float('inf')):
             with self.assertRaises(ValueError):
                 self.sim.step(value)

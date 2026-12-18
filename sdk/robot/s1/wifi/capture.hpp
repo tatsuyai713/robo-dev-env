@@ -172,27 +172,45 @@ inline bool live_frames(int preview,unsigned count,const Calibration& profile) {
     close(memory); close(sync[1]); close(preview);
     auto& frame=*storage.frame;
     unsigned encoded=0;
+    std::unique_ptr<s1::gal::CameraScale> gpu;
     std::unique_ptr<Rectifier> rectify;
-    std::vector<uint8_t> camera;
-    if(profile.width) {
-        rectify=std::make_unique<Rectifier>(profile);
-        camera.resize(nv12);
-    }
-    // With correction, read into cached memory and write the encoder input once.
-    uint8_t* const luma=rectify?camera.data():encoder.luma();
-    uint8_t* const chroma=rectify?camera.data()+plane:encoder.chroma();
+    if(profile.width) rectify=std::make_unique<Rectifier>(profile);
     for(unsigned i=0;i<count;++i) {
         char demand;
         if(recv(sync[0],&demand,1,0)!=1) return false;
+        if(!demand || (demand & ~(Video|Raw|Gray|Color))) return false;
+        frame.raw=demand & Raw;
+        frame.gray=demand & Gray;
+        frame.color=demand & Color;
+        const bool scaled=frame.gray || frame.color;
+        const bool video=demand & Video;
+        if(scaled && !gpu) gpu=std::make_unique<s1::gal::CameraScale>();
+        // Only the GPU needs this frame: fill its locked planes from the FIFO.
+        // With multiple readers, use cached ashmem, never read back Hantro DMA.
+        const bool direct=scaled && !video && !frame.raw;
+        const bool cached=frame.raw || scaled || bool(rectify);
+        auto* luma=direct?gpu->luma():(cached?frame.pixels:encoder.luma());
+        auto* chroma=direct?gpu->chroma():(cached?frame.pixels+plane:encoder.chroma());
         if(!read_plane(input,luma,plane) || !read_plane(input,chroma,plane/2)) return false;
         auto now=std::chrono::system_clock::now().time_since_epoch();
         frame.stamp=std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
-        frame.raw=demand=='R' || demand=='B';
-        if(frame.raw) memcpy(frame.pixels,luma,nv12);
         frame.size=0;
-        if(demand=='R') encoded=0;
+        if(scaled) {
+            if(!direct) {
+                memcpy(gpu->luma(),luma,plane);
+                memcpy(gpu->chroma(),chroma,plane/2);
+            }
+            const auto* yuy2=gpu->submit();
+            if(frame.color) memcpy(frame.yuy2,yuy2,sizeof frame.yuy2);
+            if(frame.gray) s1::gal::unpack_luma(frame.color?frame.yuy2:yuy2,frame.scaled);
+        }
+        if(!video) encoded=0;
         else {
             if(rectify) rectify->nv12(luma,chroma,encoder.luma(),encoder.chroma());
+            else if(cached) {
+                memcpy(encoder.luma(),luma,plane);
+                memcpy(encoder.chroma(),chroma,plane/2);
+            }
             frame.size=encoder.encode_into(frame.packet,capacity,encoded++);
         }
         if(send(sync[0],"F",1,MSG_NOSIGNAL)!=1) return false;

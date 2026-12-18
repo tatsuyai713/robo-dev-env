@@ -53,7 +53,18 @@ def dispatch(action, name, bundle, uid, now=False, lines=100):
     if via_wifi():
         import projects
         with projects.locked(uid), projects.connection(uid) as agent:
-            reply = projects.request(agent, action, name, lines if action=='logs' else int(now), payload or b'')
+            # Require registration-only semantics. Launchers without this flag
+            # reject the request before unpacking or starting an executable.
+            arg = 2 if action == 'deploy' else lines if action == 'logs' else int(now)
+            bulk = name == 'all' and action != 'installed'
+            try:
+                reply = projects.request(agent, 'bulk_'+action if bulk else action, name, arg, payload or b'')
+            except RuntimeError as error:
+                if bulk and 'Unknown project action' in str(error):
+                    raise RuntimeError('一括操作には s1 setup と機体の再起動が必要です') from error
+                if action == 'deploy' and 'Invalid project argument' in str(error):
+                    raise RuntimeError('停止状態で登録するには s1 setup と機体の再起動が必要です') from error
+                raise
             ports, result = reply['ports'], reply['result']
             show_result(uid, action, name, ports, result)
         return
@@ -171,3 +182,23 @@ def staging(uid, payload, require_active=False):
             yield usb, provision.PYTHON+shlex.quote(code)
         finally:
             usb.checked('rm -f '+helper+' '+stage+'/bundle '+stage+'/payload && rmdir '+stage)
+
+
+def start_supervised(name):
+    """Run the checked, installed release under the Wi-Fi motion lease."""
+    import projects
+    import time
+    uid = subprocess.check_output([sys.executable, '-B', SDK/'robot/s1/wifi/units.py', 'resolve'], text=True).strip()
+    with projects.launch(uid, name, None, None) as app:
+        try:
+            while app.poll() is None:
+                response = app.agent.request('BENCH_KEEP')
+                if response != 'OK':
+                    raise RuntimeError('Motion lease rejected')
+                time.sleep(.065)
+        finally:
+            if app.code is None:
+                app.poll(cancel=True)
+            print(app.log(), flush=True)
+        if app.code:
+            raise RuntimeError(f'{name} exited with code {app.code}')

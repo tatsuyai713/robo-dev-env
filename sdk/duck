@@ -297,7 +297,7 @@ def main(argv):
     for action, help_text in [('play', 'TRAIN を robotd SIM で動かして表示'),
                               ('evaluate', 'TRAIN を robotd SIM で 1 回評価'),
                               ('build', 'TRAIN の推論アプリをビルド（--sim は PC 用）'),
-                              ('deploy', 'TRAIN の推論アプリを配布・起動（--sim は PC 用）'),
+                              ('deploy', 'TRAIN の推論アプリを停止状態で登録（--sim は PC 用）'),
                               ('verify', 'TRAIN --sim で C++ の推論を照合'),
                               ('review', 'TRAIN の学習・SIM 記録を表示（--json）')]:
         sub.add_parser(action, help=help_text)

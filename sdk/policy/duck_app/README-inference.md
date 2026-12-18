@@ -2,7 +2,7 @@
 
 このフォルダは、学習用プロジェクトの結果から `duck project new NAME --from 学習名`（または `duck project export 学習名 NAME`）で作られました。学習したモデル（`model.onnx`）は、OSS の onnx2c で C のコード（`model.c`）に変換して入れてあります。入出力は学習時の `io.yaml` で決まっているので、通信とモデル呼び出しのコードもすべて生成済みで、そのままビルドして動かせます。SIM と機体で同じソースを使います。
 
-アプリが使うのは duck_bridge のトピック（`microduck/odom`、`microduck/goal`、`microduck/cmd_vel` など）だけです。robotd のソケットや関節を直接は触りません。モデルが出す速度、頭、口の指令は duck_bridge が制限してから robotd に渡し、関節は純正の歩行ポリシーが動かします。
+アプリが使うのは duck_bridge のトピック（`microduck/odom`、`microduck/goal`、`microduck/cmd_vel` など）だけです。robotd のソケットや関節を直接は触りません。モデルが出す速度、頭、口の指令は duck_bridge が値を変えずに robotd に渡し、関節は純正の歩行ポリシーが動かします。
 
 場所: `FOLDER`
 
@@ -139,7 +139,7 @@ duck project deploy NAME USER@HOST      # 機体に duck_bridge と一緒に常�
 - `timeout_ms` に書いた入力は、その時間より古いと推論をやめて速度 0 を送る。書かなかった入力は `default` の時間で、`default` もなければ 500 ms（学習のひな形の `timeout_ms: {default: 500}` と同じ）で同じように止まる。Microduck では、古い入力のまま推論を続ける設定はない。
 - `duck sim NAME --x X --y Y` は、`io.yaml` で `target`（`microduck/goal`）を選んだアプリだけで使える。ダックが立ち上がってから、目標を 10 Hz で `microduck/goal` に配信し、終了時に真値で目標から 0.25 m 以内にいて転んでいなければ成功（`GOAL REPORT` の `"success": true`）。目標の距離に上限はない。目標のない実行は 10 秒（`--seconds` で変更）動かして記録するだけで、成否の判定はしない。
 - 機体では、目標（`/duck_機体ID/microduck/goal`、`geometry_msgs/msg/Point`、odom 座標 m）を別のノードから配信する。
-- duck_bridge は、速度を前後 ±0.4 m/s、左右 ±0.3 m/s、旋回 ±1.0 rad/s に制限し、指令が 300 ms 届かないと速度 0 を送る。持ち上げ、転倒、脱力の間は指令を転送しない。robotd を自分から有効にはしない。
+- duck_bridge は速度をそのまま robotd に渡し、指令が 300 ms 届かないと速度 0 を送る。持ち上げ、転倒、脱力の間は指令を転送しない。robotd を自分から有効にはしない。
 - **機体ではダックが歩く。** 周囲を空け、持ち上げられる状態で試す。
 - タイマーの関数は、その周期より短い時間で戻る。待ち合わせや無限ループを書かない。
 - トピック名は相対名で、名前空間が前に付く（SIM は `/sim`、機体は `/duck_機体ID`）。コードにトピック名を直接書かず、`io.yaml` の信号を使う。

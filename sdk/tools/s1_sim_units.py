@@ -176,7 +176,7 @@ def require_desktop():
 def operation(action, name, now=False, binary=None, lines=100):
     if action == 'boot' and not ROOT.exists():
         return
-    if action == 'status' and (not ROOT.exists() or name not in units.names(str(ROOT))):
+    if action == 'status' and name != 'all' and (not ROOT.exists() or name not in units.names(str(ROOT))):
         raise ValueError(f'{name} は SIM に常駐登録されていません（s1 project deploy {name} --sim）')
     if action not in ('check', 'logs'):
         require_desktop()
@@ -199,17 +199,21 @@ def _operation(action, name, now, binary, lines):
     with (STATE/'registry.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         try:
-            result = units.service(str(ROOT),action,name,upload,now=now,runtime=environment,lines=lines)
+            if action == 'deploy' and name == 'all':
+                raise ValueError('all は予約語です')
+            removing = units.names(str(ROOT)) if action=='remove' and name=='all' and ROOT.exists() else [name]
+            result = units.s1_service(str(ROOT),action,name,upload,now=now,runtime=environment,lines=lines)
         except ValueError as exc:
             if str(exc).startswith('Not installed'):
                 raise ValueError(f'{name} は SIM に常駐登録されていません（s1 project deploy {name} --sim）') from None
             raise
         if action == 'remove':
             # Only remove the installed copy, retaining source, builds and recordings.
-            path = ART/'s1-sim'/name/'deployed'
-            if path.is_dir() and not path.is_symlink():
-                shutil.rmtree(path)
-        if action in ('boot','start','restart','deploy','enable'):
+            for key in removing:
+                path = ART/'s1-sim'/key/'deployed'
+                if path.is_dir() and not path.is_symlink():
+                    shutil.rmtree(path)
+        if result != 'No installed apps' and (action in ('boot','start','restart') or (action == 'enable' and now)):
             with (STATE/'driver.log').open('a') as log:
                 subprocess.Popen([sys.executable,'-B',__file__,'driver'],stdin=subprocess.DEVNULL,
                                  stdout=log,stderr=log,start_new_session=True)

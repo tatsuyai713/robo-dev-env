@@ -25,6 +25,34 @@ class RelayTest(unittest.TestCase):
         self.assertNotIn('ignored', header)
         self.assertIn('std_msgs', libs)
 
+    def test_follow(self):
+        header, libs = self.render((HERE.parent/'examples/s1-ball-follow/motion.yaml').read_text())
+        self.assertIn('#define ROBOT_FOLLOW 1', header)
+        self.assertIn('relay.template follow<geometry_msgs::msg::TwistStamped>(ns)', header)
+        self.assertNotIn('ns + "/local/follow_rates"', header)
+        self.assertIn('robomaster_msgs/msg/gimbal_command.hpp', header)
+
+    def test_raw_image(self):
+        spec = """robot: s1
+inputs: {camera_gray: /camera/image_gray}
+outputs: {}
+relay: {zenoh_to_native: [camera_gray]}
+"""
+        header, libs = self.render(spec)
+        self.assertIn('raw_image<sensor_msgs::msg::Image>', header)
+        self.assertIn('sensor_msgs', libs)
+        compact = spec.replace('camera_gray', 'camera_patches').replace('image_gray', 'patches')
+        self.assertIn('/camera/patches', self.render(compact)[0])
+        app = build["app_io"]
+        selected, _, timers = app.parse_all(HERE/"raw_vision/io.yaml")
+        node = app.node_header(selected, timers)[0]
+        for name in ("camera_gray", "camera_patches", "camera_small"):
+            self.assertIn(f"if (on_{name}_) on_{name}_(*msg);", node)
+        with self.assertRaises(ValueError):
+            self.render(spec + 'relay_auth: hmac-sha256')
+        with self.assertRaises(ValueError):
+            self.render(spec.replace('/camera/image_gray', '/other'))
+
     def test_app_qos(self):
         app = build['app_io']
         selected, _, timers = app.parse_all(HERE/'onboard_relay/io.yaml')

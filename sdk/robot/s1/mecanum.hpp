@@ -17,6 +17,18 @@ namespace s1 {
 using WheelRates = std::array<double, 4>;
 using BodyRates = std::array<double, 3>;
 
+// Body velocity commands use a circular translation envelope, independent of yaw.
+// Peak wheel demand at 45 degrees plus maximum yaw is 48.71 rad/s.
+inline constexpr double drive_speed_mps = 1.5;
+inline constexpr double drive_yaw_rad_s = 1.5707963267948966;
+inline constexpr double drive_wheel_rad_s = 49.;
+inline BodyRates body_command(double x,double y,double w) {
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(w))
+        throw std::invalid_argument("non-finite velocity");
+    double scale=std::max(1.,std::hypot(x,y)/drive_speed_mps);
+    return {x/scale,y/scale,std::clamp(w,-drive_yaw_rad_s,drive_yaw_rad_s)};
+}
+
 struct WheelSample {
     // Each optional is independently valid. Only a driver may supply raw ticks.
     std::array<std::optional<std::int64_t>, 4> encoder_ticks{};

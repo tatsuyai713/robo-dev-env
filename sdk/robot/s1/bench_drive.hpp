@@ -70,7 +70,10 @@ public:
                     valid=bool(input>>v[i]) && std::isfinite(v[i]) && std::abs(v[i])<=4;
                 status=-4;
                 if(valid && !(input>>extra)) {
-                    if(op=="DRIVE") v=Mecanum{}.inverse(v[0],v[1],v[2]);
+                    if(op=="DRIVE") {
+                        const auto body=body_command(v[0],v[1],v[2]);
+                        v=Mecanum(.05,.1,.1,drive_wheel_rad_s).inverse(body[0],body[1],body[2]);
+                    }
                     deadline=Clock::now()+std::chrono::milliseconds(200);
                     status=bus.wheel_output(v);
                     moving=status==0;

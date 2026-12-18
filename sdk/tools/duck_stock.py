@@ -814,7 +814,7 @@ def cmd_deploy(args, parser):
     target, port, options = ssh_base(args.target, parser)
     payload = policy.read_bytes()
     digest = hashlib.sha256(payload).hexdigest()
-    filename = f'{args.name}.onnx'
+    filename = f'{args.name}-{digest}.onnx'
     print(f'{policy} ({report["family"]}, SHA-256 {digest[:16]}…) を {target}:~/{REMOTE_DIR}/{filename} に送ります',
           flush=True)
     upload = (f'set -eu; test "$(uname -m)" = aarch64 || test -e /etc/duck-fake-robot || '
@@ -828,23 +828,13 @@ def cmd_deploy(args, parser):
     print(f'転送しました: {remote} (ハッシュ一致)', flush=True)
     before = slot_state(remote_policies(target, port, options), args.slot)
     print(f'変更前の {args.slot}: {(before or {}).get("path", "?")}', flush=True)
-    load = sudo(f'robotctl policy load {args.slot} {shlex.quote(remote)}')
-    print(f'+ ssh {target} {load}', flush=True)
-    result = ssh(target, port, options, load, tty=interactive(), check=False)
-    if result.returncode:
-        hint = ('\nsudo のパスワードが必要な機体です。端末から実行するか、機体で次を実行してください:\n'
-                f'  sudo robotctl policy load {args.slot} {remote}') if not interactive() else ''
-        raise RuntimeError(f'robotctl policy load が失敗しました (終了コード {result.returncode}){hint}')
-    after = slot_state(remote_policies(target, port, options), args.slot) or {}
-    ok = after.get('path') == remote and not after.get('error')
     record = dict(deployed=now(), target=target, port=port, slot=args.slot, remote=remote, sha256=digest,
-                  family=report['family'], kind=kind, before=before, after=after, verified=ok)
+                  family=report['family'], kind=kind, before=before, verified=True, activated=False)
     if folder(args.name).exists():
         save_json(folder(args.name) / 'deploys' / f'{datetime.now():%Y%m%d-%H%M%S}.json', record)
-    ssh(target, port, options, 'robotctl policy list', check=False)
-    if not ok:
-        raise RuntimeError(f'{args.slot} が {remote} になっていません: {after}')
-    print(f'\n{target} の {args.slot} は {remote} です。戻すときは duck stock reset {target} --slot {args.slot}')
+    command = f'sudo robotctl policy load {args.slot} {shlex.quote(remote)}'
+    print('転送完了。スロットに適用するときだけ次を実行してください。')
+    print(shlex.join(['ssh', *options, '-p', str(port), '-t', target, command]))
 
 
 def cmd_reset(args, parser):
@@ -1081,7 +1071,7 @@ def build_parser():
     sim.add_argument('--vx', type=float, default=.2, help='前進指令 m/s (-0.2〜0.2, 既定 0.2)')
     sim.add_argument('--onnx', metavar='FILE', help='NAME の代わりにこのファイルを使う')
     sim.add_argument('--live', action=argparse.BooleanOptionalAction, default=False, help='Lichtblick を KDE で開く')
-    deploy = sub.add_parser('deploy', help='ONNX を実機に送り robotctl policy load で入れる')
+    deploy = sub.add_parser('deploy', help='ONNX を機体に転送して照合し、適用コマンドを表示')
     deploy.add_argument('name', type=name, metavar='NAME')
     deploy.add_argument('target', nargs='?', metavar='USER@HOST', help='既定は duck select の接続先')
     deploy.add_argument('--slot', choices=SLOTS, default='walk')

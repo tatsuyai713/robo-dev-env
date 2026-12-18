@@ -1,0 +1,11 @@
+robot: s1
+inputs:
+  camera_yuy2: /camera/image_yuy2
+  camera_gray: /camera/image_gray
+  camera_patches: /camera/patches
+  camera_small: /camera/image_small
+outputs: {}
+timers:
+  control: 10
+relay:
+  zenoh_to_native: [camera_gray, camera_patches, camera_small, camera_yuy2]

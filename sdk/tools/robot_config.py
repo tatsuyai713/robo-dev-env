@@ -91,6 +91,8 @@ def native_command(robot, folder, args, parser):
         if not sim and robot == 's1' and (folder/'io.yaml').is_file():
             import yaml
             data = yaml.safe_load((folder/'io.yaml').read_text())
+            if isinstance(data, dict) and isinstance(data.get('inputs'), dict) and any(key in data['inputs'] for key in ('camera_yuy2', 'camera_gray', 'camera_patches', 'camera_small')):
+                parser.error('camera_yuy2 / camera_gray / camera_patches / camera_small には --backend native が必要です')
             if isinstance(data, dict) and 'relay_auth' in data:
                 parser.error('relay_auth を使う機体用アプリは --backend native が必要です')
         return None

@@ -80,7 +80,7 @@ class Backend(unittest.TestCase):
             data = (Path(tmp)/'wait').read_bytes()
             packet = json.dumps([['bin/sample', len(data)]]).encode()+b'\n'+data
             try:
-                self.assertIn('active', request('deploy', packet))
+                self.assertIn(' inactive ', request('deploy', packet))
                 self.assertEqual(request('version'), 'revision=1')
                 self.assertIn('inactive', request('stop'))
             finally:

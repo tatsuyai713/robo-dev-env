@@ -337,13 +337,61 @@ def status(root, name):
         process[0] if process else '-', process[2] if process and process[2] else '-', unit['version'])
 
 
+BULK_ACTIONS = ('start','stop','restart','status','check','logs','enable','disable','remove')
+
+
+def ordered_apps(root, entries):
+    def order(key):
+        try:
+            number = registration(root+'/'+key).get('order', 0)
+            return (number if type(number) is int else 0), key
+        except (OSError, ValueError, AttributeError):
+            # A damaged registration must not prevent stopping the others.
+            return 0, key
+    return sorted(entries, key=order)
+
+
+def s1_service(root, action, name, upload=None, wifi=None, now=False, runtime=None, lines=100):
+    if name == 'all' and action == 'deploy':
+        raise ValueError('Reserved app name: all')
+    if name != 'all' or action not in BULK_ACTIONS:
+        return service(root, action, name, upload, wifi, now, runtime, lines)
+    # Caller holds the registry lock for the snapshot and the whole operation.
+    entries = ordered_apps(root, names(root)) if os.path.isdir(root) else []
+    if not entries:
+        return 'No installed apps'
+    if 'all' in entries:
+        raise ValueError('Reserved project name in registry: all')
+    if action == 'restart':
+        s1_service(root, 'stop', name, wifi=wifi, runtime=runtime)
+        action = 'start'
+    if action in ('stop','remove','disable'):
+        entries.reverse()
+    results, failures = [], []
+    for key in entries:
+        try:
+            value = service(root, action, key, wifi=wifi, now=now, runtime=runtime, lines=lines)
+            if action == 'logs':
+                # Reserve a share of the JSON response budget for every app.
+                limit = 1500000 // len(entries)
+                if len(json.dumps(value)) > limit:
+                    value = '[truncated]\n' + value[-max(1,limit//12):]
+                value = '['+key+']\n'+value
+            results.append(value)
+        except Exception as error:
+            failures.append(key+': '+str(error))
+    if failures:
+        raise RuntimeError('\n'.join(failures))
+    return '\n'.join(results)
+
+
 def service(root, action, name, upload=None, wifi=None, now=False, runtime=None, lines=100):
     os.makedirs(root, exist_ok=True)
     entries = names(root)
     if action == 'installed':
-        return '\n'.join(status(root, n) for n in entries) or 'No installed apps'
+        return '\n'.join(status(root, n) for n in ordered_apps(root, entries)) or 'No installed apps'
     if action in ('boot','shutdown'):
-        for n in entries:
+        for n in ordered_apps(root, entries):
             try:
                 if action == 'shutdown':
                     service(root, 'stop', n)
@@ -383,11 +431,15 @@ def service(root, action, name, upload=None, wifi=None, now=False, runtime=None,
             os.rename(stage+'/'+release, folder+'/'+release)
             if active:
                 manage(root, 'stop', name)
+            elif os.path.isfile(folder+'/process'):
+                os.unlink(folder+'/process')
             try:
                 os.replace(stage+'/current', folder+'/current')
-                if active or not existing:
-                    manage(root, 'start', name, wifi=wifi, runtime=runtime)
-                record(folder, {'enabled': unit['enabled'] if existing else True,
+                # A new release stays stopped until explicitly started.
+                order = unit.get('order')
+                if order is None:
+                    order = 1 + max((registration(root+'/'+key).get('order',0) for key in entries), default=0)
+                record(folder, {'enabled': False, 'order': order,
                                 'version': unit['version'] + 1})
             except Exception:
                 if running(folder):
@@ -426,10 +478,10 @@ def service(root, action, name, upload=None, wifi=None, now=False, runtime=None,
     return status(root, name)
 
 
-def once(folder, root, upload, wifi, requested=None, link=None):
+def once(folder, root, upload, wifi, requested=None, link=None, registered=False):
     # Run in the foreground so even short-lived apps return their actual status.
-    # No project registration, persistent symlink or autostart entry is created.
-    os.mkdir(folder, 0o700)
+    if not registered:
+        os.mkdir(folder, 0o700)
     child = None
     log = None
     cancelled = [False]
@@ -438,10 +490,16 @@ def once(folder, root, upload, wifi, requested=None, link=None):
     for sig in (() if link else (signal.SIGHUP, signal.SIGTERM, signal.SIGINT)):
         signal.signal(sig, interrupt)
     try:
-        deploy(folder, upload)
+        if not registered:
+            deploy(folder, upload)
         peers = []
         with open(BASE+'/work/units.lock', 'a') as mutex:
             fcntl.flock(mutex, fcntl.LOCK_EX)
+            if registered:
+                key = os.path.basename(folder)
+                if key not in names(root) or os.path.islink(folder) or running(folder):
+                    raise ValueError('Expected a stopped, registered application')
+                check(folder, key)
             if os.path.isdir(root):
                 for name in names(root):
                     process = running(root+'/'+name)
@@ -467,6 +525,16 @@ def once(folder, root, upload, wifi, requested=None, link=None):
                 else:
                     print('S1_READY %d %d' % (child.pid, port), flush=True)
                 os.write(release, b'go\n')
+                if registered:
+                    for _ in range(100):
+                        ticks = identity(child.pid, executable(folder))
+                        if ticks or child.poll() is not None:
+                            break
+                        time.sleep(.001)
+                    if ticks:
+                        with open(folder+'/process.tmp', 'w') as record:
+                            json.dump([child.pid, ticks, port], record)
+                        os.replace(folder+'/process.tmp', folder+'/process')
             finally:
                 os.close(gate)
                 os.close(release)
@@ -490,7 +558,18 @@ def once(folder, root, upload, wifi, requested=None, link=None):
             log.seek(max(0, os.fstat(log.fileno()).st_size-262144))
             output = log.read().decode('utf-8','replace')
             log.close()
-        shutil.rmtree(folder)
+        if not registered:
+            shutil.rmtree(folder)
+        elif child:
+            with open(BASE+'/work/units.lock','a') as mutex:
+                fcntl.flock(mutex, fcntl.LOCK_EX)
+                if os.path.isfile(folder+'/process'):
+                    with open(folder+'/process') as record:
+                        if json.load(record)[0] == child.pid:
+                            os.unlink(folder+'/process')
+                if os.path.isdir(folder):
+                    with open(folder+'/app.log','a') as stream:
+                        stream.write(output)
         reclaim_shm()
     if link:
         return dict(exit=child.returncode, log=output)
@@ -512,20 +591,28 @@ def wifi_request(link, root, args, upload):
         return dict(result=data[:262144].decode('utf-8','replace'))
     if action == 'port':
         return dict(port=free_port([]))
-    if action == 'once':
-        if not re.fullmatch('once_[0-9a-f]{24}', name):
-            raise ValueError('Invalid temporary session')
-        return once(BASE+'/work/'+name, root, upload, wlan_address(), arg or None, link)
+    if action == 'supervised':
+        if name == 'all' or (arg and not 17678 <= arg <= 65535) or not re.fullmatch('[a-z][a-z0-9_-]{0,48}', name):
+            raise ValueError('Invalid registered session')
+        return once(root+'/'+name, root, None, wlan_address(), requested=arg or None, link=link, registered=True)
+    # An older client targeting a single app named 'all' must never initiate a batch.
+    if action.startswith('bulk_'):
+        action = action[5:]
+        if name != 'all' or action not in BULK_ACTIONS:
+            raise ValueError('Invalid bulk operation')
+    elif name == 'all' and (action in BULK_ACTIONS or action == 'deploy'):
+        raise ValueError('Reserved app name: all')
     if action not in ('deploy','installed','status','start','stop','restart','enable',
                       'disable','remove','check','logs'):
         raise ValueError('Unknown project action')
     if action == 'logs' and not 1 <= arg <= 500:
         raise ValueError('Invalid log length')
-    if action != 'logs' and arg not in ((0,1) if action in ('enable','disable') else (0,)):
+    allowed_args = {'deploy': (0, 2), 'enable': (0, 1), 'disable': (0, 1)}
+    if action != 'logs' and arg not in allowed_args.get(action, (0,)):
         raise ValueError('Invalid project argument')
     with open(BASE+'/work/units.lock','a') as mutex:
         fcntl.flock(mutex, fcntl.LOCK_EX)
-        result = service(root, action, name, upload, wlan_address(), bool(arg) if action!='logs' else False,
+        result = s1_service(root, action, name, upload, wlan_address(), bool(arg) if action!='logs' else False,
                          lines=arg if action=='logs' else 100)
         return dict(result=result, ports=active_ports(root))
 
@@ -572,7 +659,7 @@ def wifi_loop(link, root):
         with io.BufferedReader(BundleStream(link, length), 16384) as upload:
             try:
                 action, name, arg = command.split()
-                if bool(length) != (action in ('once','deploy')):
+                if bool(length) != (action == 'deploy'):
                     raise ValueError('Unexpected bundle size')
                 reclaim_shm()
                 result = wifi_request(link, root, (action,name,int(arg)), upload)
@@ -650,7 +737,7 @@ def dispatch():
         return once(folder, root, upload, wifi, int(sys.argv[4]) if len(sys.argv)>4 else None)
     with open(BASE+'/work/units.lock','a') as mutex:
         fcntl.flock(mutex, fcntl.LOCK_EX)
-        result = service(root, action, name, upload, wifi, '--now' in sys.argv,
+        result = s1_service(root, action, name, upload, wifi, '--now' in sys.argv,
                          lines=int(sys.argv[4]) if action == 'logs' else 100)
         ports = active_ports(root)
     reclaim_shm()

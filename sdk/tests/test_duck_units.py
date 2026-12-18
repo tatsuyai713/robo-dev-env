@@ -64,8 +64,9 @@ class DuckServices(unittest.TestCase):
         self.invoke('start')
         self.invoke('remove')
         log=(self.root/'ctl').read_text()
-        self.assertEqual(log.count(' enable --now '),1)
-        self.assertIn(' restart microduck-app_test.service',log)
+        self.assertNotIn(' enable --now ',log)
+        self.assertNotIn(' restart microduck-app_test.service',log)
+        self.assertEqual(log.count(' start microduck-app_test.service'),1)
         self.assertIn(' disable --now microduck-app_test.service',log)
         self.assertFalse((self.root/'.microduck/zenoh/bin/app_test').exists())
 

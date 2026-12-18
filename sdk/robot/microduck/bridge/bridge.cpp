@@ -620,12 +620,11 @@ private:
         relay(std::string_view(line, static_cast<std::size_t>(n)), "microduck/cmd_head");
     }
 
-    void on_mouth(double open) {
-        double value = 0;
+    void on_mouth(double value) {
         Decision d;
         {
             std::lock_guard<std::mutex> lock(gate_mutex_);
-            d = gate_.on_mouth(open, value, mono_ns());
+            d = gate_.on_mouth(value, mono_ns());
         }
         if (d.verdict != Verdict::Forward) return reject_log("microduck/cmd_mouth", d.reason);
         char line[128];

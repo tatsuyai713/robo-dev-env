@@ -77,6 +77,7 @@ struct Surface {
 namespace s1::gal {
 // 1280x720 NV12 -> 640x360 packed YUY2 for the Hantro H1 input.
 // Keep the surfaces locked while the stream is active. Synchronize each access.
+void unpack_luma(const uint8_t* yuy2, uint8_t* gray);
 class CameraScale {
     Driver driver;
     Surface source{driver},target{driver};

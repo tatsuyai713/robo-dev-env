@@ -116,42 +116,16 @@ TimeoutStopSec=5
 [Install]
 WantedBy=default.target
 EOF
-    active=false fresh=true
-    if [ -f "$unit" ]; then
-        fresh=false
-        if ctl is-active --quiet "$service"; then active=true; fi
-    fi
+    # Verified upload. Stop only this app before switching its release.
+    if [ -f "$unit" ]; then ctl disable --now "$service"; fi
     release="$root/release-$(date +%s)-$$"
     mv "$stage/release" "$release"
     previous=$(readlink "$root/current" 2>/dev/null || :)
-    [ -f "$unit" ] && cp "$unit" "$stage/service.previous"
     ln -sfn "$release" "$root/current.new"
     mv -T "$root/current.new" "$root/current"
     mv -f "$stage/service" "$unit"
     ctl daemon-reload
-    started=true
-    if "$fresh"; then ctl enable --now "$service" || started=false
-    elif "$active"; then ctl restart "$service" || started=false; fi
-    if ! "$started"; then
-        # Roll back to the release that ran before; a first install has nothing to return to.
-        if [ -n "$previous" ] && [ -d "$previous" ]; then
-            ln -sfn "$previous" "$root/current.new"
-            mv -T "$root/current.new" "$root/current"
-            mv -f "$stage/service.previous" "$unit"
-            ctl daemon-reload
-            if "$active"; then ctl restart "$service" || :; fi
-            rm -rf "$release"
-            echo "$key did not start; the previous release was restored" >&2
-        else
-            echo "$key did not start" >&2
-        fi
-        ctl --lines 20 status "$service" >&2 || :
-        exit 1
-    fi
     if [ -n "$previous" ] && [ "$previous" != "$release" ]; then rm -rf "$previous"; fi
-    if ! loginctl show-user "$(id -u)" -p Linger 2>/dev/null | grep -qx 'Linger=yes'; then
-        echo 'Linger is off. The app starts at login, not during boot (sudo loginctl enable-linger USER).' >&2
-    fi
     ;;
 bridge-sum)
     # The installed bridge's checksums, compared with the PC's bundle to decide whether to update it.

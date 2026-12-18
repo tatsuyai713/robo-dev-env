@@ -1,3 +1,4 @@
+from pathlib import Path
 import unittest
 import numpy as np
 from s1_ros2.physics import Physics, mj
@@ -5,7 +6,7 @@ from s1_ros2.physics import Physics, mj
 
 class TestPhysics(unittest.TestCase):
     def setUp(self):
-        self.sim = Physics()
+        self.sim = Physics(path=Path(__file__).resolve().parents[1]/'models/s1.xml')
         self.addCleanup(self.sim.close)
 
     def test_imu_and_roller_forces(self):

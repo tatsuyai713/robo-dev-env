@@ -70,6 +70,7 @@ public:
         return msg;
     }
     void subscribe(int hz = 50) { send_request(jsonl ? "subscribe" : "robot.subscribe", {{"hz",hz}}); }
+    bool uses_robotd() const noexcept { return !jsonl; }
     void move(double vx, double vy, double vyaw) {
         send_request(jsonl ? "move" : "robot.move", {{"vx",vx},{"vy",vy},{"vyaw",vyaw}}, 2);
     }

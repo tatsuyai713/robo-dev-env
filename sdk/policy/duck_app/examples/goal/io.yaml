@@ -56,7 +56,7 @@ timers:
 #       target.x                           /microduck/goal の x（目標点。train.py の envs.set で与える）
 #       imu.angular_velocity.z             角速度 rad/s
 #       joints.position.7                  関節角 rad。配列は最後に .番号（7 は head_yaw）
-#       velocity.linear.x                  出力: 前後の速度指令 m/s（duck_bridge が ±0.4 に制限）
+#       velocity.linear.x                  出力: 前後の速度指令 m/s（robotd が適用値を決定）
 #       head.data.2                        出力: 頭のヨー rad（cmd_head の 4 値のうち 3 番目。ほかは 0 を送る）
 #       mouth.data                         出力: 口の開き 0〜1
 # 学習用 SIM が値を作る入力は odom、pose、imu、joints、applied です。target などほかの入力は train.py から envs.set() で与えます。

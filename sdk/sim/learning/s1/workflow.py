@@ -423,7 +423,7 @@ def main():
     args=parser.parse_args()
     if args.mode in ('train','run') and (args.seed < 0 or args.physics_generations < 1):
         parser.error('seed must be nonnegative and physics-generations must be positive')
-    if not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}',args.run):
+    if args.run == 'all' or not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}',args.run):
         parser.error('invalid experiment name')
     if hasattr(args,'x') and not .05 < math.hypot(args.x,args.y) <= .30:
         parser.error('choose a relative goal between 5 cm (exclusive) and 30 cm')

@@ -245,7 +245,7 @@ def check(args):
             # The bridge holds motion for 2 s after its first state; a first command after
             # silence then re-arms it (safety.hpp).
             probe.wait(lambda: probe.status()['motion_blocked'] in (None, 'rearm'), 10, 'the hold-off to end')
-            # Walk forward through microduck/cmd_vel. Values beyond the trained range are clamped.
+            # Walk forward through microduck/cmd_vel. robotd owns the command ranges.
             x0 = probe.get('microduck/odom').pose.pose.position.x
             end = time.monotonic() + 5
             while time.monotonic() < end:
@@ -256,7 +256,7 @@ def check(args):
             ok('cmd_vel walks the robot forward (odom advances)', x1 - x0 > 0.15, f'dx={x1 - x0:.3f} m')
             ok('robotd sees the bridge as move.source', state['move'].get('source') == 'duck_bridge',
                str(state['move']))
-            ok('cmd_vel clamped to the trained 0.4 m/s', abs(state['move']['requested'][0] - 0.4) < 1e-9,
+            ok('robotd receives unscaled cmd_vel', abs(state['move']['requested'][0] - 0.9) < 1e-6,
                str(state['move']['requested']))
             applied = probe.get('microduck/cmd_vel_applied')
             ok('cmd_vel_applied reports move.applied', abs(applied.linear.x - state['move']['applied'][0]) < 0.2,

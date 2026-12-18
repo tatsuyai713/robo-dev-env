@@ -78,13 +78,6 @@ if [ "$action" = deploy ]; then
         echo "Legacy app detected, stop it before deploying: $name" >&2
         exit 1
     fi
-    active=false
-    if [ -f "$unit" ]; then
-        if ctl is-active --quiet "$service"; then active=true; fi
-        fresh=false
-    else
-        fresh=true
-    fi
     cat > "$tmp/service" <<EOF
 # Microduck SDK
 [Unit]
@@ -96,18 +89,11 @@ ExecStart=%h/.microduck/zenoh/bin/$name.peer %h/.microduck/zenoh/bin/$name
 [Install]
 WantedBy=default.target
 EOF
+    if [ -f "$unit" ]; then ctl disable --now "$service"; fi
     mv -f "$tmp/peer" "$binary.peer"
     mv -f "$tmp/$name" "$binary"
     mv -f "$tmp/service" "$unit"
     ctl daemon-reload
-    if "$fresh"; then
-        ctl enable --now "$service"
-    elif "$active"; then
-        ctl restart "$service"
-    fi
-    if ! loginctl show-user "$(id -u)" -p Linger | grep -qx 'Linger=yes'; then
-        echo 'Linger is off. Enabled apps start at login, not during boot.' >&2
-    fi
 elif ! test -f "$unit"; then
     echo "Not installed: $key" >&2
     exit 1

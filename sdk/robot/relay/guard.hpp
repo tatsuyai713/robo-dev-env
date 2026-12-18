@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <mutex>
 #include <cstdio>
 #include <string>
@@ -9,7 +10,7 @@
 
 // The compiler only instantiates these checks for the SDK's timestamped observations.
 // A valid observation is not proof of identity. Commands have no ingress route.
-enum class Sensor { odometry, pose, imu };
+enum class Sensor { odometry, pose, imu, joints, gal_yuy2, gal_gray, features };
 
 template<class P> bool finite_vector(const P& p) {
     return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z);
@@ -23,7 +24,29 @@ template<class C> bool finite_covariance(const C& c) {
     return true;
 }
 template<Sensor kind, class T> bool valid_sensor(const T& msg) {
-    if constexpr (kind == Sensor::imu) {
+    if constexpr (kind == Sensor::joints) {
+        return msg.name.size()==6 && msg.name[4]=="gimbal_joint" && msg.name[5]=="blaster_joint" &&
+               msg.position.size()==6 && msg.velocity.size()==6 && finite_covariance(msg.position) &&
+               finite_covariance(msg.velocity);
+    } else if constexpr (kind == Sensor::gal_yuy2) {
+        return msg.width==640 && msg.height==360 && msg.step==1280 &&
+               msg.encoding=="yuv422_yuy2" && !msg.is_bigendian;
+    } else if constexpr (kind == Sensor::gal_gray) {
+        return msg.width == 640 && msg.height == 360 && msg.step == 640 &&
+               msg.encoding == "mono8" && !msg.is_bigendian;
+    } else if constexpr (kind == Sensor::features) {
+        // S1 ball-follow pair: 20 float32 features, the model ID in frame_id.
+        if (msg.width != 20 || msg.height != 1 || msg.step != 80 || msg.encoding != "32FC1" ||
+            msg.is_bigendian || msg.data.size() != 80 || msg.header.frame_id.empty() ||
+            msg.header.frame_id.size() > 20 ||
+            msg.header.frame_id.find_first_not_of("0123456789") != std::string::npos) return false;
+        for (size_t i = 0; i < 80; i += 4) {
+            float value;
+            std::memcpy(&value, msg.data.data() + i, 4);
+            if (!std::isfinite(value)) return false;
+        }
+        return true;
+    } else if constexpr (kind == Sensor::imu) {
         return unit_quaternion(msg.orientation) && finite_vector(msg.angular_velocity)
             && finite_vector(msg.linear_acceleration) && finite_covariance(msg.orientation_covariance)
             && finite_covariance(msg.angular_velocity_covariance) && finite_covariance(msg.linear_acceleration_covariance);
