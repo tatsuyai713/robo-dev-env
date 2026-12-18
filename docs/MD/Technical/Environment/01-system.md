@@ -1,147 +1,140 @@
 # 01　開発環境のシステム構成
 
-ビルド、可視化、記録は機体の外で行い、実機には対象 CPU 用のアプリを配布します。PC、SDK、純正ソフトウェアの通信経路は、機種別の構成図に示します。
+この章では、PC 上の開発環境を構成するコンテナ、ブラウザから使う公開ポート、コンテナ間と機体との通信経路を説明します。対象は、開発環境の動きを理解したい開発者と保守担当者です。セットアップの手順は [リポジトリ直下の README](../../../../README.md)、`run-dev` のコマンド一覧は [開発環境のコンテナ構成と run-dev](../../../../dev-env/README.md) にあります。
 
-| 機種 | PC から機体へ | 機体内の SDK と純正側の接点 |
-|---|---|---|
-| [Microduck](../Microduck/01-microduck-architecture.md) | SSH で配布・ソケット転送。lwrcl 版は Zenoh でも通信 | 純正 robotd の Unix ソケットで JSON-RPC |
-| [RoboMaster S1](../RoboMaster-S1/01-s1-architecture.md) | 導入と復元は USB、アプリ管理は Wi-Fi TLS、観測は Wi-Fi Zenoh（TCP 17674～17677 とアプリ別ポート）、TLS は TCP 38652 | 純正 Scratch の起動処理と DUSS の計測配信 |
+## 概要
 
-## PC 上の開発環境
+ビルド、シミュレーション（SIM）、学習、可視化、記録は PC の Docker コンテナで行い、実機には対象 CPU 用にビルドしたアプリだけを配ります。ホストに必要なのは Docker Engine、Docker Compose v2、操作用のシェルとブラウザです。ROS 2 Jazzy、Python、クロスコンパイラは各コンテナに入っています。GPU を使う処理（Isaac Lab、Microduck の mjlab 学習、NVENC）には、ホストの NVIDIA ドライバーと NVIDIA Container Toolkit が必要です。
 
-この開発環境は、Microduck のシミュレーションと学習、RoboMaster S1 の Android アプリ開発に対応しています。観測の基盤になる ROS 2、Zenoh、MCAP は両機種で共有します。ホストで使うのは Docker Engine と Compose、それに操作用のシェルとブラウザで、ROS 2、Python、クロスコンパイラは各コンテナの中に入っています。ただし、GPU を使う処理を動かすホストには、対応するドライバーと NVIDIA Container Toolkit が必要です。
+用語: ROS 2 の通信には Zenoh（`rmw_zenoh_cpp`）を使います。LWRCL は ROS 2 互換の軽量 C++ ライブラリで、SDK のアプリが使います。MCAP は時刻付きの記録ファイル、Lichtblick は記録とライブデータの表示アプリ、MCAP Navigator は記録ファイルを選んで Lichtblick で開く Web アプリです。
 
 ```mermaid
 flowchart LR
-  Host["ホスト<br/>Compose CLI・ブラウザ"]
-  subgraph Compose["Docker Compose · 開発環境"]
-    Gateway[TLS リバースプロキシ gateway]
-    Browser[Google Chrome]
-    Setup["setup-tools<br/>固定リビジョンと公式モデルの取得"]
-    KDE["desktop<br/>KDE / Selkies・Robot Control Center・RViz"]
-    Dev["dev<br/>ROS 2 Jazzy・MuJoCo SIL・Isaac リレー"]
-    Body["MuJoCo · body_server"] <-->|TCP 7801| Daemon["純正 robotd --sim"]
-    Daemon -->|Unix socket| State["robot.state → ROS 2"]
-    State --> Router
-    State -->|rosbag2| Files
-    Router["router<br/>Zenoh"]
-    GHCR["GHCR · lwrcl-yocto-sdk / lwrcl-yocto"] --> SDKYocto
-    GHCR --> ARM
-    KDE --> Project["CMake · RobotSDK"]
-    Project -->|Android NDK| NDK["S1 · ARMv7 / ARM64"]
-    NDK --> Client["S1 アプリの Wi-Fi 配布"]
-    KDE --> Peer["S1 を直接購読する Zenoh ピア"]
-
-
-    Project -->|sil| SILNode["x86_64 · CTest / duck_node"]
-    SILNode <-->|状態・速度指令| Router
-    SILNode <--> Daemon
-    Project -->|stock| Stock["ARM64 静的リンク"]
-
-    Project -->|yocto| SDKYocto["lwrcl-sdk · Yocto クロスビルド"]
-
-    SDKYocto -->|ARM64 ELF| ARM["lwrcl-arm64 · Yocto rootfs / QEMU"]
-    ARM --> Middleware["Cyclone DDS + RouDi / Fast DDS / Zenoh"]
-    Lwrcl["lwrcl 観測ノード<br/>MuJoCo / Isaac の関節状態"]
-    Bridge["foxglove<br/>ROS 2 → WebSocket"]
-    Viz["lichtblick<br/>ライブ 3D"]
-    Nav["mcap-navigator<br/>記録の再生"]
-    Isaac["isaac<br/>USD 変換・PhysX・PPO・目標追従"]
-    RL["microduck-train<br/>mjlab GPU"]
-    Cross["android<br/>クロスコンパイル"]
+  Browser[ホストのブラウザ]
+  subgraph Compose[Compose プロジェクト robot-dev-env]
+    Gateway[gateway TLS 終端]
+    Desktop[desktop KDE と Selkies]
+    Chrome[browser Chrome]
+    Lichtblick[lichtblick]
+    Navigator[mcap-navigator]
+    Foxglove[foxglove WebSocket]
+    Router[router Zenoh]
+    Dev[dev ROS 2 と SIL]
+    Sim[s1-sim と robotd]
+    Train[isaac と microduck-train]
   end
-  SDK[("sdk/<br/>実機・シミュレーションソース")]
-  Share[("Host Shared Files")]
-  Src[("vendor/<br/>Microduck・学習資産・lwrcl")]
-  Files[("workspace/ 自分のアプリ・結果・MCAP<br/>artifacts/ ビルド出力・キャッシュ")]
-  Stock -->|SSH| Robot["Microduck 実機・追加アプリ"]
-  Robot -->|Unix JSON-RPC| Factory["Microduck 純正 robotd"]
-  Factory -->|SSH ソケット転送| State
-  SDKYocto -->|SSH| Custom["Microduck 独自 OS 構成"]
-  Client <-->|Wi-Fi TLS| S1["S1 実機・Launcher"]
-  S1 <-->|DUSS| DJI["DJI 純正サービス"]
-  KDE -->|純正 SIL| Daemon
-  Host -->|起動・操作| Compose
-  Host -->|HTTPS / WSS| Gateway
-  Gateway --> KDE
-  Gateway --> Nav
-  Nav -->|任意・rclone 読み取り| Archive["クラウド録画"]
-  Gateway --> Viz
-  Gateway --> Bridge
-  KDE -->|ホスト Docker ソケット| Compose
-  SDK --> Build["sdk/build · C++17"]
-  User["ユーザーコード・ONNX"] --> Build
-  Build --> Bin["artifacts/bin · Linux 実行ファイル"]
-  KDE -->|実行ファイル選択| Bin
-  Bin -->|制御プロセス| Dev
-  Share <-->|読み書き| KDE
-  KDE -->|起動| Browser
-  Isaac -->|PhysX テレメトリ| Dev
-  Browser -->|HTTPS / WSS| Gateway
-  Browser -->|X11| KDE
-  Setup --> Src
-  Src --> Dev
-  Src --> Isaac
-  Src --> RL
-  KDE <-->|ROS 2| Router
-  Dev <-->|ROS 2| Router
-  Router --> Lwrcl
-  Lwrcl -->|診断| Router
-  Router --> Bridge
-  Isaac -->|時系列ファイル| Files
-  Files -->|Isaac リレー| Dev
-  Dev -->|記録| Files
-  Files -->|読み取り専用| Nav
-  RL --> Files
-  Cross --> Files
-
+  Files[(workspace と artifacts)]
+  Robot[実機 S1 と Microduck]
+  Browser -->|HTTPS と WSS| Gateway
+  Gateway --> Desktop
+  Gateway --> Lichtblick
+  Gateway --> Navigator
+  Gateway --> Foxglove
+  Chrome -->|X11| Desktop
+  Foxglove --- Router
+  Dev --- Router
+  Sim --- Router
+  Desktop --- Router
+  Navigator -->|読み取り専用| Files
+  Dev --> Files
+  Sim --> Files
+  Train --> Files
+  Desktop -->|Wi-Fi と SSH| Robot
 ```
 
-## このプロジェクトに含まれるもの
+## Compose のサービス
 
-| コンテナ・構成 | 機能とソース |
-|---|---|
-| `setup-tools` | 学習用の外部依存を `config/sources.lock` のコミットで取得。Microduck の公式モデル、BAM を使う推論コード、公式 ONNX チェックポイントを `vendor/` に配置 |
-| `dev` / `desktop` | Microduck の MuJoCo ビューアと 50 Hz の公式ポリシー実行、ROS 2 の試験指令、MCAP 記録・再生 |
-| `desktop` | KDE / Selkies ベースからユーザーイメージを構築。ベースは GHCR または同梱ソースから取得。開発用ターミナルや RViz を備え、GUI コンテナからシミュレーターを起動可能 |
-| `router` / `lwrcl` | ROS 2 Jazzy の `rmw_zenoh_cpp`、lwrcl の C++ 診断と Microduck 関節状態の検査。Microduck の MuJoCo 系と Isaac 系を別トピックで扱う |
-| `foxglove` / `lichtblick` / `mcap-navigator` | WebSocket によるライブ観測、tatsuyai713 の MCAP Navigator、Lichtblick の 3D・プロット表示、保存済み MCAP の閲覧 |
-| `lwrcl-sdk` / `lwrcl-arm64` | [Yocto クロスビルドと ARM64 実行](../Microduck/11-lwrcl-yocto.md) |
-| `microduck-app` | [自作アプリ](../Microduck/06-microduck-app.md)の x86_64・ARM64 ビルド、SSH 転送、実機起動と照合 |
-| `robotd` | [純正 SIL と実機観測](../Microduck/04-robotd.md)。MuJoCo、純正 Rust デーモン、ROS 2 ブリッジ、MCAP 収録 |
-| `microduck-train` | 公式 Microduck mjlab の GPU 歩行 PPO |
-| `isaac` | Isaac Sim 5.1 / Isaac Lab 2.3.1、公式 MJCF の USD 変換、Microduck の目標追従と直立 PPO、S1 の目標追従 PPO と PhysX 並列シーン。[学習の構成](../Isaac-PPO.md) |
-| `dev` の Isaac リレー | Isaac の時系列を ROS 2 に中継し、lwrcl と Lichtblick から観測できるようにする。同じ時系列を MCAP として保存 |
-| `s1-adb` | USB または TCP 経由の ADB 接続、ABI 判定、転送・照合・実行 |
-| `s1-observer` | S1 アプリが送る UDP テレメトリを ROS 2 に変換し MCAP に保存 |
-| `android` | lwrcl 診断ノードの Android ARM64 ELF |
-| 共有ディレクトリ | `sdk/robot/` は C++ 制御と ROS 観測、`sdk/sim/` はシミュレーターと学習。 `dev-env/` は Compose・コンテナ・設定・操作スクリプト、`vendor/` は外部ソース、`artifacts/` は作り直せるビルド出力とキャッシュ。リポジトリ直下の `workspace/` は利用者のアプリ、学習設定、結果、機体の登録情報、`docs/` は文書 |
+定義は [compose.yaml](../../../../dev-env/compose.yaml) です。プロファイルが空欄のサービスは常に起動対象、それ以外は `--profile` を指定したときや `compose run` で使います。
 
-LeRobot は、取得できる外部ソースとして登録してあります。GPU 用の構成をどこまで検証したかは、[Microduck 手順](../Microduck/10-microduck.md) を見てください。
+| サービス | プロファイル | イメージ | 役割 |
+|---|---|---|---|
+| `gateway` | — | `robot-dev-gateway:local` | nginx の TLS リバースプロキシ。下の公開ポートを受け持つ |
+| `router` | — | `robot-dev-ros:jazzy` | Zenoh ルーター（`rmw_zenohd`）。内部ネットワークの TCP 7447 |
+| `dev` | — | `robot-dev:jazzy` | ROS 2 Jazzy の開発シェル、Microduck の MuJoCo SIL、MCAP の記録と再生 |
+| `certificates`、`setup-tools` | setup | `robot-dev-gateway:local`、`robot-dev-setup:24.04` | TLS 証明書の作成、外部ソースとモデルの取得 |
+| `desktop` | gui | `robot-dev-desktop:kde` | KDE デスクトップ。Robot Control Center、開発ターミナル、RViz |
+| `browser` | gui | `robot-dev-desktop:kde` または `robot-dev-browser:nvidia` | Chrome。KDE の X11 に表示 |
+| `lichtblick`、`mcap-navigator` | gui | `robot-dev-lichtblick:local` | ライブ表示と、保存した MCAP の閲覧 |
+| `foxglove` | gui | `robot-dev-ros:jazzy` | Foxglove Bridge。ROS 2 を WebSocket（8765）で中継 |
+| `s1-sim`、`s1-foxglove` | s1-view | `robot-dev-s1-sim:jazzy`、`robot-dev-ros:jazzy` | S1 の MuJoCo SIM と学習（`s1 train`）、S1 用の WebSocket 中継 |
+| `robotd`、`microduck-app`、`duck-foxglove` | robotd | `robot-dev-robotd:local` ほか | Microduck 純正 robotd の SIL、Microduck アプリの x86_64・ARM64 ビルド、Microduck 用の WebSocket 中継 |
+| `lwrcl`、`microduck-observer` | lwrcl | `robot-dev-lwrcl:jazzy` | LWRCL の診断ノードと Microduck 関節状態の観測 |
+| `lwrcl-sdk`、`lwrcl-arm64` | yocto | `robot-dev-lwrcl-cross:local`、`robot-dev-lwrcl:yocto` | [Yocto のクロスビルドと ARM64（QEMU）実行](../Microduck/11-lwrcl-yocto.md) |
+| `s1-adb`、`s1-observer` | s1 | `robot-dev-s1-adb:local`、`robot-dev:jazzy` | USB・TCP 経由の ADB、S1 のテレメトリを ROS 2 と MCAP に変換 |
+| `android` | cross | `robot-dev-android:ndk-r28c` | Android ARM64 のクロスビルド。[04　クロスコンパイル](04-cross.md) |
+| `microduck-train` | microduck-training | `robot-dev-microduck:cuda12.9` | Microduck の学習（mjlab の GPU PPO と `duck train`） |
+| `isaac` | isaac | `robot-dev-isaac:2.3.1` | Isaac Sim 5.1.0 / Isaac Lab 2.3.1。[06　学習の実行基盤](06-learning.md) |
 
-実機の OS、センサー、歩行推論、サーボ制御については、[Microduck 純正実機の内部構成](../Microduck/02-microduck-internals.md) で説明しています。
+`./dev-env/scripts/workspace` は、ホストに NVIDIA GPU があると次の追加設定を重ねます。
+
+| 追加設定 | 条件 | 内容 |
+|---|---|---|
+| `compose.browser-nvidia.yaml` | Docker が NVIDIA GPU を公開していて、`ROBOT_BROWSER_GPU` が `software` でない | Chrome の WebGL を Vulkan で処理し、NVDEC の復号サービスを起動 |
+| `compose.desktop-nvidia.yaml` | NVIDIA の DRM レンダーノードがあり、`ROBOT_DESKTOP_ENCODER` が `software` でない | KDE の画面配信を NVENC で圧縮 |
+| `compose.s1-sim-nvidia.yaml` | `/dev/nvidiactl`、または WSL2 の `/dev/dxg` と `libcuda.so.1` がある | s1-sim コンテナに GPU を渡す |
+| `compose.isaac-build.yaml` | Isaac イメージの構築時 | Isaac Lab の上流 Dockerfile からベースを作る |
+
+## 公開ポートと URL
+
+ブラウザ向けの入口は `gateway` だけで、ホストの `127.0.0.1` にだけ公開します。TLS は gateway で終端し、Compose 内部は HTTP と WS です。証明書は開発用のローカル CA が署名します（[18　開発環境の設定](18-workspace-details.md)）。
+
+| URL | ポートの変数（既定） | 転送先 |
+|---|---|---|
+| `https://127.0.0.1:6443/` | `DESKTOP_TLS_PORT`（6443） | desktop の KDE（Selkies） |
+| `https://127.0.0.1:8080/` | `LICHTBLICK_PORT`（8080） | lichtblick。`/live` は foxglove、`/s1-live` は s1-foxglove、`/duck-live` は duck-foxglove の WebSocket |
+| `https://127.0.0.1:8081/` | `MCAP_NAVIGATOR_PORT`（8081） | mcap-navigator |
+| `wss://127.0.0.1:8765/` | `FOXGLOVE_PORT`（8765） | foxglove の WebSocket |
+
+Zenoh ルーター（7447）は外部に公開していません。接続先は `./dev-env/scripts/run-dev urls` で表示できます。
+
+## コンテナから見えるフォルダ
+
+| コンテナ内のパス | ホストの場所 | 使うサービス |
+|---|---|---|
+| `/robo-dev-env/dev-env` | `dev-env/` | 開発系の全サービス |
+| `/robo-dev-env` | リポジトリ直下 | desktop |
+| `/sdk` | `sdk/` | 開発系の全サービス（browser は読み取り専用） |
+| `/samples` | `samples/`（読み取り専用） | 開発系の全サービス |
+| `/robo-dev-env/workspace` | 作業領域（[20　作業データの置き場所](20-workspace-data.md)） | 開発系の全サービス |
+| `/bags/workspace/s1`、`/bags/workspace/microduck`、`/bags/samples` | 作業領域の機種別フォルダと `samples/`（読み取り専用） | mcap-navigator。`settings/` は渡さない |
+| `/workspace/isaaclab/logs` | `dev-env/artifacts/isaac/` | isaac |
+
+desktop には、このほかホストのホーム（`~/host_home`）、共有フォルダ（`/host/shared`）、ホストの Docker ソケットをマウントします。設定と注意点は [18](18-workspace-details.md) にあります。
+
+## PC と機体の通信経路
+
+| 機種 | PC から機体へ | 機体内の SDK と純正ソフトウェアの接点 |
+|---|---|---|
+| [Microduck](../Microduck/01-microduck-architecture.md) | SSH で配布とソケット転送。LWRCL 版は Zenoh でも通信 | 純正 robotd の Unix ソケット（JSON-RPC） |
+| [RoboMaster S1](../RoboMaster-S1/01-s1-architecture.md) | 導入と復元は USB。アプリ管理は Wi-Fi の TLS（TCP 38652）、ソフトウェア停止は TCP 38653、観測は Wi-Fi の Zenoh（TCP 17674〜17677 とアプリ別のポート） | 純正 Scratch の起動処理と DUSS の計測配信 |
 
 ## ノード間通信の経路
 
-ROS 2 と LWRCL のノードは、どちらも Zenoh のピアとして直接つながります。同じ環境の中では共有メモリ（SHM）、外との間では TCP を使います。切り替えは Zenoh が接続ごとに自動で行います。
+ROS 2 と LWRCL のノードは、どちらも Zenoh のピアとして直接つながります。同じコンテナや同じ機体の中では共有メモリ（SHM）、それ以外は TCP を使い、Zenoh が接続ごとに切り替えます。[Compose のルーター](../../../../dev-env/config/zenoh-router.json5) はピア同士を引き合わせ、外部クライアントを中継するだけで、ピア間のデータは通りません。
 
 | 範囲 | 経路 | 設定 |
 |---|---|---|
 | S1 実機の機体内 | SHM | [s1_project_device.py](../../../../sdk/tools/s1_project_device.py) |
 | Microduck 実機の追加アプリ同士 | SHM。ロックできるメモリが 16 MiB 未満、または `/dev/shm` に書けない場合は TCP | [duck-peer](../../../../sdk/tools/duck-peer) |
 | SIM の同じコンテナ内 | SHM | [zenoh-session.json5](../../../../dev-env/config/zenoh-session.json5)、[zenoh.bash](../../../../sdk/robot/s1/ros2/zenoh.bash) |
-| 別のコンテナ、Lichtblick への中継、実機と PC の間 | TCP | 同じ設定。コンテナごとに `/dev/shm` が分かれているため |
+| 別のコンテナ、Lichtblick への中継、実機と PC の間 | TCP（コンテナごとに `/dev/shm` が分かれるため） | 同じ設定 |
 | Microduck の SDK と純正 robotd | Unix ソケット | 純正の仕様 |
 
-[Compose のルーター](../../../../dev-env/config/zenoh-router.json5) はピア同士を引き合わせ、外部クライアントを中継します。ピア間のデータは通りません。
+### 共有メモリを使うときの制約
 
-Zenoh 1.10.1 で共有メモリを使うときは、次の 2 点を守ります。どちらも実際のコンテナで再現した問題です。
+次の 2 点は、実際のコンテナで再現した問題への対策です。
 
-- **memlock を無制限にします。** 受信側は相手ごとのプール（16 MiB）をすべてメモリに固定します。Docker の既定値 64 MiB では、送信元が 4 つ以上になるとメッセージが警告なしに欠落します。Compose では `memlock: -1` を設定しています。
+- **memlock を無制限にします。** 受信側は送信元ごとのプール（16 MiB）をすべてメモリに固定します。Docker の既定値 64 MiB では、送信元が 4 つ以上になるとメッセージが警告なしに欠落します。Compose の開発系サービスは `memlock: -1` を設定しています。
 - **同じ UID で実行します。** root と一般ユーザーを混ぜると、片方だけが共有メモリを開けてデータが壊れます。root の対話シェルは自動で TCP に切り替わりますが、`docker exec -u root` から直接 `ros2` を実行しないでください。
 
-動作は `sdk/tests/zenoh_shm/run.sh` で確認できます。専用のコンテナで、同じコンテナ内は SHM、別コンテナは TCP になること、欠落と破損がないことを調べます。
+`sdk/tests/zenoh_shm/run.sh` は専用のコンテナで、同じコンテナ内は SHM、別コンテナは TCP になること、欠落と破損がないことを調べます。
 
 ### 画像のコピー回数
 
-S1 実機の `camera/image_raw` は、カメラのメモリから SHM 上の ROS 2 メッセージへ 1 回だけコピーします。[zero_copy.hpp](../../../../sdk/robot/zero_copy.hpp) の `ImagePublisher` を使い、空きがなければ通常のメモリから送ります。受信側で画素のコピーも省く場合は、同じヘッダーの `ImageSubscription` を使います。コールバックは Zenoh のスレッドで動くので、処理は短くしてください。
+S1 実機の `camera/image_raw` などのカメラ画像は、ふつうの `sensor_msgs/msg/Image` として rclcpp の `create_publisher` で送ります。同じ機体内の受信者には、LWRCL が Zenoh の共有メモリへ直接シリアライズして渡します。共有メモリを通ったかは、`const rclcpp::MessageInfo &` を受け取るコールバックの `delivery_path` で確認できます。
+
+## 関連資料
+
+- 機種別の構成: [Microduck のシステム構成と通信](../Microduck/01-microduck-architecture.md)、[RoboMaster S1 のシステム構成と通信](../RoboMaster-S1/01-s1-architecture.md)、[Microduck 純正実機の内部構成](../Microduck/02-microduck-internals.md)
+- [02　外部プロジェクトと版の管理](02-components.md)
+- [05　SIL、デスクトップ、MCAP の構成](05-simulation.md)

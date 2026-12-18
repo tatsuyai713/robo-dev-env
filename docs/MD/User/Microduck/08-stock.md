@@ -8,7 +8,7 @@ Pollen Robotics が公開している学習コード（microduck_rl）と制御�
 | 学習 | `duck stock train` | mjlab の `train`（GPU） | `model_N.pt`、学習ログ、manifest.json |
 | 書き出し | `duck stock export` | microduck_rl の `scripts/export.py` | 正規化込みの `NAME.onnx` |
 | SIM2SIM | `duck stock sim` | robotd `--sim` と MuJoCo の機体 | MCAP と判定 |
-| 実機 | `duck stock deploy` | `robotctl policy load` | 機体のスロットに新しいモデル |
+| 実機 | `duck stock deploy` で転送後に | `robotctl policy load` | 機体のスロットに新しいモデル |
 
 コマンドはホスト PC の端末でも、ブラウザの KDE の端末（Konsole）でも同じように使えます。結果は `workspace/microduck/results/stock/NAME/` にまとまります。
 
@@ -87,11 +87,12 @@ robotd は着座から起き上がり、約 7 秒後から前進指令（既定 
 
 ```bash
 duck stock deploy walk01 microduck@robot-host
+# 適用するときだけ、表示された ssh 行をここで別途実行します。
 duck policies microduck@robot-host
 duck stock reset microduck@robot-host --slot walk
 ```
 
-`deploy` は ONNX を機体の `~/policies/` に転送し、両端の SHA-256 が一致することを確かめてから、機体上で `sudo robotctl policy load walk ...` を実行します。最後に `robotctl policy list` で、スロットが新しいファイルになったことを確かめます。元に戻すときは `reset` を使います。設定は機体の `/var/lib/robot/robotd.toml` に残るので、再起動しても同じモデルが動きます。
+deploy は ONNX を機体の `~/policies/` に SHA-256 を含むファイル名で転送し、ハッシュを照合します。この時点ではスロットは変わりません。適用時は表示された SSH コマンドを実行して robotctl policy load を呼び、duck policies で確認します。reset で標準モデルに戻せます。
 
 robotd そのものを自分で変更して機体に入れる場合は `duck stock push` を使います。開発用の署名鍵と開発ボードが必要なので、まず `duck stock push microduck@robot-host --check` で条件を確かめてください。
 
@@ -103,6 +104,7 @@ robotd そのものを自分で変更して機体に入れる場合は `duck sto
 
 ```bash
 duck stock deploy walk01 microduck@127.0.0.1
+# 適用するときだけ、表示された ssh 行をここで別途実行します。
 duck policies microduck@127.0.0.1
 duck stock reset microduck@127.0.0.1 --slot walk
 duck stock fake-robot down

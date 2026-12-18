@@ -38,8 +38,10 @@ books = {
     'Technical/reference.pdf': technical,
     'robot-development.pdf': all_docs,
 }
-for category in ('Microduck','RoboMaster-S1'):
-    books[f'User/{category}.pdf'] = [p for p in users if p.parent.name==category]
+books['User/Microduck.pdf'] = [p for p in users if p.parent.name=='Microduck']
+s1_course = base/'User/RoboMaster-S1/00-start.pdf'
+books['User/RoboMaster-S1.pdf'] = [s1_course]
+books['User/S1-examples.pdf'] = [p for p in users if p.parent.name=='RoboMaster-S1' and p!=s1_course]
 
 for category in ('Environment','Microduck','RoboMaster-S1'):
     books[f'Technical/{category}.pdf'] = [p for p in technical if p.parent.name==category]
@@ -66,7 +68,7 @@ def bundle(name, paths):
             title = '出典 ｜ '+path.stem
         toc.append([1,title,offset+1])
         for level,heading,page in doc.get_toc():
-            if page>0 and level==2:
+            if page>0 and level==(1 if path==s1_course else 2):
                 toc.append([2,heading,page+offset])
         for i,page in enumerate(doc):
             for link in page.get_links():
@@ -93,7 +95,7 @@ def bundle(name, paths):
     for i,link in links:
         book[i].insert_link(link)
     book.set_toc(toc)
-    book.set_metadata({'title':toc[0][1] if paths[0].name=='README.pdf' else file.stem+' ｜ 開発ガイド'})
+    book.set_metadata({'title':toc[0][1] if paths[0].name=='README.pdf' or paths==[s1_course] else file.stem+' ｜ 開発ガイド'})
     book.save(file,garbage=4,deflate=True)
     with fitz.open(file) as result:
         assert len(result.get_toc())==len(toc)

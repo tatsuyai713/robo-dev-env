@@ -58,7 +58,7 @@ KDE で、実機の 3D モデルとカメラ映像を確認し、四輪の速度
 
 実験フォルダの `sim-日時/` と `bench-日時/` に、結果の `report.json` と記録の `recording/` が残ります。ブラウザで再生するには、MCAP Navigator で **Refresh → bags → workspace → s1 → results → training → smooth-01 → 試験日時 → recording** を開き、`recording_0.mcap` を選んで ▶ を押します。
 
-次のコマンドは、PC 本体の端末で比較する場合にだけ使います。`sdk` と `dev-env` が並ぶリポジトリ直下で実行してください。最後に完了した SIM の記録を A、実機の記録を B に指定し、`replay` で実機の記録を開いたうえで、`compare` で両者を比べます。
+次のコマンドで SIM の記録を開きます。`sdk` と `dev-env` が並ぶリポジトリ直下で実行してください。最後に完了した SIM の記録を A、実機の記録を B に指定し、`replay` で実機の記録を開いたうえで、`compare` で両者を比べます。
 
 ```bash
 D=workspace/s1/results/training/smooth-01
@@ -66,6 +66,12 @@ bag_path() {
   python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["session"])' "$D/$1.json"
 }
 A="$D/$(bag_path sim)/recording"
+./sdk/observe replay "$A" --open
+```
+
+第 3 節まで実行し、実機の記録もある場合に限り、同じ端末で次を実行します。`sim.json` と `bench.json` は各モードの直近の成功記録を指すので、比較したい試験の日時か確認してください。
+
+```bash
 B="$D/$(bag_path bench)/recording"
 ./sdk/observe replay "$B" --open
 ./sdk/observe compare "$A" "$B"
@@ -77,14 +83,21 @@ B="$D/$(bag_path bench)/recording"
 
 ## 5　滑らかさを評価する
 
-目標にしているのは、巡航 0.074 m/s、加速度のピーク 0.080 m/s² です。学習のときは、速度の上限を 0.080 m/s、加速度の上限を 0.10 m/s² としています。実行のときは、経過時間とエンコーダーから換算した距離をモデルに渡し、返ってきた速度をそのまま送ります。
+手順 4 と同じ端末で、学習したモデルと基準モデルの値を並べます。
 
-学習では、12 候補 × 8 世代 × 2 種類の遅延で、合計 192 回、MuJoCo の中で往復させます。各世代では、上位の 4 候補を使って次の世代の探索分布を更新します。最後に、学習では使っていない 100 ms の指令遅延を与えて、基準モデルと比べます。
+```bash
+python3 - "$D/model.json" <<'PYTHON'
+import json, sys
+with open(sys.argv[1]) as stream:
+    model = json.load(stream)
+for key in ("baseline", "validation"):
+    result = model[key]
+    print(key, "end_m", result["end_m"], "jerk_rms", result["actual"]["jerk_rms"])
+PYTHON
+```
 
-model.json では、validation が学習したモデル、baseline が基準モデルの結果です。基準モデルは、学習コードに固定値で書かれたパラメーターを使います。command は指令から、actual は MuJoCo の車体速度から計算した値です。jerk_cost はジャークの二乗積分、jerk_rms はジャークの二乗平均平方根で、どちらも小さいほど動きが滑らかです。
+`end_m` は往復後の位置で、絶対値が小さいほど出発点に近くなります。`jerk_rms` は加速度の変化の大きさで、小さいほど滑らかです。この表は MuJoCo の検証値です。実機での車輪の空転や床上の制動距離は評価できません。
 
-報酬は、次の損失を合計して負号を付けたものです。
+[計算方法と学習条件](../../Technical/RoboMaster-S1/14-shuttle.md) ｜ [車輪を浮かせた試験の記録](../../Research/RoboMaster-S1/raised-wheels.md)
 
-- 各区間の距離誤差と帰着誤差を 5 mm で割った値の二乗、所要秒数の 0.2 倍
-- 指令と車体のそれぞれで、ジャークの二乗積分の 4 倍、速度の絶対値が 0.065 m/s を超える区間での巡航誤差 RMS を 0.001 m/s で割った値の二乗、加速度ピークの目標誤差を 0.012 m/s² で割った値の二乗
-- 上限超過に対して、速度は 0.001 m/s、加速度は 0.01 m/s² を単位に超過量を二乗し、全時刻の合計を 100 倍した罰則
+[RoboMaster S1 開発ガイド](00-start.md)

@@ -4,8 +4,6 @@ cd "$(dirname "$0")/.."
 [[ $# == 0 ]] || { echo "Usage: dev-env/scripts/build-android-sdk" >&2; exit 2; }
 scripts/fetch-sources core
 revision=$(<config/lwrcl-android.rev)
-[[ $(git -C vendor/lwrcl rev-parse HEAD) == "$revision" && -z $(git -C vendor/lwrcl status --porcelain) ]] ||
-  { echo 'LWRCL submodule must match config/lwrcl-android.rev and be clean.' >&2; exit 1; }
 image=$(scripts/android-sdk name)
 tmp=$(mktemp -d)
 id=
@@ -17,7 +15,15 @@ trap cleanup EXIT
 docker build --target android -t robot-dev-android-build:ndk-r28c -f containers/Dockerfile .
 docker build --pull=false --build-arg BASE=robot-dev-android-build:ndk-r28c \
   -t robot-dev-s1-build:ndk-r23c -f containers/S1Legacy.Dockerfile containers
-tar -C vendor/lwrcl --exclude=.git --exclude=zenoh_build_android --exclude=build --exclude=install --exclude=__pycache__ -cf "$tmp/lwrcl.tar" .
+# Package the pinned release, including its exact gitlinks, without switching the developer checkout.
+mkdir "$tmp/src"
+git -C vendor/lwrcl archive "$revision" | tar -xf - -C "$tmp/src"
+git -C vendor/lwrcl ls-tree -r "$revision" | while read -r mode kind sha path; do
+  [[ $mode == 160000 ]] || continue
+  mkdir -p "$tmp/src/$path"
+  git -C "vendor/lwrcl/$path" archive "$sha" | tar -xf - -C "$tmp/src/$path"
+done
+tar -C "$tmp/src" -cf "$tmp/lwrcl.tar" .
 id=$(docker create -e ANDROID_API=19 --entrypoint bash robot-dev-s1-build:ndk-r23c -ec \
   'bash /tmp/build-s1-lwrcl; cd /tmp/lwrcl; bash /tmp/build-android-native')
 docker cp "$tmp/lwrcl.tar" "$id:/tmp/lwrcl.tar"

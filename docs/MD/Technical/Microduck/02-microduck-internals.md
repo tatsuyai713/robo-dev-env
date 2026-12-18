@@ -1,10 +1,10 @@
 # 02　Microduck 純正 OS と歩行制御
 
-robotd の通信、サーボ、IMU、Zenoh 接続については、[図解と仕様](03-robotd-internals.md) ｜ [PDF](../../../PDF/Technical/Microduck/03-robotd-internals.pdf) を見てください。
+この文書では、Pollen Robotics の純正 OS が機体の中でどのように歩行を制御しているかを説明します。robotd の通信仕様は [03](03-robotd-internals.md) に、この SDK の構成は [01](01-microduck-architecture.md) にあります。
 
 純正の歩行制御は、機体内の Linux だけで完結します。Rust 製の `robotd` が胴体 IMU と関節の状態を読み、学習済み ONNX モデルを毎秒 50 回実行して、各サーボに目標角を送ります。ROS 2、DDS、Zenoh、MCAP は、この制御経路に必須の要素ではありません。PC から操作する場合も、通信越しに送るのは歩行速度や頭部の向きなどの指令で、各周期の関節制御は機体が担います。
 
-以下の内容は、[公式 OS の構成][os] と [公開アプリケーションのソース][app] のそれぞれで確認済みで、既定値はリンク先の版に基づきます。個別の出荷機に搭載されたソフトウェアの版、追加パッケージ、実測周期は未確認です。
+以下の内容は、[公式 OS の構成][os] と、この開発環境が固定している公開アプリケーションのソース（[sources.lock](../../../../dev-env/config/sources.lock) の microduck `7ebe9ae2`、[README][app]）で確かめたものです。既定値はリンク先の版に基づきます。個別の出荷機に搭載されたソフトウェアの版、追加パッケージ、実測周期は未確認です。調査の範囲は [調査記録](../../Research/Microduck/source-audit.md) にあります。
 
 ## 電源投入から歩行まで
 
@@ -106,26 +106,15 @@ Radxa 向けの[手動開発手順](https://github.com/pollen-robotics/microduck
 
 ## この開発環境との対応
 
-| 比較項目 | 純正実機 | 純正シミュレーション | このプロジェクトの SDK SIL |
+| 比較項目 | 純正実機 | robotd SIM（この環境の標準の SIM） | 直接 MuJoCo の SDK SIL |
 |---|---|---|---|
-| 制御本体 | Rust `robotd` | 同じ `robotd --sim` | [Python ランタイム](../../../../sdk/robot/microduck/runtime.py) とユーザー制御プログラム |
-| センサーと駆動 | Dynamixel バス | `RemoteIo` 経由で MuJoCo の `duck-body` | MuJoCo と BAM アクチュエータモデル |
-| 観測経路 | `robot.state` など | 純正 IPC | [ROS 2 配信](../../../../sdk/sim/microduck/sil.py)、Lichtblick、MCAP |
+| 制御本体 | Rust `robotd` | 同じ `robotd --sim` | [Python ランタイム](../../../../sdk/robot/microduck/runtime.py) が同梱の velstand を実行 |
+| センサーと駆動 | Dynamixel バス | `RemoteIo` 経由で MuJoCo の body_server | MuJoCo と BAM アクチュエータモデル |
+| 観測経路 | `robot.state` など純正 IPC | 純正 IPC を duck_bridge が ROS 2 互換トピックに変換 | [ROS 2 配信](../../../../sdk/sim/microduck/sil.py) |
 
-[純正シミュレーション](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/docs/robot/simulation.md#L1-L20) は、機体 I/O の実装を差し替えて動かします。純正の指令処理や安全判定まで検証したい場合は、こちらが適しています。このプロジェクトの [SDK ビルド](../../../../sdk/build) と [SIL](10-microduck.md) は、従来型の 61 入力・14 出力を使います。ここで生成した実行ファイルを、純正 `robotd` が直接ロードする仕組みはありません。
+[純正シミュレーション](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/docs/robot/simulation.md#L1-L20) は、機体 I/O の実装を差し替えて robotd をそのまま動かします。この環境の robotd SIM はこれを使うので、純正の指令処理や安全判定まで含めて検証できます。直接 MuJoCo の SDK SIL（[10](10-microduck.md)）は従来型の 61 入力・14 出力を使います。この SDK で生成した実行ファイルを、純正 `robotd` が直接ロードする仕組みはありません。歩行モデルを robotd に入れる方法は [08](08-microduck-robotd-workflow.md) にあります。
 
-### 実機のデータを ROS 2 で観測する仕組み
-
-[純正 SIL と実機観測](04-robotd.md) は、共通の変換ブリッジを使います。このブリッジは、`robotd` が所有する UART に別プロセスからアクセスすることはせず、`robot.subscribe` で [RobotState](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/duck-ipc-proto/src/lib.rs#L5767-L5917) を購読し、ROS 2 に変換してから Lichtblick と rosbag2 の MCAP 記録に渡します。
-
-| SIL の表示項目 | 純正データを変換する際の注意 |
-|---|---|
-| `/microduck/joint_states` | 位置と速度を使用。effort には電流を A に換算して入れる（robotd の電流 mA × 0.001。トルク N·m ではない） |
-| `/microduck/imu` | 胴体の四元数は w,x,y,z から ROS の x,y,z,w に並べ替える。起動時の yaw は任意。加速度がない場合は `linear_acceleration_covariance[0] = -1` で欠測を示す |
-| `/microduck/base_pose` と `/tf` | シミュレーターの世界座標の真値は実機から得られない。オドメトリの推定値と胴体基準のリンク姿勢を区別する |
-| 時刻 | `t_ns` は単調時計。収録時に ROS 時刻との対応を記録し、UNIX 時刻として直接扱わない |
-
-[開発環境の全体構成](../Environment/01-system.md) にある ROS 2 の可視化・記録系は、純正の制御ループの外側に位置付けています。
+robotd の状態を ROS 2 互換のトピックに変換する duck_bridge は、`robotd` が所有する UART には触れず、`robot.subscribe` で [RobotState](https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/duck-ipc-proto/src/lib.rs#L5767-L5917) を購読します。変換時の単位と座標の扱い（電流 mA → effort A、四元数の並べ替え、`t_ns` の時刻換算）は [03 の 06 節](03-robotd-internals.md#06duck_bridge-のトピック) にあります。ROS 2 の可視化・記録系は、純正の制御ループの外側にあります（[開発環境の全体構成](../Environment/01-system.md)）。
 
 [os]: https://github.com/pollen-robotics/microduck_yocto/blob/fca0be14a95cfc06c7be5176aaa860ce2fceef04/README.md#L1-L44
 [app]: https://github.com/pollen-robotics/microduck/blob/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4/README.md

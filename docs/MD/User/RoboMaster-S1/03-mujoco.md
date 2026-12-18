@@ -16,7 +16,7 @@
 
 ## 学習の実行
 
-目標点へ向かうモデルのサンプルから、学習用プロジェクトを作成します。モデルは `model.py`（PyTorch）、報酬は `train.py`、入出力は `io.yaml` にあります。自分のモデルを書く手順は [02 の手順 4](02-project.md) を参照してください。
+目標点へ向かうモデルのサンプルから、学習用プロジェクトを作成します。モデルは `model.py`（PyTorch）、報酬は `train.py`、入出力は `io.yaml` にあります。自分のモデルを書く手順は [停止課題の実装例](../../Technical/RoboMaster-S1/13-training.md) を参照してください。
 
 ```bash
 run=s1-mujoco-01
@@ -38,3 +38,5 @@ tail -n 3 "$dir/metrics.jsonl"
 ---
 
 [次へ　05　C++ 制御コードの編集とビルド](05-application.md)
+
+[RoboMaster S1 開発ガイド](00-start.md)

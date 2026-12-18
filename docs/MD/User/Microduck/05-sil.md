@@ -47,13 +47,14 @@ Ctrl+C で途中で止めると、`duck sim` は「中断しました」と表�
 
 ```bash
 duck project deploy mygoalapp --sim
+duck project start mygoalapp --sim
 duck project installed --sim
 duck project status mygoalapp --sim
 duck project logs mygoalapp --sim --lines 30
 duck project check mygoalapp --sim
 ```
 
-`deploy` は SIM 用にビルドし、仮想機体（常駐用のコンテナ）の常駐アプリとして登録して起動します。duck_bridge も同じ仮想機体で動きます。`installed` で登録一覧、`status` で状態、`logs` で直近のログ、`check` で配置した実行ファイルの SHA-256 を確かめます。
+`deploy` は SIM 用にビルドし、仮想機体（常駐用のコンテナ）の常駐アプリとして停止状態で登録します。start で起動します。duck_bridge も同じ仮想機体で動きます。`installed` で登録一覧、`status` で状態、`logs` で直近のログ、`check` で配置した実行ファイルの SHA-256 を確かめます。
 
 常駐させたアプリには目標がまだ届いていないので、ダックは立ったまま止まっています。KDE の端末から目標を配信すると歩き出します。Ctrl+C で配信を止めると、最後の目標を受け取ってから 500 ms 以上たった時点で、サンプルは次の推論の代わりに停止指令を 1 回送ります。アプリ自体は起動したままです。
 
@@ -89,7 +90,7 @@ duck bridge logs --sim -n 20
 
 | 送る先（/sim/ 以下） | 型 | robotd での動作 |
 |---|---|---|
-| `microduck/cmd_vel` | geometry_msgs/Twist | 歩行速度。vx ±0.4 m/s、vy ±0.3 m/s、旋回 ±1.0 rad/s に制限 |
+| `microduck/cmd_vel` | geometry_msgs/Twist | 歩行速度。適用範囲は robotd が管理 |
 | `microduck/cmd_head` | std_msgs/Float64MultiArray | 首と頭の目標 4 値 |
 | `microduck/cmd_mouth` | std_msgs/Float32 | 口の開き 0〜1 |
 | `microduck/cmd_skill` | std_msgs/String | robotd が持つスキル名。SIM では roulade、kick_left、kick_right |
@@ -227,7 +228,7 @@ duck sim myduck --seconds 30 --live
 
 速度を送るときの決まりは次のとおりです。
 
-- duck_bridge は、前後 ±0.4 m/s、左右 ±0.3 m/s、旋回 ±1.0 rad/s に制限してから robotd に渡します。純正の歩行ポリシーは、前進の指令がおよそ 0.17 m/s 未満だと歩き出しません。
+- duck_bridge は速度をそのまま robotd に渡します。純正の歩行ポリシーは、前進の指令がおよそ 0.17 m/s 未満だと歩き出しません。
 - 速度は毎周期送ります。`microduck/cmd_vel` が 300 ms 届かないと、duck_bridge が速度 0 を 1 回送ります。
 - 持ち上げ、転倒、脱力の間、duck_bridge は速度を転送しません。止まったあとは、原因が消えてから 2 秒待ち、速度 0 を 1 回受け取ると再開します。上の例は `bridge_blocked()` が空でない間は速度 0 を送るので、自動で再開できます。
 - robotd SIM のオドメトリは、歩くと実際より約 1.1 倍長く読みます。実際の位置は `/sim/microduck/ground_truth` で見ます。
@@ -246,7 +247,9 @@ SIM に常駐させる手順は、上の 2 と同じです（名前を `myduck` 
 
 ```bash
 duck project deploy myduck --sim
+duck project start myduck --sim
 duck project deploy myduck user@robot-host
+duck project start myduck user@robot-host
 ```
 
 機体で一度だけ試すときは、`duck project deploy myduck user@robot-host` → `duck project start myduck user@robot-host` → `duck record user@robot-host` → `duck project remove myduck user@robot-host` の順に使います。

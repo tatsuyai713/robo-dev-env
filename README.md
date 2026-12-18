@@ -1,8 +1,6 @@
 # robo-dev-env
 
-[共通 CLI と Native の技術資料](docs/MD/Technical/Robot-SDK.md)
-
-[duck config と s1 config で SIM・学習を設定する](docs/MD/User/config.md)
+[初めての方へ](docs/MD/README.md) ｜ [操作手順](docs/MD/User/README.md) ｜ [技術仕様](docs/MD/Technical/README.md) ｜ [試験記録](docs/MD/Research/README.md)
 
 Microduck と RoboMaster S1 向けの開発環境と SDK です。Docker で開発用デスクトップを起動し、シミュレーション、学習、C++ アプリのビルド、実機への配布を行えます。動作の観測には Lichtblick、記録には MCAP を使います。
 
@@ -122,7 +120,7 @@ s1 --help
 | 機種 | デモ | ガイド |
 |---|---|---|
 | Microduck | [立ち上がりと歩行](docs/MD/User/Microduck/01-drive.md) | [Microduck](docs/MD/User/Microduck/00-start.md) |
-| RoboMaster S1 | [走行とカメラ映像](docs/MD/User/RoboMaster-S1/01-drive.md) | [RoboMaster S1](docs/MD/User/RoboMaster-S1/00-start.md) |
+| RoboMaster S1 | [セットアップから画像入力 CNN・PPO によるボール追従まで](docs/MD/User/RoboMaster-S1/00-start.md) | [RoboMaster S1 開発ガイド PDF](docs/PDF/User/RoboMaster-S1/00-start.pdf) |
 
 デモは PC のシミュレーターで動きます。S1 のデモは KDE の Konsole からも起動できます。
 

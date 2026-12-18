@@ -28,7 +28,7 @@ flowchart LR
 | /microduck/status | policy、limited_by、loop_hz、missed | 指令が効かないときは limited_by と motion_blocked を見る |
 | /sim/microduck/ground_truth | MuJoCo の姿勢と位置 | SIL 限定。取得時差を考慮 |
 
-ROS 2 ノードから歩かせるときは `microduck/cmd_vel` に Twist を送ります。duck_bridge が vx ±0.4 m/s、vy ±0.3 m/s、wz ±1.0 rad/s に制限し、300 ms 途絶えると速度 0 を送ります。SIL では 0.15 m/s 以下の前進指令ではほとんど進まず、0.20 m/s で歩きます。全トピックと安全規則は [03 の 05 節](03-robotd-internals.md#05zenoh-に接続する二つの経路) にあります。
+ROS 2 ノードから歩かせるときは `microduck/cmd_vel` に Twist を送ります。duck_bridge は値をそのまま robotd へ渡し、300 ms 途絶えると速度 0 を送ります。SIL では 0.15 m/s 以下の前進指令ではほとんど進まず、0.20 m/s で歩きます。全トピックと安全規則は [03 の 05 節](03-robotd-internals.md#05zenoh-に接続する二つの経路) にあります。
 
 [robotd 通信仕様と関節一覧](03-robotd-internals.md) ｜ [自作 ONNX を使う手順](08-microduck-robotd-workflow.md)
 

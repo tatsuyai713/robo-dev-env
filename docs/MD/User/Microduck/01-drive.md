@@ -86,11 +86,12 @@ duck project new myduck
 duck project generate myduck
 duck sim myduck --live
 duck project deploy myduck
+duck project start myduck
 duck live
 duck project remove myduck
 ```
 
-1〜2 行目は、io.yaml の信号を何も選ばない、何もしないアプリを作ります（信号の選び方と処理の書き方は [05 の 4 章](05-sil.md)）。`sim` は PC の SIM で同じ C++ ソースを試します。`deploy` は機体用にビルドし、Wi-Fi 経由で機体に duck_bridge とアプリを常駐登録して起動します。USB は不要です。`live` の Lichtblick の **Topics** で `/duck_` から始まる名前空間を探し、duck_bridge が配信する `microduck/odom` や `microduck/status` の受信を確認します。Ctrl+C で表示を終えても、機体のアプリは止まりません。最後の行でアプリを止め、機体から登録を削除します。常駐の管理は [06](06-deploy.md) にあります。
+1〜2 行目は、io.yaml の信号を何も選ばない、何もしないアプリを作ります（信号の選び方と処理の書き方は [05 の 4 章](05-sil.md)）。`sim` は PC の SIM で同じ C++ ソースを試します。`deploy` は機体用にビルドし、Wi-Fi 経由で機体に duck_bridge とアプリを登録します。start でアプリと依存するサービスを起動します。USB は不要です。`live` の Lichtblick の **Topics** で `/duck_` から始まる名前空間を探し、duck_bridge が配信する `microduck/odom` や `microduck/status` の受信を確認します。Ctrl+C で表示を終えても、機体のアプリは止まりません。最後の行でアプリを止め、機体から登録を削除します。常駐の管理は [06](06-deploy.md) にあります。
 
 ---
 

@@ -29,7 +29,7 @@ S1、Microduck、SIM は ROS 2 の既定ドメイン（0）を使います。`RO
 ## Lichtblick と記録の確認
 
 1. [アプリを作成](quickstart.md) して、`duck sim myduck --live` または `s1 sim myapp --live` を実行します。
-2. Lichtblick の **Diagnostics** を開きます。S1 は診断一覧と Diagnostics タブ、Microduck は右下の Diagnostics タブと Details タブで確認できます。以前のレイアウトも残ります。必要なら名前に Diagnostics が入ったレイアウトを選択します。
+2. Lichtblick の **Diagnostics** を開きます。S1 は診断一覧と Diagnostics タブ、Microduck は右下の Diagnostics タブと Details タブで確認できます。必要なら名前に Diagnostics が入ったレイアウトを選択します。
 3. 短い試験では MCAP Navigator で記録を開き、アプリの実行区間を再生します。Raw Messages パネルに `/sim/diagnostics` を指定しても確認できます。
 
 同じ ROS ドメインと Zenoh ルーターに接続した端末では `ros2 topic echo /sim/diagnostics` も使えます。S1 のパッケージ試験は専用ルーターを起動するので、通常の別端末では Lichtblick か MCAP を使うと簡単です。

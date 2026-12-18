@@ -24,7 +24,7 @@ flowchart LR
 | `policy::command(y)` | `model.outputs` の順の `y` から、送るメッセージを組み立てる |
 | `policy::step(app)` | 上の 3 つと送信。入力が揃わないか、出力に数値でない値があれば 0 を送る |
 
-Microduck のアプリは、`/microduck/odom`（duck_bridge のオドメトリ）や `/microduck/goal` を読み、`/microduck/cmd_vel`、`/microduck/cmd_head`、`/microduck/cmd_mouth` に送ります。速度の制限と指令切れの停止は duck_bridge が受け持ちます（vx ±0.4 m/s、vy ±0.3 m/s、wz ±1.0 rad/s、300 ms）。アプリを作るとき（`--from`）に、manifest.json の SHA-256 と model.onnx、reference.npz を照合し、C のモデルが PyTorch と同じ出力になるか（最大差の表示）を確かめます。ビルドしたノードの `--self-test` は、`model_reference.hpp` の入力で同じ照合を行い、rclcpp の初期化の前に終わります。実装は [duck_app_io.py](../../../../sdk/policy/duck_app_io.py) と [signal_io.py](../../../../sdk/policy/signal_io.py) にあります。
+Microduck のアプリは、`/microduck/odom`（duck_bridge のオドメトリ）や `/microduck/goal` を読み、`/microduck/cmd_vel`、`/microduck/cmd_head`、`/microduck/cmd_mouth` に送ります。速度の適用値は robotd が決めます。duck_bridge は指令が 300 ms 途絶えると速度 0 を送ります。アプリを作るとき（`--from`）に、manifest.json の SHA-256 と model.onnx、reference.npz を照合し、C のモデルが PyTorch と同じ出力になるか（最大差の表示）を確かめます。ビルドしたノードの `--self-test` は、`model_reference.hpp` の入力で同じ照合を行い、rclcpp の初期化の前に終わります。実装は [duck_app_io.py](../../../../sdk/policy/duck_app_io.py) と [signal_io.py](../../../../sdk/policy/signal_io.py) にあります。
 
 ## rclcpp ノードと機体用の実装
 

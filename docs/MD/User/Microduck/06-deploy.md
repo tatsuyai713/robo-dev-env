@@ -17,7 +17,7 @@ duck record --seconds 30 --live
 duck project remove myduck
 ```
 
-`select` で接続先を保存し、`id` で確認します。`deploy` はアプリを機体用（aarch64）にビルドし、機体に duck_bridge がなければインストールし（古ければ更新し）、アプリを転送して SHA-256 と自己試験（`--self-test`）を確かめてから、duck_bridge と一緒に常駐登録して起動します。止めていたアプリは `start` で起動します。`record` は機体の `/duck_` で始まる配信を MCAP に保存し、`--live` で PC の Lichtblick も開きます。試し終わったら `remove` でアプリを止め、登録と実行ファイルを機体から削除します（duck_bridge は残ります）。
+`select` で接続先を保存し、`id` で確認します。`deploy` はアプリを機体用（aarch64）にビルドし、機体に duck_bridge がなければインストールし（古ければ更新し）、アプリを転送して SHA-256 と自己試験（`--self-test`）を確かめてから、duck_bridge と一緒に停止状態で登録します。アプリは `start` で起動します。`record` は機体の `/duck_` で始まる配信を MCAP に保存し、`--live` で PC の Lichtblick も開きます。試し終わったら `remove` でアプリを止め、登録と実行ファイルを機体から削除します（duck_bridge は残ります）。
 
 SSH で機体に接続できないときは、ビルドの前に約 5 秒で「user@robot-host に SSH で接続できません（ssh のエラー）。… duck setup user@robot-host で接続を確かめてください」と表示して、終了コード 255 で止まります。`duck setup user@robot-host` で接続と robotd のソケットを確かめてください。`USER@HOST` を付けるほかの `duck` コマンドも同じです。
 
@@ -29,12 +29,13 @@ SSH で機体に接続できないときは、ビルドの前に約 5 秒で「u
 
 ```bash
 duck project deploy myduck
+duck project start myduck
 duck project installed
 duck project status myduck
 duck project logs myduck --lines 30
 ```
 
-`deploy` は常駐用にビルドして機体に転送します。**初回登録の直後と、次回のユーザーサービス起動時にアプリが実行されます。** 更新時は動作状態と自動起動設定を引き継ぎます。別名のプロジェクトも同じ方法で登録できます。`project list` は PC 側のソース一覧、`project installed` は実行先の登録一覧です。転送を検査するには `duck project check myduck` を使います。
+`deploy` は常駐用にビルドして機体に転送します。新規・更新ともに停止状態で、自動起動は無効です。別名のプロジェクトも同じ方法で登録できます。`project list` は PC 側のソース一覧、`project installed` は実行先の登録一覧です。転送を検査するには `duck project check myduck` を使います。
 
 | 目的 | 端末で実行 |
 |---|---|
@@ -59,7 +60,7 @@ duck bridge start user@robot-host
 
 `duck bridge remove user@robot-host` は、観測や常駐アプリを使い終えたあとに実行します。duck_bridge を使うアプリも停止し、自動起動が無効になります。アプリのファイルは残ります。
 
-`deploy` はビルド、転送、SHA-256 の照合、機体上での自己診断を行い、systemd のユーザーサービス `microduck-bridge.service` として起動します。機体の glibc は 2.38 以上が必要です。SSH ユーザーが `/run/robotd.sock` を開けない場合は、表示される `usermod -aG` を機体で実行して、ログインし直してください。起動時から動かすには、機体で `sudo loginctl enable-linger ユーザー名` を実行します。
+`deploy` はビルド、転送、SHA-256 の照合、機体上での自己診断を行い、systemd のユーザーサービス `microduck-bridge.service` として登録します。起動には bridge start を使います。機体の glibc は 2.38 以上が必要です。SSH ユーザーが `/run/robotd.sock` を開けない場合は、表示される `usermod -aG` を機体で実行して、ログインし直してください。起動時から動かすには、機体で `sudo loginctl enable-linger ユーザー名` を実行します。
 
 配信と指令の名前は `/duck_機体ID/microduck/…` です。サンプルアプリ（Yocto の lwrcl 版）も `imu`、`joint_states`、`base_pose`、`tf` を配信するので、同時に動かすとこの 4 つは配信元が 2 つになります。表示が揺れる場合は、どちらか一方を止めてください。トピックの一覧は [Technical 03](../../Technical/Microduck/03-robotd-internals.md#05zenoh-に接続する二つの経路) にあります。
 
@@ -71,7 +72,7 @@ duck bridge start user@robot-host
 - 停止、再起動、削除のときは、直前の 1 秒以内に 0 でない速度を転送していれば、終了前に速度 0 を送ります。duck_bridge が強制終了された（SIGKILL）ときは送れないので、robotd の 500 ms の停止だけが働きます。
 - 持ち上げ、転倒、脱力の間は速度、スキル、頭、口の指令を転送せず、`microduck/status` の `motion_blocked` に理由を出します。
 - 止まったあとは、原因が消えてから 2 秒待ちます（`hold_off`）。そのあと、速度 0 を 1 回送るか、速度の送信を 300 ms 以上止めてから送り直すと再開します（`rearm`）。送り直した最初の速度は、そのまま機体に届きます。状態を見ずに速度を送り続けるノードは再開できません。`duck project new 名前 --from 学習名` で作る推論アプリは、この手順に自動で従います（policy.hpp）。モデルを使わないアプリでは、`bridge_blocked()` が空でない間は速度 0 を送るように書きます（[05 の 4 章](05-sil.md) の例）。
-- 速度は vx ±0.4 m/s、vy ±0.3 m/s、旋回 ±1.0 rad/s に、頭は関節の可動範囲に、口は 0〜1 に制限し、NaN を含む指令は捨てます。
+- 速度、頭、口の指令値は robotd が管理します。duck_bridge は非有限値と不正な要素数を拒否します。
 - 速度の送り元は一度に一つです。`cmd_vel` と `sdk/cmd_vel` が同時に来ると、後から来た方を拒否します。
 
 ### 指令を受け付ける相手
@@ -87,7 +88,7 @@ duck bridge deploy user@robot-host --remote-commands
 duck project deploy mygoalapp user@robot-host --remote-commands   # アプリと一緒に配布する場合
 ```
 
-配布時に警告が出ます。この設定では、同じネットワークの誰でも指令を送れます。通信の暗号化と認証はなく、duck_bridge は送り主を区別しません（速度の制限、見張り、持ち上げや転倒での停止は働きます）。閉じた、信頼できるネットワークだけで使ってください。`--remote-commands` を付けずに配布し直すと、既定に戻ります。今の設定は `duck bridge status` の最後の行に出ます。
+配布時に警告が出ます。この設定では、同じネットワークの誰でも指令を送れます。通信の暗号化と認証はなく、duck_bridge は送り主を区別しません（指令切れの見張り、持ち上げや転倒での停止は働きます）。閉じた、信頼できるネットワークだけで使ってください。`--remote-commands` を付けずに配布し直すと、既定に戻ります。今の設定は `duck bridge status` の最後の行に出ます。
 
 既定の設定でも、機体にログインできる人とプログラムはすべて信頼されます。状態は同じネットワークの誰でも読めます。仕組みと限界、暗号化（Zenoh の TLS）の考え方は [Technical 03](../../Technical/Microduck/03-robotd-internals.md#指令を受け付ける相手信頼モデル) にあります。
 
@@ -118,6 +119,7 @@ duck list
 duck select user@duck-a
 duck id
 duck project deploy myduck
+duck project start myduck
 duck project deploy myduck user@duck-b
 duck bridge status user@duck-b
 duck id
@@ -205,11 +207,12 @@ ros2 topic list -t --no-daemon --spin-time 2
 
 ```bash
 duck project deploy mygoalapp user@robot-host
+duck project start mygoalapp user@robot-host
 duck project status mygoalapp user@robot-host
 ```
 
 機体に duck_bridge がなければ先にインストールし、古ければ更新してから、アプリを `microduck-node-mygoalapp.service` として登録します。目標の送り方、止めたときの動き、代わりの環境で確かめた結果は [09](09-robot.md) にあります。上の「常駐アプリの起動管理」の表のコマンドも、そのまま使えます。
 
-新しい版が起動しなかったときは、前の版に戻して止まります。アプリは robotd のソケットを使えないように登録します（ソケットの環境変数を消し、systemd で Unix ソケットを禁止します）。ただし、アプリは SSH ユーザーと同じユーザーで動くので、これは誤った使い方を防ぐ約束で、悪意のあるプログラムを防ぐ境界ではありません。詳しくは [Technical 04](../../Technical/Microduck/04-robotd.md#機体上で-duck_bridge-を常駐させる) にあります。
+登録した版の起動結果は status と logs で確認します。アプリは robotd のソケットを使えないように登録します（ソケットの環境変数を消し、systemd で Unix ソケットを禁止します）。ただし、アプリは SSH ユーザーと同じユーザーで動くので、これは誤った使い方を防ぐ約束で、悪意のあるプログラムを防ぐ境界ではありません。詳しくは [Technical 04](../../Technical/Microduck/04-robotd.md#機体上で-duck_bridge-を常駐させる) にあります。
 
 [次へ　07　MCAP の再生と比較](07-review.md)

@@ -15,7 +15,7 @@
 | `microduck/results/sessions/名前/` | 実機試験の結果 | 見る。必要なら残す |
 | `microduck/results/recordings/` | SIM と実機の記録（MCAP） | 見る。必要なら残す |
 | `microduck/results/walk/` | 歩行ポリシーの学習結果 | 見る。必要なら残す |
-| `archive/` | 以前の版が `dev-env/artifacts` に残していた結果。現在のコマンドは使いません | 不要なら消してよい |
+| `archive/` | 保管用の実験結果。通常のビルドと実行では参照しません | 不要なら消してよい |
 | `settings/` | `s1 config`、`duck config` の設定と、S1 の登録情報（`s1-pair/`） | コマンドで変更する |
 
 ## 消してはいけないもの

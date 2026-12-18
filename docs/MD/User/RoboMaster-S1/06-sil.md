@@ -26,6 +26,7 @@ Lichtblick で `/sim/odom`、`/sim/rl/goal`、`/sim/rl/cmd_vel` と [診断](../
 
 ```bash
 s1 project deploy controller01 --sim
+s1 project start controller01 --sim
 s1 project check controller01 --sim
 s1 project logs controller01 -n 30 --sim
 s1 live --sim

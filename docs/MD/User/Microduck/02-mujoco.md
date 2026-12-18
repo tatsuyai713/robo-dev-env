@@ -97,7 +97,7 @@ model:
 | 入力 | `imu` | 角速度 rad/s |
 | 入力 | `joints` | 関節角。`position.7` が頭のヨー |
 | 入力 | `applied` | robotd が実際に適用した速度 |
-| 出力 | `velocity` | 前後 `linear.x`、左右 `linear.y`、旋回 `angular.z`。duck_bridge と同じく ±0.4 m/s、±0.3 m/s、±1.0 rad/s に制限し、0.3 秒届かないと止まります |
+| 出力 | `velocity` | 前後 `linear.x`、左右 `linear.y`、旋回 `angular.z`。robotd を使わない SIM では ±0.4 m/s、±0.3 m/s、±1.0 rad/s に制限し、0.3 秒届かないと止まります |
 | 出力 | `head` | 頭の目標 4 値 |
 | 出力 | `mouth` | 口の開き 0〜1 |
 
@@ -145,7 +145,7 @@ train.py の `train(run)` が学習した Model を返すと、SDK がそれを�
 | `envs.reset(x, y, yaw)` | 立った姿勢で試行を始める位置と向き。数値 1 個か、長さ `envs.count` の配列 |
 | `envs.set('target', x=..., y=...)` | 学習用 SIM が作らない入力を与える |
 | `envs.observe()` | モデルの入力 `x`（形 `(envs.count, 入力数)`） |
-| `envs.act(y)` | モデルの出力 `y` を duck_bridge と同じ制限で送る |
+| `envs.act(y)` | モデルの出力 `y` を robotd を使わない学習 SIM の設定で送る |
 | `envs.step(dt)` | 全部のダックを `dt` 秒進める（20 ms の整数倍） |
 | `envs.x`、`envs.y`、`envs.yaw`、`envs.vx`、`envs.wz`、`envs.fallen`、`envs.head_yaw`、`envs.mouth` | 真の位置と向き、速度、転倒、頭のヨー、口。報酬に使います |
 
@@ -228,19 +228,7 @@ manifest.json で、まず次の値を見ます。
 | 「学習イメージ robot-dev-microduck:cuda12.9 がありません。先に duck stock setup を実行してください」 | 学習用のイメージがまだありません。`duck stock setup` で作ります |
 | 「中断しました」 | Ctrl+C で止めました（終了コード 130）。学習のコンテナも止まり、途中の結果は残りません |
 
-### この PC で測った値
-
-NVIDIA RTX A2000 Laptop GPU（8 GB）と Intel Core i7-14700K の PC で、サンプルを学習したときの値です。GPU は画面の転送と共有しているので、時間は目安です。
-
-既定の `mujoco` と `device: auto` で、各 seed を 1 回ずつ学習しました。学習後、MuJoCo で通常の条件と乱れのある条件を各 64 回試しました。どちらの条件でも転倒はありませんでした。
-
-| seed | 学習時間 | surrogate（CPU、env-steps/s） | MuJoCo（GPU、env-steps/s） | 通常の成功数 | 乱れありの成功数 |
-|---|---:|---:|---:|---:|---:|
-| 43（既定） | 334.2 秒 | 2,709,086 | 25,910 | 60 / 64 | 59 / 64 |
-| 1 | 227.4 秒 | 3,582,267 | 36,142 | 64 / 64 | 62 / 64 |
-| 2 | 226.7 秒 | 3,502,654 | 37,115 | 59 / 64 | 59 / 64 |
-
-サンプルの train.py は、surrogate の探索のダックの数を `16 候補 × 48 試行 = 768` と自分で決めて `run.envs('surrogate', 768)` を呼びます。training.json の `parallel`（384）と `--parallel` が決めるのは、MuJoCo で仕上げる `run.envs()` のダックの数だけです。そのため metrics.jsonl では、surrogate の世代が `"parallel": 768`、MuJoCo の世代が `"parallel": 384` になります。この例の `auto` では 768 匹の surrogate に CPU、384 匹の MuJoCo に GPU を使います（CUDA が使えるとき）。
+学習時間を比較するときは、`metrics.jsonl` のエンジン名と並列数をそろえます。探索と仕上げで並列数が違う理由やシード別の成功数は [学習の試験記録](../../Research/learning.md) にあります。
 
 ## 5　ばらつきを入れて学習する
 

@@ -47,17 +47,6 @@ robot duck workflow student --algorithm bc --teacher sacwalk --engine mujoco --p
 
 手持ちの教師データを使う場合はプロジェクト内に demonstrations.npz を置きます。x は形状 (N, 5)、y は S1 が (N, 2)、Duck が (N, 4) の有限な float32 配列です。列順は io.yaml のモデル入出力順で、N は 2 以上です。教師に使うモデルの到達と停止の評価を先に確認してください。
 
-### SIM の測定条件
-
-| 機種 | 学習方式と条件 | 学習後の到達 | 確認範囲 |
-| --- | --- | --- | --- |
-| S1 | SAC、Isaac 64 並列、8 反復 | 64/64 | MuJoCo 通常 64/64、生成 C 照合 |
-| Duck | SAC、Isaac 32 並列、3 反復 | 6/32 | 転倒 0、C++ 参照照合 |
-| S1 | BC、wide の教師、compact の生徒、24 反復 | 32/32 | SIL 最終誤差 4.8 cm |
-| Duck | BC、wide の教師、compact の生徒、24 反復 | 46/64 | 前方 0.6 m の SIL 最終誤差 12.4 cm |
-
-Duck の SAC は短い動作試験です。合格基準を満たした走行モデルとして扱うには、追加学習と複数シードでの評価が必要です。
-
 ## モデルの選び方
 
 `--model compact` が既定です。隠れ層の数と幅を変えて比較するには、別の学習名で `--model wide` を指定します。機種ごとに入出力と速度制限は共通です。Microduck の wide は目標方向を使う旋回制御も含むため、層の幅だけを比べる実験には両方の旋回制御をそろえてください。
@@ -79,76 +68,16 @@ duck review walkwide
 
 `project.json` の `model` は作成時の選択です。実際に学習に使う層は `model.py` の USER CODE 区画で編集できます。異なる構成を比較するときはエンジン、並列数、反復数、シードと判定条件をそろえます。参照値試験に合格したモデルでも、閉ループで止まれるかは別に評価します。
 
-## MuJoCo だけで学習・検証する
+## 実行環境と検証範囲
 
-開発環境のターミナルで実行します。S1 は `dev-env/scripts/setup-s1-sim` で SIM イメージを準備します。Microduck は [MuJoCo の準備](../User/Microduck/02-mujoco.md) と純正の歩行モデル velstand が必要です。初回の Duck PPO は RSL-RL の wheel を取得し、SHA-256 を検査して学習プロセス専用に読み込みます。どちらも Isaac の起動は不要です。
+[両機種の PPO 実習](../User/ppo.md) に作成から再生までの操作をまとめています。
 
-### S1
-
-```bash
-s1 project new navmj --training --algorithm ppo
-s1 train navmj --engine mujoco --device cpu --parallel 32 --iterations 16
-s1 evaluate navmj --engine mujoco
-s1 play navmj --engine mujoco
-s1 verify navmj --sim
-s1 review navmj
-```
-
-プロジェクト作成から生成 C++ アプリの MuJoCo 試験までを一括で実行する例です。通常・外乱の両条件で到達率が 90% 以上の場合にアプリを生成します。
-
-```bash
-s1 workflow navbatch --engine mujoco --device cpu --parallel 32 --iterations 16 --min-success 0.9
-```
-
-- `--dry-run` で工程を表示します。`--until train|evaluate|export|sim` で終了工程を選びます。既定は sim です。実機への転送は含みません。
-- 同じ引数に `--resume` を付けると、学習条件と成果物のハッシュを照合して完了済みの学習結果を再利用します。重みの追加学習には対応していません。
-- `s1 results navmj --compare navbatch --json` は、シナリオ、シード、試行数、制御周期、判定条件などが一致する独立評価を比較します。
-
-### Microduck
-
-```bash
-duck project new walkmj --training --algorithm ppo
-duck train walkmj --engine mujoco --device cpu --parallel 64 --iterations 4
-duck build walkmj --sim
-duck verify walkmj --sim
-duck evaluate walkmj --engine mujoco --x 0.6 --y 0 --seconds 12
-duck play walkmj --engine mujoco --no-live
-duck review walkmj --json
-```
-
-4 反復は動作確認用です。`verify --sim` は CTest で生成アプリの参照値試験を実行します。`evaluate` は robotd と生成した C++ アプリを MuJoCo に接続し、転倒の有無、到達時間、目標からの最終距離、範囲内の保持を記録します。[Microduck の手順](../User/Microduck/03-isaac.md) にライブ表示と評価条件があります。
-
-## Isaac Lab で学習し、MuJoCo で評価する
-
-[環境の準備と NVIDIA 利用条件](Environment/06-learning.md) を確認し、同意した場合に限り、実行するシェルで `export ACCEPT_EULA=Y` を指定します。S1 の 4096 並列は GPU 向けの例です。メモリに合わせて並列数を調整します。
-
-```bash
-s1 project new navigation --training --algorithm ppo
-s1 train navigation --engine isaac --parallel 4096
-s1 play navigation --engine isaac
-s1 evaluate navigation --engine mujoco
-s1 build navigation
-s1 verify navigation --sim
-s1 review navigation
-```
-
-`play` は生成アプリを SIM で実行し、MCAP を保存します。S1 のライブ表示には `--live` を付けます。`build` は S1 向け ARM アプリを生成します。デスクトップの常駐 SIM に登録する場合は次のように操作します。
-
-```bash
-s1 deploy navigation --sim
-s1 project stop navigation-app --sim
-s1 project remove navigation-app --sim
-```
-
-Microduck は学習時に Isaac Lab の並列シーン上で関節を駆動します。生成アプリの再生・評価には MuJoCo を使います。
-
-```bash
-duck project new walkgpu --training --algorithm ppo
-duck train walkgpu --engine isaac --parallel 64 --iterations 50
-duck verify walkgpu --sim
-duck evaluate walkgpu --engine mujoco --x 0.6 --y 0 --seconds 12
-duck review walkgpu
-```
+| 対象 | S1 | Microduck |
+|---|---|---|
+| 学習 | MuJoCo または Isaac Lab | MuJoCo または Isaac Lab |
+| 生成アプリの再生 | MuJoCo または Isaac | robotd と MuJoCo |
+| `verify --sim` | 参照入力の照合 | 参照入力の照合 |
+| 実機への配布 | Wi-Fi、Android ARMv7 | SSH、Yocto AArch64 |
 
 ## 学習・推論の構成
 
@@ -176,38 +105,8 @@ wide は機体から見た目標の横方向成分を距離で割った値を y 
 4. S1 の `evaluate` は保存した ONNX を読み、通常条件と観測ノイズ・指令遅延・摩擦・質量・駆動力を変えた外乱条件で独立に試験します。PPO の transfer は既定で学習並列数と 64 の小さい方を各条件の試行数とし、シード 20261214 を使います。
 5. `s1 review` は MuJoCo の軌跡から同じ入力を生成 C に与えて ONNX との最大絶対差を表示します。Isaac の学習後評価と条件が一致する場合は通常条件の到達率と時間も比較します。C の出力照合と、C++ アプリを閉ループで動かす SIL は別の試験です。Duck の `review` はモデルと対応する試験結果や記録を表示します。
 
-## SIM での測定例
+[PPO・SAC・BC の測定条件と試験結果](../Research/learning.md)
 
-以下は compact の測定例です。
-
-| 機種・学習環境 | 並列数 × 反復数 | 学習後の成功数 | MuJoCo での別試験 |
-| --- | --- | --- | --- |
-| S1・Isaac GPU | 4096 × 50 | 64/64 | 通常 64/64、外乱 64/64 |
-| S1・MuJoCo CPU | 32 × 16 | 32/32 | 通常 32/32、外乱 32/32 |
-| Microduck・Isaac GPU | 64 × 4 | 44/64 | 前方 0.6 m の SIL で最終誤差 11.6 cm |
-| Microduck・MuJoCo CPU | 64 × 4 | 39/64 | 前方 0.6 m の SIL で最終誤差 12.1 cm |
-
-S1 の Isaac 学習例では通常 2321 入力と外乱 2568 入力で ONNX と生成 C の最大絶対差が 1.86 × 10⁻⁸ m/s です。Microduck の SIL は両例とも転倒せず目標半径 25 cm 以内を 1 秒間維持しています。各 1 回の SIL はランダム目標での成功率を表しません。これらは SIM の測定値であり、実機の走行性能や安全性を保証しません。
-
-以下は wide の測定例です。
-
-| 機種・学習環境 | 並列数 × 反復数 | 学習後の成功数 | MuJoCo での別試験 |
-| --- | --- | --- | --- |
-| S1・Isaac GPU | 4096 × 50 | 64/64 | 通常 64/64、外乱 64/64 |
-| S1・MuJoCo CPU | 32 × 16 | 32/32 | 通常 32/32、外乱 32/32 |
-| Microduck・Isaac GPU | 64 × 4 | 48/64 | 前方 0.6 m の SIL で最終誤差 13.6 cm |
-| Microduck・MuJoCo CPU | 64 × 4 | 48/64 | 前方 0.6 m の SIL で最終誤差 11.2 cm |
-
-Microduck の wide は両エンジンで学習後評価の転倒が 0 件です。上記の SIL は両モデルとも保持条件を満たし、MuJoCo 学習版では前方 0.6 m、左 0.15 m の目標も最終誤差 9.1 cm で合格です。単一シードの測定なので、別の目標分布や実機に対する性能はこの表からは判断できません。
-
-## 実機を使う工程
-
-以下は S1 の機体内でアプリを起動する操作です。SIM だけを試す場合は実行しません。機体の固定と周囲の安全を確認し、他の操縦アプリを停止してから実行します。
-
-```bash
-s1 deploy navigation
-s1 verify navigation
-s1 review navigation
-```
+## 機体内での検証範囲
 
 S1 の USB 接続は setup と restore に使います。deploy は Wi-Fi で生成アプリを配布し、推論は機体側で行います。`verify` は同じモデルから作る一時検証用プログラムで、参照入力と 200 件のオドメトリを使って機体内の推論を測ります。速度指令は発行しません。配布済みバイナリ自体の動作試験は別途必要です。`verify --sim` は PC 上の参照入力試験に限定されます。Microduck の verify は SIM 専用です。

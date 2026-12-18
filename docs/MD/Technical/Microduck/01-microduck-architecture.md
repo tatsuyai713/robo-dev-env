@@ -1,130 +1,124 @@
-# 01　Microduck のシステム構成と通信
+# 01　Microduck のシステム構成
 
-## 01　純正 OS に自作アプリを追加する構成
+この文書では、Microduck の開発環境が PC と機体のどこで何を動かし、データがどう流れるかを説明します。対象は、SDK で自作アプリや学習モデルを作る人と、構成を保守する人です。操作手順は [User 00](../../User/Microduck/00-start.md) から始まる章にあります。
 
-純正の robotd がセンサーを読み、歩行を制御します。自作アプリは機体上の duck_bridge と LWRCL の Zenoh で通信します。
+## 01　全体構成と用語
+
+Microduck の歩行は、純正 OS の `robotd`（機体のセンサーとサーボを扱う Rust 製の常駐プロセス）が制御します。この SDK は robotd を改造せず、その隣で `duck_bridge`（robotd の状態を ROS 2 互換のトピックに変換し、速度指令を安全規則つきで robotd に渡す C++ プロセス）を動かします。自作アプリは LWRCL（ROS 2 互換の軽量 C++ 通信ライブラリ）の Zenoh（Pub/Sub 通信方式）で duck_bridge とだけ通信します。
 
 ```text
 アプリ → cmd_vel → duck_bridge → robotd → 歩行ポリシー → サーボ
 アプリ ← odom    ← duck_bridge ← robotd ← センサー
                         ↓
-                 Wi-Fi で PC に配信
+                 Wi-Fi で PC に配信（表示・MCAP 記録）
 ```
 
-robotd の状態を ROS 2 と Zenoh に出すのは C++ の duck_bridge です。機体上では `duck bridge deploy` で常駐させ、PC の `duck live` と `duck record` が Wi-Fi で受け取ります。ROS 2 ノードからの速度指令も duck_bridge が robotd の安全層に渡します。指令を受け付けるのは既定では機体の上のプロセスだけで、Wi-Fi の PC は状態を読むだけです（`--remote-commands` で配布すると PC からも受け付けます。暗号化と認証はありません。詳しくは [03 の信頼モデル](03-robotd-internals.md#指令を受け付ける相手信頼モデル)）。機体に何も置かずに見るだけなら、SSH で純正ソケットを PC に転送し、PC 上の duck_bridge を読み取り専用で動かします。
-
-純正 OS の詳細は [02](02-microduck-internals.md)、通信契約は [03](03-robotd-internals.md) で説明します。
-
-名前付きプロジェクトの [一時実行と起動登録](06-microduck-app.md) は、SIM と実機の両方を対象にしています。実機への配布は、実機ではなく、PC の上の代わりの環境（qemu の arm64 ボードと robotd SIM。[User 09](../../User/Microduck/09-robot.md)）で確かめています。
-
-## 02　開発 PC と実機の役割
-
-同じ C++ プロジェクトを開発 PC と実機の両方で使えるように、制御ロジックを機体との通信から切り離しています。PC ではセンサーをシミュレーションで再現し、実機では機体上で動くアプリがセンサーを読みます。両者で共有するのはソースコードとデータの形式で、実行ファイルは CPU ごとに作ります。
-
-### 開発者の操作が届く先
-
-開発者はブラウザで KDE に接続し、エディターでソースを変更します。KDE のターミナルからビルドを起動すると、実際に処理するのはホストの Docker デーモンです。ビルド用コンテナと SIL は KDE と並んで動き、終了したあともホストに成果物が残ります。この構成では Docker ソケットとホストのホームを共有するので、デスクトップは信頼できる利用者だけに公開してください。
-
-| 場所 | 管理する内容 | 開発者が触るもの |
+| 要素 | 動く場所 | 役割 |
 |---|---|---|
-| ハードウェアと共通の SDK | CMake 設定、機体接続、実行コマンド | `sdk/` |
+| robotd | 機体（SIM では PC のコンテナ） | センサー読出し、指令の調停、歩行モデルの推論、サーボ出力 |
+| duck_bridge | robotd の隣 | 状態の配信、指令の検査と中継（[03 の 05 節](03-robotd-internals.md#05zenoh-に接続する二つの経路)） |
+| 自作アプリ | robotd の隣（SIM は PC） | io.yaml で選んだトピックを読み、速度などを送る（[06](06-microduck-app.md)） |
+| 開発 PC | ホストの Docker | ビルド、学習、SIM、表示、記録 |
+
+- 指令を受け付けるのは、既定では機体の上のプロセスだけです。Wi-Fi の PC は状態を読めますが、指令は捨てられます（[03 の信頼モデル](03-robotd-internals.md#指令を受け付ける相手信頼モデル)）。
+- 機体に何も置かずに見るだけなら、SSH で robotd のソケットを PC に転送し、PC 上の duck_bridge を読み取り専用で動かします（[04](04-robotd.md)）。
+- 制御の組み方は 3 通りあります（robotd の上でアプリを動かす、robotd の歩行モデルを差し替える、LWRCL で関節を直接制御する）。比較は [05](05-microduck-control-workflows.md) にあります。
+
+純正 OS の中身は [02](02-microduck-internals.md)、robotd と duck_bridge の通信仕様は [03](03-robotd-internals.md) で説明します。
+
+## 02　開発 PC と機体の役割
+
+制御ロジックを機体との通信から切り離しているので、同じ C++ ソースを PC の SIM と機体の両方で使えます。PC では robotd SIM（純正 robotd を `--sim` で動かし、MuJoCo の模擬機体につないだもの）がセンサーを再現します。共有するのはソースとデータ形式で、実行ファイルは CPU ごとに作ります。
+
+開発者はブラウザで KDE（開発用のリモートデスクトップ）に接続して作業します。KDE のターミナルから起動したビルドや SIM は、ホストの Docker デーモンが実行します。KDE のコンテナは Docker ソケットとホストのホームを共有するので、デスクトップは信頼できる利用者だけに公開してください。
+
+| 場所 | 管理する内容 | 主なパス |
+|---|---|---|
+| SDK | CLI（`duck`）、CMake 設定、機体別コード、学習 | `sdk/` |
 | 開発環境 | コンテナ、通信設定、可視化、記録 | `dev-env/` |
-| 自作プロジェクト | 制御関数、通信処理、テスト | `workspace/microduck/app/` |
-| ホストの成果物 | ビルドキャッシュ、実行ファイル、MCAP | `dev-env/artifacts/` と `workspace/microduck/results/` |
+| 自作プロジェクト | io.yaml、生成コード、自作コード、学習の設定 | `workspace/microduck/app/`、`workspace/microduck/training/` |
+| 成果物 | ビルドキャッシュ、実行ファイル | `dev-env/artifacts/` |
+| 結果 | 学習結果、MCAP 記録 | `workspace/microduck/results/` |
 
-### 最初の一巡
+コマンドの実行場所（ホストの端末か KDE の端末か）と初回の準備は、[User 00](../../User/Microduck/00-start.md) と [User 01](../../User/Microduck/01-drive.md) を見てください。
 
-[クイックスタート](../../User/quickstart.md) の準備後、開発コンテナで次を実行します。
+## 03　同じソースから SIM 用と機体用をビルドする
 
-```bash
-duck project new myduck
-duck project build myduck --sim
-duck sim myduck
-```
+| ビルド | コマンド | 実行ファイル | 通信 |
+|---|---|---|---|
+| SIM 用 | `duck project build 名前 --sim` | x86_64 の `simapp_名前` | LWRCL Zenoh |
+| 機体用（既定） | `duck project build 名前` | aarch64 の `app_名前` | LWRCL Zenoh |
+| 機体用 Native | `duck project build 名前 --backend native` | aarch64 の `app_名前` と `lib/onboard_relay` | LWRCL Native ＋機体内中継 |
 
-## 03　同じ C++ ソースから SIM と実機に向けてビルドする
+- 通信に必要な型とヘッダーは、io.yaml に書いた入出力から生成します。学習済みモデルを使うアプリは、ONNX から onnx2c で生成した C の関数を組み込みます。生成ファイルの一覧は [06](06-microduck-app.md) にあります。
+- Native の中継は io.yaml の `relay` で指定した信号だけを転送します。仕様は [機体プロファイルと共通 CLI](../Robot-SDK.md) にあります。
+- `duck sim` と `duck project deploy --sim` は SIM 用を自分でビルドします。`duck project deploy`（機体）は機体用をビルドしてから配ります。
 
-`duck project build myduck --sim` は x86_64 の SIM 用、`duck project build myduck` は aarch64 の機体用です。通信に必要な型とヘッダーは `io.yaml` の入出力から決まります。学習済みモデルを使う場合は ONNX から生成した C の関数を組み込みます。生成ファイルとビルドの対応は [アプリ開発](06-microduck-app.md) を参照してください。
+## 04　Yocto SDK と ARM64 実行イメージ
 
-## 04　GHCR の SDK と実行用 rootfs を使い分ける
+機体用のビルドには、GHCR で配布している 2 つのイメージを使います。SDK イメージは x86_64 上で ARM64 のコードを作り、実行イメージ（rootfs）はそのコードが必要とするローダーと共有ライブラリを持ちます。両方を同じタグで取得するので、ビルド時と実行時の依存関係が一致します。
 
-SDK イメージは x86_64 上で ARM64 のコードを生成します。rootfs は ARM64 のファイルシステムで、そのコードが起動時に必要とするローダーと共有ライブラリを備えています。両方を同じリリースから取得すれば、ビルド時と実行時の依存関係を対応付けられます。
+![図1　コンテナレジストリから実行まで](figures/duck-images.svg)
 
-![図3　コンテナレジストリから実行まで](figures/duck-images.svg)
+- 既定のタグは `wrynose-2433980` です（`LWRCL_YOCTO_TAG` で変更）。取得したイメージの ID とダイジェストは `dev-env/artifacts/lwrcl-images.txt` に残ります。
+- ARM64 の実行確認は QEMU（CPU は Cortex-A57）で行います。動的リンクと通信の初期化は PC で確かめられますが、実機のドライバー、センサーの応答時間、モーターの挙動は確かめられません。
 
-### セットアップで行う処理
-
-```bash
-./dev-env/scripts/run-dev lwrcl-yocto setup
-./dev-env/scripts/run-dev lwrcl-yocto test
-```
-
-1. `ghcr.io/tatsuyai713/` から図の 2 イメージを Pull し、ダイジェストを `artifacts/lwrcl-images.txt` に残します。既定のタグは wrynose-2433980 です。最新のイメージを使うときは、`LWRCL_YOCTO_TAG=latest` のように指定します。
-2. C++ ヘッダーが足りない場合は、Zenoh C のバージョンが一致するかを検査したうえで補います。CDR はメッセージのバイト表現を決めるもので、スタンドアロン CDR がない場合は SDK 内の Cyclone DDS C++ ソースから ARM64 向けに生成します。
-3. Yocto の環境設定が、クロスコンパイラと対象機用のヘッダー・ライブラリ群（sysroot）を CMake に渡します。通常のビルドでは、準備済みのイメージを再利用します。
-
-### QEMU が検証する範囲
-
-ARM64 の起動確認では、QEMU に Cortex-A57 を指定します。動的リンクや通信の初期化は PC 上で確かめられますが、物理センサーの応答時間、実機のドライバー、モーターの挙動は検証の範囲外です。
-
-Cyclone DDS の場合は共有メモリを 512 MiB 確保し、同じコンテナの中で RouDi の準備が終わるのを待ちます。QEMU 上の制約があるため、この経路ではマルチキャストを無効にしています。Fast DDS と Zenoh では RouDi を起動しません。
-
-### 通信方式と用途
-
-名前付きプロジェクトは Zenoh を使用します。通信ライブラリを個別に検証する CMake の例は [Yocto SDK](11-lwrcl-yocto.md) を参照してください。
-
-実装は [setup-lwrcl-yocto](../../../../dev-env/scripts/setup-lwrcl-yocto)、[LwrclYocto.Dockerfile](../../../../dev-env/containers/LwrclYocto.Dockerfile)、[run-lwrcl-yocto](../../../../dev-env/scripts/run-lwrcl-yocto) にあります。
+取得の仕組み、CMake での使い方、通信方式ごとの制約は [11　lwrcl の Yocto SDK](11-lwrcl-yocto.md) にあります。イメージを作り直して公開する手順は [16　LWRCL のイメージ](../Environment/16-lwrcl-images.md) にあります。
 
 ## 05　センサーを読んでから指令を出すまで
 
-robotd が出す状態を duck_bridge が `odom` や `imu` に変換します。目標追従アプリでは、受信した位置と目標を `io.yaml` の順で並べ、モデルが速度や頭の向きを計算します。[推論 API](../Environment/17-policy-api.md) の `policy::step` がメッセージを作ります。
+1. robotd が 50 Hz でセンサーを読み、`robot.state` 通知を出します。
+2. duck_bridge がそれを `microduck/odom`、`microduck/imu` などのトピックに変換して配信します。
+3. 目標追従アプリでは、受信した位置と目標を io.yaml の順に並べてモデルに入れ、モデルが速度や頭の向きを計算します。メッセージを作るのは [推論 API](../Environment/17-policy-api.md) の `policy::step` です。
+4. アプリが `microduck/cmd_vel` を送ると、duck_bridge が検査してから `robot.move` で robotd に渡します。
 
-duck_bridge は速度を前後 ±0.4 m/s、左右 ±0.3 m/s、旋回 ±1.0 rad/s に制限します。指令が 300 ms 途絶えると速度ゼロを送ります。robotd による指令の適用は `cmd_vel_applied` と `status` で確認します。
+| duck_bridge の主な制限 | 値 |
+|---|---|
+| 速度・頭・口の適用範囲 | robotd が管理。SDK は上限を設定しない |
+| 指令が途絶えたとき | 300 ms で速度 0 を 1 回送る（robotd 自身は 500 ms） |
+| 状態が古いとき | 200 ms より新しい状態がない間は動作指令を転送しない |
+| 持ち上げ・転倒・脱力 | その間は動作指令を転送しない。解除後 2 秒待ってから再開を許す |
 
-## 06　学習とアプリの SIL
+robotd が実際に指令を適用したかは、`microduck/cmd_vel_applied` と `microduck/status` で確かめます。規則の全文は [03 の 07 節](03-robotd-internals.md#07duck_bridge-の安全規則) にあります。
 
-`duck train` では [MuJoCo と surrogate](../../User/Microduck/02-mujoco.md)、[Isaac Lab](../../User/Microduck/03-isaac.md) を選択できます。各学習環境の物理モデルと周期は [強化学習](../Environment/06-learning.md) を参照してください。
+## 06　学習と SIM の構成
 
-アプリの `duck sim` は MuJoCo の body_server と `robotd --sim` を使います。duck_bridge が robotd の状態を配信し、アプリから受け取った速度指令を返します。この経路で純正の指令調停、歩行ポリシー、生成した推論ノードを一緒に検証します。詳しくは [SIL](../../User/Microduck/05-sil.md) を参照してください。
-
-## 07　Zenoh のメッセージが画面と MCAP に届くまで
-
-ライブ表示と記録は、同じトピックを別々に購読します。Lichtblick は WebSocket から受け取った現在の状態を描画し、MCAP Navigator は保存済みのファイルを開きます。録画中もライブ表示を開けます。
-
-![図6　観測ブリッジ・通信・記録の関係](figures/duck-data.svg)
-
-### 観測トピックと用途
-
-| トピック（/microduck 以下） | 型 | 何を確かめるか |
+| 段階 | 使うもの | 説明 |
 |---|---|---|
-| `robot_state` | std_msgs/String | duck_bridge が受け取った状態 JSON。 |
-| `joint_states`、`imu` | JointState、Imu | 関節名と角度、姿勢、角速度。effort は電流 A。加速度はこの経路では未提供。 |
-| `joint_targets`、`odom` | JointState、Odometry | robotd の目標関節角とオドメトリ。 |
-| `status`、`cmd_vel_applied` | String、Twist | 姿勢・安全状態の JSON と、robotd が適用した速度。 |
-| `cmd_vel`、`battery` | Twist、BatteryState | duck_bridge への速度指令と、1 Hz の電池状態。 |
-| `base_pose`、`sim/ground_truth` | PoseStamped | 推定姿勢とシミュレーターの姿勢を比較する。 |
+| 目標追従モデルの学習 | `duck train`（MuJoCo、Isaac Lab、surrogate） | 純正の歩行ポリシーはそのまま使い、「どこへ歩くか」を学習する。手順は [User 02](../../User/Microduck/02-mujoco.md)、[User 03](../../User/Microduck/03-isaac.md) |
+| 歩行モデルそのものの学習 | `duck stock train`（microduck_rl、GPU） | robotd の walk スロットに入れる ONNX を作る。構成は [08](08-microduck-robotd-workflow.md) |
+| アプリの SIM | `duck sim`（robotd SIM） | MuJoCo の body_server、`robotd --sim`、duck_bridge、自作アプリを同時に動かす |
 
-### 観測時刻と記録時刻
+`duck sim` では、純正の指令調停、歩行ポリシー、duck_bridge の安全規則、生成した推論ノードを一緒に検証します。各学習環境の物理モデルと周期は [強化学習](../Environment/06-learning.md) にあります。
 
-duck_bridge は、robotd がセンサーを読んだ時刻 `t_ns` を実時間に換算して ROS のヘッダーに入れます。換算できないときは受信時刻を使い、`status` の `bridge.stamp` が `receipt` になります。元の `t_ns` は状態 JSON に残ります。全トピックと安全規則は [03 の 05 節](03-robotd-internals.md#05zenoh-に接続する二つの経路) にあります。MCAP の書き込みには rosbag2 と Zstd 圧縮を使います。入力と出力の遅延を調べるときは、それぞれの時刻が何を基準にしているかと、同じフレームどうしを比べているかを確かめてください。
+## 07　ライブ表示と MCAP 記録
 
-開発 PC の既定の入口は、HTTPS の 8080 番が Lichtblick、8081 番が Navigator、WSS の 8765 番がライブ接続です。Compose 内の Zenoh ルーターは TCP 7447 番を使い、既定では機体のネットワークに公開しません。
+ライブ表示と記録は、同じトピックを別々に購読します。Lichtblick（ブラウザーで動く可視化ツール）は WebSocket で受け取った現在の状態を描画し、MCAP Navigator は保存済みの MCAP（ROS 2 の記録ファイル形式）を開きます。録画中もライブ表示を開けます。
 
-IMU が更新されていても `cmd_vel` が現れない場合は、アプリの入力トピック、名前空間、目標の受信とタイムアウト設定を確認します。
+![図2　観測ブリッジ・通信・記録の関係](figures/duck-data.svg)
 
-実装は [duck_bridge](../../../../sdk/robot/microduck/bridge/bridge.cpp)、[表示用メッシュ bridge.py](../../../../sdk/robot/microduck/bridge.py)、[robotd_session.py](../../../../sdk/tools/robotd_session.py)、[MCAP 設定](../../../../dev-env/config/mcap.yaml) にあります。
+トピック名の前には名前空間が付きます。robotd SIM は `/sim`、機体は `/duck_機体ID`（`/etc/machine-id` の先頭 12 桁）、SSH 転送で読む `robotd-live` は付きません。
 
-## 08　記録例から速度指令と IMU の関係を読む
+| トピック（名前空間の下） | 型 | 内容 |
+|---|---|---|
+| `microduck/robot_state` | std_msgs/String | robotd の状態通知の params（JSON） |
+| `microduck/joint_states`、`microduck/imu` | JointState、Imu | 関節角・速度・電流（A）、姿勢と角速度。加速度はない |
+| `microduck/joint_targets`、`microduck/odom` | JointState、Odometry | robotd の目標関節角とオドメトリ |
+| `microduck/status`、`microduck/cmd_vel_applied` | String、Twist | duck_bridge の状態 JSON と、robotd が適用した速度 |
+| `microduck/cmd_vel`、`microduck/battery` | Twist、BatteryState | 速度指令と 1 Hz の電池状態 |
+| `microduck/ground_truth`（SIM のみ） | PoseStamped | MuJoCo の真値。`microduck/base_pose`（推定）と比べる |
 
-次の図は、直接 MuJoCo の SIL で取得した MCAP から描いたものです。上段は IMU の z 軸角速度、下段はアプリに送った前進速度の指令です。横軸は最初の IMU の記録時刻を 0 秒とした経過時間で、下段の点は受信記録を 1 件ずつ示しています。
+ROS のヘッダー時刻には、robotd がセンサーを読んだ時刻 `t_ns` を実時間に換算した値を入れます。換算できないときは受信時刻を使い、`status` の `bridge.stamp` が `receipt` になります。MCAP は rosbag2 が Zstd 圧縮で書きます（[mcap.yaml](../../../../dev-env/config/mcap.yaml)）。開発 PC の入口は、HTTPS 8080 が Lichtblick、8081 が MCAP Navigator、WSS 8765 がライブ接続です。Compose 内の Zenoh ルーターは TCP 7447 を使い、機体のネットワークには公開しません。
 
-![図7　MCAP の記録から描いた角速度と前進指令](figures/duck-record.svg)
+## 08　記録例　速度指令と IMU の関係
 
-### この記録から分かること
+次の図は、直接 MuJoCo の SIL（robotd を使わず、SDK の Python ランタイムで MuJoCo を動かす経路。[10](10-microduck.md)）で取得した MCAP から描いたものです。上段は IMU の z 軸角速度、下段はアプリに送った前進速度の指令です。横軸は最初の IMU の記録時刻を 0 秒とした経過時間で、下段の点は受信記録を 1 件ずつ示します。
 
-最初の速度指令は約 1.37 秒後に記録されています。指令は全 20 件とも 0.05 m/s です。ジャイロのピークは指令より前に現れているので、このピークを前進指令への応答とは解釈できません。最初の点より前の区間には、指令の記録がありません。
+![図3　MCAP の記録から描いた角速度と前進指令](figures/duck-record.svg)
 
-速度要求を受信したことと、機体が前進したことは、別々に確かめる必要があります。この試験は、出力が無効な状態で受信経路を検証したものです。前進距離を測るには、出力を有効にした SIL で `sim/ground_truth` の前後の位置を比べます。z 軸角速度だけからは、前進距離を求められません。
+- 最初の速度指令は約 1.37 秒後に記録されています。指令は全 20 件とも 0.05 m/s です。
+- ジャイロのピークは指令より前に現れているので、このピークを前進指令への応答とは解釈できません。
+- この試験は出力を無効にした状態で受信経路を確かめたものです。指令を受信したことと機体が前進したことは、別々に確かめる必要があります。前進距離は、出力を有効にした SIL で `ground_truth` の前後の位置を比べて求めます。
 
 | 記録条件 | 記録時間 | SDK 状態 | IMU | 速度指令 |
 |---|---:|---:|---:|---:|
@@ -132,10 +126,14 @@ IMU が更新されていても `cmd_vel` が現れない場合は、アプリ�
 | 直接 MuJoCo | 2.979 秒 | 150 | 150 | 記録なし |
 | 直接 MuJoCo ＋指令入力 | 3.268 秒 | 150 | 150 | 20 |
 
-表の値は、各セッションの metadata.yaml にある収録時間とメッセージ件数です。アプリとブリッジは購読の開始時刻と終了時刻がそれぞれ独立しているので、件数の差だけで欠落とは判定できません。
+表の値は、各セッションの metadata.yaml にある収録時間とメッセージ件数です。アプリとブリッジは購読の開始と終了の時刻がそれぞれ独立しているので、件数の差だけで欠落とは判定できません。図は表の 3 行目の記録から描いています。いずれも PC 上の SIL で収録したものです（収録日 2026-12-13）。
 
-図は、表の 3 行目（直接 MuJoCo ＋指令入力）の記録から描いています。図と表の記録は、いずれも PC 上の SIL で収録したものです（収録日 2026-12-13）。
+## 09　検証の段階
 
-## 09　実機に転送する前後で何を確認するか
+| 段階 | 確かめること | 確かめられないこと | 関連 |
+|---|---|---|---|
+| robotd SIM | 指令と真値の移動量、安全規則、生成した推論コード | 実機のセンサー、モーター、Wi-Fi の遅れ | [User 05](../../User/Microduck/05-sil.md) |
+| 機体の代わりの環境 | arm64 の Debian 13 と systemd での配布、常駐、停止、指令の受け付け先 | 実機のボード、udev とグループの設定、実機の IMU とモーター | [User 09](../../User/Microduck/09-robot.md) |
+| 実機 | サービスの状態、ログ、速度の適用、実際の移動 | （機体ごとに記録する） | [User 06](../../User/Microduck/06-deploy.md) |
 
-機体に配置する前に、[SIL](../../User/Microduck/05-sil.md) で指令と実際の移動量を照合します。機体上では [配布と観測](../../User/Microduck/06-deploy.md) に沿ってサービス、ログ、速度の適用を確認します。QEMU 上の確認範囲は [機体の代替環境](../../User/Microduck/09-robot.md) を参照してください。
+機体の代わりの環境は、PC の上で qemu の arm64 ボード（Debian 13 と systemd）と robotd SIM を組み合わせたものです（[duck_standin.py](../../../../sdk/tools/duck_standin.py)）。名前付きプロジェクトの配布と常駐は、この環境で確かめています。実機での確認は機体ごとに記録してください。

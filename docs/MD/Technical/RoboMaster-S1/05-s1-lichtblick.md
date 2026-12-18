@@ -129,3 +129,15 @@ flowchart LR
 | 実験後に表示が止まった | 正常終了した場合は [記録の再生](../../User/RoboMaster-S1/08-review.md) へ |
 
 `s1 lichtblick real` の記録先は `/robo-dev-env/workspace/s1/results/recordings/s1-real-日時-PID/`、往復試験は `/robo-dev-env/workspace/s1/results/training/実験名/bench-日時/recording/` です。
+
+## fixedsized_msgs の表示
+
+Topics で対象を選び、下表のパネルに割り当てます。ROS 1 の `fixedsized_msgs/型名` と ROS 2 の `fixedsized_msgs/msg/型名` を認識します。機体の通常のテレメトリーがない場合は、各分類の先頭のトピックを自動で開きます。
+
+| 分類 | パネル | 表示内容 |
+|---|---|---|
+| FixedImage 21 型 | Image | VGA、HD、Full HD、QHD、UHD 4K の RGB8・BGR8・Mono8・16UC1 と 640 × 360 の yuv422_yuy2。encoding と step を確認します。 |
+| PointCloud 11 型 | 3D | Hesai、Ouster、Velodyne の point_count 個の点を表示。座標変換がない場合は固定フレームを header.frame_id に合わせます。 |
+| 補助型 7 型 | Raw Messages | FixedString16・32・64・128 の有効な文字列、FixedTime、FixedHeader、FixedPointXYZIRT の値 |
+
+ライブ表示には配信元が公開したトピック、記録再生にはスキーマとメッセージを含む MCAP が必要です。S1 の機体内 Native トピックは PC へ自動転送されません。

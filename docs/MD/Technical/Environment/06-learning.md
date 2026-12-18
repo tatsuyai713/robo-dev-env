@@ -1,5 +1,7 @@
 # 06　強化学習
 
+[S1 のカラー画像によるボール追従](../../User/RoboMaster-S1/00-start.md) では、MuJoCo と Isaac Lab の両方で同じ CNN を PPO で学習できます。[画像入力と推論の仕様](../RoboMaster-S1/06-s1-topics.md) に、学習時のテンソルから実機用 C++ までの対応をまとめています。
+
 ## MuJoCo
 
 - [Microduck の学習](../../User/Microduck/02-mujoco.md)
@@ -88,7 +90,7 @@ MuJoCo と surrogate の学習はホストの Docker で `robot-dev-microduck:cu
 | ファイル | 役割 |
 |---|---|
 | `duck_learning.py` | `Run`、`Envs`、ばらつき、装置の選択、ONNX への書き出し、manifest.json |
-| `control.py` | robotd の 50 Hz の制御周期と同じ指令の経路。duck_bridge の制限（vx ±0.4、vy ±0.3、wz ±1.0）、指数平滑（係数 0.2）、300 ms の指令切れ |
+| `control.py` | robotd の 50 Hz の制御周期と同じ指令の経路。robotd を使わない SIM の速度範囲（vx ±0.4、vy ±0.3、wz ±1.0）、指数平滑（係数 0.2）、300 ms の指令切れ |
 | `isaac_train.py`、`isaac_bodies.py` | Isaac Lab 起動、PhysX 200 Hz、純正 velstand の推論 50 Hz。目標点の例では上位の指令 10 Hz |
 | `physics.py` | `mujoco` engine。上流の scene_backlash.xml（5 ms の物理、制御 1 周期に 4 ステップ）と純正の velstand.onnx。GPU では mujoco_warp と PyTorch、CPU では MuJoCo の C ライブラリとスレッドプール |
 | `surrogate.py`、`surrogate.json` | `surrogate` engine。robotd SIM に合わせた近似モデル（物理ではない） |

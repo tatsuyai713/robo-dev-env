@@ -66,7 +66,7 @@ outputs:
 
 行の左側の識別子で [SDK の信号一覧](../../../sdk/policy/signals.yaml) から型を決めます。右側のトピックは絶対名で変更できます。配信元が起動していない信号は届きません。特に Isaac、MuJoCo、robotd、関節制御ノードは配信する信号が異なります。Microduck の `state` は JSON で、関節角、目標角、速度、電流、IMU、オドメトリなどを含みます。機体や配信元によって欠ける項目があります。
 
-学習用プロジェクトでは、信号を選んだうえで、末尾の `model:` にモデルの入出力を書きます。書き方は [S1 の 02 の手順 4](RoboMaster-S1/02-project.md)、[Microduck の 02](Microduck/02-mujoco.md) と、プロジェクトの README.md にあります。
+学習用プロジェクトでは、信号を選んだうえで、末尾の `model:` にモデルの入出力を書きます。書き方は [S1 の学習 API](../Technical/RoboMaster-S1/13-training.md)、[Microduck の 02](Microduck/02-mujoco.md) と、プロジェクトの README.md にあります。
 
 ## 3　C++ を生成する
 

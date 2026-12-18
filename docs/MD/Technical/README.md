@@ -6,6 +6,16 @@ Microduck と RoboMaster S1 の構成、通信、SDK の仕様を掲載してい
 - [Isaac Lab と強化学習の SIM 検証](Isaac-PPO.md) ・ [PDF](../../PDF/Technical/Isaac-PPO.pdf)
 - [商用ロボットの量産開発に向けた設計案](Production.md) ・ [PDF](../../PDF/Technical/Production.pdf)
 
+## 仕様を調べる入口
+
+| 調べたいこと | 実装と照合する資料 |
+|---|---|
+| コマンドの分岐と対象機種 | [robot.yaml と CLI](Robot-SDK.md) |
+| 学習モデルが受け取る値 | [ポリシー API](Environment/17-policy-api.md)・[S1 の実装例](RoboMaster-S1/13-training.md) |
+| 機体内に届くファイルと起動順 | [S1 Launcher](RoboMaster-S1/12-s1-deployment.md)・[Microduck アプリ](Microduck/06-microduck-app.md) |
+| センサー値と指令 | [S1 のトピック](RoboMaster-S1/06-s1-topics.md)・[Microduck の robotd](Microduck/03-robotd-internals.md) |
+| 結果の保存先と再現条件 | [作業データ](Environment/20-workspace-data.md)・[CI の試験範囲](../../../ci/README.md) |
+
 ## Microduck
 
 | 章 | PDF |
@@ -38,8 +48,13 @@ Microduck と RoboMaster S1 の構成、通信、SDK の仕様を掲載してい
 | [10　S1 URDF とメッシュの出典](../../../sdk/robot/s1/ros2/robomaster_description/NOTICE.md) | [PDF](../../PDF/Technical/RoboMaster-S1/10-s1-description-notice.pdf) |
 | [11　S1 ROS 2 メッセージの出典](../../../sdk/robot/s1/ros2/robomaster_msgs/NOTICE.md) | [PDF](../../PDF/Technical/RoboMaster-S1/11-s1-msgs-notice.pdf) |
 | [12　S1 の Wi-Fi 配布と機体内実行](RoboMaster-S1/12-s1-deployment.md) | [PDF](../../PDF/Technical/RoboMaster-S1/12-s1-deployment.pdf) |
+| [13　学習 API と停止課題の実装例](RoboMaster-S1/13-training.md) | [PDF](../../PDF/Technical/RoboMaster-S1/13-training.pdf) |
+| [14　往復試験の速度制御と評価関数](RoboMaster-S1/14-shuttle.md) | [PDF](../../PDF/Technical/RoboMaster-S1/14-shuttle.pdf) |
+| [15　画像認識と行動計画のプロセス間通信](RoboMaster-S1/15-ball-pair.md) | [PDF](../../PDF/Technical/RoboMaster-S1/15-ball-pair.pdf) |
 
 ## 開発環境とツール
+
+[シミュレーション CI](../../../ci/README.md) ・ [PDF](../../PDF/Technical/Environment/15-ci.pdf)
 
 | 章 | PDF |
 |---|---|

@@ -6,6 +6,8 @@
 
 01 では、PC 上で歩行デモを実行し、保存した MCAP を再生します。実機を使う場合は 01 の最後で接続を確認し、アプリを機体で動かしてみます。06 で常駐登録と停止・削除を扱います。
 
+[共通実習　PPO での学習と SIM 評価](../ppo.md) ｜ [初めての C++ アプリ](../quickstart.md)
+
 - [01　セットアップとデモ](01-drive.md)　最初の操作　[PDF](../../../PDF/User/Microduck/01-drive.pdf)
 - [02　学習プロジェクトの作成と学習](02-mujoco.md)　io.yaml、model.py、train.py。MuJoCo（GPU／CPU）と surrogate　[PDF](../../../PDF/User/Microduck/02-mujoco.pdf)
 - [03　Isaac Sim での学習](03-isaac.md)　io.yaml のプロジェクトを Isaac Lab の PhysX で学習。NVIDIA GPU が必要　[PDF](../../../PDF/User/Microduck/03-isaac.pdf)

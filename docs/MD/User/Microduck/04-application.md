@@ -10,7 +10,7 @@
     → model::forward()（onnx2c が生成した C のコード）
     → /microduck/cmd_vel、/microduck/cmd_head、/microduck/cmd_mouth を配信
 duck_bridge
-  指令を ±0.4 m/s などに制限して robotd に渡す。指令が 0.3 秒届かないと止める
+  指令値をそのまま robotd に渡す。指令が 0.3 秒届かないと止める
 robotd
   純正の歩行ポリシーで関節を動かす（SIM では MuJoCo）
 ```
@@ -120,6 +120,7 @@ GOAL REPORT .../robotd-sil-20261217-081459-188595.goal.json {"final_distance": 0
 
 ```bash
 duck project deploy mygoalapp --sim
+duck project start mygoalapp --sim
 duck project status mygoalapp --sim
 ```
 

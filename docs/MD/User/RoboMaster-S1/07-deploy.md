@@ -19,6 +19,30 @@ s1 id
 s1 info
 ```
 
+### PPO の学習名を使う場合
+
+[PPO 実習](../ppo.md) の学習名から実行する場合は、この節を使います。第 2 節の `controller01` は、[05](05-application.md) でアプリを自分で命名した場合の例です。
+
+四輪を浮かせて固定し、ジンバル周囲を空け、ほかの操縦アプリを終了します。Wi-Fi 接続を維持してください。以下は Isaac Lab で学習した例です。MuJoCo の場合は `navigation` を `navmj` に置き換えます。
+
+```bash
+s1 build navigation
+s1 verify navigation
+```
+
+`verify` は一時プログラムで推論を検査します。報告の `drive` が false、`live` が 200 であることと、参照値との最大誤差 `max_error`、推論時間 `p95_us` を確認します。この検査で車輪への速度指令は出ません。
+
+**常駐させるときだけ** 次を実行します。登録後に start で起動します。
+
+```bash
+s1 deploy navigation
+s1 project start navigation-app
+s1 project status navigation-app
+s1 project check navigation-app
+```
+
+第 3・4 節の `controller01` には、生成されたアプリ名 `navigation-app` または `navmj-app` を使います。機体上で実行中のアプリのログと、静止検査の結果は別々に確認してください。
+
 ## 2　実機へ配布する
 
 **実機が動く可能性があります。** 四輪を浮かせて機体を固定し、周囲を空けてください。Wi-Fi 接続を維持します。
@@ -27,15 +51,16 @@ s1 info
 
 ### 常駐させる場合だけ登録する
 
-初回登録直後と、登録が有効な状態での機体起動時にアプリが実行されます。
+配布後は停止状態です。次回の機体起動時に自動実行するには enable を明示します。
 
 ```bash
 s1 project deploy controller01
+s1 project start controller01
 s1 project status controller01
 s1 project installed
 ```
 
-`deploy` は実機用に再ビルドし、機体の登録鍵を照合してから実行ファイルとライブラリを認証済みの Wi-Fi 接続で転送します。初回は `active enabled` になります。更新時には実行状態と自動起動設定を引き継ぎます。常駐登録の完了後は PC を切断できます。
+`deploy` は実機用に再ビルドし、機体の登録鍵を照合してから実行ファイルとライブラリを認証済みの Wi-Fi 接続で転送します。新規・更新ともに `inactive disabled` で登録します。start で `active disabled` になります。常駐登録の完了後は PC を切断できます。
 
 ## 3　Wi-Fi で入出力を確認する
 
@@ -67,7 +92,7 @@ s1 project check controller01
 s1 project logs controller01 -n 30
 ```
 
-`check` は機体内の実行ファイルとライブラリを、配布時の SHA-256 と照合します。この機能より前に配布したアプリには照合用の値がないため、`Deploy it again` と表示されます。もう一度 `s1 project deploy controller01` を実行してください。機体起動時に使う管理プログラムが古い場合は、`s1 setup` での更新を案内します。`logs` は 1〜500 行を指定でき、省略すると 100 行です。
+`check` は機体内の実行ファイルとライブラリを、配布時の SHA-256 と照合します。照合用の値がない場合は`Deploy it again` と表示されます。もう一度 `s1 project deploy controller01` を実行してください。機体起動時に使う管理プログラムが古い場合は、`s1 setup` での更新を案内します。`logs` は 1〜500 行を指定でき、省略すると 100 行です。
 
 ### SIM と実機のコマンド対応
 
@@ -81,6 +106,24 @@ s1 project logs controller01 -n 30
 | ログ | `s1 project logs 名前 --sim` | `s1 project logs 名前` |
 | 表示 | `s1 live --sim` | `s1 live` |
 | 記録 | `s1 record --sim` | `s1 record` |
+
+## 登録済みアプリの一括操作
+
+`all` は選択中の S1 に登録した全アプリを表す予約語です。プロジェクト名・学習名には使えません。SIM だけを対象にする場合は各コマンドの末尾に `--sim` を付けます。PC のソースやほかの機体は対象外です。実機での操作前に `s1 id` と `s1 project installed` で対象を確認してください。
+
+| コマンド | 動作 |
+|---|---|
+| `s1 project start all` | 登録順に起動。すでに動いているアプリはそのまま |
+| `s1 project stop all` | 登録の逆順に停止 |
+| `s1 project restart all` | 全件を逆順に停止してから登録順に起動 |
+| `s1 project status all` | 稼働状態、次回の自動起動、PID、ポート、版を表示 |
+| `s1 project check all` | 各アプリの配布時の SHA-256 と照合 |
+| `s1 project logs all -n 20` | アプリ名を見出しにして各アプリの末尾20行を表示 |
+| `s1 project enable all` | 次回の自動起動を有効化。今すぐ起動するには --now を付加 |
+| `s1 project disable all` | 次回の自動起動を無効化。今すぐ停止するには --now を付加 |
+| `s1 project remove all` | 登録の逆順に停止し、全アプリの登録・実行ファイル・ログを削除 |
+
+配布は1本ずつ行います。更新時も最初に登録した順番を保持します。`start NAME --supervised` は個別の接続で監視するため、名前を1つ指定します。失敗したアプリがあれば名前と理由が表示されるので、status all で残りの状態を確認します。
 
 ## 4　停止と登録解除
 

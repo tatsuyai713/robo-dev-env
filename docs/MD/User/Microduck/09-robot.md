@@ -2,7 +2,7 @@
 
 [04](04-application.md) で作ったアプリ（`duck project new 名前 --from 学習名`）を機体に配り、duck_bridge と一緒に常駐させます。SIM で動かしたものと同じソースを機体用（aarch64）にビルドして配ります。
 
-**機体が歩きます。** 周囲を空け、持ち上げられる状態で試してください。アプリが送る速度は duck_bridge が制限しますが、目標点を遠くに置けば、そこまで歩き続けます。
+**機体が歩きます。** 周囲を空け、持ち上げられる状態で試してください。アプリが送る速度の適用値は robotd が決めます。目標点を遠くに置けば、そこまで歩き続けます。
 
 [01 の SSH 接続確認](01-drive.md) と、[06](06-deploy.md) の duck_bridge の項目（`/run/robotd.sock` の権限と linger）を先に済ませてください。機体の glibc は 2.38 以上が必要です。
 
@@ -14,6 +14,7 @@
 export DUCK_ID=user@robot-host
 duck id
 duck project deploy mygoalapp
+duck project start mygoalapp
 ```
 
 次の管理操作も同じ端末で行います。`DUCK_ID` は `duck select` で保存した接続先より優先されます。作業後は `unset DUCK_ID` で解除できます。

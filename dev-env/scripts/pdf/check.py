@@ -4,7 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-files = [Path(name) for name in ('README.md', 'dev-env/README.md', 'dev-env/VSCode-WSL.md')]
+files = [Path(name) for name in ('README.md', 'ci/README.md', 'dev-env/README.md', 'dev-env/VSCode-WSL.md')]
 for folder in ('docs/MD', 'samples', 'sdk', 'dev-env/containers'):
     files.extend(sorted(Path(folder).rglob('*.md')))
 

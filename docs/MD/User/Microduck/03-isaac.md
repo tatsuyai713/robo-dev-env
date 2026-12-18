@@ -58,7 +58,7 @@ duck review physxgoal --json
 - 合格条件は、転倒せず目標から 0.25 m 以内に 1 秒間とどまることです。距離は MuJoCo の真値で判定します。学習時の複数条件の成功率と、単一目標でのアプリ試験は区別して確認してください。
 - `review` は学習時評価と `workspace/microduck/results/evaluation/physxgoal/` に保存した検証記録を表示します。MCAP は [07](07-review.md) の手順で再生できます。アプリに独自の名前を付ける場合は [04](04-application.md) の手順を使います。
 
-SIM の常駐アプリを管理する場合は `duck deploy physxgoal --sim` で登録し、`duck project status physxgoal-app --sim` で確認します。試験後は `duck project remove physxgoal-app --sim` で登録を削除できます。**deploy で `--sim` を省略すると実機への配布と起動になります。**
+SIM の常駐アプリを管理する場合は `duck deploy physxgoal --sim` で登録し、`duck project start physxgoal-app --sim` で起動してから `duck project status physxgoal-app --sim` で確認します。試験後は `duck project remove physxgoal-app --sim` で登録を削除できます。**deploy で `--sim` を省略すると実機への配布と起動になります。**
 
 ---
 

@@ -172,16 +172,17 @@ bag=workspace/microduck/results/recordings/robotd-sil-YYYYMMDD-HHMMSS-ffffff
 duck setup microduck@robot-host
 duck policies microduck@robot-host
 duck stock deploy walk01 microduck@robot-host --slot walk
+# 適用するときだけ、表示された ssh 行をここで別途実行します。
 duck stock reset microduck@robot-host --slot walk
 ```
 
 SSH の鍵、known_hosts、ポートは `duck status` などと同じく `MICRODUCK_KEY`、`MICRODUCK_KNOWN_HOSTS`、`MICRODUCK_PORT` で指定します。`deploy` の処理は次のとおりです。
 
 1. 手元で A2 と同じ検査をします。
-2. ONNX を標準入力で送り、機体の `~/policies/NAME.onnx` に置きます。機体側で SHA-256 を照合し、一致したときだけ置き換えます。ファイルは 644、フォルダは 755 にして、robotd（root、グループ robot）から読めるようにします。
+2. ONNX を標準入力で送り、機体の `~/policies/NAME-SHA256.onnx` に置きます。機体側で SHA-256 を照合し、一致したときだけ置き換えます。ファイルは 644、フォルダは 755 にして、robotd（root、グループ robot）から読めるようにします。
 3. 変更前のスロットを `robotctl policy list --json` で控えます。
-4. `sudo robotctl policy load SLOT /home/…/policies/NAME.onnx` を実行します。端末があれば sudo のパスワードを入力できます。端末がなければ `sudo -n` を使い、パスワードが必要な機体では手順を表示して止まります。
-5. もう一度 `robotctl policy list --json` を読み、スロットのパスが一致して `error` がないことを確かめ、`deploys/日時.json` に記録します。
+4. 配布先のパスと適用用の SSH コマンドを表示します。ここで配布は終了です。
+適用する場合は出力された SSH コマンドで `sudo robotctl policy load` を実行し、`duck policies` で対象スロットのパスを確認します。
 
 robotctl は、robotd がファイルを開いて形を検査し、受け入れた後で設定を書き込みます。固定版の upstream（microduck 7ebe9ae2）では、機体ごとの設定は `/var/lib/robot/robotd.toml` に書かれ、`/etc/robot/robotd.toml` の上に重ねられます。`reset` は `sudo robotctl policy reset [SLOT]` で、その設定を取り除きます。
 
@@ -194,6 +195,7 @@ duck stock fake-robot up
 export MICRODUCK_KEY=$PWD/dev-env/artifacts/duck-fake-robot/id_ed25519
 export MICRODUCK_KNOWN_HOSTS=$PWD/dev-env/artifacts/duck-fake-robot/known_hosts MICRODUCK_PORT=2222
 duck stock deploy walk01 microduck@127.0.0.1
+# 適用するときだけ、表示された ssh 行をここで別途実行します。
 duck stock fake-robot down
 ```
 

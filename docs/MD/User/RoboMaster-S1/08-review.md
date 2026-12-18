@@ -50,6 +50,6 @@ B=samples/s1/forward.mcap
 
 作業を終えるときは、計測を止めてファイルが保存されたことを確かめてから、`./dev-env/scripts/run-dev stop` を実行します。
 
-[この機種の目次に戻る](00-start.md)
+[RoboMaster S1 開発ガイド](00-start.md)
 
 [次へ　09　浮上状態での往復試験](09-shuttle.md)

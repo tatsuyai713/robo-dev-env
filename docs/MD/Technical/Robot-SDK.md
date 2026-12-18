@@ -146,7 +146,7 @@ S1 の静止試験では setup と再起動後、出力信号を持たない Nat
 
 ## 管理 API と配布
 
-実機の deploy はアプリを登録し、起動する場合があります。機体を固定し、周囲の安全を確認してください。S1 は Wi-Fi Launcher、Microduck は SSH と systemd を使用します。Native の配布物には中継を同梱します。走行時の制御周期と物理停止は未検証です。
+deploy はアプリを停止状態で登録します。実行は登録名を指定して start で行います。機体を固定し、周囲の安全を確認してください。S1 は Wi-Fi Launcher、Microduck は SSH と systemd を使用します。Native の配布物には中継を同梱します。走行時の制御周期と物理停止は未検証です。
 
 ```bash
 robot s1 app installed --sim --json
@@ -161,7 +161,7 @@ robot s1 app remove goalcpu-app --sim
 
 Management.request と `robot NAME app OPERATION --json` は api_version、robot、operation、ok、exit_code を返します。version は revision、status は取得できた状態と版、失敗時は error を返します。S1 と SIM の版は登録番号、Microduck 実機の版はリリース識別子です。
 
-Linux・Yocto 参照実装は sdk/tools/robot_launcher.py を /usr/local/bin/robot-launcher に、robot_units.py を同じディレクトリに置きます。専用ユーザー、Python 3、/proc が必要です。ローカル実行と `robot-launcher --ssh USER@HOST status APP` に対応します。SSH のホスト鍵を事前に登録し、鍵認証を使用します。標準入出力で版付き JSON と配布データを転送します。専用の待受ポートは開きません。deploy は信頼済みの実行ファイルを指定し、共有ライブラリは --lib で追加します。既定の ~/.local/share/robot/units で排他制御、ファイルハッシュ検査、リリース切替、起動失敗時の復元を行います。
+Linux・Yocto 参照実装は sdk/tools/robot_launcher.py を /usr/local/bin/robot-launcher に、robot_units.py を同じディレクトリに置きます。専用ユーザー、Python 3、/proc が必要です。ローカル実行と `robot-launcher --ssh USER@HOST status APP` に対応します。SSH のホスト鍵を事前に登録し、鍵認証を使用します。標準入出力で版付き JSON と配布データを転送します。専用の待受ポートは開きません。deploy は信頼済みの実行ファイルを指定し、共有ライブラリは --lib で追加します。既定の ~/.local/share/robot/units で排他制御、ファイルハッシュ検査、リリース切替、登録失敗時の復元を行います。
 
 ## 作業データと CI
 

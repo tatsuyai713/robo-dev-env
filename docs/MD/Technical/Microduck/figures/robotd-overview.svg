@@ -13,8 +13,8 @@
 <text x="790" y="79" text-anchor="middle" fill="#a9501d" font-size="20" font-weight="700">胴体 IMU 基板</text>
 <text x="790" y="104" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">imu_to_dxl ・ ID 200</text>
 <rect x="35" y="149" width="270" height="70" rx="9" fill="#dbf4ee"/>
-<text x="170" y="179" text-anchor="middle" fill="#006e69" font-size="20" font-weight="700">観測用ブリッジ</text>
-<text x="170" y="204" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">SSH 転送から状態を購読</text>
+<text x="170" y="179" text-anchor="middle" fill="#006e69" font-size="20" font-weight="700">duck_bridge</text>
+<text x="170" y="204" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">状態を購読し指令を中継</text>
 <rect x="345" y="149" width="270" height="70" rx="9" fill="#e9eef3"/>
 <text x="480" y="179" text-anchor="middle" fill="#122d48" font-size="20" font-weight="700">robotd</text>
 <text x="480" y="204" text-anchor="middle" fill="#122d48" font-size="16" font-weight="500">状態取得・歩行制御・配信</text>
