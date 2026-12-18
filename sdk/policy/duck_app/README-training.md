@@ -6,6 +6,10 @@
 
 場所: `FOLDER`
 
+## PPO のモデル
+
+`duck project new NAME --training --algorithm ppo --model wide` で 2 隠れ層のモデルを作成します。隠れ層の幅は compact が 8、wide は 128 → 128 です。指定を省くと compact になります。モデルを比較するときは別々の学習名で作成します。`project.json` の `model` は作成時の選択です。実際の層構成は `model.py`、学習結果のパラメーター数は `duck review NAME` で確認できます。
+
 ## 手順
 
 1. `io.yaml` を編集する。使う信号の行の `# ` を外し、`model.inputs` と `model.outputs` にモデルの入出力を書く。
@@ -16,6 +20,12 @@
 5. `duck project new APP --from NAME`（または `duck project export NAME APP`）で、学習したモデルを組み込んだ C++ アプリを作る。このとき `model.onnx` が C のコード（`model.c`）に自動で変換される。`duck sim APP --x 1.0 --y 0.5 --live` で robotd SIM の上で動かす（`--x`、`--y` は入力に `target` を使うモデルだけ）。
 
 `--example goal` を付けて作った場合は、動くサンプル一式が入っているので、手順 4 から始められます。
+
+## PPO で目標追従を学習する
+
+`--training --algorithm ppo` のプロジェクトは goal と同じモデルを使います。`duck train NAME --engine mujoco --parallel 64 --iterations 4` で動作を確かめられます。初回は専用の RSL-RL 3.0.1 wheel を取得し、SHA-256 を照合してから学習プロセスで読み込みます。Isaac Lab は docs/MD/User/Microduck/03-isaac.md の準備と利用条件を確認し、同意した場合に `ACCEPT_EULA=Y duck train NAME --engine isaac --parallel 64 --iterations 4` で実行します。同じ名前で学習結果を上書きできないため、比較には別の学習名を使ってください。
+
+`training.json` の `iterations` で反復回数を指定します。1 反復は 100 ms 間隔で 32 回、開始から 3.2 秒後に転倒せず目標まで 0.25 m 以内なら成功です。停止判定のしきい値は固定し、純正の関節制御モデルを使います。課題と報酬は `sdk/sim/learning/microduck/duck_ppo.py` にあります。
 
 ## 自動生成の部分と、自分で書く部分
 
@@ -49,10 +59,10 @@ STM32CubeMX と同じ決まりです。生成されるファイルには、次�
 | `io.yaml` | 自分 | 使う信号と、モデルの入出力 |
 | `model.py` | 生成＋自分 | モデル（PyTorch）。区画 `definitions`、`layers`、`compute` が自分のコード |
 | `train.py` | 生成＋自分 | 課題、報酬、重みの探し方。区画 `definitions`、`train`、`evaluate` が自分のコード |
-| `training.json` | 自分 | `engine`（`mujoco` か `surrogate`）、`seed`、`parallel`（並列数。同時に歩かせるダックの数、1〜8192）、`device`（`auto`、`cpu`、`gpu`）。任意で `pass`（合格基準。下の説明）と `randomize`（ばらつき） |
+| `training.json` | 自分 | `engine`（`mujoco`、`surrogate`、`isaac`）、`seed`、`parallel`（並列数。同時に歩かせるダックの数、1〜8192）、`device`（`auto`、`cpu`、`gpu`）。任意で `pass`（合格基準。下の説明）と `randomize`（ばらつき） |
 | `project.json` | SDK | 種類の記録。編集しない |
 
-S1 の training.json にある `physics_generations` は、Microduck にはありません。S1 の学習は、平面シミュレーターのあと物理シミュレーターで `physics_generations` 回仕上げる 2 段の流れを SDK の設定で決めますが、Microduck では、どの学習用 SIM で何世代学習するかを train.py の区画 `train` に自分で書きます（ひな形は surrogate で 20 世代、続けて MuJoCo で 3 世代）。
+学習の世代数は train.py の区画 `train` で決める。ひな形は surrogate で 20 世代、選んだ物理シミュレーターで 3 世代。`--engine surrogate` の場合は最初の探索だけを行う。
 
 ## io.yaml の書き方
 
@@ -102,7 +112,7 @@ model:
 | 使えるもの | 内容 |
 |---|---|
 | `run.envs()` | `training.json` の engine のダックを、並列数ぶん同時に進める環境 |
-| `run.envs('surrogate')`、`run.envs('mujoco')` | 学習用 SIM を指定する。surrogate は robotd SIM の速度応答に合わせた軽い近似モデル（物理ではない）、mujoco は 2 足の物理と純正の歩行ポリシー |
+| `run.envs('surrogate')`、`run.envs('mujoco')`、`run.envs('isaac')` | 学習用 SIM を指定する。surrogate は robotd SIM の速度応答に合わせた軽い近似モデル（物理ではない）、mujoco と isaac は 2 足の物理と純正の歩行ポリシー。物理エンジンは `--engine` で選んだものを使う |
 | `run.envs(engine, count)` | ダックの数を指定する（例 `run.envs('surrogate', 768)`） |
 | `run.envs(randomize=...)`、`run.randomize(...)` | ばらつきを指定する（`training.json` の `randomize` と同じ書き方） |
 | `run.parallel` | 並列数 |
@@ -126,7 +136,11 @@ model:
 
 モデルは形 `(ダックの数, 入力数)` の入力をそのまま受け取れるので、モデルの呼び出し 1 回で全部のダックの出力が得られる。小さなモデルは CPU に置くと速い（入力と出力は numpy なので、SIM が GPU でも GPU との往復がない）。ひな形の `infer()` がその形になっている。
 
-学習用 SIM の違い: surrogate は全部のダックを配列でまとめて計算するので速く、最初の探索に向く。転倒は起こらない。mujoco は GPU があれば mujoco_warp で全部のダックをまとめて計算し、CPU ではスレッドに分けて計算する。転倒も起こるので、仕上げと評価に使う。`device` が `auto` のときは、NVIDIA GPU が使えて MuJoCo の並列数が 128 以上、または surrogate の並列数が 8192 以上のとき GPU を使う（8192 匹未満の surrogate は、そのときも CPU で計算する）。Isaac は、この形式の学習では使えない。
+学習用 SIM の選び方
+
+- surrogate は全部のダックを配列でまとめて計算するので速く、最初の探索に向く。転倒は起こらない。
+- mujoco は GPU があれば mujoco_warp で全部のダックをまとめて計算し、CPU ではスレッドに分けて計算する。転倒も起こるので、仕上げと評価に使う。`device` が `auto` のときは、NVIDIA GPU が使えて MuJoCo の並列数が 128 以上、または surrogate の並列数が 8192 以上のとき GPU を使う（8192 匹未満の surrogate は、そのときも CPU で計算する）。
+- isaac は Isaac Lab の PhysX で 15 関節を動かす。NVIDIA GPU が必要で、`auto` は CUDA が利用可能なら GPU で物理計算する。USD の準備と利用条件は docs/MD/User/Microduck/03-isaac.md を参照。`run.envs()` は学習と評価で同じシーンを使うので、台数を切り替えるときは `envs.reset()` から始める。
 
 ## 報酬の決め方
 
@@ -147,7 +161,7 @@ model:
 
 - 学習用 SIM が値を作る入力は `odom`、`pose`、`imu`、`joints`、`applied`。ほかの入力（目標点 `target` など）をモデルに使うときは、毎試行 `envs.set()` で値を与える。`ground_truth` は SIM の評価用で、機体にはないのでモデルの入力に使えない。
 - 学習用 SIM を動かせる出力は `velocity`（`linear.x`、`linear.y`、`angular.z`）、`head`（`data.0`〜`data.3`。首のピッチ、頭のピッチ、ヨー、ロール rad）、`mouth`（`data`。0 閉〜1 開）。`velocity` は必ず 1 つは使う。速度は duck_bridge と同じく前後 ±0.4 m/s、左右 ±0.3 m/s、旋回 ±1.0 rad/s に制限される（超えても学習は止まらない）。
-- `engine` は `mujoco` か `surrogate`。surrogate だけで学習したモデルも、必ず MuJoCo か robotd SIM（`duck sim`）で確かめる。
+- `engine` は `mujoco`、`surrogate`、`isaac`。surrogate だけで学習したモデルも、必ず MuJoCo か robotd SIM（`duck sim`）で確かめる。
 - `duck train` は専用のコンテナ（`robot-dev-microduck:cuda12.9`）で動く。そこで使えるのは PyTorch、numpy、Python 標準ライブラリ。イメージがないときは「学習イメージ … がありません。先に duck stock setup を実行してください」、Docker そのものに接続できないときは「Docker デーモンに接続できません（…）」と表示される。
 - 同じ名前では学習し直せない（結果を上書きしない）。やり直すときは新しい名前でプロジェクトを作り、ファイルをコピーする。学習が途中で失敗した場合（ONNX への書き出しの失敗を含む）は、結果が残らないので、直してから同じ名前でもう一度実行できる。
 - train.py や model.py の誤りで止まったときは、自分のコードの Traceback のあとに「train.py の N 行目（自分のコード）でエラーになりました: …」と表示される。直してから、もう一度 `duck train NAME` を実行する。Ctrl+C で止めると「中断しました」と表示し、学習のコンテナも止まる。

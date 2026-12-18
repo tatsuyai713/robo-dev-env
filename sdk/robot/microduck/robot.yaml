@@ -1,0 +1,11 @@
+version: 1
+name: microduck
+aliases: [duck]
+adapter: duck
+model: robot/microduck/microduck.urdf
+signals: {catalog: policy/signals.yaml, group: microduck}
+limits: {goal_min_m: 0.25, max_parallel: 8192}
+engines: [isaac, mujoco, surrogate]
+build: {device: yocto, architecture: aarch64, simulation: sil, relay: yocto}
+deployment: {transport: ssh, manager: robotd, command: [duck, project]}
+namespace: {environment: DUCK_NAMESPACE, prefix: /duck_}

@@ -260,6 +260,78 @@ class Launcher(unittest.TestCase):
         # The driver's JIT cache of Warp's kernels lives under dev-env/artifacts, so later runs start sooner.
         self.assertIn('CUDA_CACHE_PATH=/robo-dev-env/dev-env/artifacts/microduck-training-cache/cuda', cmd)
 
+    def test_ppo_launch(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(duck_project, 'TRAINING', Path(tmp)), \
+                mock.patch.object(duck_project.cfg, 'read', return_value={}):
+            duck_project.route(['project', 'new', 'ppotest', '--training', '--algorithm', 'ppo'], None)
+            folder = Path(tmp)/'ppotest'
+            self.assertEqual(duck_project.spec_of('ppotest')['model'], 'compact')
+            self.assertIn('HIDDEN = 8', (folder/'model.py').read_text())
+            self.assertIn('from duck_ppo import train', (folder/'train.py').read_text())
+            self.assertEqual((folder/'io.yaml').read_bytes(), (EXAMPLE/'io.yaml').read_bytes())
+            parser = mock.Mock()
+            parser.error.side_effect = ValueError
+            for engine in ('isaac', 'mujoco'):
+                args = argparse.Namespace(engine=engine, iterations=4)
+                settings, _ = duck_project.settings_of('ppotest', args, parser)
+                self.assertEqual(settings['iterations'], 4)
+                with mock.patch.object(duck_project, 'folder_of', return_value=duck_project.WORK/'microduck/training/g'):
+                    cmd = duck_project.train_command('g', duck_project.RESULTS/'.g-test/output', settings, True)
+                self.assertEqual(cmd[-2:], ['--iterations', '4'])
+                self.assertEqual(any('PYTHONPATH=' in arg for arg in cmd), engine == 'mujoco')
+            for args in (argparse.Namespace(engine='surrogate'), argparse.Namespace(iterations=0)):
+                with self.assertRaises(ValueError):
+                    duck_project.settings_of('ppotest', args, parser)
+
+    def test_wide_ppo_model(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(duck_project, 'TRAINING', Path(tmp)):
+            args = ['project', 'new', 'wideppo', '--training', '--algorithm', 'ppo', '--model', 'wide']
+            duck_project.route(args, None)
+            self.assertEqual(duck_project.spec_of('wideppo')['model'], 'wide')
+            path = Path(tmp)/'wideppo/model.py'
+            self.assertIn('torch.nn.Linear(128, 128)', path.read_text())
+            self.assertIn('torch.nn.Linear(128, 3)', path.read_text())
+            edited = path.read_text().replace('128', '96')
+            path.write_text(edited)
+            duck_project.route(['project', 'generate', 'wideppo'], None)
+            self.assertEqual(path.read_text(), edited)
+            with self.assertRaises(SystemExit):
+                duck_project.route([*args[:-1], 'compact'], None)
+            with self.assertRaises(SystemExit):
+                duck_project.route(['project', 'new', 'notppo', '--training', '--model', 'wide'], None)
+            self.assertFalse((Path(tmp)/'notppo').exists())
+
+    def test_wide_steering_and_stop(self):
+        import runpy
+        try:
+            import torch
+        except ImportError:
+            self.skipTest('PyTorch is required for the actor test')
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(duck_project, 'TRAINING', Path(tmp)):
+            duck_project.route(['project', 'new', 'steer', '--training', '--algorithm', 'ppo', '--model', 'wide'], None)
+            model = runpy.run_path(str(Path(tmp)/'steer/model.py'))['Model']()
+            # Even the largest learned correction cannot reverse a large heading error.
+            with torch.no_grad():
+                obs = torch.tensor([[0., 0., 0., .5, .3], [0., 0., 0., .5, -.3], [0., 0., 0., .05, 0.]])
+                for bias in (-100., 100.):
+                    model.out.bias[1] = bias
+                    commands = model(obs)
+                    self.assertGreater(commands[0, 1].item(), 0.)
+                    self.assertLess(commands[1, 1].item(), 0.)
+                    self.assertEqual(commands[2, :2].tolist(), [0., 0.])
+
+    def test_isaac_project(self):
+        self.assertEqual(duck_learning.choose_device('auto', 'isaac', 8, True)[0], 'gpu')
+        self.assertEqual(duck_learning.choose_device('cpu', 'isaac', 8, True)[0], 'cpu')
+        with mock.patch.object(duck_project, 'folder_of', return_value=duck_project.WORK/'microduck/training/g'):
+            cmd = duck_project.train_command('g', duck_project.RESULTS/'.g-test/output',
+                                             dict(engine='isaac', seed=3, parallel=64, device='gpu'), True)
+        self.assertIn('/sdk/sim/learning/microduck/isaac_train.py', cmd)
+        self.assertIn('/robo-dev-env/workspace/microduck/training/g', cmd)
+        self.assertIn('/result/output', cmd)
+        self.assertIn('isaac', cmd)
+        self.assertNotIn(duck_project.IMAGE, cmd)
+
     def test_throughput_per_engine(self):
         """One line per engine, never a rate blended over the surrogate and the physics."""
         manifest = {'throughput': {

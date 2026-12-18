@@ -31,6 +31,31 @@ def environment(folder):
     return env
 
 
+def stop_driver(proc):
+    # A short deploy/stop can send the first SIGINT while the shell is still
+    # loading ROS. Retry after launch, then bound shutdown of this SIM group.
+    for sig, timeout in ((signal.SIGINT, 6), (signal.SIGINT, 6), (signal.SIGTERM, 5)):
+        if proc.poll() is not None:
+            return
+        if sig == signal.SIGTERM:
+            try:
+                os.killpg(proc.pid, sig)
+            except ProcessLookupError:
+                return
+        else:
+            proc.send_signal(sig)
+        try:
+            proc.wait(timeout=timeout)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    proc.wait()
+
+
 def driver():
     # A lock spans the entire driver lifetime, independent of any one application.
     with (STATE/'driver.lock').open('a') as mutex:
@@ -54,9 +79,7 @@ def driver():
                         if not any(units.running(str(ROOT/n)) for n in units.names(str(ROOT))):
                             break
             finally:
-                if proc.poll() is None:
-                    proc.send_signal(signal.SIGINT)
-                    proc.wait()
+                stop_driver(proc)
             time.sleep(1)
 
 

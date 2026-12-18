@@ -42,7 +42,7 @@ duck project new アプリ名 --from 名前
 
 学習用プロジェクトは `workspace/microduck/training/名前/`、学習結果は `workspace/microduck/results/training/名前/` にできます。名前は英小文字で始め、英小文字、数字、ハイフン、下線だけを使います。
 
-**以前の形式**　以前の SDK で作った学習パッケージ（`control.hpp` と `weights.hpp` を使う前方目標の学習）も、そのまま `duck train` と `duck learn build` で使えます。新しく作るときは `duck train 名前 --legacy-package` です。以前の形式の学習と Isaac Lab での学習は [03](03-isaac.md) にあります。新しく始めるときは、この章の `duck project new 名前 --training` を使ってください。
+Isaac Lab の PhysX で学習するときは、[03](03-isaac.md) の手順で別のプロジェクトを作成します。
 
 ## 2　ひな形を作り、モデルの入出力を決める
 
@@ -153,12 +153,13 @@ train.py の `train(run)` が学習した Model を返すと、SDK がそれを�
 
 | engine | 中身 | 向いている使い方 |
 |---|---|---|
+| `isaac` | Isaac Lab の PhysX と純正の歩行ポリシー | 別の物理モデルによる仕上げと評価 |
 | `mujoco` | MuJoCo の 2 足の物理と純正の歩行ポリシー。GPU を使うときは mujoco_warp で全部のダックをまとめて計算し、CPU では MuJoCo の `rollout` でダックを CPU のスレッドに分けて計算 | 仕上げと評価。転倒も起こります |
 | `surrogate` | robotd SIM の速度応答に合わせた近似モデル。**物理シミュレーションではありません**。点の位置と向きが、指令に対して測定どおりの遅れ、不感帯、ずれで動きます。転倒は起こりません | 最初の探索。速いので候補を多く試せます |
 
 surrogate は、robotd SIM に速度指令を 42 通り送って測った応答に合わせてあります。合わせた後の誤差は、10 秒間の位置の RMS 誤差が平均 0.054 m、終了時の位置の誤差が最大 0.404 m、終了時の向きの誤差が平均 0.073 rad です（`sdk/sim/learning/microduck/surrogate.json`）。最大の誤差は、旋回と前進を同時に強く指令したときに出ます。surrogate だけで学習したモデルも、必ず MuJoCo か robotd SIM で確かめてください。
 
-Isaac Lab は、この形式の学習では使えません。`--engine isaac` を指定すると、以前の形式の学習（[03](03-isaac.md)）と `duck stock`（[08](08-stock.md)）を案内して終了します。
+Isaac Lab の PhysX を使う場合は [03](03-isaac.md) で USD を準備してください。
 
 ### 学習の設定（training.json）
 
@@ -175,16 +176,16 @@ Isaac Lab は、この形式の学習では使えません。`--engine isaac` �
 
 | キー | 値 | 指定の方法 |
 |---|---|---|
-| `engine` | `mujoco`、`surrogate` | `duck train 名前 --engine surrogate` |
-| `device` | `auto`、`cpu`、`gpu` | `duck train 名前 --device cpu`。`auto` は、NVIDIA GPU が使えて MuJoCo の並列数が 128 以上、または surrogate の並列数が 8192 以上のとき GPU を使います（NumPy を使う 8192 匹未満の surrogate は、そのときも CPU で計算します） |
+| `engine` | `mujoco`、`surrogate`、`isaac` | `duck train 名前 --engine surrogate` |
+| `device` | `auto`、`cpu`、`gpu` | `duck train 名前 --device cpu`。`auto` は、CUDA が使えて Isaac Lab を選んだ場合、MuJoCo の並列数が 128 以上、または surrogate の並列数が 8192 以上のとき GPU を使います（NumPy を使う 8192 匹未満の surrogate は、そのときも CPU で計算します） |
 | `parallel` | 1〜8192 | `duck train 名前 --parallel 768`。`run.envs()` で作るダックの数 |
 | `seed` | 0 以上の整数 | `duck train 名前 --seed 1` |
 | `pass` | 合格の条件（任意） | `{"min": {"success_rate": 0.9}}`。満たさない学習結果は `.failed-日時` を付けた名前に移され、アプリは作れません |
 | `randomize` | ばらつき（任意） | 下の「ばらつきを入れて学習する」 |
 
-優先順位は、コマンドの指定、`duck config`、training.json の順です。いつも同じ装置を使うなら、`duck config set train.device gpu`、`duck config set train.parallel 768` のように保存できます（`duck config reset train.device` で元に戻ります）。`gpu` を指定しても GPU が使えない環境では CPU で学習し、manifest.json の `device` と `device_reason` にその理由が残ります。
+優先順位は、コマンドの指定、`duck config`、training.json の順です。いつも同じ装置を使うなら、`duck config set train.device gpu`、`duck config set train.parallel 768` のように保存できます（`duck config reset train.device` で元に戻ります）。MuJoCo と surrogate では、`gpu` を指定しても GPU が使えない環境では CPU で学習し、manifest.json の `device` と `device_reason` にその理由が残ります。
 
-S1 の training.json にある `physics_generations`（`s1 train --physics-generations`、`s1 config set train.physics_generations`、train.py の `run.physics_generations`）は、Microduck にはありません。S1 の学習は、平面シミュレーターで学習したあと、物理シミュレーターで `physics_generations` 回仕上げる 2 段の流れで、その回数を SDK の設定で変えられます。Microduck では、どの学習用 SIM で何世代学習するかを train.py の区画 `train` に自分で書きます。ひな形は surrogate で 20 世代のあと MuJoCo で 3 世代、`--example goal` のサンプルは surrogate で 25 世代のあと MuJoCo で 4 世代です（`run.engine` が `surrogate` のときは MuJoCo の世代を飛ばします）。回数を変えるときは train.py の `search(...)` の `generations` を書き換えます。S1 の `s1 train --engine planar`（平面シミュレーターだけで学習）にあたるのは、`duck train 名前 --engine surrogate` です。
+学習の世代数は train.py の区画 `train` で決めます。ひな形は surrogate で 20 世代、指定した物理シミュレーターで 3 世代、`--example goal` のサンプルはそれぞれ 25 世代と 4 世代です。`--engine surrogate` の場合は最初の探索だけを行います。回数は `search(...)` の `generations` に指定します。
 
 ### 学習する
 
@@ -294,4 +295,4 @@ train.py から `run.randomize(...)` や `run.envs(randomize=...)` で指定す�
 
 ---
 
-[次へ　03　Isaac Sim での学習（以前の形式）](03-isaac.md)　｜　[04　学習結果から C++ アプリを作る](04-application.md)
+[次へ　03　Isaac Sim での学習](03-isaac.md)　｜　[04　学習結果から C++ アプリを作る](04-application.md)

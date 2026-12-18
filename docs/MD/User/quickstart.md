@@ -15,7 +15,7 @@
 | Microduck | `duck project new myduck` | `duck project list` |
 | RoboMaster S1 | `s1 project new myapp` | `s1 project list` |
 
-どちらも、io.yaml で信号を選んで自分のコードを書く C++ アプリ（モデルなし）を作ります。`project list` は名前と種類（`app`、`inference`、`training`）を 1 行ずつ表示します。Microduck の以前の SDK の形式で作ったプロジェクトには、行の最後に `以前の形式` が付きます。
+どちらも、io.yaml で信号を選んで自分のコードを書く C++ アプリ（モデルなし）を作ります。`project list` は名前と種類（`app`、`inference`、`training`）を 1 行ずつ表示します。
 
 KDE では **Robot Control Center → Development → New C++ App** から機種と名前を選ぶと、作成したソースが Kate で開きます。既存のアプリは **Edit App** で開きます。
 
@@ -39,7 +39,7 @@ S1 は、作成したあと [io.yaml](signals.md) で信号とモデルの入出
 
 C++ アプリも、どちらの機種も同じ順で進めます。`s1 project new myapp`（`duck project new myduck`）のあと io.yaml で信号を選び、`s1 project generate myapp`（`duck project generate myduck`）で生成された `app.hpp` の `USER CODE BEGIN control` から `USER CODE END control` までの間に自分のコードを書きます。生成し直しても、この間のコードは残ります。作成済みの名前で `project new` をもう一度実行しても、io.yaml と自分のコードを残して自動生成の部分だけを作り直します。手順と制約は、作成したフォルダの README.md にあります。
 
-作成先は [workspace](../../../workspace/README.md) の下です。S1 のアプリは `workspace/s1/app/`、学習用は `workspace/s1/training/` に、Microduck は `workspace/microduck/` の同じ名前のフォルダに入ります。開発コンテナの中では `/robo-dev-env/workspace` です。学習用と実行用では別の名前を使います。実際の場所は `s1 project info mytrain` または `duck project info mytrain` で確認できます。
+作成先は [workspace](../Technical/Environment/20-workspace-data.md) の下です。S1 のアプリは `workspace/s1/app/`、学習用は `workspace/s1/training/` に、Microduck は `workspace/microduck/` の同じ名前のフォルダに入ります。開発コンテナの中では `/robo-dev-env/workspace` です。学習用と実行用では別の名前を使います。実際の場所は `s1 project info mytrain` または `duck project info mytrain` で確認できます。
 
 | 種類 | S1 | Microduck |
 |---|---|---|
@@ -136,9 +136,9 @@ io.yaml を編集せずに `s1 sim myapp` や `duck sim myduck` を実行する�
 
 ## 困ったとき
 
-- 「… はすでにあります。別の名前を指定してください」が出たら、`project list` で名前を確認し、別の名前にするか手順 2 から再開します。io.yaml から作ったプロジェクトは、どちらの機種も、作成済みの名前で `project new` を実行しても止まらず、自分のコードを残して自動生成の部分だけを作り直します。Microduck の以前の形式の CMake アプリ（`以前の形式` と表示されるもの）は作り直せないので、別の名前で作ります。
+- 「… はすでにあります。別の名前を指定してください」が出たら、`project list` で名前を確認し、別の名前にするか手順 2 から再開します。io.yaml から作ったプロジェクトは、どちらの機種も、作成済みの名前で `project new` を実行しても止まらず、自分のコードを残して自動生成の部分だけを作り直します。
 - `s1 train`、`duck train`、`duck sim` などに、ない名前を渡すと「… というプロジェクトはありません。… project list で名前を確認してください」と表示して止まります。学習や SIM は始まりません。
-- アプリで `project build` などが「CMakeLists.txt は古いひな形」や「今の duck-app のひな形ではありません」と警告したら、`s1 project migrate myapp` または `duck project migrate myduck` で更新します。自分で書き足した行は残り、元のファイルは `CMakeLists.txt.bak` に残ります。先に変更点だけを見るには `--dry-run` を付けます。詳しくは [S1 の 02](RoboMaster-S1/02-project.md) の「SDK を更新したあとの CMakeLists.txt」と [Microduck の 05 の 4 章](Microduck/05-sil.md) を参照してください。
+
 - 同じ名前の `s1 train` や、同じアプリの `s1 project build --sim` がすでに動いているときは、エラーにならず「終わるまで待ちます」と表示して順番を待ちます。`duck train` も 1 回に 1 つずつ動き、別の学習が終わるまで待ちます。待たずにやめるには Ctrl+C を押します。
 - Ctrl+C で止めると、どちらの機種も「中断しました」の 1 行を表示し、終了コード 130 で終わります。学習や SIM のコンテナも止まります。`s1 sim` と `duck sim` は、そこまでの記録（MCAP）の場所も表示します。
 - 「Docker デーモンに接続できません（…）」は Docker そのものに接続できないときの表示です。Docker が動いているか（`systemctl status docker`）と `DOCKER_HOST` を確かめます。「学習イメージ … がありません。先に duck stock setup を実行してください」はイメージがないときの表示で、表示どおりに作ります。

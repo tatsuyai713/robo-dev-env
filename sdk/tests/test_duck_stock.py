@@ -321,8 +321,8 @@ class Sim(unittest.TestCase):
 
 
 def fake_robot_unavailable():
-    if stock.INSIDE:
-        return 'inside a container (temporary files are not visible to the Docker host)'
+    if stock.INSIDE and not os.environ.get('ROBOT_HOST_WORKSPACE'):
+        return 'inside a container without a shared Docker host workspace'
     if not shutil.which('docker') or subprocess.run(['docker', 'info'], capture_output=True).returncode:
         return 'Docker is not available'
     for image in (stock.ROBOTD_IMAGE, stock.FAKE_IMAGE):
@@ -339,20 +339,28 @@ class FakeRobotDeploy(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        tmp = tempfile.TemporaryDirectory()
+        # Use a directory shared with the daemon for the short-lived board keys.
+        host = os.environ.get('ROBOT_HOST_WORKSPACE')
+        tmp = tempfile.TemporaryDirectory(dir=stock.DEV/'artifacts' if host else None)
         cls.addClassCleanup(tmp.cleanup)
         cls.root = Path(tmp.name)
         # Unique per run so that two concurrent sdk/test runs never share a container or a port.
         suffix = f'{os.getpid()}-{os.urandom(3).hex()}'
-        patch = mock.patch.multiple(stock, FAKE=f'robot-dev-duck-test-robot-{suffix}',
+        alias = f'duck-test-{suffix}' if host else None
+        cls.target = 'microduck@' + (alias or '127.0.0.1')
+        def bind(path):
+            return str(Path(host) / path.relative_to(stock.DEV)) if host else str(path)
+        patch = mock.patch.multiple(stock, host_path=bind, FAKE=f'robot-dev-duck-test-robot-{suffix}',
                                     FAKE_BODY=f'robot-dev-duck-test-body-{suffix}',
-                                    FAKE_DIR=cls.root / 'fake', FAKE_ALIAS=None,
+                                    FAKE_DIR=cls.root / 'fake', FAKE_ALIAS=alias,
                                     RESULTS=cls.root / 'results', WORK=cls.root)
         patch.start()
         cls.addClassCleanup(patch.stop)
         cls.addClassCleanup(stock.fake_down, None)       # runs before patch.stop, even if setup fails
         with contextlib.redirect_stdout(io.StringIO()):
             cls.port = str(stock.fake_up(mock.Mock(port=0, rebuild=False)))
+        if alias:
+            cls.port = '22'  # the test board's unique DNS alias on the desktop Compose network
         env = mock.patch.dict(os.environ, MICRODUCK_KEY=str(stock.FAKE_DIR / 'id_ed25519'),
                               MICRODUCK_KNOWN_HOSTS=str(stock.FAKE_DIR / 'known_hosts'), MICRODUCK_PORT=cls.port)
         env.start()
@@ -365,7 +373,7 @@ class FakeRobotDeploy(unittest.TestCase):
         return out.getvalue()
 
     def remote(self, command):
-        target, port, options = stock.ssh_base('microduck@127.0.0.1', None)
+        target, port, options = stock.ssh_base(self.target, None)
         return stock.ssh(target, port, options, command, capture=True, check=False)
 
     def walk_path(self):
@@ -373,14 +381,14 @@ class FakeRobotDeploy(unittest.TestCase):
 
     def test_deploy_then_reset(self):
         self.assertEqual(self.walk_path(), '/opt/robot/policies/current/velstand.onnx')
-        out = self.run_cli('deploy', 'velstand', 'microduck@127.0.0.1')
+        out = self.run_cli('deploy', 'velstand', self.target)
         self.assertIn('/home/microduck/policies/velstand.onnx', out)
         self.assertEqual(self.walk_path(), '/home/microduck/policies/velstand.onnx')
         # Upstream keeps a robot's own settings in /var/lib/robot/robotd.toml, layered over /etc/robot.
         remote = self.remote('sha256sum policies/velstand.onnx; cat /var/lib/robot/robotd.toml')
         self.assertIn(stock.sha256(SHIPPED / 'velstand.onnx'), remote.stdout)
         self.assertIn('/home/microduck/policies/velstand.onnx', remote.stdout)
-        self.run_cli('reset', 'microduck@127.0.0.1', '--slot', 'walk')
+        self.run_cli('reset', self.target, '--slot', 'walk')
         self.assertEqual(self.walk_path(), '/opt/robot/policies/current/velstand.onnx')
 
     def test_robotd_refuses_a_bad_shape(self):
@@ -389,7 +397,7 @@ class FakeRobotDeploy(unittest.TestCase):
         bad = (SHIPPED / 'velstand.onnx').read_bytes() + field(14, field(1, 'mouth') + field(2, 'policy'))
         with self.assertRaises(ValueError):
             stock.validate_onnx(Path(self.root / 'bad.onnx').write_bytes(bad) and self.root / 'bad.onnx')
-        target, port, options = stock.ssh_base('microduck@127.0.0.1', None)
+        target, port, options = stock.ssh_base(self.target, None)
         stock.ssh(target, port, options, 'cat > bad.onnx', data=bad)
         result = self.remote('sudo -n robotctl policy load walk "$HOME/bad.onnx"')
         self.assertNotEqual(result.returncode, 0)
@@ -397,7 +405,7 @@ class FakeRobotDeploy(unittest.TestCase):
         self.assertEqual(self.walk_path(), '/opt/robot/policies/current/velstand.onnx')
 
     def test_push_preconditions_stop_before_sending(self):
-        args = stock.build_parser().parse_args(['push', 'microduck@127.0.0.1', '--check'])
+        args = stock.build_parser().parse_args(['push', self.target, '--check'])
         with mock.patch.dict(os.environ, DUCK_DEV_SECRET_KEY=str(self.root / 'missing.key')):
             checks, *_ = stock.push_checks(args, None)
         result = {label.split(' ')[0]: ok for ok, label, _ in checks}
@@ -406,7 +414,7 @@ class FakeRobotDeploy(unittest.TestCase):
         self.assertFalse(result['機体が'])                       # x86_64, not a board
         self.assertFalse(result['開発ボード'])
         with tempfile.TemporaryDirectory() as shims:
-            target, port, options = stock.ssh_base('microduck@127.0.0.1', None)
+            target, port, options = stock.ssh_base(self.target, None)
             stock.ssh_shims(Path(shims), options, port)
             hello = subprocess.run([f'{shims}/ssh', '-T', target, 'cat /etc/duck-fake-robot'],
                                    capture_output=True, text=True)

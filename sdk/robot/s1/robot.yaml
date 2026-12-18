@@ -1,0 +1,11 @@
+version: 1
+name: s1
+adapter: s1
+model: robot/s1/ros2/robomaster_description/urdf/robomaster_s1.urdf.xacro
+signals: {catalog: policy/signals.yaml, group: s1}
+limits: {goal_min_m: 0.05, goal_max_m: 0.30, max_parallel: 4096}
+parallel_by_engine: {planar: 1048576}
+engines: [isaac, mujoco, planar]
+build: {device: android, architecture: armv7, simulation: sil, relay: s1-zenoh}
+deployment: {transport: wifi, manager: launcher, command: [s1, project]}
+namespace: {environment: S1_NAMESPACE, prefix: /s1_}

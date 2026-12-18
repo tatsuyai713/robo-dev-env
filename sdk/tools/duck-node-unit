@@ -81,6 +81,14 @@ EOF
     echo "self-test took $(awk "BEGIN { printf \"%.2f\", $(date +%s.%N) - $started }") s"
     write_peer "$stage/release/peer"
     node=$(echo "$program" | tr - _)
+    ipc_policy=
+    if [ -f "$stage/release/lib/onboard_relay" ]; then
+        # Only the supervised Native bundle uses Unix datagrams. Its seccomp
+        # filter denies stream sockets before either process starts.
+        ipc_policy="RestrictAddressFamilies=AF_UNIX
+InaccessiblePaths=-/run/robotd.sock
+SystemCallFilter=~io_uring_setup io_uring_enter io_uring_register"
+    fi
     cat > "$stage/service" <<EOF
 # Microduck SDK node
 [Unit]
@@ -94,10 +102,10 @@ Environment=DUCK_PORT=$port
 Environment=DUCK_PROJECT_NODE=$node
 Environment=DUCK_PEER_ROLE=node
 ExecStart=%h/.microduck/nodes/$key/current/peer %h/.microduck/nodes/$key/current/bin/run
-# Sandbox that works in a systemd user unit without root: no Unix sockets at all (robotd's
-# socket, the user's D-Bus, systemd), so the node reaches the robot only through duck_bridge.
+# Direct Zenoh units have no Unix sockets.
 # Zenoh needs IPv4/IPv6 and netlink (interface addresses) only.
 RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK
+$ipc_policy
 NoNewPrivileges=yes
 LockPersonality=yes
 RestrictRealtime=yes
@@ -172,4 +180,5 @@ start|stop|restart|status|logs|enable|disable|remove|check)
 *) exit 2 ;;
 esac
 echo "$key"
+if [ "$action" = status ]; then echo "revision=$(basename "$(readlink "$root/current")")"; fi
 ctl show "$service" -p ActiveState -p SubState -p UnitFileState -p MainPID -p NRestarts

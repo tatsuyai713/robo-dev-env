@@ -20,7 +20,6 @@ MCAP Navigator が開いたら、左側の SELECTED に出ているファイル�
 |---|---|
 | `duck sim`（SIL） | `recordings/robotd-sil-日時`（目標の判定は隣の `recordings/robotd-sil-日時.goal.json`） |
 | 純正 OS の実機 | `recordings/robotd-hardware-日時` |
-| `duck bench`（以前の形式の CMake アプリ） | `sessions/名前/bench-日時/recording` |
 | `duck record`、`duck record --sim` | `recordings/microduck-observe-日時` |
 
 ### 記録に入る duck_bridge のトピック

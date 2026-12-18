@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Compile the unmodified io.yaml application with LWRCL Native, without deploying."""
+import argparse
+import hashlib
+import fcntl
+import filecmp
+import shutil
+import subprocess
+import os
+from pathlib import Path
+import sys
+
+SDK = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(SDK/'tools'), str(SDK/'policy'), str(SDK/'sim/learning/s1')]
+from robot_cli import native_target, profile_for
+
+
+ROOT = Path('/robo-dev-env') if SDK == Path('/sdk') else SDK.parent
+ART = ROOT/'dev-env/artifacts'
+
+
+def install_dir(command, **options):
+    result = subprocess.run(command, stdout=subprocess.PIPE, text=True, env=dict(os.environ, **options))
+    lines = result.stdout.splitlines()
+    if result.returncode or not lines:
+        sys.exit(result.stdout or 'Build failed')
+    for line in lines[:-1]:
+        print(line, file=sys.stderr)
+    directory = Path(lines[-1]).resolve(strict=True)
+    if not directory.is_relative_to((ART/'bin').resolve()) or not directory.name.startswith('build.'):
+        raise ValueError(f'Unexpected build directory: {directory}')
+    return directory
+
+
+def paired(command, profile, project, name):
+    robot = profile['adapter']
+    # The relay generator shares route headers for identical allowlists. Hold
+    # a lock while it generates and compiles them. Each install is private.
+    target = profile['build']['relay']
+    io = project/'io.yaml'
+    config = io.read_bytes()
+    def contract():
+        digest = hashlib.sha256()
+        for source in (io, SDK/profile['signals']['catalog'], SDK/'policy/signal_io.py',
+                       SDK/'policy/app_io.py', SDK/'robot/relay/build'):
+            digest.update(hashlib.sha256(source.read_bytes()).digest())
+        return digest.hexdigest()
+    signature = contract()
+    if '--' not in command:
+        command.append('--')
+    command.append('-DROBOT_RELAY_CONTRACT='+signature)
+    ART.mkdir(parents=True, exist_ok=True)
+    with (ART/'relay-build.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        relay = install_dir([SDK/'robot/relay/build', io, '--robot', profile['name'],
+                             '--target', target, '--contract', signature], ROBOT_RELAY_BUILD='1')
+    app = install_dir(command, ROBOT_NATIVE_APP=robot, ROBOT_WITH_RELAY='1')
+    if config != io.read_bytes() or contract() != signature:
+        raise ValueError('Relay contract changed during build')
+    if robot == 's1':
+        for library in (relay/'lib').glob('*.so'):
+            dest = app/'lib'/library.name
+            if dest.exists():
+                if not filecmp.cmp(library, dest, shallow=False):
+                    raise ValueError(f'Native and relay runtime mismatch: {library.name}')
+            else:
+                shutil.copy2(library, dest)
+        shutil.copy2(relay/'bin/onboard_relay', app/'lib/onboard_relay')
+        (app/'lib/onboard_relay').chmod(0o755)
+    else:
+        host = Path(os.environ.get('ROBOT_HOST_WORKSPACE', ROOT/'dev-env'))
+        def container(path):
+            return Path('/artifacts')/path.relative_to(ART.resolve())
+        subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--pull', 'never',
+                        '--user', f'{os.getuid()}:{os.getgid()}',
+                        '-v', f'{host}/artifacts:/artifacts', '-v', f'{host}/../sdk:/sdk:ro',
+                        'robot-dev-lwrcl-cross:local', 'bash', '/sdk/tools/duck-bridge-bundle',
+                        container(app/name), container(app/'package'), '2.41', name,
+                        container(relay/'bin/onboard_relay')], check=True)
+        for item in (app/'package').iterdir():
+            item.rename(app/item.name)
+        (app/'package').rmdir()
+        (app/name).unlink()
+    print(app)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('robot')
+    parser.add_argument('project', type=Path)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--with-relay', action='store_true', help='Bundle the device app and its io.yaml Zenoh relay')
+    group.add_argument('--sim', action='store_true', help='Build for x86_64 SIL')
+    args = parser.parse_args()
+    profile = profile_for(args.robot)
+    args.robot = profile['adapter']
+    if args.robot not in ('s1', 'duck'):
+        parser.error('No Native application adapter for this robot')
+    project = args.project.resolve(strict=True)
+    if args.robot == 's1':
+        import app_io
+        from s1_learning import verify_app
+    else:
+        import duck_app_io as app_io
+        from duck_app_io import verify_app
+    info = app_io.generate_app(project, check=True)
+    if info['model']:
+        verify_app(project)
+    cmd = [str(SDK/'build'), str(project), '--backend', 'native', '--target',
+           *native_target(profile, args.sim)]
+    name = 's1_app'
+    if args.robot == 'duck':
+        name = 'app_' + project.name if args.with_relay else 'duck_app'
+        cmd += ['--', '-DDUCK_NAME=' + name]
+    if args.with_relay:
+        return paired(cmd, profile, project, name)
+    os.execve(cmd[0], cmd, dict(os.environ, ROBOT_NATIVE_APP=args.robot))
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as error:
+        sys.exit(str(error))

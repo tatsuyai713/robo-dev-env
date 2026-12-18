@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 sdk=$(cd "$(dirname "$0")" && pwd)
+# Desktop mounts the same checkout twice. Use its own ROS workspace from either path.
+if [[ $sdk == /robo-dev-env/sdk && $sdk -ef /sdk ]]; then sdk=/sdk; fi
 if [[ $sdk == /sdk ]]; then envdir=/robo-dev-env/dev-env; else envdir=$sdk/../dev-env; fi
 ws=$envdir/scripts/workspace
 if [[ $sdk == /sdk && ! -d /robo-dev-env/workspace ]]; then
@@ -11,19 +13,29 @@ usage(){
   cat <<'USAGE'
 RoboMaster S1 SDK。アプリの作成、SIM での実行、学習、実機への配布を行います。各コマンドの説明は s1 COMMAND --help。
 s1 project new NAME                    io.yaml から作る C++ アプリ（io.yaml を編集して generate）
-s1 project new NAME --training [--example goal | --from smooth-01]   学習用プロジェクト
+s1 project new NAME --training [--algorithm ppo|sac|bc [--model compact|wide] | --example goal | --from smooth-01]   学習用プロジェクト
 s1 project generate NAME               io.yaml からコードを書く（USER CODE の区画は残る）
 s1 project migrate NAME [--dry-run | --replace]   以前のアプリの CMakeLists.txt と生成コードを更新（.bak に残す）
 s1 project new NAME --from TRAINING [--io FILE]   学習結果から推論アプリを作る
 s1 project export TRAINING APP [--io FILE]        同上（s1 project new APP --from TRAINING）
 s1 project list [--training | --app]   プロジェクトの一覧
 s1 project info NAME                   プロジェクトの場所、設定と学習結果
-s1 train NAME [--engine planar|mujoco|isaac] [--seed N] [--physics-generations N] [--parallel N] [--device auto|cpu|gpu]
+s1 experiments [--json | --html FILE]  学習結果の一覧
+s1 demonstrate TEACHER STUDENT [--samples N]  BC 用の教師データを作成
+s1 workflow NAME [--algorithm ppo|sac|bc|cem] [--model compact|wide] [--engine isaac|mujoco] [--until train|evaluate|export|sim] [--resume] [--dry-run]  目標追従のSIM検証
+s1 play NAME [--engine isaac|mujoco] [--live]   学習結果を C++ SIM で再生し MCAP に記録
+s1 build NAME [--sim] [--backend zenoh|native]                 学習結果から ARM 用アプリをビルド（--sim は PC 用）
+s1 deploy NAME [--sim] [--backend zenoh|native]                推論アプリを Wi-Fi 配布（--sim は PC 内に登録）
+s1 verify NAME [--sim] [--backend zenoh|native]                速度を配信しない静止推論試験
+s1 review NAME [--compare OTHER] [--json]  評価と C の出力を比較
+s1 results [NAME] [--json]             学習・評価・SIM の結果
+s1 train NAME [--engine planar|mujoco|isaac] [--seed N] [--physics-generations N | --iterations N] [--parallel N] [--device auto|cpu|gpu]
+s1 evaluate NAME [--engine mujoco|planar] [--scenario transfer|extended] [--episodes N] [--seed N]  目標追従モデルを評価
 s1 sim NAME [--engine mujoco|isaac] [--live|--no-live] [--x X --y Y] [--seconds N]   SIM で動かして MCAP に記録
 s1 sim reset [--dry-run]               S1 の SIM の常駐アプリ、ビルド、SIM の記録を削除（確認あり）
 s1 bench NAME --raised [--live]        実機で一時的に動かす（車輪を浮かせて固定、Wi-Fi で一時配布）
-s1 project build NAME [--sim]          機体用にビルド（--sim で SIM 用）
-s1 project deploy NAME [--sim]         Wi-Fi で配布して常駐登録
+s1 project build NAME [--sim] [--backend zenoh|native]          機体用にビルド（--sim で SIM 用）
+s1 project deploy NAME [--sim] [--backend zenoh|native]         Wi-Fi で配布して常駐登録
 s1 project installed [--sim]           常駐登録したアプリの一覧
 s1 project start|stop|restart|status|remove|check NAME [--sim]
 s1 project logs NAME [-n N] [--sim]
@@ -90,6 +102,14 @@ view(){
 action=${1:-help}
 shift || :
 units="$sdk/robot/s1/wifi/units.py"
+# Keep the explicit directory build interface. A training name always uses the project SDK.
+if [[ $action == build || $action == deploy ]]; then
+  if [[ " $* " == *" --backend"* || " $* " == *" --sim "* || " $* " == *" --help "* || " $* " == *" -h "* ||
+        ( $action == deploy && ${1:-} != --usb && $# != 1 ) ||
+        ( ${1:-} =~ ^[a-z][a-z0-9_-]{0,48}$ && -f $envdir/../workspace/s1/training/$1/project.json ) ]]; then
+    exec python3 -B "$sdk/tools/s1-project" --package "$action" "$@"
+  fi
+fi
 paired_id(){ python3 -B "$units" resolve "$@"; }
 # Only the USB maintenance commands use the ADB selector. Resolve Wi-Fi
 # destinations before building, sending a command, or replacing an app.
@@ -152,7 +172,13 @@ case $action in
       echo 's1 io  推論アプリで選べる信号の一覧（io.yaml のひな形）を表示します。使い方は s1 project new NAME と s1 project generate NAME'; exit 0
     fi
     exec "$sdk/learn" io s1 "$@" ;;
-  train|sim|bench) exec python3 -B "$sdk/tools/s1-project" --package "$action" "$@" ;;
+  review) exec python3 -B "$sdk/tools/s1_results.py" --compare-c "$@" ;;
+  verify) exec python3 -B "$sdk/tools/s1_verify.py" "$@" ;;
+  play) exec python3 -B "$sdk/tools/s1-project" --package play "$@" ;;
+  experiments) exec python3 -B "$sdk/tools/robot_experiments.py" s1 "$@" ;;
+  demonstrate) exec python3 -B "$sdk/tools/robot_demonstrate.py" s1 "$@" ;;
+  workflow|results) exec python3 -B "$sdk/tools/s1_${action}.py" "$@" ;;
+  train|evaluate|sim|bench) exec python3 -B "$sdk/tools/s1-project" --package "$action" "$@" ;;
   live|record) exec python3 -B "$sdk/observe" s1 "$action" "$@" ;;
   config) exec python3 -B "$sdk/tools/robot_config.py" s1 "$@" ;;
   project) exec python3 -B "$sdk/tools/s1-project" "$action" "$@" ;;
@@ -169,7 +195,7 @@ case $action in
   firmware) exec "$sdk/tools/s1-firmware" "$@" ;;
   help|--help|-h)
     case ${1:-} in
-      project|train|sim|config|select|info|list|id|shell) exec "$sdk/s1" "$@" --help ;;
+      project|train|evaluate|experiments|demonstrate|workflow|results|play|review|build|deploy|verify|sim|config|select|info|list|id|shell) exec "$sdk/s1" "$@" --help ;;
       *) usage "${1:-}"; exit ;;
     esac ;;
   new) [[ $# == 1 ]] || exit 2; mkdir -- "$1"; cp -R "$sdk/../samples/robomaster-s1/." "$1/"; exit ;;

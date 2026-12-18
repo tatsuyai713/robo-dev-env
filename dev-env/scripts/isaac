@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 case ${1:-} in -h|--help)
-  printf '使い方  %s %s\n%s\n' "$0" 'build|import-microduck|run-microduck [--stream|--desktop]|train-microduck|train-s1 RUN [--seed N] [--physics-generations N] [--parallel N] [--device cpu|gpu|auto]|export-metrics RUN_PATH|shell [ARGS...]' 'Isaac Lab を管理します。実行には NVIDIA の使用条件を確認し、同意する場合に ACCEPT_EULA=Y を指定してください。'
+  printf '使い方  %s %s\n%s\n' "$0" 'build|import-microduck|run-microduck [--stream|--desktop]|train-microduck|train-s1 RUN [--seed N] [--physics-generations N] [--iterations N] [--parallel N] [--device cpu|gpu|auto]|export-metrics RUN_PATH|shell [ARGS...]' 'Isaac Lab を管理します。実行には NVIDIA の使用条件を確認し、同意する場合に ACCEPT_EULA=Y を指定してください。'
   exit 0 ;;
 esac
 set -euo pipefail
@@ -77,27 +77,28 @@ case "$action" in
     ;;
   train-s1)
     [[ ${1:-} =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$ ]] || {
-      echo "Usage: $0 train-s1 RUN [--seed N] [--physics-generations N] [--parallel N] [--device cpu|gpu|auto]" >&2; exit 2; }
+      echo "Usage: $0 train-s1 RUN [--seed N] [--physics-generations N] [--iterations N] [--parallel N] [--device cpu|gpu|auto]" >&2; exit 2; }
     run=$1; shift
     options=()
     while (( $# )); do
-      [[ ($1 =~ ^--(seed|physics-generations|parallel)$ && ${2:-} =~ ^[0-9]+$) || ($1 == --device && ${2:-} =~ ^(cpu|gpu|auto)$) ]] || {
-        echo "Expected --seed N, --physics-generations N, --parallel N or --device cpu|gpu|auto" >&2; exit 2; }
+      [[ ($1 =~ ^--(seed|physics-generations|iterations|parallel)$ && ${2:-} =~ ^[0-9]+$) || ($1 == --device && ${2:-} =~ ^(cpu|gpu|auto)$) ]] || {
+        echo "Expected --seed N, --physics-generations N, --iterations N, --parallel N or --device cpu|gpu|auto" >&2; exit 2; }
       options+=("$1" "$2"); shift 2
     done
     project_mount=()
-    work=../workspace
+    work=${ROBOT_USER_WORKSPACE:-../workspace}
+    host_work=${ROBOT_USER_WORKSPACE:-${ROBOT_HOST_WORKSPACE:-$PWD}/../workspace}
     if [[ $PWD == /robo-dev-env/dev-env ]]; then work=/robo-dev-env/workspace; fi
     if [[ ${S1_TRAIN_PROJECT:-} == "$run" ]]; then
       base=training
       [[ -d $work/s1/$base/$run ]] || base=app
-      project_mount=(-v "${ROBOT_HOST_WORKSPACE:-$PWD}/../workspace/s1/$base/$run:/s1-project:ro" -e S1_PROJECT_DIR=/s1-project)
+      project_mount=(-v "$host_work/s1/$base/$run:/s1-project:ro" -e S1_PROJECT_DIR=/s1-project)
     fi
     mkdir -p "$work/s1/results/training"
     mkdir "$work/s1/results/training/$run"
     root=${ROBOT_HOST_WORKSPACE:-$PWD}
     exec "${compose[@]}" run --rm -T --no-deps --pull never \
-      -v "$root/../sdk:/sdk:ro" -v "$root/../workspace/s1/results/training/$run:/s1-result" \
+      -v "$root/../sdk:/sdk:ro" -v "$host_work/s1/results/training/$run:/s1-result" \
       "${project_mount[@]}" isaac ./isaaclab.sh -p /sdk/sim/learning/s1/isaac_train.py "${options[@]}"
     ;;
   train-microduck)

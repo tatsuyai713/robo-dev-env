@@ -33,32 +33,7 @@
 
 以下の `microduck/sdk/…` は相対名です。SIM の完全名には `/sim/`、名前付き Yocto アプリでは `/duck_機体ID/` が付きます。対象の完全名は `duck topic list -t` で確認してください。
 
-次の 4 つの指定は、互いに独立しています。`--backend native` でビルドしただけでは、robotd の担当範囲は変わりません。LWRCL が提供するのは通信とコールバックで、ONNX の実行、サーボの入出力、停止の判断はアプリ側で用意します。
-
-| 指定箇所 | 値 | 決まること |
-|---|---|---|
-| `sdk/build … --backend` | `native` / `zenoh` | LWRCL の通信方式。SIL と Yocto で共通に使える 2 方式 |
-| `duck sil … --backend` | `robotd` / `mujoco` | robotd の JSON-RPC を使うか、Python の MuJoCo と JSON Lines で話すか |
-| `duck deploy/check/run … --transport` | `native` / `zenoh` | Yocto のローカル成果物と機体上の配置先 |
-| `duck check/run … --backend` | `robotd` / `jsonl` / `direct` | 実機側の機体接続方式。`direct` は独自実装が前提 |
-
-#### 今あるコードで試せるところ
-
-```bash
-duck new my_duck
-./sdk/build my_duck --target sil --backend native -- \
-  -DDUCK_NAME=duck_native -DDUCK_MESSAGING=ON -DDUCK_COMMANDS=OFF -DDUCK_FRAMES=0
-duck sil duck_native --backend mujoco --steps 200
-./sdk/build my_duck --target yocto --backend native -- \
-  -DDUCK_NAME=duck_native -DDUCK_MESSAGING=ON -DDUCK_COMMANDS=OFF -DDUCK_FRAMES=0
-./dev-env/scripts/run-dev lwrcl-yocto native duck_native --self-test
-```
-
-`new` を実行するのは初回だけです。上の SIL では、[direct.py](../../../../sdk/sim/microduck/direct.py) が同梱の velstand を読み込んで MuJoCo を進めます。別に用意した自作モデルは、ここには自動では引き継がれません。`--self-test` が行うのは通信の初期化とテスト送信までで、機体との通信や ONNX は検査しません。
-
-[テンプレート](../../../../samples/microduck-app/src/main.cpp) は 15 関節とジャイロを取り出します。[transport.cpp](../../../../samples/microduck-app/src/transport.cpp) は、`microduck/sdk/state` を String の JSON で配信し、`microduck/sdk/cmd_vel` を Twist で購読します。[behavior.cpp](../../../../samples/microduck-app/src/behavior.cpp) は、値が有限であることを確かめたうえで、指令を前後 ±0.1 m/s、左右 ±0.05 m/s、旋回 ±0.3 rad/s に制限します。指令が 250 ms 以上更新されなければ、次の処理のときにゼロ指令になります。
-
-速度制御を試す段階では、SIL だけを `-DDUCK_COMMANDS=ON` で再ビルドします。同じコンテナ内の別ノードから Twist を周期的に送り、送信を止めると指令がゼロへ戻ることを確かめます。送信ノードは別に作る必要があります。Native では、ホストの ROS 2 CLI から直接は送れません。アプリが指令を担当する試験では、`--vx` を併用しないでください。なお、テンプレートのタイムアウトは `read()` が止まると評価されなくなるので、実機の停止監視には別の仕組みが必要です。
+LWRCL の Native は同一機体内の通信とコールバックを受け持ちます。ONNX の実行、サーボの入出力、停止の判断はアプリ側で用意します。robotd の通常の歩行制御を利用する場合は [io.yaml から作るアプリ](06-microduck-app.md) を選んでください。
 
 ## B2. SDK の関節制御ノードを起動する
 
@@ -170,13 +145,7 @@ Native のトピックは、既存の ROS 2 レコーダーからは直接見え
 
 ## B6. 機体への切替と復旧
 
-B2 でビルドした ARM64 実行ファイルを機体に配置します。check が行うのは、ファイルとランタイムの事前検査です。UART を使うのは、B2 の疑似バス試験を終えてからにしてください。
-
-```bash
-target=user@robot-host
-duck deploy duck_nodes "$target" --target yocto --transport native
-duck check duck_nodes "$target" --target yocto --transport native --backend direct
-```
+B2 の疑似バス試験を終えてから、ARM64 実行ファイルと必要なライブラリを機体上で検査します。この独自制御経路は実機未検証です。
 
 機体上では、実際に使われているサービス管理方式を確かめます。systemd の `robotd.service` を使う構成なら、停止する前に `systemctl status robotd` と `systemctl cat robotd` で起動条件と実行ユーザーを調べます。続いて、機体を支持して通常の手順で駆動を停止し、他のクライアント、再起動監視、バスを所有するプロセスを確かめてから、`sudo systemctl stop robotd` を実行します。robotd を停止できない場合や、バスを別のプロセスが所有している場合は、独自 I/O を起動しないでください。
 
@@ -221,4 +190,3 @@ wait "$rec"
 たとえば、推論の平均時間が短いのに書込みが期限を超える場合は、採取、推論、通信、書込みを連番で照合します。ログを止めたときだけ改善するなら、記録処理が制御周期を妨げていないかを調べます。
 
 関連資料　[robotd の通信と機体 I/O](03-robotd-internals.md) ／ [アプリの作成と転送](06-microduck-app.md) ／ [Native SDK と QEMU](11-lwrcl-yocto.md) ／ [純正機の内部構成](02-microduck-internals.md)
-

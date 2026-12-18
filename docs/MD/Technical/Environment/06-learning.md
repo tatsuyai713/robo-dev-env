@@ -9,6 +9,10 @@
 
 ## Isaac Sim 5.1.0 / Isaac Lab 2.3.1
 
+機種別の学習・SIM 評価は [Isaac と強化学習](../Isaac-PPO.md) にまとめています。S1 の目標追従 PPO は RSL-RL、Microduck の目標追従は純正の歩行推論と PPO または交差エントロピー法を使います。
+
+### Microduck の関節制御と直立 PPO
+
 Microduck の USD 変換、ライブ観測、直立 PPO については、[Microduck の Isaac Sim 手順](../Microduck/10-microduck.md#isaac-sim--isaac-lab)を見てください。
 
 実行には、NVIDIA GPU、対応するドライバー、NVIDIA Container Toolkit と、Asset 配信への通信が必要です。始める前に、Isaac Sim の [要件](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/requirements.html) と [ライセンス](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-omniverse-license-agreement/) を読んでおいてください。イメージは upstream の [Isaac Lab Dockerfile](https://github.com/isaac-sim/IsaacLab/blob/v2.3.1/docker/Dockerfile.base) をベースにしていて、Isaac Lab 本体を明示的にインストールし、ビルドの途中で AppLauncher を読み込めるかを検証します。
@@ -32,6 +36,12 @@ ACCEPT_EULA=Y ./scripts/isaac export-metrics "$RUN"
 MCAP の `/learning/isaac/scalar` には、tag、学習 step、値、wall time が保存されます。カメラや各環境の全時系列まで集めたい場合は、対象タスクのセンサー出力を ROS 2 adapter に追加してください。Isaac Sim を GUI で操作する場合は、NVIDIA の [コンテナストリーミング手順](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/install_container.html) に従ってください。
 
 ## RoboMaster S1 の学習（`s1 train`）
+
+### 目標追従 PPO
+
+`ppo_env.py` が Isaac Lab の DirectRLEnv、`ppo_mujoco.py` が MuJoCo の並列環境、`ppo_isaac.py` が PPO の更新と学習後の評価を受け持ちます。ONNX 出力は学習時の PyTorch 参照値と照合します。`s1 evaluate 学習名 --engine mujoco` では ONNX を使って通常と外乱ありの条件で試験します。`s1 results 学習名` で学習、独立評価、関連アプリの SIL 記録を確認できます。
+
+### train.py の並列環境
 
 S1 の学習は `sdk/sim/learning/s1/s1_learning.py` が受け持ちます。利用者が書いた `train.py` の `train()` と `evaluate()` を呼び、`--engine` で選んだシミュレーターの車体を並列数ぶん渡します。手順は [S1 の学習](../../User/RoboMaster-S1/02-project.md) と [Isaac での学習](../../User/RoboMaster-S1/04-isaac.md) にあります。
 
@@ -71,12 +81,15 @@ training.json の `randomize`、または `train.py` の中の `run.randomize(..
 
 io.yaml から作った Microduck の学習用プロジェクト（`duck project new 名前 --training`）は、`sdk/sim/learning/microduck/duck_learning.py` が受け持ちます。利用者の API（`train(run)`、`evaluate(model, run)`、`run.envs()`、`envs.observe()`、`envs.act()`、`envs.step()`）は S1 と同じ形です。手順は [Microduck の 02](../../User/Microduck/02-mujoco.md) にあります。ONNX への書き出しは `s1_learning.export_onnx` と同じ処理を写しています。
 
-`duck train` はホストの Docker で `robot-dev-microduck:cuda12.9` のコンテナを起動し、その中の Python 環境で学習します。Docker に NVIDIA のランタイムがあり、device が `cpu` でないときは `--gpus all` を付けます。同時に動く学習は 1 つで、2 つ目は `.duck-train.lock` で待ちます。先に同じ名前の学習が成功すると、待っていた側は結果を上書きせず終了します。学習中の出力は一時ディレクトリに置き、検査に通った結果だけを学習名のディレクトリに保存します。学習後に model.onnx を onnx2c で変換できるかを PC 側で確かめ、training.json の `pass` を満たさない結果は `.failed-日時` に移します。
+`duck train 学習名 --engine isaac` は Isaac Lab コンテナ内で [目標追従の学習](../../User/Microduck/03-isaac.md) を行います。USD から作る PhysX シーンを学習と評価で共有し、`manifest.json` の `throughput.isaac` に装置とステップ数を記録します。出力した ONNX を含むアプリは `duck sim` の robotd SIM で検証します。
+
+MuJoCo と surrogate の学習はホストの Docker で `robot-dev-microduck:cuda12.9` のコンテナを起動し、その中の Python 環境で学習します。Docker に NVIDIA のランタイムがあり、device が `cpu` でないときは `--gpus all` を付けます。同時に動く学習は 1 つで、2 つ目は `.duck-train.lock` で待ちます。先に同じ名前の学習が成功すると、待っていた側は結果を上書きせず終了します。学習中の出力は一時ディレクトリに置き、検査に通った結果だけを学習名のディレクトリに保存します。学習後に model.onnx を onnx2c で変換できるかを PC 側で確かめ、training.json の `pass` を満たさない結果は `.failed-日時` に移します。
 
 | ファイル | 役割 |
 |---|---|
 | `duck_learning.py` | `Run`、`Envs`、ばらつき、装置の選択、ONNX への書き出し、manifest.json |
 | `control.py` | robotd の 50 Hz の制御周期と同じ指令の経路。duck_bridge の制限（vx ±0.4、vy ±0.3、wz ±1.0）、指数平滑（係数 0.2）、300 ms の指令切れ |
+| `isaac_train.py`、`isaac_bodies.py` | Isaac Lab 起動、PhysX 200 Hz、純正 velstand の推論 50 Hz。目標点の例では上位の指令 10 Hz |
 | `physics.py` | `mujoco` engine。上流の scene_backlash.xml（5 ms の物理、制御 1 周期に 4 ステップ）と純正の velstand.onnx。GPU では mujoco_warp と PyTorch、CPU では MuJoCo の C ライブラリとスレッドプール |
 | `surrogate.py`、`surrogate.json` | `surrogate` engine。robotd SIM に合わせた近似モデル（物理ではない） |
 | `measure.py`、`fit.py` | robotd SIM の速度応答の測定と、surrogate の当てはめ |
@@ -146,11 +159,7 @@ mujoco の GPU は、最初の周期までに約 7.6 秒（64 匹、カーネル
 
 training.json の `randomize`、または `run.randomize(...)`、`run.envs(randomize=...)` で、`observation_noise`、`command_delay`（`envs.act()` の回数）、`response_gain`、`deadband`、`push`、`odometry_scale` を、ダックごとに乱数で変えられます。指定しないときは何も変えません。`odometry_scale` は、robotd SIM の odom が移動量を約 1.1 倍に読むことに合わせて加えました。
 
-### 以前の CEM との比較
 
-以前の形式の学習（`sdk/sim/microduck/train-goal`）は、前方 16〜30 cm の目標に向かう 2 入力 2 出力の固定のネットワークを、交差エントロピー法（8 候補、5 世代、170 ステップ）で探します。`duck train cemref --engine mujoco --seed 42` は 6.2 秒で終わり、評価の 4 試行はどれも 5 cm 以内に 1.8〜2.9 秒で到達し、転倒はありませんでした。最高速度は 0.2 m/s で、不感帯のすぐ上です。以前のアプリは 7 秒間姿勢を保ってから 20 cm 先へ進み、robotd のソケットを直接使います。
-
-新しいサンプルは、0.35〜1.8 m 先の全方位の目標に向かい、頭と口も動かし、duck_bridge のトピックだけを使います。課題と成功の判定（0.25 m 以内で停止）が違うので、成功率をそのまま比べることはできません。以前の CEM の課題（目標が 30 cm 以内）は、新しいサンプルでは始めから成功の範囲に入ってしまいます。
 
 ## 模倣学習
 

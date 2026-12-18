@@ -13,6 +13,7 @@ DEV = Path('/robo-dev-env/dev-env') if SDK == Path('/sdk') else SDK.parent/'dev-
 WORK = Path('/robo-dev-env/workspace') if SDK == Path('/sdk') else SDK.parent/'workspace'
 ENGINES = ('mujoco', 'isaac')
 COMMON = {
+    'lwrcl.backend': ('zenoh', ('zenoh', 'native'), '機体用アプリの通信方式。native は io.yaml の relay が必要'),
     'sim.engine': ('mujoco', ENGINES, 'パッケージの物理シミュレーション'),
     'sim.live': (False, ('true', 'false'), 'Lichtblick を開く'),
     'train.engine': ('mujoco', ENGINES, '目標追従の学習エンジン'),
@@ -42,7 +43,7 @@ OPTIONS = {
            'train.device': ('auto', ('auto', 'cpu', 'gpu'), '学習の計算に使う装置 (auto はエンジンと並列数で速いほう / CPU / NVIDIA GPU。GPU が使えない環境では自動で CPU)')},
     'duck': {**COMMON, 'sim.backend': ('robotd', ('robotd', 'mujoco'), 'MuJoCo 接続方式 (robotd / 直接接続)'),
              'train.engine': ('mujoco', ('mujoco', 'surrogate', 'isaac'),
-                              '学習エンジン (MuJoCo の物理 / robotd SIM に合わせた近似モデル / Isaac は従来の固定学習だけ)'),
+                              '学習エンジン (MuJoCo の物理 / robotd SIM に合わせた近似モデル / Isaac Lab の PhysX)'),
              'train.parallel': (384, (1, 8192), '学習で同時に歩かせるダックの数'),
              'train.device': ('auto', ('auto', 'cpu', 'gpu'), '学習の計算に使う装置 (auto はエンジンと並列数で速いほう / CPU / NVIDIA GPU。GPU が使えない環境では自動で CPU)')},
 }
@@ -73,6 +74,34 @@ def read(robot):
     if not isinstance(data, dict):
         raise ValueError(f'{file} の形式が正しくありません。{robot} config reset で初期化してください')
     return {k: parse(robot, k, v) for k, v in data.items()}
+
+
+def backend_option(parser):
+    parser.add_argument('--backend', choices=('zenoh', 'native'),
+                        help='機体用 LWRCL。native は機体内中継付き、zenoh は直接通信')
+
+
+def native_command(robot, folder, args, parser):
+    """Resolve exactly once for build and deploy. Never launch a desktop relay."""
+    sim = getattr(args, 'sim', False)
+    backend = getattr(args, 'backend', None)
+    if backend is None:
+        backend = 'zenoh' if sim else read(robot).get('lwrcl.backend', 'zenoh')
+    if backend == 'zenoh':
+        return None
+    if backend != 'native':
+        parser.error('Unknown LWRCL backend')
+    if sim and args.action == 'deploy':
+        parser.error('Native の中継は機体内専用です。SIM は native-test または --backend zenoh を指定してください')
+    if not sim:
+        import sys
+        sys.path.insert(0, str(SDK/'policy'))
+        import app_io
+        routes = {}
+        app_io.parse_all(folder/'io.yaml', 'microduck' if robot == 'duck' else 's1', relay_out=routes)
+        if not routes:
+            parser.error('Native の機体用ビルドには io.yaml の relay に中継する信号名を指定してください')
+    return [SDK/'tools/native-build', robot, folder, '--sim' if sim else '--with-relay']
 
 
 def main(robot, argv):

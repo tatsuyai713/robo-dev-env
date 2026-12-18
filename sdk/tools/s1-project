@@ -170,13 +170,18 @@ def regenerate(key, kind, folder, source, io):
     generate(key)
 
 
-def create(key, kind, source=None, profile='goal', io=None, example=None):
+def create(key, kind, source=None, profile='goal', io=None, example=None, model=None, algorithm='ppo'):
     if re.search(r'^  (?:[a-z0-9_-]+\|)*'+re.escape(key)+r'(?:\||\))',S1.read_text(),re.M):
         sys.exit(f'{key} は s1 のコマンド名なので使えません。別の名前を指定してください')
     if (BUILTINS/key/'project.json').is_file():
         sys.exit(f'{key} は組み込みのパッケージです。別の名前を指定してください')
     folder = (TRAINING if kind == 'training' else ROOT)/key
     if (folder/'project.json').is_file() and profile != 'roundtrip':
+        if example == 'ppo':
+            previous = load(key)
+            if (previous.get('example') != 'ppo' or previous.get('algorithm', 'ppo') != algorithm
+                    or (model and model != previous.get('model', 'compact'))):
+                sys.exit(f'{key} は別の設定で作成済みです。別の名前を指定してください')
         return regenerate(key, kind, folder, source, io)
     if (ROOT/key).exists() or (TRAINING/key).exists():
         sys.exit(f'{key} はすでにあります。別の名前を指定してください（s1 project list）')
@@ -202,12 +207,31 @@ def create(key, kind, source=None, profile='goal', io=None, example=None):
             readme(folder, 'training', key)
             if example:
                 spec['example'] = example
+                if example == 'ppo':
+                    write(folder/'training.json', dict(engine='isaac', seed=43, parallel=256, device='gpu', iterations=50))
+                    goal = template/'examples/goal'
+                    shutil.copyfile(goal/'io.yaml', folder/'io.yaml')
                 for path in (template/'examples'/example).iterdir():
                     if path.is_file():  # not a __pycache__ left by running the example in place
                         shutil.copyfile(path, folder/path.name)
-                steps = ['サンプル一式を作成しました。そのまま学習できます。',
-                         f'モデルは model.py（PyTorch）、報酬は train.py にあります。',
+                if example == 'ppo':
+                    spec['algorithm'] = algorithm
+                    spec['task_api'] = 1
+                    spec['model'] = model or 'compact'
+                    if model == 'wide':
+                        path = folder/'model.py'
+                        source_text = path.read_text()
+                        if source_text.count('HIDDEN = (64,)') != 1:
+                            raise ValueError('PPO の model.py に HIDDEN の定義がありません')
+                        path.write_text(source_text.replace('HIDDEN = (64,)', 'HIDDEN = (128, 64)'))
+                    app_io().generate_training(folder)
+                steps = [f'{folder}/demonstrations.npz に教師データを用意してください。' if algorithm == 'bc'
+                         else 'サンプル一式を作成しました。そのまま学習できます。',
+                         (f'{algorithm.upper()} の目標と終了条件は task.py、報酬は reward.py にあります。' if example == 'ppo' else
+                          'モデルは model.py（PyTorch）、報酬は train.py にあります。'),
                          f's1 train {key}']
+                if algorithm == 'bc':
+                    steps[1] = 'float32 で x[N,5]（位置、yaw、目標点）と y[N,2]（機体速度）を保存します。'
             else:
                 (folder/'io.yaml').write_text(app_io().io_template(True))
                 steps = [f'1. {folder}/io.yaml で信号を選び、model.inputs と model.outputs を書く',
@@ -286,7 +310,9 @@ def manage(argv):
     new.add_argument('--from', dest='source', type=name,
                      help='推論アプリに使う学習結果。--training と一緒なら smooth-01')
     new.add_argument('--io', type=Path, help='--from と一緒に: 推論アプリの io.yaml')
-    new.add_argument('--example', choices=['goal'], help='--training と一緒に: 完成したサンプルから始める')
+    new.add_argument('--model', choices=['compact', 'wide'], help='目標追従の隠れ層 compact (64)、wide (128, 64)')
+    new.add_argument('--algorithm', choices=['ppo', 'sac', 'bc'], help='目標追従の学習方法（bc には demonstrations.npz が必要）')
+    new.add_argument('--example', choices=['goal', 'ppo'], help='--training と一緒に: 完成したサンプルから始める')
     sub.add_parser('generate', help='io.yaml からコードを書く（USER CODE の区画は残る）').add_argument('name', type=name)
     migrating = sub.add_parser('migrate', help='アプリの CMakeLists.txt と生成コードを今のひな形に更新（元のファイルは .bak に残る）',
                                description='アプリの CMakeLists.txt を今のひな形に更新します。自分で書き足した行は残し、元のファイルは CMakeLists.txt.bak に残します。'
@@ -332,6 +358,12 @@ def manage(argv):
     if args.action=='new':
         if args.name in ('training', 'inference', 'app') and len(argv) == 2:
             parser.error('種類の後ろにプロジェクト名を指定してください')
+        if args.algorithm:
+            if args.example and args.example != 'ppo':
+                parser.error('--algorithm は --example goal と併用できません')
+            args.example = 'ppo'
+        if args.model and (not args.training or args.example != 'ppo'):
+            parser.error('--model は --training --algorithm ppo|sac|bc と一緒に指定します')
         if args.training:
             if args.io:
                 parser.error('--io は推論アプリ用です。学習用プロジェクトは作成後に io.yaml を編集してください')
@@ -340,7 +372,7 @@ def manage(argv):
             if args.source and args.example:
                 parser.error('--from smooth-01 と --example は同時に指定できません')
             return create(args.name, 'training', source=args.source, profile='roundtrip' if args.source else 'goal',
-                          example=args.example)
+                          example=args.example, model=args.model, algorithm=args.algorithm or 'ppo')
         if args.example:
             parser.error('--example は --training と一緒に指定します')
         if args.io and not args.source:
@@ -402,6 +434,7 @@ def manage(argv):
 def train_options(parser):
     parser.add_argument('--engine', choices=cfg.S1_ENGINES,
                         help='planar は平面シミュレーターだけで学習（物理での仕上げなし。多い並列数向け）')
+    parser.add_argument('--iterations', type=int, help='PPO / SAC / BC の更新回数（1 以上）')
     parser.add_argument('--physics-generations', type=int)
     parser.add_argument('--seed', type=int)
     parser.add_argument('--parallel', type=int, help='同時に進める車体の数（run.envs()）')
@@ -439,6 +472,25 @@ def train_goal(key, args, parser):
         parser.error(f'{path} がありません')
     except json.JSONDecodeError as error:
         parser.error(f'{path} を JSON として読めません（{error}）')
+    project = load(key)
+    goal_agent = project.get('example') == 'ppo'
+    if goal_agent:
+        algorithm = project.get('algorithm', 'ppo')
+        if algorithm not in ('ppo', 'sac', 'bc'):
+            parser.error('project.json の algorithm は ppo、sac、bc のいずれかです')
+        if algorithm == 'bc' and not (project_dir(key)/'demonstrations.npz').is_file():
+            parser.error(f'BC には {project_dir(key)}/demonstrations.npz が必要です')
+        if not isinstance(config, dict):
+            parser.error('training.json はオブジェクトで指定してください')
+        if 'physics_generations' in config:
+            parser.error('PPO / SAC / BC の training.json には physics_generations の代わりに iterations を指定してください')
+        iterations = config.pop('iterations', 50)
+        if args.iterations is not None:
+            iterations = args.iterations
+        if type(iterations) is not int or iterations < 1 or args.physics_generations is not None:
+            parser.error('PPO / SAC / BC は --physics-generations の代わりに --iterations 1 以上で指定してください')
+    elif args.iterations is not None:
+        parser.error('--iterations は --algorithm ppo|sac|bc 専用です')
     if not isinstance(config,dict) or not config.keys() <= {*DEFAULTS, *OPTIONAL}:
         parser.error('training.json に書けるのは ' + '、'.join((*DEFAULTS, *OPTIONAL)) + ' です')
     criteria = config.pop('pass', None)
@@ -461,6 +513,10 @@ def train_goal(key, args, parser):
         parser.error(f'engine は {" か ".join(PARALLEL)}、seed は 0 以上、physics_generations は 1 以上、parallel は整数（{limits}）、'
                      f'device は {" か ".join(DEVICES)} にしてください')
     opts=[v for k in DEFAULTS for v in ('--'+k.replace('_','-'),str(config[k]))]
+    if goal_agent:
+        if config['engine'] not in ('isaac', 'mujoco'):
+            parser.error('PPO / SAC / BC 学習は --engine isaac または mujoco を指定してください')
+        opts += ['--iterations', str(iterations)]
     if criteria is not None:
         opts += ['--pass', json.dumps(criteria)]
     if load(key).get('version') == 2:
@@ -468,7 +524,10 @@ def train_goal(key, args, parser):
         if any(not (folder/file).is_file() for file in ('model.py', 'train.py')):
             parser.error(f'io.yaml を編集してから s1 project generate {key} を実行してください')
         io = app_io()
-        io.check_training(*io.require_model(folder/'io.yaml'))
+        selected, model = io.require_model(folder/'io.yaml')
+        io.check_training(selected, model)
+        if goal_agent:
+            io.check_goal_interface(model)
         os.environ['S1_TRAIN_PROJECT']=key
     elif load(key).get('entry')=='train.py':
         for file in ('train.py','model_io.py'):
@@ -506,6 +565,7 @@ def app_commands(sub):
         command = sub.add_parser(action, help={'build': 'アプリを機体用にビルド（--sim で SIM 用）',
                                                'deploy': 'アプリをビルドして配布し、常駐登録する（--sim で SIM）'}[action])
         command.add_argument('name', type=name)
+        cfg.backend_option(command)
         command.add_argument('--sim', action='store_true', help='この PC の SIM を対象にする')
     sub.add_parser('installed', help='常駐登録したアプリ、PID、自動起動の一覧').add_argument('--sim', action='store_true')
     for action in DEVICE:
@@ -533,6 +593,14 @@ def device_action(args):
 
 
 def execute_app(key, spec, args, parser):
+    native = None
+    if spec.get('version') == 2:
+        native = cfg.native_command('s1', ROOT/key, args, parser)
+    elif getattr(args, 'backend', None):
+        parser.error('--backend は io.yaml アプリに指定してください')
+    if native and args.action == 'build':
+        check_generated(key, ROOT/key, 's1 project build')
+        os.execv(native[0], native)
     if spec.get('runtime') != 'zenoh-peer':
         parser.error('以前の SDK で作ったアプリです。s1 project new NAME で作り直し、自分の処理を新しいプロジェクトに移してください')
     if getattr(args, 'sim', False):
@@ -551,7 +619,7 @@ def execute_app(key, spec, args, parser):
     target=spec.get('target')
     if not isinstance(target,str) or not re.fullmatch('[a-zA-Z0-9_][a-zA-Z0-9_.-]*',target):
         parser.error(f'{key}: project.json の target が正しくありません')
-    cmd = [SDK/'build', folder, '--target', 's1-zenoh']
+    cmd = native or [SDK/'build', folder, '--target', 's1-zenoh']
     cli_guard.docker_ready()
     if args.action == 'build':
         os.execv(cmd[0], cmd)
@@ -561,9 +629,81 @@ def execute_app(key, spec, args, parser):
     return s1_onboard.dispatch(args.action, key, bundle, uid)
 
 
+def trained_command(action, argv):
+    parser = argparse.ArgumentParser(prog=f's1 {action}', description={
+        'play': '学習済みの推論アプリを SIM で実行し MCAP に記録します。',
+        'build': '学習結果から ARM 用アプリをビルドします。',
+        'deploy': '学習結果のアプリを Wi-Fi で S1 に登録します。'}[action])
+    parser.add_argument('name', type=name, help='学習名。生成アプリは NAME-app')
+    if action == 'play':
+        parser.add_argument('--engine', choices=cfg.ENGINES, default='mujoco')
+        parser.add_argument('--live', action=argparse.BooleanOptionalAction, default=False)
+        parser.add_argument('--x', type=float, default=.2)
+        parser.add_argument('--y', type=float, default=.1)
+    else:
+        cfg.backend_option(parser)
+        parser.add_argument('--sim', action='store_true', help='PC の SIM 用')
+    args = parser.parse_args(argv)
+    backend = ['--backend', args.backend] if getattr(args, 'backend', None) else []
+    key = args.name
+    if action == 'play' and not .05 < math.hypot(args.x, args.y) <= .30:
+        parser.error('目標距離は 5 cm より遠く 30 cm 以内にしてください')
+    if not (TRAINING/key/'project.json').is_file():
+        if action != 'play' and (args.sim or backend) and (ROOT/key/'project.json').is_file():
+            return manage([action, key, *backend, *(["--sim"] if args.sim else [])])
+        parser.error(f'学習用プロジェクト {key} がありません')
+    if len(key) > 45:
+        parser.error('学習名は 45 文字までです。長い名前には s1 project new APP --from NAME を使ってください')
+    run, app = RESULTS/key, key+'-app'
+    if not (run/'manifest.json').is_file():
+        parser.error(untrained(key))
+    runtime = learning()
+    manifest = runtime.load(run)
+    if not (ROOT/app).exists():
+        if (TRAINING/app).exists():
+            parser.error(f'{app} は使用中です')
+        create(app, 'app', source=key)
+    record = runtime.verify_app(ROOT/app)
+    if (load(app).get('training') != key or record['training'] != key or
+            record['onnx_sha256'] != manifest['files']['model.onnx']):
+        parser.error(f'{app} と学習結果のモデルが一致しません')
+    if action == 'play':
+        return main('--package', 'sim', app, '--engine', args.engine, '--x', str(args.x), '--y', str(args.y),
+                    '--live' if args.live else '--no-live')
+    print(f'{action} {app}', flush=True)
+    return manage([action, app, *backend] + (['--sim'] if args.sim else []))
+
+
 def main(key,*argv):
     if key == '--package':
         action, *rest = argv
+        if action in ('play', 'build', 'deploy'):
+            return trained_command(action, rest)
+        if action == 'evaluate':
+            parser = argparse.ArgumentParser(prog='s1 evaluate', description='S1 の目標追従 ONNX を SIM で評価し、軌跡を保存します')
+            parser.add_argument('name', type=name)
+            parser.add_argument('--engine', choices=('planar', 'mujoco'), default='mujoco')
+            parser.add_argument('--episodes', type=int)
+            parser.add_argument('--scenario', choices=('transfer', 'extended'), default='transfer')
+            parser.add_argument('--seed', type=int, default=20261214)
+            args = parser.parse_args(rest)
+            if args.episodes is None:
+                args.episodes = 64
+                manifest = RESULTS/args.name/'manifest.json'
+                if args.scenario == 'transfer' and manifest.is_file():
+                    data = json.loads(manifest.read_text())
+                    if data.get('algorithm') in ('ppo', 'sac', 'bc'):
+                        args.episodes = min(64, int(data['parallel']))
+            if not 1 <= args.episodes <= 256 or args.seed < 0:
+                parser.error('--episodes は 1〜256、--seed は 0 以上です')
+            if not (RESULTS/args.name/'model.onnx').is_file():
+                parser.error(f'先に s1 train {args.name} を実行してください')
+            cli_guard.docker_ready()
+            return cli_guard.run_child([ART.parent/'scripts/workspace', 'run', '--rm', '--no-deps', '-T',
+                '--pull', 'never', '--entrypoint', '/opt/sim/bin/python', 's1-sim',
+                '-B', '/sdk/sim/learning/s1/evaluate_goal.py',
+                f'/robo-dev-env/workspace/s1/results/training/{args.name}', '--engine', args.engine,
+                '--episodes', str(args.episodes), '--seed', str(args.seed), '--scenario', args.scenario])
         if action == 'sim' and rest[:1] == ['reset']:
             import s1_sim_units
             parser = argparse.ArgumentParser(prog='s1 sim reset')
@@ -606,7 +746,7 @@ def main(key,*argv):
         if action == 'sim':
             cli_guard.docker_ready()
         if spec['profile'] == 'roundtrip':
-            if action == 'train' and any(v is not None for v in (args.engine, args.seed, args.physics_generations, args.parallel, args.device)):
+            if action == 'train' and any(v is not None for v in (args.engine, args.seed, args.physics_generations, args.iterations, args.parallel, args.device)):
                 parser.error('この往復パッケージは MuJoCo と固定の設定で学習します。オプションは付けられません')
             if action != 'train' and not (RESULTS/key/'model.json').is_file():
                 parser.error(f'先に s1 train {key} を実行してください')

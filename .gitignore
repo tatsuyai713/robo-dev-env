@@ -5,8 +5,7 @@ dev-env/artifacts/*
 !dev-env/artifacts/.gitkeep
 dev-env/vendor/*
 # The user's own apps, results and robot settings
-/workspace/*
-!/workspace/README.md
+/workspace/
 .android/
 
 .webtop-password

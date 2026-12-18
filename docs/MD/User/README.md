@@ -17,7 +17,7 @@
 | [00　ガイドの目次](Microduck/00-start.md) | [PDF](../../PDF/User/Microduck/00-start.pdf) |
 | [01　セットアップとデモ](Microduck/01-drive.md) | [PDF](../../PDF/User/Microduck/01-drive.pdf) |
 | [02　学習プロジェクトの作成と学習](Microduck/02-mujoco.md) | [PDF](../../PDF/User/Microduck/02-mujoco.pdf) |
-| [03　Isaac Sim での学習（以前の形式）](Microduck/03-isaac.md) | [PDF](../../PDF/User/Microduck/03-isaac.pdf) |
+| [03　Isaac Sim での学習](Microduck/03-isaac.md) | [PDF](../../PDF/User/Microduck/03-isaac.pdf) |
 | [04　学習結果から C++ アプリを作り、SIM で動かす](Microduck/04-application.md) | [PDF](../../PDF/User/Microduck/04-application.pdf) |
 | [05　SIL での動作確認](Microduck/05-sil.md) | [PDF](../../PDF/User/Microduck/05-sil.pdf) |
 | [06　実機への配布と観測](Microduck/06-deploy.md) | [PDF](../../PDF/User/Microduck/06-deploy.pdf) |

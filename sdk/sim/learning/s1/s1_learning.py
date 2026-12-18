@@ -32,6 +32,7 @@ DEVICE_DEFAULT, DEVICES = robot_config.OPTIONS['s1']['train.device'][:2]
 
 VERSION = 3
 SOURCES = ('io.yaml', 'model.py', 'train.py')
+PPO_SOURCES = ('task.py', 'reward.py')
 MODEL_FILES = ('model.c', 'model.hpp')  # generated into an inference app
 OPSET = 17        # ONNX operator set of model.onnx
 SAMPLES = 64      # reference inputs stored with the result
@@ -611,7 +612,11 @@ def _module(path, name):
 
 
 def _digest(path):
-    return sha256(Path(path).read_bytes()).hexdigest()
+    digest = sha256()
+    with Path(path).open('rb') as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 @contextlib.contextmanager
@@ -666,11 +671,30 @@ def export_onnx(net, model, out):
     return dict(torch=torch.__version__, opset=OPSET, parameters=sum(p.numel() for p in net.parameters()))
 
 
+def ppo_sources(project):
+    """Projects predating task_api use the SDK defaults. Never mix project and default hooks."""
+    spec = project/'project.json'
+    version = json.loads(spec.read_text()).get('task_api') if spec.is_file() else None
+    if version not in (None, 1):
+        raise ValueError('未対応の PPO task_api です')
+    if version is None and not any((project/name).exists() for name in PPO_SOURCES):
+        project = SDK/'policy/s1_app/examples/ppo'
+    missing = [name for name in PPO_SOURCES if not (project/name).is_file()]
+    if missing:
+        raise ValueError(f'PPO の {", ".join(missing)} がありません')
+    return {name: (project/name).read_bytes() for name in PPO_SOURCES}
+
+
 def load(directory):
     """Manifest of a finished training, after checking that its files are the trained ones."""
     manifest = json.loads((directory/'manifest.json').read_text())
     if manifest.get('version') != VERSION:
         raise ValueError(f'{directory}: 学習結果の形式が違います。もう一度学習してください')
+    if manifest.get('algorithm') == 'bc' and 'demonstrations.npz' not in manifest['files']:
+        raise ValueError(f'{directory}: BC の demonstrations.npz の記録がありません')
+    if 'task_api' in manifest or set(PPO_SOURCES).intersection(manifest['files']):
+        if manifest.get('task_api') != 1 or not set(PPO_SOURCES).issubset(manifest['files']):
+            raise ValueError(f'{directory}: PPO の task.py と reward.py の記録を確認してください')
     for name, digest in manifest['files'].items():
         if not (directory/name).is_file() or _digest(directory/name) != digest:
             raise ValueError(f'{directory/name}: 学習時から変更されています')
@@ -731,8 +755,10 @@ def export_app(run, dest, io=None):
 def verify_app(folder):
     """The model files of an inference app must still be the generated ones."""
     record = json.loads((folder/'model.json').read_text())
-    if record.get('version') != VERSION or any(
-            not (folder/name).is_file() or _digest(folder/name) != digest for name, digest in record['files'].items()):
+    files = record.get('files')
+    if (record.get('version') != VERSION or not isinstance(files, dict)
+            or set(files) != set(MODEL_FILES)
+            or any(not (folder/name).is_file() or _digest(folder/name) != digest for name, digest in files.items())):
         raise ValueError(f'{folder.name}: model.c か model.hpp が学習結果と違います。'
                          'モデルを変えるときは学習用プロジェクトを直して学習し、s1 project new --from で作り直してください。')
     _, model = app_io.require_model(folder/'io.yaml')
@@ -747,6 +773,7 @@ def main(argv=None):
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--engine', choices=('planar', 'mujoco', 'isaac'), default='planar')
     parser.add_argument('--seed', type=int, default=43)
+    parser.add_argument('--iterations', type=int)
     parser.add_argument('--physics-generations', type=int, default=3)
     parser.add_argument('--parallel', type=int, default=16, help='chassis advanced together by run.envs()')
     parser.add_argument('--device', choices=DEVICES, default=DEVICE_DEFAULT,
@@ -759,9 +786,20 @@ def main(argv=None):
     missing = [name for name in SOURCES if not (project/name).is_file()]
     if missing:
         sys.exit(f'{", ".join(missing)} がありません。io.yaml を編集して s1 project generate {project.name} を実行してください')
+    algorithm = None
+    sources = {name: (project/name).read_bytes() for name in SOURCES}
     try:
         selected, model = app_io.require_model(project/'io.yaml')
         app_io.check_training(selected, model)
+        if args.iterations is not None:
+            app_io.check_goal_interface(model)
+            sources.update(ppo_sources(project))
+            spec = project/'project.json'
+            algorithm = json.loads(spec.read_text()).get('algorithm', 'ppo') if spec.is_file() else 'ppo'
+            if algorithm not in ('ppo', 'sac', 'bc'):
+                raise ValueError('project.json の algorithm は ppo、sac、bc のいずれかです')
+            if algorithm == 'bc' and not (project/'demonstrations.npz').is_file():
+                raise ValueError('BC には demonstrations.npz が必要です')
     except ValueError as error:
         sys.exit(str(error))
     try:  # randomize of training.json (the other settings arrive as options)
@@ -793,6 +831,13 @@ def main(argv=None):
     try:
         with (out/'metrics.jsonl').open('x') as metrics:
             run = Run(args, model, metrics)
+            run.output, run.iterations, run.algorithm = out, args.iterations, algorithm
+            if algorithm == 'bc':
+                run.demonstrations = out/'demonstrations.npz'
+                shutil.copyfile(project/'demonstrations.npz', run.demonstrations)
+            if args.iterations is not None:
+                from ppo_task import Task
+                run.task = Task(sources)
             started = time.monotonic()
             try:
                 net = user_train.train(run)
@@ -803,13 +848,20 @@ def main(argv=None):
             finally:
                 run.close()
         exported = export_onnx(net, model, out)
-        for name in SOURCES:  # what was trained
-            (out/name).write_bytes((project/name).read_bytes())
+        for name, data in sources.items():  # save the exact hooks executed by Task
+            (out/name).write_bytes(data)
         manifest = dict(version=VERSION, engine=args.engine, seed=args.seed,
                         physics_generations=args.physics_generations, parallel=args.parallel, device=args.device,
                         requested_device=requested, randomize=args.randomize, train_seconds=round(trained, 1), **exported,
                         io=app_io.describe(model), evaluation=evaluation, numpy=np.__version__,
-                        files={name: _digest(out/name) for name in ('model.onnx', 'reference.npz', 'model.pt', 'io.yaml', 'model.py', 'train.py')})
+                        files={name: _digest(out/name) for name in ('model.onnx', 'reference.npz', 'model.pt', *sources)})
+        if args.iterations is not None:
+            manifest.update(algorithm=algorithm, iterations=args.iterations, task_api=1)
+            if getattr(run, 'custom_learner', False):
+                manifest['learner_type'] = 'custom'
+            if algorithm == 'bc':
+                manifest['files']['demonstrations.npz'] = _digest(run.demonstrations)
+            manifest.pop('physics_generations')
         (out/'manifest.json').write_text(json.dumps(manifest, indent=2, ensure_ascii=False)+'\n')
         print(json.dumps(manifest, indent=2, ensure_ascii=False))
     except BaseException:

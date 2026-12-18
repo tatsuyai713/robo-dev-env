@@ -9,14 +9,14 @@ _robot_sdk_complete() {
     local words='' groups='' key kind item
     COMPREPLY=()
     if (( n == 1 )); then
-        words='project train sim live record config io demo select shell topic node --help'
+        words='project train experiments demonstrate play verify review sim live record config io demo select shell topic node --help'
         if [[ $robot == s1 ]]; then
-            words+=' list id info help setup restore reboot poweroff devices usb connect disconnect
+            words+=' workflow results evaluate list id info help setup restore reboot poweroff devices usb connect disconnect
                 calib bench lichtblick ros2 wifi-status speaker services policy
                 uart hdvt-audit new build firmware session probe inventory photo
                 snapshot deploy check run router zenoh exec observe test view stop'
         else
-            words+=' bench bridge setup list id info version status services logs monitor wifi-status wifi-scan pad-status policies stock learn'
+            words+=' workflow evaluate build deploy bench bridge setup list id info version status services logs monitor wifi-status wifi-scan pad-status policies stock learn'
         fi
     elif [[ $action == live || $action == record ]]; then
         words='--sim'
@@ -112,8 +112,23 @@ _robot_sdk_complete() {
         while read -r key; do
             if [[ -n $key && $key == "$cur"* ]]; then COMPREPLY+=("$key"); fi
         done < <("$cmd" list --ids 2>/dev/null)
+    elif [[ $action == experiments && $prev != --algorithm && $prev != --engine ]]; then
+        words='--engine --algorithm --json --html'
+    elif [[ $action == demonstrate ]]; then
+        words='--samples --seed'
+    elif [[ $action == workflow && $robot == duck && $prev != --algorithm && $prev != --engine && $prev != --model && $prev != --device ]]; then
+        words='--algorithm --model --engine --parallel --iterations --device --seed --until --resume --dry-run --live --x --y --seconds --teacher'
+        if [[ $prev == --until ]]; then words='train verify evaluate review'; fi
+    elif [[ $prev == --model ]]; then
+        words='compact wide'
+    elif [[ $prev == --algorithm ]]; then
+        words='ppo sac bc'
+        if [[ $action == workflow ]]; then words+=' cem'; fi
     elif [[ $prev == --engine ]]; then
         words='mujoco isaac'
+        if [[ $robot == duck && ( $action == evaluate || $action == play ) ]]; then words='mujoco'; fi
+        if [[ $robot == s1 && $action == evaluate ]]; then words='mujoco planar'; fi
+        if [[ $robot == s1 && $action == train ]]; then words+=' planar'; fi
         if [[ $robot == duck && $action == train ]]; then words='mujoco surrogate isaac'; fi
         # io.yaml apps run only in robotd SIM (MuJoCo)
         if [[ $robot == duck && $action == sim ]] && "$cmd" project list --complete io-app 2>/dev/null | grep -qxF -- "$op"; then
@@ -125,18 +140,21 @@ _robot_sdk_complete() {
         compopt -o filenames 2>/dev/null || :
         mapfile -t COMPREPLY < <(compgen -f -- "$cur")
         return 0
+    elif [[ $robot == s1 && $prev == --scenario ]]; then
+        words='transfer extended'
     elif [[ $prev == --example ]]; then
-        words='goal'
+        words='goal ppo'
     elif [[ $prev == --from ]]; then
         if [[ " ${COMP_WORDS[*]} " != *' --training '* ]]; then
             words=$("$cmd" project list --complete from 2>/dev/null)  # trained training projects only
         else
             groups=training
         fi
+    elif [[ $prev == --backend && ( $action == build || $action == deploy || $action == project ) ]]; then words="zenoh native"
     elif [[ $action == config ]]; then
         case $n in
             2) words='get set reset' ;;
-            3) words='sim.engine sim.live train.engine train.seed train.parallel train.device'
+            3) words='lwrcl.backend sim.engine sim.live train.engine train.seed train.parallel train.device'
                if [[ $robot == s1 ]]; then words+=' sim.camera train.physics_generations'; else words+=' sim.backend'; fi ;;
             4) if [[ $op == set ]]; then
                    case $prev in
@@ -145,6 +163,7 @@ _robot_sdk_complete() {
                        sim.live) words='true false' ;;
                        sim.camera) words='robot pinhole' ;;
                        sim.backend) words='robotd mujoco' ;;
+                       lwrcl.backend) words='zenoh native' ;;
                        train.device) words=$(_robot_sdk_choices "$cmd" train.device) ;;
                    esac
                fi ;;
@@ -163,7 +182,7 @@ _robot_sdk_complete() {
                 export) words=$("$cmd" project list --complete from 2>/dev/null) ;;  # trained only
             esac
         elif [[ $robot == duck && $op != new && $op != export ]]; then
-            if [[ $op == build ]]; then words='--sim'
+            if [[ $op == build ]]; then words='--sim --backend'
             elif [[ $op == migrate ]]; then words='--dry-run --replace'
             elif [[ $op == generate || $op == info ]]; then words=''
             else
@@ -173,13 +192,13 @@ _robot_sdk_complete() {
                 fi
                 case $op in
                     enable|disable) words+=' --now' ;;
-                    deploy) [[ " ${COMP_WORDS[*]} " == *' --sim '* ]] || words+=' --remote-commands' ;;
+                    deploy) words+=' --backend'; [[ " ${COMP_WORDS[*]} " == *' --sim '* ]] || words+=' --remote-commands' ;;
                     logs) words+=' --lines' ;;
                 esac
             fi
         else
             case $op in
-                new) words='--training'
+                new) words='--training --algorithm --model'
                      if [[ $robot == duck ]]; then
                          words+=' --from --example --cmake'
                          if [[ " ${COMP_WORDS[*]} " == *' --from '* ]]; then words='--io'; fi
@@ -191,10 +210,25 @@ _robot_sdk_complete() {
                              if [[ " ${COMP_WORDS[*]} " != *' --training '* ]]; then words='--io'; fi
                          fi
                      fi ;;
-                start|stop|restart|status|remove|build|deploy|check) words='--sim' ;;
+                build|deploy) words='--sim --backend' ;;
+                start|stop|restart|status|remove|check) words='--sim' ;;
                 logs) words='--sim --lines' ;;
                 migrate) words='--dry-run --replace' ;;
                 export) if (( n > 4 )); then words='--io'; fi ;;
+            esac
+        fi
+    elif [[ $action =~ ^(play|review|verify|deploy|build)$ || ( $robot == duck && $action == evaluate ) ]]; then
+        if (( n == 2 )) || [[ $prev == --compare ]]; then
+            words=$("$cmd" project list --complete from 2>/dev/null)
+            if [[ $action == build && $robot == s1 ]]; then mapfile -t COMPREPLY < <(compgen -d -- "$cur"); fi
+        else
+            case $action in
+                play|evaluate) words='--engine --live --no-live --x --y'
+                     if [[ $robot == duck ]]; then words+=' --seconds'; fi ;;
+                review) words='--json'
+                     if [[ $robot == s1 ]]; then words+=' --compare'; fi ;;
+                build|deploy) words='--sim --backend' ;;
+                *) words='--sim' ;;
             esac
         fi
     elif [[ $action == sim && $op == reset && $n == 3 ]]; then
@@ -205,7 +239,7 @@ _robot_sdk_complete() {
             # only the names the command accepts: untrained training projects, apps and trained packages
             words+=" $("$cmd" project list --complete "$action" 2>/dev/null)"
         elif [[ $action == train ]]; then
-            words='--engine --seed --parallel --device'
+            words='--engine --seed --parallel --device --iterations'
             if [[ $robot == s1 ]]; then words+=' --physics-generations'; else words+=' --io --legacy-package'; fi
         else
             words='--engine --live --no-live --x --y --seconds'
@@ -216,7 +250,19 @@ _robot_sdk_complete() {
         fi
     elif [[ $robot == s1 ]]; then
         case $action in
-            help) words='--all project train sim config select info list id shell' ;;
+            workflow)
+                case $prev in
+                    --algorithm) words='ppo sac bc cem' ;;
+                    --until) words='train evaluate export sim' ;;
+                    *) words='--algorithm --teacher --model --engine --parallel --iterations --device --seed --until --resume --dry-run --min-success --live --x --y' ;;
+                esac ;;
+            results)
+                if (( n == 2 )) || [[ $prev == --compare ]]; then words=$("$cmd" project list --complete from 2>/dev/null)
+                else words='--json --compare'; fi ;;
+            evaluate)
+                if (( n == 2 )); then words=$("$cmd" project list --complete from 2>/dev/null)
+                else words='--engine --episodes --seed --scenario'; fi ;;
+            help) words='--all project train workflow play build deploy verify review results evaluate sim config select info list id shell' ;;
             list) words='--usb' ;;
             usb) words='auto' ;;
             calib)
@@ -284,6 +330,28 @@ _robot_sdk_complete() {
     return 0
 }
 complete -F _robot_sdk_complete s1 duck
+
+_robot_profile_complete() {
+    local n=$COMP_CWORD cur=${COMP_WORDS[COMP_CWORD]} cmd=${COMP_WORDS[0]} words adapter item
+    COMPREPLY=()
+    if (( n == 1 )); then
+        words="list $("$cmd" list --names 2>/dev/null)"
+    elif (( n == 2 )); then
+        words='describe signals project app workflow train experiments demonstrate sim play evaluate review build native-test relay-build deploy verify installed logs start stop status version'
+    elif [[ ${COMP_WORDS[2]} == app && $n == 3 ]]; then
+        words='deploy start stop restart status version logs check installed remove'
+    else
+        adapter=$("$cmd" "${COMP_WORDS[1]}" adapter 2>/dev/null) || return 0
+        local -a COMP_WORDS=("$adapter" "${COMP_WORDS[@]:2}")
+        local COMP_CWORD=$((n-1))
+        _robot_sdk_complete
+        return 0
+    fi
+    for item in $words; do
+        if [[ $item == "$cur"* ]]; then COMPREPLY+=("$item"); fi
+    done
+}
+complete -F _robot_profile_complete robot
 
 # Zenoh 1.10.1 corrupts payloads when only one side can open the other's shared memory, as with
 # root and the desktop user. Root therefore stays a plain TCP client of the router.

@@ -165,9 +165,9 @@ def period_cpp(ms):
     return f'std::chrono::microseconds({round(ms*1000)})'
 
 
-def parse_all(path, robot='s1'):
+def parse_all(path, robot='s1', *, relay_out=None):
     """Return (selected signals, model or None, timers)."""
-    data, selected = signal_io.read(path, robot, extra=True)
+    data, selected = signal_io.read(path, robot, extra=True, relay_out=relay_out)
     data.pop('robot', None)
     timers = _timers(path, data.pop('timers'), selected, robot) if 'timers' in data else dict(DEFAULT_TIMERS)
     spec = data.pop('model', None)
@@ -198,6 +198,10 @@ def parse_all(path, robot='s1'):
             key not in used or type(value) is not int or not 0 < value <= 60000 for key, value in timeouts.items()):
         raise ValueError(f'{path}: model.timeout_ms は「モデルの入力信号: ミリ秒（1〜60000）」で書いてください'
                          '（default はほかの入力すべての既定値）')
+    for name in selected.ingress & used:
+        if timeouts.get(name, timeouts.get('default', 0)) not in range(1, 501):
+            raise ValueError(f'{path}: zenoh_to_native のモデル入力 {name} は model.timeout_ms に '
+                             '1〜500 ms の期限を指定してください')
     model['timeout_ms'] = timeouts
     model['trigger'] = _trigger(path, spec.get('trigger'), model['inputs'])
     return selected, model, timers
@@ -352,12 +356,12 @@ def node_header(selected, timers, robot='s1', trigger=None):
             private += [f'    rclcpp::Subscription<{typ}>::SharedPtr {name}_sub_;',
                         f'    int64_t {name}_ns_ = 0;  // {name} を受信した時刻']
             call = f' {first}_on_input_();' if name == trigger and first else ''
-            setup += [f'        {name}_sub_ = create_subscription<{typ}>("{topic}", 1,',
+            setup += [f'        {name}_sub_ = create_subscription<{typ}>("{topic}", {signal_io.qos_cpp(selected, name)},',
                       f'            [this]({typ}::SharedPtr msg) {{ {name} = msg; {name}_ns_ = now().nanoseconds();{call} }});']
         else:
             public += ['', f'    // 出力 {name}  トピック {topic}  {notes[group][name][2]}', *json,
                        f'    rclcpp::Publisher<{typ}>::SharedPtr {name};  // {name}->publish(msg) で送信']
-            setup.append(f'        {name} = create_publisher<{typ}>("{topic}", 1);')
+            setup.append(f'        {name} = create_publisher<{typ}>("{topic}", {signal_io.qos_cpp(selected, name)});')
     lines = [f'// io.yaml から自動生成。信号を変えるときは io.yaml を直して {cli} project generate を実行します。',
              *('// ' + line for line in note(cli)),
              '//', '// このアプリのノードです。LWRCL（rclcpp 互換の API）の Node を継承した、ふつうの ROS 2 ノードです。',
@@ -922,6 +926,18 @@ def check_model(model_class, model, cli, name):
         return (f'model.py の forward() は形 (N, {len(model["outputs"])}) のテンソルを返してください'
                 f'（入力 1 行で {tuple(getattr(y, "shape", ()))} でした）')
     return None
+
+
+GOAL_INPUTS = ['pose.pose.pose.position.x', 'pose.pose.pose.position.y', 'pose.pose.pose.orientation.yaw',
+          'target.x', 'target.y']
+GOAL_OUTPUTS = ['velocity.linear.x', 'velocity.linear.y']
+
+
+def check_goal_interface(model):
+    io = describe(model)
+    if io['inputs'] != GOAL_INPUTS or io['outputs'] != GOAL_OUTPUTS:
+        raise ValueError('goal の入出力は次の順に指定してください。inputs=' + str(GOAL_INPUTS) +
+                         ' outputs=' + str(GOAL_OUTPUTS))
 
 
 def check_training(selected, model):

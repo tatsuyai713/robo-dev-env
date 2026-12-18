@@ -126,7 +126,7 @@ duck project new myduck
 └── project.json     種類の記録
 ```
 
-`duck project list` は、名前と種類を 1 行ずつ表示します。このアプリは `myduck app`、学習用プロジェクトは `training`、学習結果から作ったアプリは `inference` です。以前の SDK の形式で作ったプロジェクトには、行の最後に `以前の形式` が付きます。
+`duck project list` は、名前と種類を 1 行ずつ表示します。このアプリは `myduck app`、学習用プロジェクトは `training`、学習結果から作ったアプリは `inference` です。
 
 ### 使う信号を選ぶ
 
@@ -238,7 +238,7 @@ duck sim myduck --seconds 30 --live
 duck project build myduck
 ```
 
-機体用（aarch64、LWRCL の Zenoh）の `app_myduck` を作ります（`dev-env/artifacts/bin/lwrcl/zenoh/app_myduck`）。ここまでの操作では、機体には何も書き込まれません。`duck project build myduck --sim` は PC の SIM 用（`simapp_myduck`）のコンパイルと自己試験だけを行います。`s1 project build` と同じく、オプションなしが機体用です（以前の `--yocto` も受け付けますが、オプションなしと同じです）。ソースファイルを増やしたときは、CMakeLists.txt の `add_executable` の行の最後にファイル名を書き足します。
+機体用（aarch64、LWRCL の Zenoh）の `app_myduck` を作ります（`dev-env/artifacts/bin/lwrcl/zenoh/app_myduck`）。ここまでの操作では、機体には何も書き込まれません。`duck project build myduck --sim` は PC の SIM 用（`simapp_myduck`）のコンパイルと自己試験だけを行います。`s1 project build` と同じく、オプションなしが機体用です。ソースファイルを増やしたときは、CMakeLists.txt の `add_executable` の行の最後にファイル名を書き足します。
 
 ### 常駐させる、機体で動かす
 
@@ -249,32 +249,7 @@ duck project deploy myduck --sim
 duck project deploy myduck user@robot-host
 ```
 
-機体で一度だけ試すときは、`duck project deploy myduck user@robot-host` → `duck project start myduck user@robot-host` → `duck record user@robot-host` → `duck project remove myduck user@robot-host` の順に使います。`duck bench` はこのアプリには使えません（理由は [06](06-deploy.md) の「機体で一度だけ試す」）。
-
-### SDK を更新したあとの CMakeLists.txt
-
-CMakeLists.txt は自分のファイルなので、`duck project generate` は書き換えません。1 行目の `# duck-app-template 1` はひな形の版です。この行は消さないでください。SDK を更新したあと、古い版のまま残っていると、`duck project build`、`duck project generate`、`duck sim` で次のように扱います。
-
-| CMakeLists.txt の状態 | 扱い |
-|---|---|
-| 古いひな形から一切変えていない | 自動で新しいひな形に置き換え、元の内容は `CMakeLists.txt.bak` に残す |
-| 古いひな形に自分で書き足した | そのまま使い、警告を表示する |
-| 最新の版 | 何もしない |
-
-警告が出たら、次のコマンドで更新します。
-
-```bash
-duck project migrate myduck --dry-run
-duck project migrate myduck
-```
-
-`--dry-run` は変更点を表示するだけです。`duck project migrate` は自分で書き足した行を残したまま、必要な行だけを直し、元のファイルを `.bak` に残します。自動で直せないときは、直し方を表示して何も変えません。その場合は `duck project migrate myduck --replace` で新しいひな形に置き換えてから、自分の変更を `.bak` から移します。
-
-### 以前の形式の CMake アプリ
-
-> **以前の形式**　この項は、以前の SDK で作った CMake アプリ（`src/behavior.cpp` に処理を書くもの）だけが対象です。新しく作るときは、上の `duck project new 名前` を使ってください。
-
-以前の形式の CMake アプリは、io.yaml、`duck project generate`、duck_bridge を使わず、robotd のソケットを直接使います。`duck project list` では `app 以前の形式` と表示されます。既存のアプリは、これまでどおり `duck sim 名前 --live`、`duck project build 名前`、機体での一時実行 `duck bench 名前`（[06](06-deploy.md) の「以前の形式の CMake アプリを機体で 1 回だけ実行する」）で使えます。作成済みの以前の形式のアプリに `duck project new 名前` を実行すると、io.yaml から作り直せないので断られます。自分の処理を新しい形式に移すときは、別の名前で `duck project new` を実行し、`src/behavior.cpp` の処理を app.hpp の区画に移します。どうしても以前の形式で新しく作るときだけ、`duck project new 名前 --cmake` を使います。
+機体で一度だけ試すときは、`duck project deploy myduck user@robot-host` → `duck project start myduck user@robot-host` → `duck record user@robot-host` → `duck project remove myduck user@robot-host` の順に使います。
 
 ## 5　SIM を初期化する
 
@@ -299,7 +274,7 @@ duck sim reset
 | SIM の録画 | `workspace/microduck/results/recordings/` の `robotd-sil-*`、`mujoco-sil-*`、`isaac-sil-*` と、その `.goal.json` |
 | SIM の試験結果 | `workspace/microduck/results/training/*/` と `results/sessions/*/` の `sim-*`、`sil-*` |
 
-プロジェクトのソース、学習済みモデル、実機の記録（`robotd-hardware-*`、`duck record` の `microduck-observe-*`）、ベンチ試験の記録（`bench-*`）、実機の登録、S1 は保持します。
+プロジェクトのソース、学習済みモデル、実機の記録（`robotd-hardware-*`、`duck record` の `microduck-observe-*`）、実機の登録、S1 は保持します。
 
 初期化後は `duck project installed --sim` で登録が空になったことを確認できます。再開するときは、残っているソースから `duck project deploy mygoalapp --sim` で登録し直します。
 
@@ -310,34 +285,6 @@ duck project build mygoalapp
 ```
 
 機体用（aarch64、LWRCL の Zenoh）の `app_mygoalapp` を作るだけで、実機への送信は行いません。オプションなしが機体用で、PC の SIM 用は `--sim` です（`s1 project build` と同じ）。ソースや学習結果を変えたときは、1 の SIM からやり直してください。実機がなければ [07](07-review.md) へ進みます。
-
-## 以前の形式の学習パッケージを試す
-
-> **以前の形式**　この節は、以前の SDK の形式の学習パッケージ（前方 16〜30 cm の目標に向かう固定のネットワーク。[03](03-isaac.md) の Isaac Lab での学習もこの形式）だけが対象です。02 と 04 の io.yaml の形式のアプリには、この節のコマンドは使えません。以前の形式のパッケージを実機へ配る方法は、この節の `duck sim` と `duck learn cross` を通したあとの、[06](06-deploy.md) の `duck learn deploy` だけです。
-
-以前の形式のパッケージを新しく作るときは、まだない名前に `--legacy-package` を付けて `duck train 名前 --legacy-package` を実行します（`duck project new` は使いません）。`--legacy-package` を付けずに、ない名前で `duck train` を実行すると、「名前 というプロジェクトはありません」と表示されて止まります（`s1 train` と同じ）。フォルダーがすでにある以前の形式のパッケージ（学習結果はまだないもの）を学習するときは、`--legacy-package` は要りません。
-
-```bash
-run=microduck-mujoco-01  # 03 の Isaac Lab で学習した場合は microduck-isaac-01
-duck train "$run" --legacy-package
-duck sim "$run" --live
-```
-
-### この形式で Lichtblick で確認する順番
-
-1. 着座から立ち上がるまでの間は、速度指令がゼロのままになっているかを見ます。
-2. 7 秒たつと、その時点の位置から前方 20 cm に目標が設定されます。ここでは `/sim/microduck/sdk/policy` の vx と、`/sim/microduck/base_pose` の位置の変化を見ます。
-3. 目標まで残り 5 cm 以内になると、指令はゼロになります。端末で `reached=1` と終了時の `distance` が 0.05 以下であることを確かめ、実際の姿勢も見てください。時間は [SIM 時刻](../config.md) で計測します。姿勢を崩していた場合は、配布を見送ります。
-
-この形式の合格の判定（終了時の誤差 5 cm 以内）は、目標が前方 16〜30 cm と近いこの形式だけのものです。io.yaml の形式のアプリの判定は、上の 1 の 0.25 m です。
-
-### 実機用のバイナリだけを作る
-
-```bash
-duck learn cross "$run"
-```
-
-純正 OS 用の ARM64 版を作るだけで、実機への送信は行いません。Yocto 用を作る場合は、末尾に `--target yocto` を追加します。ソースや重みを変えたときは、`duck sim "$run"` からやり直してください。
 
 ---
 

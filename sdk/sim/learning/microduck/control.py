@@ -116,6 +116,12 @@ def observation(torch, gyro, gravity, joint_pos, joint_vel, last_action, intents
     return torch.cat([gyro, gravity, relative, joint_vel[:, index], last_action, command], dim=1)
 
 
+def walk_action(torch, policy, observation):
+    """Keep invalid policy components out of the next tick's history."""
+    with torch.no_grad():
+        return torch.nan_to_num(policy(observation), nan=0., posinf=0., neginf=0.)
+
+
 def targets(torch, action, previous, mouth):
     """apply_action + the low-pass of robotd: joint targets (count, 15) from 14 policy outputs."""
     count = action.shape[0]

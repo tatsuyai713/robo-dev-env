@@ -1,5 +1,7 @@
 # ロボット SDK
 
+[S1 と Microduck の PPO モデルを選び、MuJoCo または Isaac Lab で学習・検証する](../docs/MD/Technical/Isaac-PPO.md)
+
 [パッケージの診断、Watchdog、接続ノード数](../docs/MD/User/diagnostics.md)
 
 [duck config と s1 config で SIM・学習を設定する](../docs/MD/User/config.md)
@@ -12,7 +14,7 @@ SIM は標準で ROS Namespace `/sim` を使います。`io.yaml` には実機�
 
 [S1 の導入、C++ アプリの実行、純正状態への復旧](../docs/MD/Technical/RoboMaster-S1/04-robomaster-s1.md) ｜ [PDF](../docs/PDF/Technical/RoboMaster-S1/04-robomaster-s1.pdf)
 
-新規の `s1 project` は LWRCL の Zenoh で機体内のプロジェクト同士を直接接続します。Wi-Fi でもピアを探索します。PC では `s1 topic list -t` で確認します。
+`s1 project` は LWRCL の Zenoh で機体内のプロジェクト同士を直接接続します。Wi-Fi でもピアを探索します。PC では `s1 topic list -t` で確認します。
 
 robotd の通信、サーボ、IMU、Zenoh 接続については、[図解と仕様](../docs/MD/Technical/Microduck/03-robotd-internals.md)（[PDF](../docs/PDF/Technical/Microduck/03-robotd-internals.pdf)）を見てください。
 
@@ -20,10 +22,9 @@ Microduck 開発環境と SDK の技術解説は、[PDF](../docs/PDF/Technical/M
 
 [LWRCL Native・Yocto SDK・Android の使い方](../docs/MD/Technical/Microduck/11-lwrcl-yocto.md)
 
-[Microduck アプリの作成・x86_64 SIL・ARM64 実機転送・バックエンド切替](../docs/MD/Technical/Microduck/06-microduck-app.md)
+[Microduck のアプリ作成と SIM 実行](../docs/MD/User/Microduck/04-application.md) ｜ [Wi-Fi 配布と観測](../docs/MD/User/Microduck/06-deploy.md)
 
-[Microduck 関節制御ノード](../docs/MD/Technical/Microduck/09-microduck-lwrcl-workflow.md) は `duck nodes sil --steps 200` で試せます。Yocto 向けにビルドするときは `duck nodes build --target yocto` を使います。[ドライバー](robot/microduck/dynamixel.hpp)は Linux 用で、実機に対しては既定で読み出し専用になっています。
-
+- [Isaac Lab と PPO の学習・検証](../docs/MD/Technical/Isaac-PPO.md)
 - [実機向け C++ 制御、ROS 2、クロスツールチェーン](robot/README.md)
 - [MuJoCo・Isaac の SIL と強化学習](sim/README.md)
 - `CMakeLists.txt` はLWRCL 診断ノードのビルド入口です。
@@ -39,41 +40,22 @@ Microduck 開発環境と SDK の技術解説は、[PDF](../docs/PDF/Technical/M
 ```bash
 s1 project new mytraining --training --example goal
 s1 train mytraining
-# /robo-dev-env/workspace/s1/training/mytraining/io.yaml を編集・保存
-# 次のコマンドで推論パッケージと io.hpp を生成
 s1 project new mycontroller --from mytraining
 s1 sim mycontroller
 ```
 
-[入出力 YAML](policy/s1_lwrcl/io.yaml) を別途指定する場合は生成時に `--io PATH` を付けます。生成先の main.cpp は LWRCL で位置と目標を購読し、推論した速度を配信します。旧 Android の単一ファイル用には android.cpp を使います。[各ファイルと SIM の検証手順](../docs/MD/User/RoboMaster-S1/02-project.md) も参照してください。
+独自の学習モデルでは、[入出力 YAML](policy/s1_app/examples/goal/io.yaml) を参考に `io.yaml` を編集し、学習前に `s1 project generate mytraining` でコードを生成します。[プロジェクトの作成と SIM の検証](../docs/MD/User/RoboMaster-S1/02-project.md) と [Wi-Fi 配布と機体内実行](../docs/MD/Technical/RoboMaster-S1/12-s1-deployment.md) を参照してください。
 
-## CMake プロジェクト
-
-以前の形式の CMake アプリの手順です。新しく作るアプリは `duck project new 名前` で作ります（[クイックスタート](../docs/MD/User/quickstart.md)）。
+## Microduck の目標追従
 
 ```bash
-duck new my_duck
-./sdk/build my_duck --target sil
-duck sil duck_node --backend robotd
-./sdk/build my_duck --target stock
-./sdk/build my_duck --target yocto
+duck project new mygoal --training --example goal
+duck train mygoal --engine mujoco
+duck project new mygoalapp --from mygoal
+duck sim mygoalapp --x 0.8 --y 0 --until-reached 1
 ```
 
-既存の CMake プロジェクトをビルドするときは、そのディレクトリを `sdk/build` に指定します。プロジェクトの側では、SDK を次のように取り込みます。
-
-```cmake
-cmake_minimum_required(VERSION 3.22)
-project(my_robot LANGUAGES CXX)
-find_package(RobotSDK CONFIG REQUIRED)
-add_executable(my_robot src/main.cpp src/control.cpp)
-target_link_libraries(my_robot PRIVATE RobotSDK::microduck)
-if(TARGET RobotSDK::lwrcl)
-  target_link_libraries(my_robot PRIVATE RobotSDK::lwrcl)
-endif()
-install(TARGETS my_robot RUNTIME DESTINATION .)
-```
-
-[機体接続](robot/microduck/client.hpp)と[機器インターフェース](robot/microduck/body.hpp)は、どのターゲットでも共通です。stock では外部ミドルウェアへの依存を外します。独自のプロジェクトでも、ソースの切り替えは [テンプレート](../samples/microduck-app/CMakeLists.txt) と同じやり方にしてください。ビルドでは `CMakeLists.txt` の install 規則を使います。
+学習には [Isaac Lab の PhysX](../docs/MD/User/Microduck/03-isaac.md) も使えます。生成した C++ アプリは robotd SIM（MuJoCo）で検証します。[純正の歩行ポリシーの学習](../docs/MD/User/Microduck/08-stock.md) は関節を駆動するモデルを対象にします。
 
 ## 単体 C++17 プログラム
 

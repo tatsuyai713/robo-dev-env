@@ -1,0 +1,11 @@
+        # USER CODE BEGIN layers
+        # 座標変換済みの 3 特徴量から、前進・旋回・頭の向きを決める 2 層の MLP。
+        # 2 層目の tanh と出力の範囲制限は compute で適用します。
+        self.hidden = torch.nn.Sequential(
+            torch.nn.Linear(3, 128),
+            torch.nn.Tanh(),
+            torch.nn.Linear(128, 128),
+        )
+        self.out = torch.nn.Linear(128, 3)
+        self.stop = torch.nn.Parameter(torch.zeros(1), requires_grad=False)
+        # USER CODE END layers

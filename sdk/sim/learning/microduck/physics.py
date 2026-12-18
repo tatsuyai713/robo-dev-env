@@ -214,9 +214,7 @@ class WalkBodies:
         self.intents.tick()
         obs = control.observation(t, s['gyro'], s['gravity'], s['joint_pos'], s['joint_vel'],
                                   self.last_action, self.intents)
-        with t.no_grad():
-            action = self.policy(obs)
-        action = t.nan_to_num(action)
+        action = control.walk_action(t, self.policy, obs)
         self.last_action = action
         target = control.targets(t, action, self.previous, self.intents.mouth)
         self.previous = target

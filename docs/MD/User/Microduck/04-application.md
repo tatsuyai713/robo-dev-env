@@ -2,7 +2,7 @@
 
 コマンドはホスト PC の端末かブラウザの KDE の端末で、リポジトリ直下から実行します。
 
-[02](02-mujoco.md) で学習したモデルを、LWRCL の C++ ノード（アプリ）にします。アプリが使うのは duck_bridge のトピックだけです。robotd のソケットや関節を直接触らないので、同じソースを PC 用（x86_64、SIM）と機体用（aarch64）にビルドでき、SIM で試したものがそのまま機体で動きます。
+[02](02-mujoco.md) または [03](03-isaac.md) で学習したモデルを、LWRCL の C++ ノード（アプリ）にします。アプリが使うのは duck_bridge のトピックだけです。robotd のソケットや関節を直接触らないので、同じソースを PC 用（x86_64、SIM）と機体用（aarch64）にビルドでき、SIM で試したものがそのまま機体で動きます。
 
 ```text
 アプリ（LWRCL のノード）
@@ -16,6 +16,8 @@ robotd
 ```
 
 ## 1　アプリを作る
+
+以下は 02 の学習名 `mygoal` を使います。03 で `physxapp` を作成済みの場合は、2 から先の `mygoalapp` を `physxapp` に読み替えてください。
 
 ```bash
 duck project new mygoalapp --from mygoal
@@ -58,11 +60,9 @@ duck project build mygoalapp --sim
 duck project build mygoalapp
 ```
 
-1 行目は PC の SIM 用（x86_64、`simapp_mygoalapp`）、2 行目は機体用（aarch64、LWRCL の Zenoh、`app_mygoalapp`）です。`s1 project build` と同じく、オプションなしが機体用です（以前の `--yocto` も受け付けますが、オプションなしと同じです）。どちらも同じソースからビルドします。`duck sim` と `duck project deploy --sim` は SIM 用のビルドを自分で行います。PC 用では、続けて C のモデルの自己試験（`--self-test`）を ctest で実行し、`100% tests passed` と表示されれば成功です。機体に配るときも、実行の前に同じ自己試験を行います。
+1 行目は PC の SIM 用（x86_64、`simapp_mygoalapp`）、2 行目は機体用（aarch64、LWRCL の Zenoh、`app_mygoalapp`）です。`s1 project build` と同じく、オプションなしが機体用です。どちらも同じソースからビルドします。`duck sim` と `duck project deploy --sim` は SIM 用のビルドを自分で行います。PC 用では、続けて C のモデルの自己試験（`--self-test`）を ctest で実行し、`100% tests passed` と表示されれば成功です。機体に配るときも、実行の前に同じ自己試験を行います。
 
-SDK を更新したあとに CMakeLists.txt の古さを知らされた場合は、`duck project migrate mygoalapp --dry-run` で変更を確かめてから、`duck project migrate mygoalapp` で更新します。
-
-アプリのノードは、`odom` を受信したときにモデルを呼びます。odom は 50 Hz で届くので、io.yaml の `timers:` の周期（100 ms、学習の DT と同じ）より短い間隔の受信は間引き、5 回に 1 回呼びます。odom が周期の 1.5 倍（150 ms）より長く届かない間は、タイマーが呼びます（`timeout_ms` による停止はそのままです）。io.yaml の `model:` に `trigger: timer` と書くと、タイマーだけで呼びます。robotd SIM で同じアプリを 10 回ずつ動かすと、指令を送った時点の odom の古さ（中央値）は、タイマーだけの 7.4〜11.3 ms に対して 0.09〜0.47 ms になりました。ただし robotd は届いた指令を次の 20 ms の周期で読むので、odom の元になった周期から指令が歩行に使われるまでは、どちらも 1 周期（中央値 19.8 ms）で変わりません。タイマーだけで呼ぶひな形で作ったアプリは、build と sim のときにメモが出ます。`duck project migrate mygoalapp` で、`USER CODE` の区画を残したまま node.hpp と app.hpp を受信で呼ぶひな形にできます。
+アプリのノードは、`odom` を受信したときにモデルを呼びます。odom は 50 Hz で届くので、io.yaml の `timers:` の周期（100 ms、学習の DT と同じ）より短い間隔の受信は間引き、5 回に 1 回呼びます。odom が周期の 1.5 倍（150 ms）より長く届かない間は、タイマーが呼びます（`timeout_ms` による停止はそのままです）。io.yaml の `model:` に `trigger: timer` と書くと、タイマーだけで呼びます。robotd SIM で同じアプリを 10 回ずつ動かすと、指令を送った時点の odom の古さ（中央値）は、タイマーだけの 7.4〜11.3 ms に対して 0.09〜0.47 ms になりました。ただし robotd は届いた指令を次の 20 ms の周期で読むので、odom の元になった周期から指令が歩行に使われるまでは、どちらも 1 周期（中央値 19.8 ms）で変わりません。
 
 ## 3　SIM で動かす
 
@@ -134,19 +134,6 @@ Ctrl+C で配信を止めると、最後の目標を受け取ってから 500 ms
 ```bash
 duck project stop mygoalapp --sim
 ```
-
-## 以前の形式のアプリ
-
-> **以前の形式**　この節は、以前の SDK で作った学習パッケージだけが対象です。
-
-以前の SDK で作った学習パッケージ（`control.hpp` を編集する形式）は、これまでどおり次のコマンドでビルドと試験ができます。この形式のアプリは robotd のソケットを直接使うので、機体では duck_bridge を通りません。新しく作るときは、この章の `--from` の形式を使ってください。学習から SIM での確認までの手順は、[05 の「以前の形式の学習パッケージを試す」](05-sil.md#以前の形式の学習パッケージを試す)にあります。
-
-```bash
-duck learn build microduck-mujoco-01
-duck sim microduck-mujoco-01 --engine mujoco
-```
-
-`duck learn train` は `duck train` に変わりました。以前の SDK のコマンド（`duck learn …`、`duck new`、`duck build`、`duck sil`、`duck nodes`、`duck deploy`、`duck check`、`duck run`）も既存のプロジェクトのために動きますが、実行すると最初に「メモ: duck build は以前の SDK のコマンドです。今の形式は …」（`duck learn` では「メモ: duck learn … は以前の形式の学習パッケージ用です。今の形式は …」）の 1 行で、今のコマンドを案内します。内部の処理は [API と rclcpp の接続箇所](../../Technical/Environment/17-policy-api.md) にあります。
 
 ---
 

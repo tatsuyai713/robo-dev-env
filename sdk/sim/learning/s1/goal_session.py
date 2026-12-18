@@ -36,9 +36,10 @@ def contract(model):
                             and {f.signal for f in model['outputs']} == {'velocity'})
 
 
-def receipt_v2(info):
+def receipt_v2(info, source):
     """Session options of a generated app. The model owns its speed limit."""
-    return dict(topics=info['topics'], adapters=info['adapters'], signal_topics=info['signal_topics'],
+    model = json.loads((source/'model.json').read_text())
+    return dict(training=model['training'], onnx_sha256=model['onnx_sha256'], topics=info['topics'], adapters=info['adapters'], signal_topics=info['signal_topics'],
                 max_speed=3.5)
 
 
@@ -48,7 +49,7 @@ def simulate(args, source, art, sessions, info=None):
     run.mkdir(parents=True, exist_ok=True)
     with (art/'.s1-sim.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_SH)
-        receipt = receipt_v2(info) if info else project_io.session_options(source/'io.yaml')
+        receipt = receipt_v2(info, source) if info else project_io.session_options(source/'io.yaml')
         binary = workflow.build_sil(source, art/'s1-sim'/args.name, 's1_app' if info else 's1_policy')
         receipt['binary_sha256'] = workflow.digest(binary)
         result = workflow.session(args,run,binary,receipt,temporary=True)

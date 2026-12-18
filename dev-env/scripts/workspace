@@ -25,7 +25,17 @@ export ROBOT_NAVIGATOR_CONFIG="${ROBOT_NAVIGATOR_CONFIG:-$HOME/.config/robot-dev
 mkdir -p artifacts/s1-lichtblick/model
 # The user's own files live outside the disposable artifacts.
 if [[ ! -f /sdk/build ]]; then
-  mkdir -p ../workspace/s1 ../workspace/microduck/results/walk ../workspace/settings
+  if [[ -z ${ROBOT_USER_WORKSPACE:-} ]]; then
+    export ROBOT_USER_WORKSPACE="${XDG_DATA_HOME:-$HOME/.local/share}/robo-dev-env/workspace"
+    if [[ -O ../workspace && ( -d ../workspace/s1 || -d ../workspace/microduck || -d ../workspace/settings ) ]]; then
+      export ROBOT_USER_WORKSPACE="$(realpath ../workspace)"
+    fi
+  fi
+  [[ $ROBOT_USER_WORKSPACE == /* && $ROBOT_USER_WORKSPACE != / ]] || { echo "ROBOT_USER_WORKSPACE requires an absolute directory" >&2; exit 1; }
+  (umask 077; mkdir -p "$ROBOT_USER_WORKSPACE"/{s1,microduck/results/walk,settings})
+  export ROBOT_USER_WORKSPACE
+else
+  export ROBOT_USER_WORKSPACE="${ROBOT_USER_WORKSPACE:-$ROBOT_HOST_WORKSPACE/../workspace}"
 fi
 ./scripts/migrate-workspace
 if [[ ! -f /sdk/build && ! -d "$ROBOT_NAVIGATOR_CONFIG" ]]; then

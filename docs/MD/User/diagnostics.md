@@ -57,7 +57,5 @@ S1、Microduck、SIM は ROS 2 の既定ドメイン（0）を使います。`RO
 |---|---|
 | S1・Microduck のアプリ（`project new 名前`） | io.yaml と、app.hpp の USER CODE 区画（`App::control()` など） |
 | S1・Microduck の推論アプリ（`project new 名前 --from 学習名`） | app.hpp の USER CODE 区画。最初は `policy::step(*this);` |
-| 以前の形式の Microduck の CMake アプリ | src/behavior.cpp の control() |
-| 以前の形式の学習パッケージ | control.hpp と [任意信号の設定](signals.md)、signal_control.hpp |
 
 既存のソースは自動で上書きしません。古いアプリは別名で作成し、ユーザー処理だけを移します。S1 推論は元の学習済みモデルから別名で生成します。Microduck 推論は `duck sim` で再生成されます。ROS を起動しないオフライン学習や、ROS 接続を無効にした単体バイナリは対象外です。

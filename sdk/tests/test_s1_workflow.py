@@ -70,11 +70,25 @@ class Gate(unittest.TestCase):
 
     def train(self, criteria):
         args = argparse.Namespace(run='demo', mode='train', seed=1, physics_generations=1, parallel=1, device='cpu',
-                                  engine='planar', pass_criteria=criteria)
+                                  engine='planar', iterations=None, pass_criteria=criteria)
         out = io.StringIO()
         with patch('sys.stdout', out):
             workflow.execute(args)
         return out.getvalue()
+
+    def test_missing_manifest_allows_retry(self):
+        run = self.results/'training/demo'
+        for partial in (False, True):
+            def interrupted(path):
+                if partial:
+                    (path/'metrics.jsonl').write_text('{}')
+                raise FileNotFoundError('manifest.json')
+            with patch.object(sys.modules['s1_learning'], 'load', interrupted), self.assertRaises(FileNotFoundError):
+                self.train(None)
+            self.assertFalse(run.exists())
+            self.assertEqual(len(list(run.parent.glob('demo.interrupted-*/metrics.jsonl'))), int(partial))
+        self.train(None)
+        self.assertTrue(run.exists())
 
     def test_killed_container_preserves_partial_metrics_and_allows_retry(self):
         run = self.results/'training/demo'

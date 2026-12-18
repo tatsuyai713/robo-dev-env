@@ -235,7 +235,7 @@ def project_sim(args):
         receipt = {}
         if generated:
             if inference:
-                receipt.update(goal_session.receipt_v2(info))
+                receipt.update(goal_session.receipt_v2(info, project))
         elif inference:
             model = read(project/'model.json')['weights']
             if digest(project/'weights.hpp') != model['header_sha256'] or (project/'model.sha256').read_text().strip() != model['sha256']:
@@ -309,6 +309,8 @@ def execute(args):
             # The project's own model.py and train.py, driven by the training runtime.
             import s1_learning
             runtime = ['/sdk/sim/learning/s1/s1_learning.py', f'/robo-dev-env/workspace/s1/training/{args.run}']
+            if args.iterations is not None:
+                options += ['--iterations', str(args.iterations)]
             options += ['--parallel', str(args.parallel), '--device', args.device]
             try:
                 if args.engine == 'isaac':
@@ -320,7 +322,9 @@ def execute(args):
                          '--output', f'/robo-dev-env/workspace/s1/results/training/{args.run}', *options, stdin=sp.DEVNULL)
                 else:
                     call(*PY, HERE/'s1_learning.py', source, '--output', run, *options)
-            except sp.CalledProcessError as error:
+                if s1_learning.load(run)['engine'] != args.engine:
+                    raise RuntimeError('Training engine mismatch')
+            except (Exception, KeyboardInterrupt) as error:
                 # SIGKILL bypasses the trainer's exception handler. The experiment
                 # was absent under the name lock before launch. Keep partial data
                 # for inspection without making it look like a finished model.
@@ -331,9 +335,9 @@ def execute(args):
                         print(f'学習途中の出力を {kept} に移しました。同じ名前でもう一度学習できます。', file=sys.stderr)
                     else:
                         run.rmdir()  # e.g. an empty Isaac mount
-                sys.exit(error.returncode)  # the training runtime has printed the reason
-            if s1_learning.load(run)['engine'] != args.engine:
-                raise RuntimeError('Training engine mismatch')
+                if isinstance(error, sp.CalledProcessError):
+                    sys.exit(error.returncode)
+                raise
             # Fail here, not at app creation, when the model cannot become C code.
             try:
                 error = s1_learning.convert(run)[2]
@@ -403,6 +407,7 @@ def main():
             child.add_argument('--seed',type=int,default=42)
             child.add_argument('--engine', choices=('planar','mujoco','isaac'), default='planar',
                                help='planar only, or planar warm-up followed by physics training')
+            child.add_argument('--iterations', type=int)
             child.add_argument('--physics-generations',type=int,default=3,
                                help='physics refinement iterations for mujoco and isaac')
             child.add_argument('--parallel', type=int, default=16,

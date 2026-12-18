@@ -1,5 +1,7 @@
 # robo-dev-env
 
+[共通 CLI と Native の技術資料](docs/MD/Technical/Robot-SDK.md)
+
 [duck config と s1 config で SIM・学習を設定する](docs/MD/User/config.md)
 
 Microduck と RoboMaster S1 向けの開発環境と SDK です。Docker で開発用デスクトップを起動し、シミュレーション、学習、C++ アプリのビルド、実機への配布を行えます。動作の観測には Lichtblick、記録には MCAP を使います。
@@ -87,7 +89,7 @@ git submodule status
 
 | フォルダ | 中身 | 利用者が編集するか |
 |---|---|---|
-| [workspace/](workspace/README.md) | 自分のアプリ、学習設定、学習結果、記録、機体の登録情報 | **する。バックアップもここだけ** |
+| [workspace/](docs/MD/Technical/Environment/20-workspace-data.md) | 自分のアプリ、学習設定、学習結果、記録、機体の登録情報 | **する。バックアップもここだけ** |
 | [docs/](docs/MD/README.md) | 文書。`MD` が原稿、`PDF` が 1 文書ごとの PDF、`Bundle` がまとめ版の PDF と ZIP | しない |
 | [samples/](samples/README.md) | 同梱のサンプルコードと記録 | しない（読み取り専用） |
 | [sdk/](sdk/README.md) | `s1`、`duck` のコマンドと、機体・シミュレーション用のライブラリ | 通常はしない |

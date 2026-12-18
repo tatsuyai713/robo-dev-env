@@ -46,7 +46,7 @@ flowchart LR
     Bridge["foxglove<br/>ROS 2 → WebSocket"]
     Viz["lichtblick<br/>ライブ 3D"]
     Nav["mcap-navigator<br/>記録の再生"]
-    Isaac["isaac<br/>USD 変換・PhysX・直立 PPO"]
+    Isaac["isaac<br/>USD 変換・PhysX・PPO・目標追従"]
     RL["microduck-train<br/>mjlab GPU"]
     Cross["android<br/>クロスコンパイル"]
   end
@@ -110,7 +110,7 @@ flowchart LR
 | `microduck-app` | [自作アプリ](../Microduck/06-microduck-app.md)の x86_64・ARM64 ビルド、SSH 転送、実機起動と照合 |
 | `robotd` | [純正 SIL と実機観測](../Microduck/04-robotd.md)。MuJoCo、純正 Rust デーモン、ROS 2 ブリッジ、MCAP 収録 |
 | `microduck-train` | 公式 Microduck mjlab の GPU 歩行 PPO |
-| `isaac` | Isaac Sim 5.1 / Isaac Lab 2.3.1、公式 MJCF の USD 変換、Microduck の PhysX シーン、直立 PPO、TensorBoard の学習出力 |
+| `isaac` | Isaac Sim 5.1 / Isaac Lab 2.3.1、公式 MJCF の USD 変換、Microduck の目標追従と直立 PPO、S1 の目標追従 PPO と PhysX 並列シーン。[学習の構成](../Isaac-PPO.md) |
 | `dev` の Isaac リレー | Isaac の時系列を ROS 2 に中継し、lwrcl と Lichtblick から観測できるようにする。同じ時系列を MCAP として保存 |
 | `s1-adb` | USB または TCP 経由の ADB 接続、ABI 判定、転送・照合・実行 |
 | `s1-observer` | S1 アプリが送る UDP テレメトリを ROS 2 に変換し MCAP に保存 |

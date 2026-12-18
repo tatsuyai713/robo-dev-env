@@ -3,7 +3,7 @@
 # Nothing is overwritten: an entry that already exists in workspace/ stays in artifacts.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-new=../workspace
+new=${ROBOT_USER_WORKSPACE:-../workspace}
 if [[ $PWD == /robo-dev-env/dev-env ]]; then new=/robo-dev-env/workspace; fi
 # Build trees made while the containers mounted dev-env at /workspace hold that path.
 if [[ ! -e artifacts/.container-path && -d artifacts ]]; then

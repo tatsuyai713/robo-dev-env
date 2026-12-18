@@ -2,6 +2,10 @@
 
 Microduck と RoboMaster S1 の構成、通信、SDK の仕様を掲載しています。セットアップとデモの手順は [ユーザーガイド](../User/README.md) にあります。
 
+- [機体プロファイルと共通 CLI](Robot-SDK.md) ・ [PDF](../../PDF/Technical/Robot-SDK.pdf)
+- [Isaac Lab と強化学習の SIM 検証](Isaac-PPO.md) ・ [PDF](../../PDF/Technical/Isaac-PPO.pdf)
+- [商用ロボットの量産開発に向けた設計案](Production.md) ・ [PDF](../../PDF/Technical/Production.pdf)
+
 ## Microduck
 
 | 章 | PDF |
@@ -57,3 +61,4 @@ Microduck と RoboMaster S1 の構成、通信、SDK の仕様を掲載してい
 | [17　共通の推論 API と LWRCL](Environment/17-policy-api.md) | [PDF](../../PDF/Technical/Environment/17-policy-api.pdf) |
 | [18　ワークスペースの設定と操作](Environment/18-workspace-details.md) | [PDF](../../PDF/Technical/Environment/18-workspace-details.pdf) |
 | [19　Windows の VS Code と WSL の接続](../../../dev-env/VSCode-WSL.md) | [PDF](../../PDF/Technical/Environment/19-vscode-wsl.pdf) |
+| [20　利用者別の作業データ](Environment/20-workspace-data.md) | [PDF](../../PDF/Technical/Environment/20-workspace-data.pdf) |

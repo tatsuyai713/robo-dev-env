@@ -426,6 +426,7 @@ COPY --from=robot_sdk robot/s1/wifi/requirements.txt /tmp/s1-sdk-requirements.tx
 RUN /opt/sim/bin/pip install --no-cache-dir --only-binary=:all: -r /tmp/s1-sdk-requirements.txt
 COPY --from=robot_sdk . /opt/robot-sdk/
 COPY --chmod=755 robot-s1 /usr/local/bin/s1
+RUN ln -s /sdk/bin/robot /usr/local/bin/robot
 RUN ln -s /sdk/tools/robot-completion.bash /etc/bash_completion.d/robot-sdk
 RUN if ! command -v duck >/dev/null && [ ! -L /usr/local/bin/duck ]; then ln -s /sdk/duck /usr/local/bin/duck; fi
 WORKDIR /robo-dev-env/dev-env

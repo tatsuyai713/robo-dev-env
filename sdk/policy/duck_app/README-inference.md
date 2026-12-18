@@ -79,7 +79,7 @@ timers:
 |---|---|---|
 | `app.hpp` | 生成＋自分 | タイマーから呼ばれる関数（最初は `App::control()`）。タイマーの関数名の区画と `includes` が自分のコード |
 | `io.yaml` | 自分 | 信号の選択。変えたら `duck project generate NAME` |
-| `CMakeLists.txt` | 自分 | ソースやライブラリを増やすときだけ編集。`add_executable` の行の実行ファイル名と `${ROBOT_MODEL_SOURCES}` は変えない。1 行目の `# duck-app-template 番号` は消さない（SDK のひな形が新しくなったら `duck project migrate NAME` で、自分の変更を残したまま更新できます） |
+| `CMakeLists.txt` | 自分 | ソースやライブラリを増やすときだけ編集。`add_executable` の行の実行ファイル名と `${ROBOT_MODEL_SOURCES}` は変えない。1 行目の `# duck-app-template 番号` は消さない |
 | `node.hpp` | 生成＋自分 | クラス `App`。選んだ信号の購読と配信、`timers:` のタイマー、`bridge_blocked()`。区画 `members`、`init`、`includes` が自分のコード |
 | `policy.hpp` | 生成 | 入力の取り出し `observe()`、出力の組み立て `command()`、送信 `publish()`、速度 0 の送信 `stop()`、まとめて行う `step()` |
 | `signals.cmake` | 生成 | 選んだ信号のメッセージパッケージ名と、モデルのソース名（`model.c`） |
@@ -130,7 +130,7 @@ duck project deploy NAME --sim          # SIM に常駐登録
 duck project deploy NAME USER@HOST      # 機体に duck_bridge と一緒に常駐登録（USER@HOST を省くと duck select の機体）
 ```
 
-機体で一度だけ試すときは、`duck project deploy NAME USER@HOST` → `duck project start NAME` → `duck record` → `duck project remove NAME` の順に使います。`duck bench` は以前の形式の CMake アプリ用で、このアプリには使えません。
+機体で一度だけ試すときは、`duck project deploy NAME USER@HOST` → `duck project start NAME` → `duck record` → `duck project remove NAME` の順に使います。
 
 ## 制約
 
@@ -143,4 +143,4 @@ duck project deploy NAME USER@HOST      # 機体に duck_bridge と一緒に常�
 - **機体ではダックが歩く。** 周囲を空け、持ち上げられる状態で試す。
 - タイマーの関数は、その周期より短い時間で戻る。待ち合わせや無限ループを書かない。
 - トピック名は相対名で、名前空間が前に付く（SIM は `/sim`、機体は `/duck_機体ID`）。コードにトピック名を直接書かず、`io.yaml` の信号を使う。
-- io.yaml から作ったアプリは robotd SIM（MuJoCo）だけで動く。Isaac は使えない。
+- io.yaml のアプリの SIM 実行には robotd SIM（MuJoCo）を使う。学習には Isaac Lab の PhysX も選べる。

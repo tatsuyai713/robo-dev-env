@@ -20,7 +20,7 @@ x-workspace: &workspace
     - ${ROBOT_HOST_WORKSPACE:-.}:/robo-dev-env/dev-env
     - ${ROBOT_HOST_WORKSPACE:-.}/../sdk:/sdk
     - ${ROBOT_HOST_WORKSPACE:-.}/../samples:/samples
-    - ${ROBOT_HOST_WORKSPACE:-.}/../workspace:/robo-dev-env/workspace
+    - ${ROBOT_USER_WORKSPACE:-${ROBOT_HOST_WORKSPACE:-.}/../workspace}:/robo-dev-env/workspace
   environment: *ros-env
 services:
   gateway:
@@ -175,6 +175,7 @@ services:
       ROBOT_NAVIGATOR_CONFIG: ${ROBOT_NAVIGATOR_CONFIG:-${HOME}/.config/robot-dev-env/navigator}
       HOST_HOSTNAME: ${ROBOT_DESKTOP_HOSTNAME:-robot-desktop}
       ROBOT_HOST_WORKSPACE: ${ROBOT_HOST_WORKSPACE:-${PWD}}
+      ROBOT_USER_WORKSPACE: ${ROBOT_USER_WORKSPACE:-${ROBOT_HOST_WORKSPACE:-.}/../workspace}
       ROBOT_HOST_HOME: ${ROBOT_HOST_HOME:-${HOME}}
       ROBOT_HOST_HOME_READ_ONLY: "${ROBOT_HOST_HOME_READ_ONLY:-false}"
       ROBOT_HOST_SHARE: ${ROBOT_HOST_SHARE:-${HOME}/robot-dev-share}
@@ -196,6 +197,7 @@ services:
       START_DOCKER: "false"
     volumes:
       - ${ROBOT_HOST_WORKSPACE:-.}/..:/robo-dev-env
+      - ${ROBOT_USER_WORKSPACE:-${ROBOT_HOST_WORKSPACE:-.}/../workspace}:/robo-dev-env/workspace
       - ${ROBOT_HOST_WORKSPACE:-.}/../samples:/robo-dev-env/samples:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/../sdk:/sdk
       - ${ROBOT_HOST_WORKSPACE:-.}/../samples:/samples:ro
@@ -296,8 +298,8 @@ services:
       - ${ROBOT_HOST_WORKSPACE:-.}/../sdk/robot/microduck/microduck.urdf:/models/microduck.urdf:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/vendor/microduck_rl/src/mjlab_microduck/robot/microduck/assets:/models/assets:ro
       # Not the whole workspace: settings/ holds the pairing keys.
-      - ${ROBOT_HOST_WORKSPACE:-.}/../workspace/s1:/bags/workspace/s1:ro
-      - ${ROBOT_HOST_WORKSPACE:-.}/../workspace/microduck:/bags/workspace/microduck:ro
+      - ${ROBOT_USER_WORKSPACE:-${ROBOT_HOST_WORKSPACE:-.}/../workspace}/s1:/bags/workspace/s1:ro
+      - ${ROBOT_USER_WORKSPACE:-${ROBOT_HOST_WORKSPACE:-.}/../workspace}/microduck:/bags/workspace/microduck:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/../samples:/bags/samples:ro
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/health').then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1));"]
@@ -397,8 +399,8 @@ services:
     volumes:
       - ${ROBOT_HOST_WORKSPACE:-.}:/robo-dev-env/dev-env
       - ${ROBOT_HOST_WORKSPACE:-.}/../sdk:/sdk
-      - ${ROBOT_HOST_WORKSPACE:-.}/../workspace:/robo-dev-env/workspace
-      - ${ROBOT_HOST_WORKSPACE:-.}/../workspace/microduck/results/walk:/robo-dev-env/dev-env/vendor/microduck_rl/logs
+      - ${ROBOT_USER_WORKSPACE:-${ROBOT_HOST_WORKSPACE:-.}/../workspace}:/robo-dev-env/workspace
+      - ${ROBOT_USER_WORKSPACE:-${ROBOT_HOST_WORKSPACE:-.}/../workspace}/microduck/results/walk:/robo-dev-env/dev-env/vendor/microduck_rl/logs
     environment:
       HOME: /tmp
       UV_PROJECT_ENVIRONMENT: /robo-dev-env/dev-env/artifacts/microduck-training-env

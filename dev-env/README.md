@@ -58,7 +58,7 @@ KDE のホスト名は `robot-desktop` です。変えたいときは `dev-env/.
 | S1 を試す | **RoboMaster S1 → S1 Tour** でサンプル録画を再生。自分で収録する場合は **S1 SIM + Record MCAP** を開き、端末で Ctrl+C を押して終了 |
 | コードをテストする | **Test and Replay → SDK Unit Tests**。依存パッケージがないテストは SKIP として表示 |
 | 結果を確認する | **Test and Replay → MCAP Navigator** で収録を再生。ログは下段で対象のサービスを選択 |
-| ファイルを探す | デスクトップの **Workspace**。機種ごとに、アプリは `app/`、学習コードと YAML は `training/`、学習結果と記録は `results/`。[フォルダの一覧](../workspace/README.md) |
+| ファイルを探す | デスクトップの **Workspace**。機種ごとに、アプリは `app/`、学習コードと YAML は `training/`、学習結果と記録は `results/`。[フォルダの一覧](../docs/MD/Technical/Environment/20-workspace-data.md) |
 
 ### デスクトップのショートカット
 

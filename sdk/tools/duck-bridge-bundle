@@ -11,6 +11,9 @@ src=${1:?binary} out=${2:?output directory} limit=${3:-2.41} name=${4:-duck_brid
 : "${OECORE_TARGET_SYSROOT:?Run in the Yocto SDK image}"
 search=("$OECORE_TARGET_SYSROOT/opt/zenoh-libs/lib" "$OECORE_TARGET_SYSROOT/opt/zenoh/lib"
         "$OECORE_TARGET_SYSROOT/usr/lib" "$OECORE_TARGET_SYSROOT/lib")
+if [[ -n ${5:-} ]]; then
+    search+=("$OECORE_TARGET_SYSROOT/opt/native-libs/lib")
+fi
 system=" libc.so.6 libm.so.6 ld-linux-aarch64.so.1 libpthread.so.0 libdl.so.2 librt.so.1 libresolv.so.2 libutil.so.1 "
 mkdir -p "$(dirname "$out")"
 stage=$(mktemp -d "$out.XXXXXX")
@@ -37,6 +40,11 @@ bundle() {
     done
 }
 bundle "$stage/bin/$name"
+if [[ -n ${5:-} ]]; then
+    install -m755 "$5" "$stage/lib/onboard_relay"
+    "$STRIP" "$stage/lib/onboard_relay"
+    bundle "$stage/lib/onboard_relay"
+fi
 need=$(for f in "$stage"/bin/* "$stage"/lib/*; do "$READELF" -V "$f"; done |
        grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1)
 if [[ $(printf '%s\n%s\n' "$need" "$limit" | sort -V | tail -1) != "$limit" ]]; then

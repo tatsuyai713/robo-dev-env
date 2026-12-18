@@ -19,7 +19,10 @@ import tempfile
 import unittest
 
 SDK = Path(__file__).resolve().parents[1]
-ROOT = SDK.parent
+ROOT = Path('/robo-dev-env') if SDK == Path('/sdk') else SDK.parent
+# Bind mounts are resolved on the Docker daemon's host, not in the desktop container.
+HOST_DEV = Path(os.environ.get('ROBOT_HOST_WORKSPACE') or ROOT/'dev-env')
+HOST_SDK = HOST_DEV.parent/'sdk'
 sys.path.insert(0, str(SDK / 'tools'))
 import duck_bridge
 
@@ -325,7 +328,7 @@ class GoalTrialInImage(unittest.TestCase):
         'needs Docker and the robot-dev-robotd:local image')
     def test_until_reached(self):
         run = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--user', f'{os.getuid()}:{os.getgid()}',
-                              '-e', 'HOME=/tmp', '-e', 'PYTHONPATH=/sdk', '-v', f'{SDK}:/sdk:ro',
+                              '-e', 'HOME=/tmp', '-e', 'PYTHONPATH=/sdk', '-v', f'{HOST_SDK}:/sdk:ro',
                               'robot-dev-robotd:local', 'python3', '-B', '-c', GOAL_TRIAL],
                              capture_output=True, text=True, timeout=120)
         self.assertEqual(run.returncode, 0, run.stderr[-3000:])
@@ -352,20 +355,20 @@ class BridgeInSim(unittest.TestCase):
         cls.binary = ROOT / 'dev-env/artifacts/bin/yocto/x86_64/duck_bridge'
 
     def bench(self, *args, module='tools.duck_bridge_bench'):
-        with tempfile.TemporaryDirectory(prefix='duck-bridge-test-') as work:
-            os.chmod(work, 0o777)
-            run = subprocess.run([
-                'docker', 'run', '--rm', '--network', 'none', '--user', f'{os.getuid()}:{os.getgid()}',
-                '-e', 'HOME=/tmp', '-e', 'PYTHONPATH=/sdk', '-e', 'RMW_IMPLEMENTATION=rmw_zenoh_cpp',
-                '-e', 'ZENOH_ROUTER=tcp/127.0.0.1:7447', '-e', 'ROS2CLI_NO_DAEMON=1',
-                '-w', '/robo-dev-env/dev-env', '-v', f'{ROOT / "dev-env"}:/robo-dev-env/dev-env',
-                '-v', f'{SDK}:/sdk:ro', '-v', 'robot-dev-lwrcl-tools:/tools:ro',
-                '-v', f'{work}:/robo-dev-env/workspace', '--ulimit', 'memlock=-1', '--shm-size', '512m',
-                'robot-dev-robotd:local', 'python3', '-m', module, *args,
-                '/robo-dev-env/dev-env/artifacts/bin/yocto/x86_64/duck_bridge'],
-                capture_output=True, text=True, timeout=600)
+        run = subprocess.run([
+            'docker', 'run', '--rm', '--network', 'none', '--user', f'{os.getuid()}:{os.getgid()}',
+            '-e', 'HOME=/tmp', '-e', 'PYTHONPATH=/sdk', '-e', 'RMW_IMPLEMENTATION=rmw_zenoh_cpp',
+            '-e', 'ZENOH_ROUTER=tcp/127.0.0.1:7447', '-e', 'ROS2CLI_NO_DAEMON=1',
+            '-w', '/robo-dev-env/dev-env', '-v', f'{HOST_DEV}:/robo-dev-env/dev-env',
+            '-v', f'{HOST_SDK}:/sdk:ro', '-v', 'robot-dev-lwrcl-tools:/tools:ro',
+            '--tmpfs', '/robo-dev-env/workspace:rw,mode=1777', '--ulimit', 'memlock=-1', '--shm-size', '512m',
+            'robot-dev-robotd:local', 'python3', '-m', module, *args,
+            '/robo-dev-env/dev-env/artifacts/bin/yocto/x86_64/duck_bridge'],
+            capture_output=True, text=True, timeout=600)
         lines = run.stdout.splitlines()
-        summary = json.loads(next(line for line in reversed(lines) if line.startswith('{"passed"')))
+        result = next((line for line in reversed(lines) if line.startswith('{"passed"')), None)
+        self.assertIsNotNone(result, run.stdout[-1500:] + run.stderr[-3000:])
+        summary = json.loads(result)
         self.assertEqual((run.returncode, summary['failed']), (0, 0),
                          '\n'.join(line for line in lines if line.startswith(('PASS', 'FAIL'))) + run.stderr[-3000:])
         return summary

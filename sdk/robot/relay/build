@@ -1,0 +1,83 @@
+#!/usr/bin/env -S python3 -B
+"""Compile a per-project allowlist. Never start a relay or configure a PC service."""
+import argparse
+import re
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+SDK = HERE.parents[1]
+sys.path[:0] = [str(SDK/'policy'), str(SDK/'tools')]
+from robot_cli import profile_for
+import app_io
+
+
+def generate(path, robot):
+    routes = {}
+    app_io.parse_all(path, robot, relay_out=routes)
+    if not routes:
+        raise ValueError(f'{path}: relay を明示してください')
+    namespace = profile_for(robot)['namespace']
+    env, prefix = namespace['environment'], namespace['prefix']
+    headers, libs, body = set(), set(), []
+    motion = False
+    for topic, (direction, port) in routes.items():
+        headers.add(port['include'])
+        if port['library']:
+            libs.add(port['library'])
+            libs.update(app_io.MESSAGE_DEPENDS.get(port['library'], ()))
+        sensor = ', Sensor::' + port['sensor'] if 'sensor' in port else ''
+        if direction == 'native_to_zenoh' and robot == 'microduck' and topic.startswith('/microduck/cmd_'):
+            if not motion:
+                headers.add('std_msgs/msg/string.hpp')
+                libs.add('std_msgs')
+                body.append('    relay.template observe_bridge<std_msgs::msg::String>(ns + "/microduck/status");')
+                motion = True
+            sensor = ', Motion::velocity' if topic == '/microduck/cmd_vel' else ', Motion::auxiliary'
+        body.append(f'    relay.template {direction}<{port["type"]}{sensor}>(ns + "{topic}", {port["qos"]});')
+    header = '\n'.join(['#pragma once', *(f'#include <{h}>' for h in sorted(headers)),
+                        f'constexpr auto namespace_env = "{env}";',
+                        f'constexpr auto namespace_prefix = "{prefix}";',
+                        'template<class Relay> void routes(Relay& relay, const std::string& ns) {',
+                        *body, '}', ''])
+    return header, 'set(ROBOT_RELAY_LIBS ' + ' '.join(sorted(libs)) + ')\n'
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('io', type=Path)
+    parser.add_argument('--target', required=True, metavar='TARGET')
+    parser.add_argument('--robot', required=True)
+    parser.add_argument('--contract', help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    if args.contract and not re.fullmatch('[0-9a-f]{64}', args.contract):
+        parser.error('Invalid relay contract')
+    try:
+        profile = profile_for(args.robot)
+        targets = profile['build']
+        if args.target not in (targets['simulation'], targets['relay']):
+            parser.error('robot and target do not match')
+        args.robot = profile['name']
+        header, libs = generate(args.io, args.robot)
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
+    digest = hashlib.sha256((header + libs).encode()).hexdigest()
+    header += f'#define ROBOT_RELAY_CONTRACT "{args.contract or digest}"\n'
+    digest = hashlib.sha256((header + libs).encode()).hexdigest()
+    base = Path('/robo-dev-env/dev-env') if SDK == Path('/sdk') else SDK.parent/'dev-env'
+    folder = base/'artifacts'/'relay'/digest
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, content in [("routes.hpp", header), ("routes.cmake", libs)]:
+        path = folder/name
+        if not path.exists() or path.read_text() != content:
+            path.write_text(content)
+    return subprocess.call([str(SDK/'build'), str(HERE), '--target', args.target, '--backend', 'zenoh',
+                            '--', f'-DROBOT_RELAY_DIR=/artifacts/relay/{digest}'],
+                           env=dict(os.environ, ROBOT_RELAY_PROFILE=args.robot))
+
+
+if __name__ == '__main__':
+    sys.exit(main())

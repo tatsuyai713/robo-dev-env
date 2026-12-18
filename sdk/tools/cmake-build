@@ -3,6 +3,9 @@ set -euo pipefail
 target=$1 backend=$2 dest=/artifacts/bin/$3 build=/artifacts/cmake/$4/$1-$2
 shift 4
 options=()
+if [[ ${ROBOT_WITH_RELAY:-} == 1 ]]; then
+  options+=(-DCMAKE_PROJECT_INCLUDE=/sdk/cmake/NativeSupervisor.cmake)
+fi
 case $target in
   s1-zenoh) options+=(-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DCMAKE_C_FLAGS_RELEASE=-O3 "-DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake"
       -DANDROID_ABI=armeabi-v7a -DANDROID_PLATFORM=android-19 -DANDROID_ARM_NEON=OFF -DANDROID_STL=c++_shared) ;;
@@ -24,10 +27,16 @@ cmake -S /project -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX="$dest" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "${options[@]}" "$@"
 cmake --build "$build" --parallel 2
 if [[ $target == sil || $target == s1-host ]]; then
-  ctest --test-dir "$build" --output-on-failure
+  if [[ -n ${ROBOT_NATIVE_TEST:-} ]]; then
+    ctest --test-dir "$build" --output-on-failure --no-tests=error --timeout 30 -V
+  else
+    ctest --test-dir "$build" --output-on-failure
+  fi
 fi
 cmake --install "$build"
 if [[ $target == s1-zenoh || $target == s1-lwrcl || $target == android ]]; then
+  strip_bundle=false
+  if [[ $target == s1-zenoh || ${ROBOT_WITH_RELAY:-} == 1 ]]; then strip_bundle=true; fi
   ndk=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64
   runtime=$ndk/sysroot/usr/lib/arm-linux-androideabi
   abi=armeabi-v7a
@@ -57,7 +66,7 @@ if [[ $target == s1-zenoh || $target == s1-lwrcl || $target == android ]]; then
       linked=/opt/android/zenoh/$abi/lib/$dep
       [[ $dep != libc++_shared.so ]] || linked=$runtime/$dep
       cmp -s "$source" "$linked" || { echo "Android SDK/runtime mismatch: $dep" >&2; exit 1; }
-      if [[ $target == s1-zenoh ]]; then
+      if $strip_bundle; then
         "$ndk/bin/llvm-strip" --strip-unneeded -o "$staging/$dep" "$source"
       else
         cp "$source" "$staging/$dep"
@@ -68,7 +77,7 @@ if [[ $target == s1-zenoh || $target == s1-lwrcl || $target == android ]]; then
   while read -r binary || [[ -n $binary ]]; do
     if [[ -f $binary && -x $binary ]]; then
       bundle "$binary"
-      if [[ $target == s1-zenoh && $binary == "$dest"/bin/* && ! -L $binary ]]; then
+      if $strip_bundle && [[ $binary == "$dest"/bin/* && ! -L $binary ]]; then
         "$ndk/bin/llvm-strip" --strip-unneeded "$binary"
       fi
     fi

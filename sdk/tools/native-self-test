@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Build generated io.yaml applications with LWRCL Native. No robot or network needed."""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import sys
+
+SDK = Path(__file__).resolve().parents[1]
+ROOT = Path('/robo-dev-env') if SDK == Path('/sdk') else SDK.parent
+ART = ROOT/'dev-env/artifacts'
+HOST = Path(os.environ.get('ROBOT_HOST_WORKSPACE', ROOT/'dev-env'))/'artifacts'
+sys.path[:0] = [str(SDK/'tools'), str(SDK/'policy'), str(SDK/'sim/learning/s1')]
+from robot_cli import native_target, profile_for
+
+
+def stage(robot, project, dest):
+    import duck_app_io
+    import s1_learning
+    if not (project/'io.yaml').is_file() or not (project/'main.cpp').is_file():
+        raise ValueError('Expected an io.yaml application directory')
+    has_model = (project/'model.json').is_file()
+    import yaml
+    data = yaml.safe_load((project/'io.yaml').read_text())
+    if not isinstance(data, dict) or data.get('robot') != profile_for(robot)['name']:
+        raise ValueError('io.yaml robot mismatch')
+    if has_model != (project/'model.c').is_file():
+        raise ValueError('Incomplete model files')
+    if dest.resolve().is_relative_to(project.resolve()) or project.resolve().is_relative_to(dest.resolve()):
+        raise ValueError('Project cannot overlap the Native test staging directory')
+    if dest.exists():
+        shutil.rmtree(dest)
+    # Fresh mtimes force Ninja to rebuild when switching between app projects.
+    shutil.copytree(project, dest, copy_function=shutil.copy, ignore=shutil.ignore_patterns('build', '.git', '__pycache__'))
+    if robot == 'duck':
+        if '--self-test' not in (dest/'main.cpp').read_text():
+            raise ValueError('Run duck project generate before using the Native self-test')
+        if has_model:
+            duck_app_io.verify_app(dest)
+        return has_model
+
+    # Only the staged S1 test binary embeds references. Production main.cpp is unchanged.
+    if has_model:
+        import numpy as np
+        record = s1_learning.verify_app(dest)
+        name = record['training']
+        if Path(name).name != name or name in ('', '..'):
+            raise ValueError('Invalid training name')
+        training = ROOT/'workspace/s1/results/training'/name
+        manifest = s1_learning.load(training)
+        if ('reference.npz' not in manifest['files'] or
+                record['onnx_sha256'] != manifest['files']['model.onnx']):
+            raise ValueError('Training result mismatch')
+        with np.load(training/'reference.npz', allow_pickle=False) as data:
+            xs, ys = data['x'], data['y']
+        if (xs.shape != (s1_learning.SAMPLES, len(record['io']['inputs'])) or
+                ys.shape != (s1_learning.SAMPLES, len(record['io']['outputs']))):
+            raise ValueError('Unexpected reference shape')
+        (dest/'model_reference.hpp').write_text(duck_app_io.reference_header(xs, ys))
+    main = dest/'main.cpp'
+    main.rename(dest/'production_main.inc')
+    main.write_text('''#include <cstring>
+#define main application_main
+#include "production_main.inc"
+#undef main
+#if __has_include("model_reference.hpp")
+#include "model_reference.hpp"
+#endif
+int main(int argc, char** argv) {
+    if (argc != 2 || std::strcmp(argv[1], "--self-test")) return application_main(argc, argv);
+#ifdef DUCK_MODEL_REFERENCE
+    return model_reference::check() ? 0 : 1;
+#else
+    std::cout << "self-test: ok (no model)\\n";
+    return 0;
+#endif
+}
+''')
+    with (dest/'CMakeLists.txt').open('a') as f:
+        f.write('''
+if(NOT CMAKE_CROSSCOMPILING)
+  enable_testing()
+  add_test(NAME native_self_test COMMAND s1_app --self-test)
+elseif(ANDROID)
+  # Offline API19 captures contain the linker and bionic, but no Android logger.
+  add_library(test_logger SHARED test_logger.c)
+  set_target_properties(test_logger PROPERTIES OUTPUT_NAME log)
+  install(TARGETS test_logger LIBRARY DESTINATION qemu)
+endif()
+''')
+    (dest/'test_logger.c').write_text('int __android_log_write(int p, const char *tag, const char *msg) { return 0; }\n')
+    return has_model
+
+
+def execute(command, **kwargs):
+    result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **kwargs)
+    output = result.stdout.decode(errors='replace')
+    print(output, end='', file=sys.stderr)
+    result.check_returncode()
+    return output
+
+
+def emulator(profile, firmware):
+    robot = profile['adapter']
+    app = HOST/'bin/native-check'/robot/profile['build']['device']
+    docker = ['docker', 'run', '--rm', '--pull', 'never', '--network', 'none', '--read-only',
+              '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges']
+    if robot == 'duck':
+        return execute([*docker, '--platform', 'linux/arm64', '-v', 'robot-dev-lwrcl-tools:/tools:ro',
+                        '-v', f'{app}:/app:ro', '--entrypoint', '/tools/qemu-aarch64-static',
+                        'robot-dev-lwrcl:yocto', '-cpu', 'cortex-a57', '-E', 'LD_LIBRARY_PATH=/opt/native-libs/lib',
+                        '/app/duck_app', '--self-test'])
+    system = (firmware/'abi/system').resolve(strict=True)
+    qemu = (ART/'tools/qemu-arm-static').resolve(strict=True)
+    if os.environ.get('ROBOT_HOST_WORKSPACE'):
+        system, qemu = (HOST/path.relative_to(ART) for path in (system, qemu))
+    image = 'robot-dev-android:ndk-r28c'
+    props = subprocess.check_output(['docker', 'volume', 'create'], text=True).strip()
+    try:
+        empty = struct.pack('<IIII', 20, 0, 0x504f5250, 0xfc6ed0ab).ljust(131072, b'\0')
+        execute([*docker, '-i', '-v', f'{props}:/props', '--entrypoint', 'sh', image,
+                 '-ec', 'umask 222; cat > /props/empty'], input=empty)
+        return execute([*docker, '--user', f'{os.getuid()}:{os.getgid()}',
+                        '--mount', f'type=volume,src={props},dst=/dev/__properties__,volume-subpath=empty,readonly',
+                        '-v', f'{system}:/system:ro', '-v', f'{qemu}:/qemu:ro', '-v', f'{app}:/app:ro',
+                        '--entrypoint', '/qemu', image, '-cpu', 'cortex-a15', '-E',
+                        'LD_LIBRARY_PATH=/app/lib:/app/qemu:/system/lib', '/app/bin/s1_app', '--self-test'])
+    finally:
+        subprocess.run(['docker', 'volume', 'rm', props], stdout=subprocess.DEVNULL, check=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('robot')
+    parser.add_argument('project', type=Path)
+    parser.add_argument('--firmware', type=Path, help='S1 firmware directory under dev-env/artifacts containing abi/system')
+    parser.add_argument('--sil-only', action='store_true')
+    args = parser.parse_args()
+    profile = profile_for(args.robot)
+    args.robot = profile['adapter']
+    if args.robot not in ('s1', 'duck'):
+        parser.error('No Native application adapter for this robot')
+    if args.robot == 's1' and not args.sil_only and not args.firmware:
+        parser.error('S1 QEMU requires --firmware DIR')
+    base = ART/'native-check'/args.robot
+    base.mkdir(parents=True, exist_ok=True)
+    with (base/'lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        source = base/'project'
+        model = stage(args.robot, args.project, source)
+        command = [SDK/'build', source, '--backend', 'native']
+        env = dict(os.environ, ROBOT_NATIVE_TEST=args.robot)
+        sil = execute([*command, '--target', *native_target(profile, True)], env=env)
+        expected = 'self-test: ok (' + ('' if model else 'no model)')
+        if expected not in sil or (model and 'samples, max difference' not in sil):
+            raise ValueError('SIL self-test did not check the expected model')
+        if not args.sil_only:
+            target = native_target(profile)
+            execute([*command, '--target', *target], env=env)
+            result = emulator(profile, args.firmware)
+            if expected not in result or (model and 'samples, max difference' not in result):
+                raise ValueError('QEMU self-test did not check the expected model')
+        print(json.dumps(dict(robot=args.robot, backend='native', sil=True, qemu=not args.sil_only,
+                              model=model, android_log_stub=args.robot == 's1' and not args.sil_only)))
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError) as e:
+        sys.exit(str(e))

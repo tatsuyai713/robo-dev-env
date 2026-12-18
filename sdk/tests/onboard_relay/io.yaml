@@ -1,0 +1,12 @@
+robot: s1
+inputs:
+  raw: /peer/first
+  imu: /imu
+  contact: /peer/ignored
+outputs: {}
+qos:
+  raw: {depth: 4, reliability: reliable}
+  imu: {depth: 1, reliability: best_effort}
+relay:
+  native_to_zenoh: [raw]
+  zenoh_to_native: [imu]

@@ -1,5 +1,9 @@
 # ドキュメント
 
+[共通 CLI と Native](Technical/Robot-SDK.md) ｜ [学習とモデル評価](Technical/Isaac-PPO.md)
+
+PDF と ZIP は GitHub Actions の Simulation and guides の成果物から取得できます。
+
 [VS Code からコンテナに接続](../../dev-env/VSCode-WSL.md) ｜ [プロジェクトの作成と SIM](User/quickstart.md) ｜ [入出力 YAML](User/signals.md) ｜ [診断](User/diagnostics.md)
 
 | 機種 | セットアップとデモ | ガイドの目次 |

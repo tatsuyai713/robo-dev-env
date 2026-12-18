@@ -1,0 +1,84 @@
+"""Test the SIM-only training pipeline in a private workspace without Docker or hardware."""
+from hashlib import sha256
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+class Pipeline(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        base = Path(temp.name)
+        sdk = base/'sdk'
+        for name in ('duck', 'tools/duck_project.py', 'tools/duck_peers.py', 'tools/cli_guard.py',
+                     'tools/robot_config.py', 'tools/duck_pipeline.py', 'tools/duck_workflow.py'):
+            (sdk/name).parent.mkdir(exist_ok=True, parents=True)
+            shutil.copy(Path(__file__).resolve().parents[1]/name, sdk/name)
+        self.cli = sdk/'test_cli'
+        shutil.copy(sdk/'duck', self.cli)
+        (sdk/'duck').write_text('#!/bin/sh\nexit 93\n')
+        self.source = base/'workspace/microduck/training/demo'
+        self.result = base/'workspace/microduck/results/training/demo'
+
+    def command(self, *args, status=0):
+        run = subprocess.run([sys.executable, self.cli, 'workflow', 'demo', *args],
+                             text=True, capture_output=True)
+        self.assertEqual(run.returncode, status, run.stderr)
+        return run.stdout
+
+    def trained(self):
+        self.source.mkdir(parents=True)
+        self.result.mkdir(parents=True)
+        (self.source/'project.json').write_text(json.dumps(dict(robot='microduck', type='training',
+                                                               version=2, example='ppo', model='wide')))
+        names = ('train.py', 'task.py', 'reward.py', 'model.py', 'io.yaml')
+        for key in names:
+            (self.source/key).write_text(key)
+        files = {}
+        for key in (*names, 'model.onnx', 'model.pt', 'reference.npz'):
+            (self.result/key).write_text(key)
+            files[key] = sha256(key.encode()).hexdigest()
+        (self.result/'manifest.json').write_text(json.dumps(dict(version=1, robot='microduck', algorithm='ppo',
+            iterations=2, engine='mujoco', requested_device='cpu', files=files)))
+
+    def test_dry_run(self):
+        text = self.command('--dry-run', '--model', 'wide', '--parallel', '8', '--iterations', '2')
+        self.assertIn('--algorithm ppo --model wide', text)
+        self.assertIn('duck train demo', text)
+        self.assertIn('--engine isaac', text)
+        self.assertIn('duck verify demo --sim', text)
+        self.assertIn('duck evaluate demo --engine mujoco', text)
+        self.assertIn('duck review demo', text)
+        self.assertNotIn('deploy', text)
+        self.assertFalse(self.source.exists())
+        self.command('--deploy', status=2)
+        self.command('--dry-run', '--x', 'nan', status=2)
+
+    def test_resume(self):
+        self.trained()
+        text = self.command('--resume', '--dry-run', '--until', 'verify', '--iterations', '2')
+        self.assertNotIn('duck train', text)
+        self.assertNotIn('duck evaluate', text)
+        self.command('--resume', '--engine', 'isaac', status=1)
+        self.command('--resume', '--model', 'compact', status=1)
+        self.command('--resume', '--iterations', '3', status=1)
+        self.command('--resume', '--device', 'gpu', status=1)
+        self.command('--resume', '--algorithm', 'cem', status=1)
+        self.command('--dry-run', status=1)
+
+    def test_hooks(self):
+        self.trained()
+        for root in (self.source, self.result):
+            for key in ('task.py', 'reward.py'):
+                (root/key).write_text('changed')
+                self.command('--resume', '--dry-run', status=1)
+                (root/key).write_text(key)
+
+
+if __name__ == '__main__':
+    unittest.main()

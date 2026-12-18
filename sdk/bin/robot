@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+from pathlib import Path
+import sys
+import subprocess
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tools'))
+from robot_cli import main
+if __name__ == '__main__':
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)
+    except (ValueError, OSError, KeyError, TypeError) as error:
+        sys.exit(f'robot: {error}')

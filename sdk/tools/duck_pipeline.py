@@ -1,0 +1,126 @@
+"""Microduck 目標追従の学習、C++ 推論照合、robotd SIM 評価、記録確認を順に実行します。実機は使いません。"""
+import argparse
+import math
+import shlex
+import subprocess
+
+import duck_project as project
+from duck_workflow import DUCK, application, digest, read, training
+
+
+def parse(argv):
+    p = argparse.ArgumentParser(prog='duck workflow', description=__doc__, allow_abbrev=False)
+    p.add_argument('name', type=project.name, help='学習名。推論アプリは NAME-app')
+    p.add_argument('--algorithm', choices=['ppo', 'sac', 'bc', 'cem'], help='既定は PPO')
+    p.add_argument('--teacher', type=project.name, help='BC の教師モデル名')
+    p.add_argument('--model', choices=['compact', 'wide'], help='学習用モデル')
+    p.add_argument('--engine', choices=['isaac', 'mujoco'], help='学習用。評価には robotd SIM の MuJoCo を使います')
+    p.add_argument('--parallel', type=int)
+    p.add_argument('--iterations', type=int, help='学習の反復回数')
+    p.add_argument('--device', choices=['auto', 'cpu', 'gpu'])
+    p.add_argument('--seed', type=int)
+    p.add_argument('--until', choices=['train', 'verify', 'evaluate', 'review'], default='review')
+    p.add_argument('--resume', action='store_true', help='既存プロジェクトを使用。学習済みなら保存した結果を照合して使います')
+    p.add_argument('--dry-run', action='store_true', help='実行予定を表示するだけ')
+    p.add_argument('--live', action='store_true', help='SIM のライブ表示')
+    p.add_argument('--x', type=float, default=.8)
+    p.add_argument('--y', type=float, default=0.)
+    p.add_argument('--seconds', type=float, default=30.)
+    a = p.parse_args(argv)
+    if len(a.name) > 45:
+        p.error('学習名は 45 文字以内です（-app を追加します）')
+    if a.parallel is not None and not project.PARALLEL[0] <= a.parallel <= project.PARALLEL[1]:
+        p.error(f'--parallel は {project.PARALLEL[0]}〜{project.PARALLEL[1]} です')
+    if a.seed is not None and a.seed < 0:
+        p.error('--seed は 0 以上です')
+    if a.iterations is not None and a.iterations < 1:
+        p.error('--iterations は 1 以上です')
+    if not .25 < math.hypot(a.x, a.y) < math.inf or not 1 <= a.seconds <= 3600:
+        p.error('目標距離は 0.25 m より遠い有限値、時間は 1〜3600 秒で指定してください')
+    return a
+
+
+def check_sources(source, result, manifest):
+    files = manifest['files']
+    extra = ('demonstrations.npz',) if manifest.get('algorithm') == 'bc' else ()
+    for name in (*extra, 'io.yaml', 'model.py', 'train.py', 'task.py', 'reward.py'):
+        original, snapshot = source/name, result/name
+        if name in ('task.py', 'reward.py') and not original.exists() and not original.is_symlink():
+            if name not in files and not snapshot.exists():
+                continue
+            # Older training projects can use the SDK defaults archived by duck_learning.
+            if manifest.get('algorithm') in ('ppo', 'sac', 'bc'):
+                original = project.TEMPLATE/'examples/ppo'/name
+        if (original.is_symlink() or snapshot.is_symlink() or not original.is_file() or not snapshot.is_file()
+                or files.get(name) != digest(original) or files.get(name) != digest(snapshot)
+                or (isinstance(manifest.get('sources'), dict) and manifest['sources'].get(name) != files.get(name))):
+            raise ValueError(f'{name} が保存済みの学習結果と違います。別の名前で学習してください')
+
+
+def main(argv):
+    a = parse(argv)
+    key, app = a.name, a.name+'-app'
+    source, result, target = project.TRAINING/key, project.RESULTS/key, project.ROOT/app
+
+    def command(*args):
+        print('+', shlex.join(['duck', *args]), flush=True)
+        if not a.dry_run:
+            subprocess.run([DUCK, *args], check=True)
+
+    for path in (source, result, target, project.ROOT/key, project.TRAINING/app):
+        if path.is_symlink():
+            raise ValueError(f'{path} はシンボリックリンクです')
+    if (project.ROOT/key).exists() or (project.TRAINING/app).exists():
+        raise ValueError('学習名または推論アプリの名前が既存のプロジェクトと重複しています')
+    if not a.resume and any(p.exists() for p in (source, result, target)):
+        raise ValueError('既存の名前です。別の名前か --resume を指定してください')
+    if a.resume and not source.is_dir():
+        raise ValueError('再開する学習プロジェクトがありません')
+    if target.exists() and not result.is_dir():
+        raise ValueError(f'{app} の学習結果を確認できません')
+    spec = read(source/'project.json') if a.resume else {}
+    algorithm = a.algorithm or ('cem' if spec.get('example') == 'goal' else spec.get('algorithm', 'ppo'))
+    example = 'goal' if algorithm == 'cem' else 'ppo'
+    if a.teacher and algorithm != 'bc':
+        raise ValueError('--teacher は BC 専用です')
+    if algorithm == 'bc' and not a.teacher and not a.resume:
+        raise ValueError('BC の新規作成には --teacher が必要です')
+    if algorithm == 'cem' and (a.iterations is not None or a.model):
+        raise ValueError('--iterations と --model は PPO・SAC・BC 専用です')
+    if a.resume:
+        if (spec.get('type') != 'training' or spec.get('version') != 2 or spec.get('robot') != 'microduck'
+                or spec.get('example') != example or (example == 'ppo' and spec.get('algorithm', 'ppo') != algorithm) or (a.model and a.model != spec.get('model', 'compact'))):
+            raise ValueError('プロジェクトの種類、学習方式またはモデルが一致しません')
+    else:
+        template = ['--algorithm', algorithm, '--model', a.model or 'compact'] if algorithm != 'cem' else ['--example', 'goal']
+        command('project', 'new', key, '--training', *template)
+    if algorithm == 'bc':
+        from robot_demonstrate import prepare_dataset
+        prepare_dataset(a.teacher, key, source, result.parent, command)
+    overrides = {k: getattr(a, k) for k in ('engine', 'parallel', 'iterations', 'device', 'seed')
+                 if getattr(a, k) is not None}
+    reuse = a.resume and result.exists()
+    if not reuse:
+        overrides.setdefault('engine', 'isaac' if algorithm in ('ppo', 'sac') else 'mujoco')
+        command('train', key, *(arg for k, v in overrides.items() for arg in ('--'+k, str(v))))
+    if reuse or not a.dry_run:
+        manifest = training(key)
+        check_sources(source, result, manifest)
+        if (manifest.get('algorithm', 'cem') != algorithm
+                or any(manifest.get('requested_device' if k == 'device' else k) != v for k, v in overrides.items())):
+            raise ValueError('保存された学習条件と指定が一致しません')
+        if reuse:
+            print('検証した学習結果を使用', result, flush=True)
+        if target.exists():
+            application(key, manifest['files']['model.onnx'], create=False)
+    if a.until == 'train':
+        return
+    command('verify', key, '--sim')
+    if a.until == 'verify':
+        return
+    try:
+        command('evaluate', key, '--engine', 'mujoco', '--x', str(a.x), '--y', str(a.y),
+                '--seconds', str(a.seconds), '--live' if a.live else '--no-live')
+    finally:
+        if a.until == 'review':
+            command('review', key)

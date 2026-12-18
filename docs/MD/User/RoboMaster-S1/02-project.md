@@ -154,14 +154,7 @@ s1 project build myapp
 
 ### CMakeLists.txt を確認する
 
-`s1 project generate` は自分で編集した CMakeLists.txt を保持します。1 行目の `# s1-app-template 2` はひな形の版を示すので残してください。ROS 2（colcon build）でジンバル（`GimbalCommand`）を使う場合は robomaster_msgs が必要です。ひな形について警告が出たら、次の手順で変更点を確認し、必要な設定を反映します。
-
-```bash
-s1 project migrate myapp --dry-run
-s1 project migrate myapp
-```
-
-`--dry-run` は変更点を表示するだけです。`s1 project migrate` は自分で書き足した行を残したまま、必要な行だけを直し、元のファイルを `CMakeLists.txt.bak` に残します（すでにあれば `.bak2`、`.bak3` と番号を増やします）。直す行そのものを書き換えていて自動で直せないときは、直し方を表示して何も変えません。その場合は表示どおりに手で直すか、`s1 project migrate myapp --replace` で新しいひな形に置き換えてから、自分の変更を `.bak` から移します。
+`s1 project generate` は自分で編集した CMakeLists.txt を保持します。1 行目の `# s1-app-template 2` はひな形の版を示すので残してください。ROS 2（colcon build）でジンバル（`GimbalCommand`）を使う場合は robomaster_msgs が必要です。
 
 モデルを呼ぶタイミングは [io.yaml の `model.trigger`](#モデルの入出力を決める) で指定します。
 
@@ -569,24 +562,20 @@ LOW = np.array([-WHEEL_RATE]*4 + [-GIMBAL_RATE]*2 + [0.]*3, dtype=np.float32)
 HIGH = np.array([WHEEL_RATE]*4 + [GIMBAL_RATE]*2 + [1.]*3, dtype=np.float32)
 torch.set_num_threads(1)  # CPU で計算するとき、小さなモデルは 1 スレッドのほうが速い
 
-
 def tasks(rng, count):
     """count 台ぶんの試行の条件。出発点を少しずらし、車体の向きも変える。
     半分の車体は道の途中から始めて、ゴールの近くと止まったあとの場面を増やす。"""
     x = np.where(rng.random(count) < 0.5, rng.uniform(-0.1, 0.1, count), rng.uniform(0.1, 1.4, count))
     return dict(x=x, y=rng.uniform(-0.1, 0.1, count), yaw=rng.uniform(-0.6, 0.6, count))
 
-
 def distance(envs):
     """ゴールまでの距離 m。"""
     return np.hypot(GOAL_X - envs.x, GOAL_Y - envs.y)
-
 
 def led_target(d):
     """LED の規則。動き出しは緑、走っている間は青、止まったら赤。形 (車体の数, 3)。"""
     d = d[:, None]
     return np.where(d > START, GREEN, np.where(d > STOP, BLUE, RED))
-
 
 def gimbal_error(envs):
     """ジンバルがゴールを向く角度からのずれ rad（ヨーとピッチの合計）。"""
@@ -597,12 +586,10 @@ def gimbal_error(envs):
     pitch = np.minimum(np.arctan2(CAMERA, d), PITCH_MAX)          # 床のゴールを見下ろす角度（下が正）
     return yaw + np.abs(pitch - envs.gimbal_pitch)
 
-
 def turned(envs, conditions):
     """車体の向きが、出発のときからどれだけ変わったか rad。"""
     turn = envs.yaw - conditions['yaw']
     return np.abs(np.arctan2(np.sin(turn), np.cos(turn)))
-
 
 def reward(envs, previous, previous_yaw):
     """1 ステップの報酬。previous は 1 ステップ前のゴールまでの距離、previous_yaw は 1 ステップ前の車体の向き。"""
@@ -616,7 +603,6 @@ def reward(envs, previous, previous_yaw):
     turn = -TURN*np.abs(np.arctan2(np.sin(turn), np.cos(turn)))        # このステップで車体が回ったぶんを減点
     return move + look + light + turn
 
-
 class Critic(torch.nn.Module):
     """学習のときだけ使う。いまの状態から、このあと得られる報酬の合計を予想する（ロボットには載らない）。"""
     def __init__(self):
@@ -628,7 +614,6 @@ class Critic(torch.nn.Module):
         # モデルの入力 5 個（位置は m、角度は rad）に、sin と cos に直した向きと経過時間を足す
         feature = torch.stack([x[:, 0], x[:, 1], torch.sin(x[:, 2]), torch.cos(x[:, 2]), x[:, 3], x[:, 4], time], dim=1)
         return self.net(feature)[:, 0]
-
 
 def rollout(model, envs, conditions, noise=None, rng=None):
     """全部の車体で同時に 1 試行ずつ走らせ、記録を返します。
@@ -672,7 +657,6 @@ def rollout(model, envs, conditions, noise=None, rng=None):
                 light=light/STEPS, look=look/(STEPS - round(AIM/DT)),
                 turn=turned(envs, conditions), first=first/max(1, first_steps))
 
-
 def improve(model, critic, optimizer, data, noise, rng, epochs=8, batch=512, gamma=0.99, lam=0.95, clip=0.2, limit=0.02):
     """PPO。rollout の記録から、よかった動きの確率を上げる向きにモデルの重みを少し動かします。"""
     steps, count = data['reward'].shape
@@ -714,7 +698,6 @@ def improve(model, critic, optimizer, data, noise, rng, epochs=8, batch=512, gam
             optimizer.zero_grad()
             (-gain + 0.5*error).backward()
             optimizer.step()
-
 
 def learn(run, model, critic, envs, iterations, rate, noise, rng):
     """rollout と improve をくり返します。1 回ごとに、条件の違う試行を envs.count 台で同時に走らせます。

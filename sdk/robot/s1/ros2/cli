@@ -62,7 +62,7 @@ if [[ -z ${S1_NAMESPACE:-} && -z ${S1_SHARED_SIM:-} ]]; then
   source "$sdk/robot/s1/ros2/zenoh.bash"
 fi
 case "$action" in
- router) export ZENOH_CONFIG_OVERRIDE="listen/endpoints=[\"tcp/127.0.0.1:$S1_ROS_PORT\"]"
+ router) export ZENOH_CONFIG_OVERRIDE="listen/endpoints=[\"tcp/127.0.0.1:$S1_ROS_PORT\"];scouting/multicast/enabled=false"
          exec "$(ros2 pkg prefix rmw_zenoh_cpp)/lib/rmw_zenoh_cpp/rmw_zenohd" ;;
  build|ensure) exit 0 ;;  # ensure only builds after a source change.
  sim) exec ros2 launch s1_ros2 s1.launch.py sim:=true "$@" ;;

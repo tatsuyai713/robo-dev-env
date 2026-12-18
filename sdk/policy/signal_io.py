@@ -48,7 +48,66 @@ def template(robot, legacy=False):
     return '\n'.join(lines)+'\n'
 
 
-def read(path, robot, extra=False):
+class Signals(dict):
+    """Preserve existing (group, topic, type) tuples and carry the opt-in QoS overrides."""
+
+    def __init__(self):
+        super().__init__()
+        self.qos = {}
+        self.ingress = set()
+
+
+def read_qos(path, spec, selected):
+    if not isinstance(spec, dict):
+        raise ValueError(f'{path}: qos は信号名ごとの設定です')
+    for name, options in spec.items():
+        if (name not in selected or not isinstance(options, dict) or not options or
+                set(options) - {'depth', 'reliability'}):
+            raise ValueError(f'{path}: qos.{name} は選択した信号に depth、reliability を指定してください')
+        depth = options.get('depth', 1)
+        reliability = options.get('reliability', 'reliable')
+        if type(depth) is not int or not 1 <= depth <= 32 or reliability not in ('reliable', 'best_effort'):
+            raise ValueError(f'{path}: qos.{name} は depth 1〜32、reliability reliable または best_effort です')
+        selected.qos[name] = f'rclcpp::QoS({depth}).{reliability}()'
+
+
+def qos_cpp(selected, name):
+    return getattr(selected, 'qos', {}).get(name, '1')
+
+
+def relay_routes(path, spec, selected, robot):
+    directions = ('native_to_zenoh', 'zenoh_to_native')
+    if not isinstance(spec, dict) or not spec or set(spec) - set(directions):
+        raise ValueError(f'{path}: relay には native_to_zenoh、zenoh_to_native の信号名リストを指定してください')
+    routes = {}
+    for direction, names in spec.items():
+        if not isinstance(names, list) or not names:
+            raise ValueError(f'{path}: relay.{direction} は空でないリストで指定してください')
+        for name in names:
+            if not isinstance(name, str) or name not in selected:
+                raise ValueError(f'{path}: relay の {name!r} は inputs または outputs に宣言してください')
+            group, topic, kind = selected[name]
+            if topic in routes:
+                raise ValueError(f'{path}: relay で同じトピックを複数回または双方向に指定できません: {topic}')
+            port = endpoint(name, group, topic, kind)
+            if port['adapter']:
+                raise ValueError(f'{path}: relay は SIM アダプター専用の型 {kind} に対応していません')
+            if direction == 'zenoh_to_native':
+                # Zenoh peers do not authenticate commands. Restrict inbound traffic to
+                # timestamped observations with a known schema and a canonical topic.
+                checked = {'s1': {'pose': 'odometry', 'imu': 'imu'},
+                           'microduck': {'odom': 'odometry', 'pose': 'pose', 'imu': 'imu'}}[robot]
+                if group != 'inputs' or name not in checked or topic != CATALOG[robot]['inputs'][name][0]:
+                    raise ValueError(f'{path}: zenoh_to_native は標準トピックの {", ".join(checked)} のみです。'
+                                     '外部指令・目標・トピックの変更には対応していません')
+                selected.ingress.add(name)
+                port['sensor'] = checked[name]
+            port['qos'] = selected.qos.get(name, 'rclcpp::QoS(1)')
+            routes[topic] = (direction, port)
+    return routes
+
+
+def read(path, robot, extra=False, relay_out=None):
     """Split model-specific ports from the optional LWRCL signals.
 
     extra=True leaves other top-level keys (timers, model) to the caller, as for S1 projects."""
@@ -64,7 +123,7 @@ def read(path, robot, extra=False):
         raise ValueError(f'{path}: {robot} の io.yaml ではありません（robot: の行と、inputs と outputs の区画を確認してください）')
     if robot == 'microduck':
         data.pop('robot')
-    selected = {}
+    selected = Signals()
     for group, entries in CATALOG[robot].items():
         if group not in data or (data[group] is not None and not isinstance(data[group], dict)):
             raise ValueError(f'{path}: {group}: の区画がないか、「名前: トピック」の形になっていません')
@@ -77,6 +136,12 @@ def read(path, robot, extra=False):
                 selected[key] = (group, topic, kind)
     if len({v[1] for v in selected.values()}) != len(selected):
         raise ValueError(f'{path}: 同じトピックを 2 つの信号に使っています')
+    if 'qos' in data:
+        read_qos(path, data.pop('qos'), selected)
+    if 'relay' in data:
+        routes = relay_routes(path, data.pop('relay'), selected, robot)
+        if relay_out is not None:
+            relay_out.update(routes)
     if robot == 'microduck' and not extra and data != {'inputs': {}, 'outputs': {}}:
         raise ValueError(f'{path}: Microduck にない信号か設定があります（duck io で一覧を確認してください）')
     return data, selected
@@ -113,11 +178,11 @@ def render(selected):
         typ, topic = port['type'], port['topic']
         if direction == 'inputs':
             members += [f'    {typ}::SharedPtr {name};', f'    std::shared_ptr<void> sub_{name};']
-            setup.append(f'        sub_{name} = node->create_subscription<{typ}>("{topic}", 1, '
+            setup.append(f'        sub_{name} = node->create_subscription<{typ}>("{topic}", {qos_cpp(selected, name)}, '
                          f'[this]({typ}::SharedPtr msg) {{ std::atomic_store(&{name}, msg); }});')
         else:
             members.append(f'    std::shared_ptr<rclcpp::Publisher<{typ}>> {name};')
-            setup.append(f'        {name} = node->create_publisher<{typ}>("{topic}", 1);')
+            setup.append(f'        {name} = node->create_publisher<{typ}>("{topic}", {qos_cpp(selected, name)});')
     lines = ['#pragma once', *(f'#include <{h}>' for h in sorted(includes)),
              'struct RobotSignals {', *members,
              '    explicit RobotSignals(const std::shared_ptr<rclcpp::Node>& node) {',

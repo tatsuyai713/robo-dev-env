@@ -94,4 +94,4 @@ duck project remove myduck
 
 ---
 
-初めての方は [02　MuJoCo での学習](02-mujoco.md) に進み、終わったら 04 を開きます。NVIDIA GPU の Isaac Sim で以前の形式の学習パッケージを学習する場合だけ、[03　Isaac Sim での学習（以前の形式）](03-isaac.md) を選びます。学習を使わずに C++ を書く場合は [05 の 4 章](05-sil.md) に進みます。
+初めての方は [02　MuJoCo での学習](02-mujoco.md) に進み、終わったら 04 を開きます。NVIDIA GPU の Isaac Sim で学習する場合は、[03　Isaac Sim での学習](03-isaac.md) を選びます。学習を使わずに C++ を書く場合は [05 の 4 章](05-sil.md) に進みます。

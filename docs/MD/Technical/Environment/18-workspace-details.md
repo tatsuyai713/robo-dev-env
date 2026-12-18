@@ -16,7 +16,7 @@ Microduck 開発環境と SDK の技術解説は、[PDF](../../../PDF/Technical/
 
 [LWRCL Native・Yocto SDK・Android の使い方](../Microduck/11-lwrcl-yocto.md)
 
-[Microduck アプリの作成・x86_64 SIL・ARM64 実機転送・バックエンド切替](../Microduck/06-microduck-app.md)
+[Microduck アプリの作成・x86_64 SIL・ARM64 実機転送](../Microduck/06-microduck-app.md)
 
 [純正 robotd の MuJoCo SIL・実機の状態購読・MCAP 記録](../Microduck/04-robotd.md)
 
@@ -31,7 +31,7 @@ Microduck 開発環境と SDK の技術解説は、[PDF](../../../PDF/Technical/
 | シミュレーション | Microduck の公式モデル・ONNX ポリシー・BAM、Isaac Sim / PhysX |
 | GUI と記録 | KDE / Selkies、RViz、Lichtblick / MCAP Navigator、Foxglove WebSocket、ROS 2 MCAP |
 | 通信 | ROS 2 Jazzy、Zenoh、tatsuyai713 の lwrcl、MuJoCo と Isaac の関節状態の観測 |
-| 学習 | Microduck の mjlab GPU PPO、Isaac Lab の直立 PPO と学習ログ |
+| 学習 | Microduck の mjlab GPU PPO、Isaac Lab の直立 PPO、両機種の [目標追従学習と SIM 評価](../Isaac-PPO.md) |
 | ビルド | Ubuntu 24.04 開発環境、Android ARM64 用クロスビルド、固定版の依存ソース取得 |
 
 コンテナの境界、通信経路、成果物の配置は [開発システム構成](01-system.md) に書いてあります。
@@ -89,19 +89,17 @@ KDE の **Microduck** フォルダから **Microduck SIL** を起動します。
 
 Lichtblick には、関節、シミュレーション時刻、制御出力がライブで配信されます。記録は `workspace/microduck/results/recordings/` に MCAP として保存され、[MCAP Navigator](https://127.0.0.1:8081/) の左ペインから開けます。[rclone の接続設定](07-mcap-navigator.md#rclone-経由の読み取り) を追加すれば、クラウド上の録画も選べます。WebSocket で直接接続する方法やプロットの手順は、[SIL・GUI・MCAP](05-simulation.md#lichtblick-で-sil-をライブ観測)を見てください。
 
-### CMake で Microduck アプリを開発する
+### Microduck アプリの開発
 
-次のコマンドは、リポジトリ直下で実行します。コンパイル、テスト、実行は、コンテナの中で行います。これは以前の形式の CMake アプリの手順です。新しく作るアプリは `duck project new 名前` で作ります（[クイックスタート](../../User/quickstart.md)）。
+[クイックスタート](../../User/quickstart.md) の設定後、開発コンテナで実行します。
 
 ```bash
-duck new my_duck
-./sdk/build my_duck --target sil
-duck sil duck_node --backend robotd
-./sdk/build my_duck --target stock
-./sdk/build my_duck --target yocto
+duck project new myduck
+duck project build myduck --sim
+duck sim myduck
 ```
 
-`stock` は純正 OS の robotd と接続する静的 ARM64 版で、`yocto` は GHCR 版 Zenoh＋lwrcl の独自構成向けです。この先の手順は、[実機への deploy、check、run とドライバー変更](../Microduck/06-microduck-app.md)を見てください。単体の C++ や歩行ポリシー用のビルド手順は、[SDK](../../../../sdk/README.md) にあります。
+[アプリの構成](../Microduck/06-microduck-app.md) と [機体への配布と観測](../../User/Microduck/06-deploy.md) に実行先別の手順があります。
 
 ### Robot Control Center
 

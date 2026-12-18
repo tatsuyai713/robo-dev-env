@@ -244,6 +244,15 @@ def remote(args, parser):
 
 
 def main(argv):
+    if argv and argv[0] == 'experiments':
+        import robot_experiments
+        return robot_experiments.main('duck', argv[1:])
+    if argv and argv[0] == 'demonstrate':
+        import robot_demonstrate
+        return robot_demonstrate.main(['duck', *argv[1:]])
+    if argv and argv[0] == 'workflow':
+        import duck_pipeline
+        return duck_pipeline.main(argv[1:])
     if argv and argv[0] in ('topic', 'node'):
         os.execv(SDK / 'tools/peer-ros2', ['peer-ros2', 'duck', *argv])
     if argv and argv[0] == 'config':
@@ -258,6 +267,15 @@ def main(argv):
     if argv and argv[0] == 'bridge':
         import duck_bridge
         return duck_bridge.main(argv[1:], ssh_target)
+    if (len(argv) > 1 and argv[0] in ("build", "deploy") and any(a.split("=")[0] == "--backend" for a in argv)
+            and re.fullmatch("[a-z][a-z0-9_-]{0,48}", argv[1]) and not (MODELS/argv[1]/"manifest.json").is_file()):
+        argv = ["project", *argv]
+    if argv and (argv[0] in ('play', 'evaluate', 'verify', 'review') or
+                 (argv[0] in ('build', 'deploy') and (len(argv) == 1 or argv[1] in ('-h', '--help')
+                  or '--sim' in argv or (re.fullmatch('[a-z][a-z0-9_-]{0,48}', argv[1])
+                                         and (MODELS/argv[1]/'manifest.json').is_file())))):
+        import duck_workflow
+        return duck_workflow.main(argv)
     if argv and argv[0] in LEGACY:
         print(f'メモ: duck {argv[0]} は以前の SDK のコマンドです。今の形式は {CURRENT[argv[0]]}', file=sys.stderr, flush=True)
         os.environ['MICRODUCK_PROG'] = 'duck'  # usage lines name the command the user typed
@@ -276,6 +294,16 @@ def main(argv):
         '各コマンドの説明は duck COMMAND --help。以前の SDK のコマンド（new、build、sil、nodes、deploy、check、run、learn）は'
         '既存のプロジェクトのために残しています。新しく作るときは duck project new を使ってください')
     sub = parser.add_subparsers(dest='action', required=True, metavar='COMMAND')
+    for action, help_text in [('play', 'TRAIN を robotd SIM で動かして表示'),
+                              ('evaluate', 'TRAIN を robotd SIM で 1 回評価'),
+                              ('build', 'TRAIN の推論アプリをビルド（--sim は PC 用）'),
+                              ('deploy', 'TRAIN の推論アプリを配布・起動（--sim は PC 用）'),
+                              ('verify', 'TRAIN --sim で C++ の推論を照合'),
+                              ('review', 'TRAIN の学習・SIM 記録を表示（--json）')]:
+        sub.add_parser(action, help=help_text)
+    sub.add_parser('experiments', help='学習結果の一覧と HTML 出力')
+    sub.add_parser('demonstrate', help='BC 用の教師データを作成')
+    sub.add_parser('workflow', help='学習、C++ 推論照合、robotd SIM 評価、記録確認（実機は使わない）')
     sub.add_parser('topic', help='Wi-Fi のピア: list、info、echo')
     sub.add_parser('node', help='Wi-Fi のピア: list、info')
     sub.add_parser('live', help='動いている機体（--sim で SIM）を Lichtblick で見る')
@@ -307,6 +335,8 @@ def main(argv):
     new = operations.add_parser('new', help='プロジェクトを作る: 指定なしは io.yaml から作るアプリ、--training、--from 学習名')
     new.add_argument('name', type=name, metavar='NAME')
     new.add_argument('--training', action='store_true', help='学習用プロジェクト（io.yaml、model.py、train.py）')
+    new.add_argument('--model', choices=['compact', 'wide'], help='PPO の生成モデル')
+    new.add_argument('--algorithm', choices=['ppo', 'sac', 'bc'], help='duck project new NAME --training --algorithm ppo')
     new.add_argument('--example', choices=['goal'], help='--training と一緒に: 完成したサンプルから始める')
     new.add_argument('--from', dest='source', metavar='TRAINING', help='学習結果から推論アプリを作る')
     new.add_argument('--io', type=Path, help='--from と一緒に: 推論アプリの io.yaml')
@@ -327,6 +357,7 @@ def main(argv):
     build = operations.add_parser('build', help='アプリを機体用（既定）か SIM 用（--sim）にビルド',
                                   description=BUILD_HELP)
     build.add_argument('name', type=name)
+    cfg.backend_option(build)
     platform = build.add_mutually_exclusive_group()
     platform.add_argument('--sim', action='store_true', help='この PC の SIM 用 x86_64（simapp_NAME）')
     platform.add_argument('--yocto', action='store_true', help='既定と同じ（機体用 aarch64。以前の書き方）')
@@ -344,6 +375,7 @@ def main(argv):
         if action in ('enable','disable'):
             device.add_argument('--now',action='store_true',help='すぐに起動か停止もする')
         if action=='deploy':  # parsed by duck_project; listed here for --help
+            cfg.backend_option(device)
             device.add_argument('--remote-commands',action='store_true',
                                 help='duck_bridge がネットワーク上の PC からの指令も受け付ける（既定は機体の上のプロセスだけ。認証なし）')
         if action=='logs':
@@ -355,17 +387,18 @@ def main(argv):
     # Tab completion: only the names that the command accepts (sdk/tools/robot-completion.bash).
     filters.add_argument('--complete', choices=('sim', 'from', 'train', 'io-app'), help=argparse.SUPPRESS)
     operations.add_parser('info', help='プロジェクトの場所、設定と学習結果').add_argument('name', type=name)
-    train = sub.add_parser('train', help='学習する: io.yaml のプロジェクトは MuJoCo（GPU/CPU）か surrogate、以前の形式は MuJoCo か Isaac',
+    train = sub.add_parser('train', help='学習する: io.yaml のプロジェクトは MuJoCo、Isaac、surrogate、以前の形式は MuJoCo か Isaac',
                            description='学習用プロジェクトを学習します。io.yaml から作ったプロジェクト（duck project new NAME --training）'
-                                       'は mujoco か surrogate です。ない名前はエラーです（s1 train と同じ）。'
+                                       'は mujoco、isaac、surrogate です。ない名前はエラーです（s1 train と同じ）。'
                                        '以前の形式の学習パッケージ（mujoco か isaac）を新しく作るときだけ --legacy-package を付けます。')
     train.add_argument('name', type=name)
     train.add_argument('--legacy-package', action='store_true',
                        help='まだない名前で、以前の形式の学習パッケージ（固定のネットワーク。Isaac Lab で学習できる）を作って学習する')
     train.add_argument('--engine', choices=['mujoco', 'surrogate', 'isaac'],
-                       help='surrogate は io.yaml のプロジェクトだけ、isaac は以前の形式の学習パッケージだけ')
+                       help='surrogate は io.yaml のプロジェクトだけ、isaac は Isaac Lab を使用')
     train.add_argument('--seed', type=int, help='乱数の初期値')
     train.add_argument('--device', choices=['auto', 'gpu', 'cpu'], help='計算に使う装置（io.yaml のプロジェクトだけ）')
+    train.add_argument('--iterations', type=int, help='duck train NAME --engine isaac --iterations N（PPO）')
     train.add_argument('--parallel', type=int, help='同時に歩かせるダックの数（io.yaml のプロジェクトだけ）')
     train.add_argument('--io', type=Path, help='以前の形式の学習パッケージ: 最初に使う信号の選択 YAML')
     bench = sub.add_parser('bench',help='一時的な Yocto アプリをビルド、配置、実行、記録して削除する（以前の形式の CMake アプリ）',

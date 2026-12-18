@@ -10,3 +10,6 @@ RUN /opt/sim/bin/pip install --no-cache-dir torch==2.9.1 --index-url "https://do
     && /opt/sim/bin/pip install --no-cache-dir onnx==1.19.1 numpy==1.26.4
 LABEL org.robot-dev.s1-torch="${S1_TORCH}"
 ENV MUJOCO_GL=egl S1_ROS_WS=/robo-dev-env/dev-env/artifacts/s1-container-jazzy
+# The MuJoCo PPO runner uses the same RSL-RL API as Isaac Lab; TensorDict follows the PyTorch version.
+RUN /opt/sim/bin/pip install --no-cache-dir rsl-rl-lib==3.0.1 tensordict==0.10.0 numpy==1.26.4 torch==2.9.1 \
+    && /opt/sim/bin/python -c 'from rsl_rl.algorithms import PPO; from tensordict import TensorDict'

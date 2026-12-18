@@ -14,6 +14,13 @@ while (( $# )); do
   esac
 done
 backend=${backend,,}
+profile_tool="$(dirname "$0")/robot_cli.py"
+if [[ -n ${ROBOT_NATIVE_APP:-}${ROBOT_NATIVE_TEST:-} ]]; then
+  [[ $backend == native && ( -z ${ROBOT_NATIVE_APP:-} || -z ${ROBOT_NATIVE_TEST:-} ) ]] || exit 2
+  python3 -B "$profile_tool" --check-build "${ROBOT_NATIVE_APP:-$ROBOT_NATIVE_TEST}" "$target" "$abi" native
+elif [[ ${ROBOT_RELAY_BUILD:-} == 1 ]]; then
+  python3 -B "$profile_tool" --check-build "${ROBOT_RELAY_PROFILE:?Missing relay profile}" "$target" "$abi" relay
+fi
 case "$target/$backend" in
   s1-zenoh/zenoh) image=robot-dev-s1:ndk-r23c; abi=armeabi-v7a; out=s1/zenoh-api19 ;;
   s1-legacy/zenoh) image=robot-dev-s1:ndk-r23c; backend=armeabi-v7a; out=s1/legacy ;;
@@ -36,8 +43,9 @@ if [[ -n ${ROBOT_HOST_WORKSPACE:-} && -d /robo-dev-env/dev-env/scripts ]]; then
   local_workspace=/robo-dev-env/dev-env
   case "$project/" in
     /samples/*|/sdk/*) project="$workspace/..${project}" ;;
-    /robo-dev-env/*) project="$workspace/..${project#/robo-dev-env}" ;;
+    /robo-dev-env/workspace/*) project="${ROBOT_USER_WORKSPACE:-$workspace/../workspace}${project#/robo-dev-env/workspace}" ;;
     /robo-dev-env/dev-env/*) project="$workspace${project#/robo-dev-env/dev-env}" ;;
+    /robo-dev-env/*) project="$workspace/..${project#/robo-dev-env}" ;;
     "$HOME"/host_home/*) project="$ROBOT_HOST_HOME/${project#"$HOME"/host_home/}" ;;
     /host/shared/*) project="$ROBOT_HOST_SHARE/${project#/host/shared/}" ;;
     *) echo "Choose a host-mounted project directory" >&2; exit 2 ;;
@@ -66,7 +74,40 @@ fi
 image_id=$(docker image inspect --format '{{.Id}}' "$image")
 key=$(printf '%s' "$project:$image_id:$abi" | sha256sum | cut -c1-16)
 artifacts="$workspace/artifacts"
-if [[ $target == s1-zenoh ]]; then
+if [[ -n ${ROBOT_NATIVE_APP:-} ]]; then
+  [[ $backend == native && -z ${ROBOT_NATIVE_TEST:-} ]] || exit 2
+  app=${project##*/}
+  [[ $app =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]] || { echo "Invalid Native app name" >&2; exit 2; }
+  parent="$local_workspace/artifacts/bin/native/$ROBOT_NATIVE_APP/$app/$target"
+  [[ $(realpath -m "$parent") == "$(realpath -e "$local_workspace/artifacts")/bin/native/$ROBOT_NATIVE_APP/$app/$target" ]] || exit 2
+  mkdir -p "$parent"
+  if [[ ${ROBOT_WITH_RELAY:-} == 1 ]]; then
+    key="paired-$key"
+    mounts+=(-e ROBOT_WITH_RELAY)
+  fi
+  key="app-$key"  # Keep custom sdk/build CMake caches separate.
+  # Serialize shared CMake state even though each installation is independent.
+  exec 8<"$parent"
+  flock 8
+  unique=$(mktemp -d "$parent/build.XXXXXXXX")
+  out=native/$ROBOT_NATIVE_APP/$app/$target/${unique##*/}
+  mounts+=(--network none)
+fi
+if [[ -n ${ROBOT_NATIVE_TEST:-} ]]; then
+  out=native-check/$ROBOT_NATIVE_TEST/$target
+  mounts+=(--network none -e ROBOT_NATIVE_TEST)
+fi
+if [[ ${ROBOT_RELAY_BUILD:-} == 1 ]]; then
+  [[ $backend == zenoh && $project == */sdk/robot/relay ]] || exit 2
+  parent="$local_workspace/artifacts/bin/onboard-relay/$target"
+  mkdir -p "$parent"
+  exec 8<"$parent"
+  flock 8
+  key="relay-$key"
+  unique=$(mktemp -d "$parent/build.XXXXXXXX")
+  out=onboard-relay/$target/${unique##*/}
+  mounts+=(--network none)
+elif [[ $target == s1-zenoh ]]; then
   out=$out/$key
   mounts+=(--network none)
 fi
@@ -89,4 +130,4 @@ build=$!
 trap 'docker stop -t 1 "$name" >/dev/null 2>&1; wait "$build"; exit 130' INT TERM
 wait "$build"
 trap - INT TERM
-if [[ $target == s1-zenoh ]]; then printf "%s\n" "$local_dir"; fi
+if [[ $target == s1-zenoh || -n ${ROBOT_NATIVE_APP:-} || ${ROBOT_RELAY_BUILD:-} == 1 ]]; then printf "%s\n" "$local_dir"; fi

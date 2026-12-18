@@ -106,6 +106,12 @@ ACCEPT_EULA=Y ./scripts/isaac run-microduck --steps 1500
 
 KDE の **Microduck Isaac Sim** は、PhysX をヘッドレスで実行し、Chrome の Lichtblick でライブ接続を開きます。ネイティブの RTX ウィンドウを試す場合は、`run-microduck --desktop` を指定します。ただし、この PC ではネイティブ描画中に RTX プラグインのクラッシュが起きています。このほか、Isaac Sim のコンテナからは、オプションの `run-microduck --stream --steps 3000` で WebRTC 配信も使えます。
 
+### 目標追従モデルの学習
+
+[io.yaml の目標追従プロジェクト](../../User/Microduck/03-isaac.md) は `duck train 学習名 --engine isaac` で USD の並列シーンを使います。上位の速度指令と姿勢を交差エントロピー法で調整し、歩行には純正 velstand を使います。物理は 200 Hz、歩行推論は 50 Hz、目標追従は 10 Hz です。学習と [SIM での検証](../Isaac-PPO.md) は別々に実行できます。
+
+### 関節を直接制御する直立タスク
+
 PhysX で直立姿勢を学習する PPO タスクも用意しています。1,500 ステップの可視化とこの PPO タスクは、別々に実行できます。
 
 ```bash

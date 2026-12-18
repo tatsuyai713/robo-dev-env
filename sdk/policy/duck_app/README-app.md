@@ -93,7 +93,7 @@ timers:
 |---|---|---|
 | `io.yaml` | 自分 | 使う信号の選択とタイマー |
 | `app.hpp` | 生成＋自分 | タイマーから呼ばれる関数（最初は `App::control()`）。タイマーの関数名の区画と `includes` が自分のコード |
-| `CMakeLists.txt` | 自分 | ソースやライブラリを増やすときだけ編集。`add_executable` の 1 つ目の引数（実行ファイル名。SIM 用は `simapp_NAME`、機体用は `app_NAME` を `duck` コマンドが指定する）は変えない。1 行目の `# duck-app-template 番号` は消さない（SDK のひな形が新しくなったら `duck project migrate NAME` で、自分の変更を残したまま更新できます） |
+| `CMakeLists.txt` | 自分 | ソースやライブラリを増やすときだけ編集。`add_executable` の 1 つ目の引数（実行ファイル名。SIM 用は `simapp_NAME`、機体用は `app_NAME` を `duck` コマンドが指定する）は変えない。1 行目の `# duck-app-template 番号` は消さない |
 | `node.hpp` | 生成＋自分 | クラス `App`。選んだ信号の購読と配信、`timers:` のタイマー、`bridge_blocked()`。区画 `members`、`init`、`includes` が自分のコード |
 | `signals.cmake` | 生成 | 選んだ信号のメッセージパッケージ名。自分で書く場所はない |
 | `main.cpp` | 生成 | `App` を作って `rclcpp::spin()`。機体で使う自己試験（`--self-test`）と、止まったノードを終わらせる見張りも入っている。自分で書く場所はない |
@@ -132,7 +132,7 @@ duck project deploy NAME --sim         # SIM に常駐登録
 duck project deploy NAME USER@HOST     # 機体に duck_bridge と一緒に常駐登録（USER@HOST を省くと duck select の機体）
 ```
 
-機体で一度だけ試すときは、`duck project deploy NAME USER@HOST` → `duck project start NAME` → `duck record` → `duck project remove NAME` の順に使います。`duck bench` は以前の形式の CMake アプリ用で、このアプリには使えません。このアプリは duck_bridge のトピックを使うので、機体では duck_bridge と一緒に常駐登録して動かします。
+機体で一度だけ試すときは、`duck project deploy NAME USER@HOST` → `duck project start NAME` → `duck record` → `duck project remove NAME` の順に使います。このアプリは duck_bridge のトピックを使うので、機体では duck_bridge と一緒に常駐登録して動かします。
 
 ## 制約
 

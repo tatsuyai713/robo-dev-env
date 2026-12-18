@@ -9,6 +9,7 @@ it as C source, converted by onnx2c, and runs as an LWRCL node next to duck_brid
 Engines (training.json "engine", run.envs(engine)):
   mujoco     real biped physics with the stock walk policy in the loop (physics.py). GPU: MuJoCo Warp;
              CPU: the MuJoCo C library in threads.
+  isaac      Isaac Lab PhysX with the stock walk policy (isaac_bodies.py).
   surrogate  a fitted velocity-response model of the robotd SIM (surrogate.py). Not physics.
 """
 import argparse
@@ -40,7 +41,7 @@ import control  # noqa: E402
 VERSION = 1
 ROBOT = 'microduck'
 SOURCES = ('io.yaml', 'model.py', 'train.py')
-ENGINES = ('mujoco', 'surrogate')
+ENGINES = ('mujoco', 'surrogate', 'isaac')
 DEVICES = ('auto', 'gpu', 'cpu')
 OPSET = 17
 SAMPLES = 64
@@ -128,6 +129,8 @@ def choose_device(requested, engine, parallel, cuda):
         return 'cpu', 'device: gpu ですが、この環境の PyTorch から NVIDIA GPU（CUDA）を使えないので、CPU で計算します。'
     if not cuda:
         return 'cpu', 'device: auto。この環境の PyTorch から NVIDIA GPU（CUDA）を使えないので、CPU で計算します。'
+    if engine == 'isaac':
+        return 'gpu', 'device: auto。Isaac Lab では CUDA を利用'
     limit = AUTO_MUJOCO_GPU if engine == 'mujoco' else AUTO_SURROGATE_GPU
     if parallel >= limit:
         return 'gpu', f'device: auto。{engine} で並列数 {parallel}（{limit} 以上）なので GPU'
@@ -321,7 +324,7 @@ class Envs:
             # A duck that wakes at wake*k: forward commands are shifted by (k - 1) * wake in front of the gait
             from surrogate import DEFAULTS
             shift = (self._wake - 1.)*DEFAULTS['wake']
-            if self.engine == 'mujoco':
+            if self.engine in ('mujoco', 'isaac'):
                 moving = twist[:, 0] > 0
                 twist[:, 0] = t.where(moving, (twist[:, 0] - shift).clamp(min=0.), twist[:, 0])
         self.bodies.intents.move(twist)
@@ -394,6 +397,12 @@ class Run:
 
     def __init__(self, args, model, metrics):
         self.engine, self.seed, self.parallel = args.engine, args.seed, args.parallel
+        self.iterations = getattr(args, 'iterations', None)
+        if self.iterations is not None:
+            self.algorithm = getattr(args, 'algorithm', 'ppo')
+            if self.algorithm == 'bc':
+                self.demonstrations = args.demonstrations
+            self.task, self.reward = args.task, args.reward
         self.device = args.device  # 'cpu' or 'gpu', after the fallback
         self.requested_device = getattr(args, 'requested_device', args.device)  # 'auto', 'gpu' or 'cpu'
         self.randomization = randomization(getattr(args, 'randomize', None), len(model['inputs']))
@@ -444,7 +453,16 @@ class Run:
         device = self.envs_device(engine, count, tensors)
         key = engine, count, str(device)
         if key not in self._bodies:
-            if engine == 'mujoco':
+            if engine == 'isaac':
+                if self.engine != 'isaac':
+                    raise ValueError('Isaac を使うには duck train NAME --engine isaac を指定してください')
+                import isaac_bodies
+                if not hasattr(self, '_world'):
+                    self._world = isaac_bodies.World(max(64, self.parallel, count), device)
+                bodies = isaac_bodies.IsaacBodies(self._world, count, device)
+            elif engine == 'mujoco':
+                if self.engine == 'isaac':
+                    raise ValueError('MuJoCo の学習には --engine mujoco を指定してください')
                 import physics
                 bodies = physics.WalkBodies(count, device)
             else:
@@ -519,7 +537,11 @@ class _Counting:
 # ------------------------------------------------------------------ export
 
 def _digest(path):
-    return sha256(Path(path).read_bytes()).hexdigest()
+    digest = sha256()
+    with Path(path).open('rb') as source:
+        for block in iter(lambda: source.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 @contextlib.contextmanager
@@ -592,6 +614,16 @@ def _module(path, name):
     return module
 
 
+def training_sources(project, ppo):
+    sources = {name: project/name for name in SOURCES}
+    if ppo:
+        # Projects made without local hooks run the SDK defaults. Snapshot the exact inputs used.
+        template = SDK/'policy/duck_app/examples/ppo'
+        for name in ('task.py', 'reward.py'):
+            sources[name] = project/name if (project/name).exists() else template/name
+    return sources
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('project', type=Path)
@@ -600,14 +632,30 @@ def main(argv=None):
     parser.add_argument('--seed', type=int, default=43)
     parser.add_argument('--parallel', type=int, default=256)
     parser.add_argument('--device', choices=DEVICES, default='auto')
+    parser.add_argument('--iterations', type=int)
+    parser.add_argument('--algorithm', choices=['ppo', 'sac', 'bc'], default='ppo')
     args = parser.parse_args(argv)
     project = args.project.resolve()
     missing = [name for name in SOURCES if not (project/name).is_file()]
     if missing:
         sys.exit(f'{", ".join(missing)} がありません。io.yaml を編集して duck project generate {project.name} を実行してください')
+    sources = training_sources(project, args.iterations is not None)
+    if args.algorithm == 'bc':
+        args.demonstrations = project/'demonstrations.npz'
+        if not args.demonstrations.is_file():
+            sys.exit(f'BC requires {args.demonstrations}')
+        sources['demonstrations.npz'] = args.demonstrations
+    hashes = {name: _digest(path) for name, path in sources.items()}
     try:
         selected, model = duck_app_io.require_model(project/'io.yaml')
         duck_app_io.check_training(selected, model)
+        if args.iterations is not None:
+            if args.engine not in ('isaac', 'mujoco') or args.iterations < 1:
+                raise ValueError('Goal training requires Isaac Lab or MuJoCo and at least one iteration')
+            goal = duck_app_io.require_model(SDK/'policy/duck_app/examples/goal/io.yaml')[1]
+            for group in ('inputs', 'outputs'):
+                if app_io.describe(model)[group] != app_io.describe(goal)[group]:
+                    raise ValueError('目標追従には goal と同じモデル入出力を指定してください')
     except ValueError as error:
         sys.exit(str(error))
     try:
@@ -628,6 +676,11 @@ def main(argv=None):
     print(reason if requested == 'gpu' and args.device == 'cpu' else f'計算に使う装置: {args.device}（{reason}）', flush=True)
     user_model = _module(project/'model.py', 'model')
     sys.modules['model'] = user_model
+    if args.iterations is not None:
+        args.task = _module(sources['task.py'], 'task')
+        sys.modules['task'] = args.task
+        args.reward = _module(sources['reward.py'], 'reward')
+        sys.modules['reward'] = args.reward
     user_train = _module(project/'train.py', 'train')
     if not (isinstance(getattr(user_model, 'Model', None), type) and issubclass(user_model.Model, torch.nn.Module)):
         sys.exit(f'model.py に class Model(torch.nn.Module) がありません。duck project generate {project.name} を実行してください')
@@ -636,6 +689,10 @@ def main(argv=None):
         sys.exit(problem)
     out = args.output
     out.mkdir(parents=True, exist_ok=False)
+    if args.engine == 'isaac' and os.geteuid() == 0:
+        # Kit runs as root; the launcher must still be able to clean a failed run.
+        owner = out.parent.stat()
+        os.chown(out, owner.st_uid, owner.st_gid)
     try:
         with (out/'metrics.jsonl').open('x') as metrics:
             run = Run(args, model, metrics)
@@ -652,11 +709,16 @@ def main(argv=None):
                 run.close()
         wall = time.monotonic() - started
         exported = export_onnx(net, model, out)
-        for name in SOURCES:
-            (out/name).write_bytes((project/name).read_bytes())
+        for name, path in sources.items():
+            shutil.copyfile(path, out/name)
+            if _digest(out/name) != hashes[name]:
+                raise ValueError(f'{name} が学習中に変更されました')
         import physics
         import surrogate
         engines = {'mujoco': physics, 'surrogate': surrogate}
+        if args.engine == 'isaac':
+            import isaac_bodies
+            engines['isaac'] = isaac_bodies
         # Where each engine computed (with device auto the surrogate may be on the CPU next to MuJoCo on the GPU)
         where = engines[args.engine].describe(run.envs_device(args.engine, args.parallel))
         for engine, stat in speed.items():
@@ -669,10 +731,17 @@ def main(argv=None):
                         throughput=speed, **exported,
                         io=app_io.describe(model), evaluation=evaluation, numpy=np.__version__,
                         python=platform.python_version(),
-                        sources={name: _digest(project/name) for name in SOURCES},
-                        files={name: _digest(out/name) for name in ('model.onnx', 'reference.npz', 'model.pt', *SOURCES)})
+                        sources=hashes,
+                        files={name: _digest(out/name) for name in ('model.onnx', 'reference.npz', 'model.pt', *sources)})
+        if args.iterations is not None:
+            manifest.update(algorithm=args.algorithm, iterations=args.iterations)
+            if getattr(run, 'custom_learner', False):
+                manifest['learner_type'] = 'custom'
         (out/'manifest.json').write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + '\n')
-        print(json.dumps(manifest, indent=2, ensure_ascii=False))
+        if args.engine == 'isaac' and os.geteuid() == 0:
+            for path in out.iterdir():
+                os.chown(path, owner.st_uid, owner.st_gid, follow_symlinks=False)
+        print(json.dumps(manifest, indent=2, ensure_ascii=False), flush=True)
     except BaseException:
         shutil.rmtree(out, ignore_errors=True)
         raise

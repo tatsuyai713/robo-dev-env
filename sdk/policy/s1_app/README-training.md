@@ -4,6 +4,10 @@
 
 場所: `FOLDER`
 
+## PPO のモデル
+
+`s1 project new NAME --training --algorithm ppo --model wide` で 2 隠れ層のモデルを作成します。隠れ層の幅は compact が 64、wide は 128 → 64 です。指定を省くと compact になります。モデルを比較するときは別々の学習名で作成します。`project.json` の `model` は作成時の選択です。実際の層構成は `model.py`、学習結果のパラメーター数は `s1 review NAME` で確認できます。
+
 ## 手順
 
 1. `io.yaml` を編集する。使う信号の行の `# ` を外し、`model.inputs` と `model.outputs` にモデルの入出力を書く。
@@ -14,6 +18,8 @@
 5. `s1 project new APP --from NAME` で、学習したモデルを組み込んだ C++ アプリを作る。このとき `model.onnx` が C のコード（`model.c`）に自動で変換される。`s1 sim APP --live` で SIM 上で動かす。
 
 `--example goal` を付けて作った場合は、動くサンプル一式が入っているので、手順 4 から始められます。
+
+`--algorithm ppo` で作った場合は `s1 train NAME --engine mujoco --device cpu --parallel 32` で学習できます。NVIDIA の使用条件に同意する場合に `ACCEPT_EULA=Y s1 train NAME --engine isaac --iterations 50` を実行します。報酬の定義は `sdk/sim/learning/s1/ppo_env.py` にあります。学習後は `s1 evaluate NAME --engine mujoco` で評価できます。詳しくは `docs/MD/Technical/Isaac-PPO.md` を参照してください。
 
 ## 自動生成の部分と、自分で書く部分
 
@@ -47,7 +53,7 @@ STM32CubeMX と同じ決まりです。生成されるファイルには、次�
 | `io.yaml` | 自分 | 使う信号と、モデルの入出力 |
 | `model.py` | 生成＋自分 | モデル（PyTorch）。区画 `definitions`、`layers`、`compute` が自分のコード |
 | `train.py` | 生成＋自分 | 課題、報酬、重みの探し方。区画 `definitions`、`train`、`evaluate` が自分のコード |
-| `training.json` | 自分 | `engine`（`mujoco` か `isaac`）、`seed`、`physics_generations`、`parallel`（並列数。同時に進める車体の数、1〜4096）、`device`（Isaac の物理計算をする装置。`cpu` か `gpu`）。任意で `pass`（合格基準。下の説明） |
+| `training.json` | 自分 | `engine`（`planar`、`mujoco`、`isaac`。PPO は `isaac`、`mujoco`）、`seed`、`physics_generations`（PPO は `iterations`）、`parallel`（並列数。同時に進める車体の数、1〜4096、平面は 1048576 まで）、`device`（`auto`、`cpu`、`gpu`）。任意で `pass`（合格基準。下の説明） |
 | `project.json` | SDK | 種類の記録。編集しない |
 
 ## io.yaml の書き方
@@ -123,7 +129,7 @@ class Model(torch.nn.Module):                   # 自動生成
 | `run.envs('planar')` | 軽い平面シミュレーターの環境。物理シミュレーターの前の下準備に向く |
 | `run.envs(engine, count)` | 車体の数を指定する（例 `run.envs('planar', 32)`）。Isaac では並列数まで |
 | `run.parallel` | 並列数 |
-| `run.device` | `'gpu'` か `'cpu'`。実際に計算に使う装置。`training.json` の `device`（既定 `gpu`）、または `s1 train NAME --device cpu` で選ぶ。`gpu` を選んでも、GPU が使えない環境では `'cpu'` になる |
+| `run.device` | `'gpu'` か `'cpu'`。実際に計算に使う装置。`training.json` の `device`、または `s1 train NAME --device cpu` で選ぶ。`gpu` を選んでも、GPU が使えない環境では `'cpu'` になる |
 | `run.torch_device` | モデルを置く `torch.device`。`Model().to(run.torch_device)` のように使う。`run.device` が `'gpu'` なら GPU |
 | `run.seed`、`run.engine`、`run.physics_generations` | 学習の設定 |
 | `run.log(key=value, ...)` | `metrics.jsonl` に 1 行記録 |
@@ -141,7 +147,7 @@ class Model(torch.nn.Module):                   # 自動生成
 
 モデルは形 `(車体の数, 入力数)` の入力をそのまま受け取れるので、モデルの呼び出し 1 回で全部の車体の出力が得られる。`envs` の値は numpy の配列なので、モデルを GPU に置いたときは、入力を `torch.from_numpy(x).to(device)` でモデルと同じ装置に移し、出力を `.cpu().numpy()` で戻す（ひな形の `infer()` がその形になっている）。
 
-同時に進める方法はシミュレーターごとに違う。平面は numpy の配列でまとめて計算する。MuJoCo は CPU のコアごとに別のプロセスで車体を進めるので、コア数までは台数にほぼ比例して速くなる。Isaac は 1 つのシーンに全部の車体を置き、1 回の物理計算でまとめて進めるので、数百〜1000 台に向く。計算に使う装置は `device` で NVIDIA GPU と CPU を選べる。既定は `gpu` で、Isaac の物理計算と、`run.torch_device` に置いたモデルの計算を GPU で行う。GPU が使えない環境では、その旨が表示されて自動で CPU になる。MuJoCo の物理計算は常に CPU で、MuJoCo 用のコンテナの PyTorch も CPU 版なので、MuJoCo での学習は CPU になる。この車体は軽く、小さなモデルでは CPU のほうが速いので、速さを優先するときは `--device cpu` を付ける。
+平面は NumPy 配列や PyTorch テンソルで一括計算し、MuJoCo は CPU の別プロセスで物理計算する。Isaac は 1 つのシーンに複数の車体を置く。通常の目標点サンプルの `auto` は Isaac と MuJoCo では CPU、平面では 16384 台以上かつ CUDA を利用可能な場合に GPU を選ぶ。Isaac の起動には NVIDIA GPU が必要。
 
 車体を 1 台だけ動かす `run.env()` もある（`env.reset(x, y, yaw)`、`env.set()`、`env.observe()`、`env.act(y)`、`env.step(dt)`、`env.stop()`、`env.sim.x`、`env.sim.y`、`env.sim.yaw`、`env.sim.contact`。値は 1 台ぶん）。
 

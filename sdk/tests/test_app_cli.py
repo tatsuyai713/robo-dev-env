@@ -45,6 +45,68 @@ class AppCommands(unittest.TestCase):
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return result.stdout
 
+    def test_duck_isaac_requires_policy(self):
+        import os
+        from unittest.mock import patch
+        self.cli('duck', 'project', 'new', 'pilot', '--training', '--example', 'goal')
+        usd = self.root/'dev-env/artifacts/isaac/microduck/microduck.usd'
+        usd.parent.mkdir(parents=True)
+        usd.write_text('USD')
+        with patch.dict(os.environ, ACCEPT_EULA='Y'):
+            result = subprocess.run([self.root/'sdk/duck', 'train', 'pilot', '--engine', 'isaac'],
+                                    cwd=self.root, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn('velstand.onnx', result.stderr)
+
+    def test_sim_commands_never_dispatch_to_adb(self):
+        for order in (('--sim', 'unknown'), ('unknown', '--sim'), ('unknown', '--typo')):
+            result = subprocess.run([self.root/'sdk/s1', 'deploy', *order],
+                                    cwd=self.root, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn('usage: s1 deploy', result.stderr)
+            self.assertNotIn('s1-adb', result.stderr)
+        self.assertEqual(self.cli('s1', 'help', 'evaluate'), self.cli('s1', 'evaluate', '--help'))
+
+    def test_s1_ppo_wide(self):
+        new = ('s1', 'project', 'new', 'widepolicy', '--training')
+        self.cli(*new, '--model', 'wide', ok=False)
+        self.cli(*new, '--example', 'goal', '--model', 'compact', ok=False)
+        self.cli(*new, '--algorithm', 'ppo', '--model', 'wide')
+        folder = self.root/'workspace/s1/training/widepolicy'
+        self.assertEqual(json.loads((folder/'project.json').read_text())['model'], 'wide')
+        model = folder/'model.py'
+        self.assertIn('HIDDEN = (128, 64)', model.read_text())
+        model.write_text(model.read_text().replace('(128, 64)', '(128, 32)'))
+        self.cli('s1', 'project', 'generate', 'widepolicy')
+        self.cli(*new, '--algorithm', 'ppo', '--model', 'compact', ok=False)
+        self.assertIn('HIDDEN = (128, 32)', model.read_text())
+
+    def test_s1_ppo_project(self):
+        self.cli('s1', 'project', 'new', 'pilot', '--training', '--algorithm', 'ppo')
+        folder = self.root/'workspace/s1/training/pilot'
+        self.assertEqual(json.loads((folder/'training.json').read_text())['iterations'], 50)
+        self.cli('s1', 'project', 'generate', 'pilot')
+        self.assertIn('from ppo_isaac import train', (folder/'train.py').read_text())
+        self.assertIn('HIDDEN = (64,)', (folder/'model.py').read_text())
+        self.assertEqual(json.loads((folder/'project.json').read_text())['model'], 'compact')
+        cli = self.cli('s1', 'train', 'pilot', '--iterations', '7')
+        for flag in ('--engine isaac', '--device gpu', '--iterations 7', '--parallel 256'):
+            self.assertIn(flag, cli)
+        self.assertIn('--engine mujoco', self.cli('s1', 'train', 'pilot', '--engine', 'mujoco'))
+        for args in (('--engine', 'planar'), ('--iterations', '0'), ('--physics-generations', '2')):
+            self.cli('s1', 'train', 'pilot', *args, ok=False)
+        original = (folder/'io.yaml').read_text()
+        for fields in ('target.x, target.y', 'velocity.linear.x, velocity.linear.y'):
+            (folder/'io.yaml').write_text(original.replace(fields, ', '.join(reversed(fields.split(', ')))))
+            self.cli('s1', 'train', 'pilot', ok=False)
+        (folder/'io.yaml').write_text(original)
+        (folder/'training.json').write_text('{"engine":"isaac","physics_generations":1}')
+        self.cli('s1', 'train', 'pilot', ok=False)
+        self.cli('s1', 'project', 'new', 'cem', '--training', '--example', 'goal')
+        self.cli('s1', 'train', 'cem', '--iterations', '1', ok=False)
+        self.cli('s1', 'evaluate', '../pilot', ok=False)
+        self.cli('s1', 'evaluate', 'pilot', '--episodes', '0', ok=False)
+
     def test_missing_duck_package_suggests_the_package_training_command(self):
         shutil.copy2(Path(__file__).resolve().parents[1]/'learn', self.root/'sdk/learn')
         result = subprocess.run([self.root/'sdk/duck', 'learn', 'build', 'missing'],
@@ -248,7 +310,7 @@ printf '%s ' "${COMPREPLY[@]}"
         for prefix, expected in [('lis', 'list'), ('set', 'setup'), ('list --u', '--usb'),
                                  ('calib sav', 'save'), ('calib start --he', '--headless'),
                                  ('calib on --size 6', '640x360'), ('project b', 'build'),
-                                 ('lichtblick re', 'real record'), ('lichtblick rea', 'real'), ('usb a', 'auto'), ('res', 'restore'),
+                                 ('lichtblick re', 'real record'), ('lichtblick rea', 'real'), ('usb a', 'auto'), ('res', 'results restore'), ('train name --it','--iterations'), ('play name --e','--engine'),
                                  ('rec', 'record'), ('record --s', '--sim --seconds'), ('live --s', '--sim'),
                                  ('project ch', 'check'), ('project logs myapp --l', '--lines')]:
             with self.subTest(prefix=prefix):
@@ -585,8 +647,8 @@ printf '%s ' "${COMPREPLY[@]}"
         lines = subprocess.run(['bash', '-c', script], capture_output=True, text=True, check=True).stdout.splitlines()
         self.assertEqual(lines[0].split(), ['oldapp'])
         self.assertIn('learn', lines[1].split())
-        self.assertEqual(lines[2].split(), ['--sim'])
-        self.assertEqual(sorted(lines[3].split()), ['--cmake', '--example', '--from', '--training'])
+        self.assertEqual(lines[2].split(), ['--sim', '--backend'])
+        self.assertEqual(sorted(lines[3].split()), ['--algorithm', '--cmake', '--example', '--from', '--model', '--training'])
 
     def test_sim_defaults(self):
         self.cli('s1', 'project', 'new', 'app', 'demoapp')

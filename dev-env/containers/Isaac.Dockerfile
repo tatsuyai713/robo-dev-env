@@ -11,3 +11,9 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     ./isaaclab.sh -p -m pip --version && \
     ./isaaclab.sh -p -c 'from isaaclab.app import AppLauncher' && \
     ./isaaclab.sh -p -c 'import torch, onnx, yaml, numpy; assert int(numpy.__version__.split(".")[0]) < 2; print("torch", torch.__version__, "onnx", onnx.__version__, "numpy", numpy.__version__)'
+
+# Isaac Sim 5.1 ships torch 2.7. Newer tensordict builds import pytree
+# symbols unavailable in that version, which breaks PPO before the first step.
+RUN --mount=type=cache,target=/root/.cache/pip \
+    ./isaaclab.sh -p -m pip install "tensordict==0.8.3" "rsl-rl-lib==3.0.1" "numpy<2" "packaging==23.0" && \
+    ./isaaclab.sh -p -c 'from rsl_rl.algorithms import PPO; from tensordict import TensorDict'
