@@ -6,3 +6,7 @@ target_link_libraries(s1_telemetry PRIVATE RobotSDK::lwrcl std_msgs sensor_msgs 
 target_include_directories(s1_telemetry PRIVATE /sdk/robot/s1)
 target_compile_features(s1_telemetry PRIVATE cxx_std_17)
 install(TARGETS s1_telemetry RUNTIME DESTINATION bin)
+if(ROBOT_TARGET STREQUAL "s1-zenoh")
+  include(/sdk/cmake/TelemetryAuth.cmake)
+  telemetry_auth(s1_telemetry)
+endif()

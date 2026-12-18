@@ -1,6 +1,10 @@
 #pragma once
 #include <sensor_msgs/msg/imu.hpp>
 #include "battery.hpp"
+#ifdef S1_TELEMETRY_AUTH
+#include "telemetry_auth.hpp"
+#include <std_msgs/msg/byte_multi_array.hpp>
+#endif
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <tf2_msgs/msg/tf_message.hpp>
@@ -52,6 +56,16 @@ public:
     }
 };
 struct Sensors {
+#ifdef S1_TELEMETRY_AUTH
+    using Envelope=std_msgs::msg::ByteMultiArray;
+    s1::TelemetryAuth auth;
+    Pub<Envelope> signed_imu,signed_odom;
+    Envelope packet;
+    template<class T> void publish_signed(const Pub<Envelope>& out, unsigned char signal, const T& value) {
+        auth.sign(signal,lwrcl::Serialization<T>::serialize_to_vector(value),packet.data);
+        out->publish(packet);
+    }
+#endif
     Pub<Imu> imu;
     Pub<Odometry> odom;
     Pub<Power> battery;
@@ -75,6 +89,10 @@ struct Sensors {
         joints(n.create_publisher<JointState>("joint_states",1)),
         flags(n.create_publisher<UInt32>("sdk/chassis_flags",1)),
         tf(n.create_publisher<TFMessage>("tf",1)) {
+#ifdef S1_TELEMETRY_AUTH
+        signed_imu=n.create_publisher<Envelope>("sdk/auth/imu",1);
+        signed_odom=n.create_publisher<Envelope>("sdk/auth/odom",1);
+#endif
         const auto prefix=ns.substr(1)+"/";
         m.header.frame_id=prefix+"base_link";
         wheel.header.frame_id=j.header.frame_id=power.header.frame_id=m.header.frame_id;
@@ -130,7 +148,12 @@ struct Sensors {
             battery->publish(power);
         }
         const bool send_imu=imu->get_subscription_count(),send_odom=odom->get_subscription_count(),send_tf=tf->get_subscription_count();
-        if(!send_imu && !send_odom && !send_tf) return;
+#ifdef S1_TELEMETRY_AUTH
+        const bool sign_imu=signed_imu->get_subscription_count(),sign_odom=signed_odom->get_subscription_count();
+#else
+        constexpr bool sign_imu=false,sign_odom=false;
+#endif
+        if(!send_imu && !send_odom && !send_tf && !sign_imu && !sign_odom) return;
         float a[18];
         std::memcpy(a,b+36,sizeof a);
         for(float value:a) if(!std::isfinite(value)) return;
@@ -147,7 +170,10 @@ struct Sensors {
         m.angular_velocity.y=-a[13];
         m.angular_velocity.z=-a[14];
         if(send_imu) imu->publish(m);
-        if(!send_odom && !send_tf) return;
+#ifdef S1_TELEMETRY_AUTH
+        if(sign_imu) publish_signed(signed_imu,1,m);
+#endif
+        if(!send_odom && !send_tf && !sign_odom) return;
         o.header.stamp=m.header.stamp;
         o.pose.pose.position.x=a[0];
         o.pose.pose.position.y=-a[1];
@@ -156,6 +182,9 @@ struct Sensors {
         o.twist.twist.linear.x=a[6];
         o.twist.twist.linear.y=-a[7];
         if(send_odom) odom->publish(o);
+#ifdef S1_TELEMETRY_AUTH
+        if(sign_odom) publish_signed(signed_odom,2,o);
+#endif
         if(!send_tf) return;
         auto& t=transforms.transforms.front();
         t.header.stamp=m.header.stamp;

@@ -11,13 +11,15 @@ _robot_sdk_complete() {
     if (( n == 1 )); then
         words='project train experiments demonstrate play verify review sim live record config io demo select shell topic node --help'
         if [[ $robot == s1 ]]; then
-            words+=' workflow results evaluate list id info help setup restore reboot poweroff devices usb connect disconnect
+            words+=' estop workflow results evaluate list id info help setup restore reboot poweroff devices usb connect disconnect
                 calib bench lichtblick ros2 wifi-status speaker services policy
                 uart hdvt-audit new build firmware session probe inventory photo
                 snapshot deploy check run router zenoh exec observe test view stop'
         else
             words+=' workflow evaluate build deploy bench bridge setup list id info version status services logs monitor wifi-status wifi-scan pad-status policies stock learn'
         fi
+    elif [[ $robot == s1 && $action == estop ]]; then
+        if [[ $prev == --id ]]; then words=$("$cmd" list --ids 2>/dev/null); else words="stop status reset --id"; fi
     elif [[ $action == live || $action == record ]]; then
         words='--sim'
         if [[ $action == record ]]; then words+=' --seconds --live'; fi

@@ -430,6 +430,9 @@ def provision(usb, pair, action, expected_key=None, *, inspected=None):
         usb.checked(f'mkdir -p {WORK} && busybox chown 29051:29051 {WORK} && chmod 700 {WORK}')
         if bundle:
             uid = (pair/'serial').read_text().strip() if (pair/'serial').exists() else unit_id(secret)
+            auth_key = BASE+'/telemetry.key'
+            usb.install(auth_key, secrets.token_bytes(32), 440)
+            usb.checked(f'busybox chown 0:29051 {auth_key}')
             usb.install(UNIT_ID, (uid+'\n').encode(), 644)
             usb.install(HELPER, (SDK_ROOT/'tools/s1_project_device.py').read_bytes(), 644)
             usb.checked(f'mkdir -p {TELEMETRY} && chmod 755 {TELEMETRY}')
@@ -484,7 +487,7 @@ with open('/dev/null','r+b') as null:
         usb.checked(f'rm -f {LOG}')
     if BASE in meta or source != restore_source:
         if HELPER in usb.inspect([HELPER]):
-            usb.checked(f'rm -rf {WORK}/projects {TELEMETRY} && rm -f {HELPER} {UNIT_ID} {WORK}/units.lock {WORK}/camera.calib {WORK}/camera.calib.new {WORK}/telemetry.log {WORK}/camera.log {WORK}/mic.log {WORK}/hw.log')
+            usb.checked(f'rm -rf {WORK}/projects {TELEMETRY} && rm -f {HELPER} {UNIT_ID} {BASE}/telemetry.key {WORK}/units.lock {WORK}/camera.calib {WORK}/camera.calib.new {WORK}/telemetry.log {WORK}/camera.log {WORK}/mic.log {WORK}/hw.log')
             usb.shell('rmdir /tmp/s1-zenoh 2>/dev/null')
         usb.checked(f'rm -f {EXE} {KEY} {WORK}/user {WORK}/.stage {STAGE}/payload')
         require(not usb.inspect([EXE, KEY, WORK+'/user', WORK+'/.stage']), 'SDK cleanup incomplete')

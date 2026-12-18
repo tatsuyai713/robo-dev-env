@@ -23,9 +23,14 @@ jobs:
         run: dev-env/scripts/fetch-sources core
       - if: matrix.target == 'sil'
         run: |
-          sudo apt-get update && sudo apt-get install -y python3-yaml
+          sudo apt-get update && sudo apt-get install -y python3-yaml python3-venv
           docker build -t robot-dev-lwrcl-native:local - < ci/Relay.Dockerfile
           sdk/tests/onboard_relay/run.sh
+          python3 -m venv "$RUNNER_TEMP/safety"
+          export S1_PYTHON="$RUNNER_TEMP/safety/bin/python"
+          "$S1_PYTHON" -m pip install python-mbedtls==2.10.1
+          ci/s1-safety.sh
+          S1_SIGNED_SIL=1 sdk/tests/onboard_relay/run.sh
       - if: matrix.target == 'qemu'
         run: sudo apt-get update && sudo apt-get install -y qemu-user-static
       - run: ci/native.sh "${{ matrix.target }}"

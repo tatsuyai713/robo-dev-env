@@ -62,6 +62,7 @@ s1 policy sim-build PROJECT | sim-deploy PROJECT
 s1 setup (initial USB provisioning)
 s1 restore (remove SDK over USB, restart manually)
 s1 speaker [ID] play FILE [--volume 0..80] | volume 0..80 | stop
+s1 estop [stop|status|reset] [--id ID]  独立した TLS 接続でソフトウェア停止・状態照会・解除
 s1 wifi-status [ID] [--watch --seconds N]
 s1 uart --serial SERIAL [--seconds N] [--wait-stopped N] | --replay FILE
 s1 hdvt-audit SERIAL
@@ -184,6 +185,7 @@ case $action in
   project) exec python3 -B "$sdk/tools/s1-project" "$action" "$@" ;;
   policy) exec "$sdk/tools/s1-policy" "$@" ;;
   lichtblick) exec python3 -B "$sdk/tools/s1-lichtblick" "$@" ;;
+  estop) exec "${S1_PYTHON:-$envdir/artifacts/s1-venv/bin/python}" -B "$sdk/robot/s1/wifi/estop.py" "$@" ;;
   setup|wifi-status) exec "$sdk/robot/s1/wifi/cli" "$action" "$@" ;;
   speaker) PYTHONPATH="$sdk${PYTHONPATH:+:$PYTHONPATH}" exec "${S1_PYTHON:-$envdir/artifacts/s1-venv/bin/python}" -B -m robot.s1.speaker "$@" ;;
   hdvt-audit) exec python3 -B "$sdk/tools/s1-hdvt-audit" "$@" ;;

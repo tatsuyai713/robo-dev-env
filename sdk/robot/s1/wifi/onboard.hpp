@@ -1,4 +1,5 @@
 #pragma once
+#include "stop_latch.hpp"
 #include "hardware.hpp"
 #include <sys/wait.h>
 #include <thread>
@@ -7,7 +8,6 @@
 namespace s1::onboard {
 // Only a paired TLS client can renew the short bench lease. The independent
 // wheel watchdog still requires fresh telemetry and continuous commands.
-inline std::atomic<long long> bench_until{0};
 inline long long milliseconds() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();

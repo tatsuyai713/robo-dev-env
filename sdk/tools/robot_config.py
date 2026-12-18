@@ -88,6 +88,11 @@ def native_command(robot, folder, args, parser):
     if backend is None:
         backend = 'zenoh' if sim else read(robot).get('lwrcl.backend', 'zenoh')
     if backend == 'zenoh':
+        if not sim and robot == 's1' and (folder/'io.yaml').is_file():
+            import yaml
+            data = yaml.safe_load((folder/'io.yaml').read_text())
+            if isinstance(data, dict) and 'relay_auth' in data:
+                parser.error('relay_auth を使う機体用アプリは --backend native が必要です')
         return None
     if backend != 'native':
         parser.error('Unknown LWRCL backend')

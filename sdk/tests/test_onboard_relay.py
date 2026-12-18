@@ -103,3 +103,13 @@ int main() {
     assert(!gate.allow(t, 8, 6));
 }''')
             subprocess.run([program], check=True)
+
+    def test_auth_requires_sensor_and_supported_device(self):
+        header, libs = self.render(EXAMPLE+'\nrelay_auth: hmac-sha256\n')
+        self.assertIn('authenticated<sensor_msgs::msg::Imu', header)
+        self.assertNotIn('zenoh_to_native<', header)
+        self.assertIn('ROBOT_AUTH_REQUIRED ON', libs)
+        for spec in (EXAMPLE+'\nrelay_auth: disabled', PORTS+'relay_auth: hmac-sha256',
+                     PORTS+'relay: {native_to_zenoh: [raw]}\nrelay_auth: hmac-sha256'):
+            with self.assertRaisesRegex(ValueError, 'relay_auth'):
+                self.render(spec)

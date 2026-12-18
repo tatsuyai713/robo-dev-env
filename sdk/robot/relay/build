@@ -24,12 +24,16 @@ def generate(path, robot):
     env, prefix = namespace['environment'], namespace['prefix']
     headers, libs, body = set(), set(), []
     motion = False
+    signed = False
     for topic, (direction, port) in routes.items():
         headers.add(port['include'])
         if port['library']:
             libs.add(port['library'])
             libs.update(app_io.MESSAGE_DEPENDS.get(port['library'], ()))
         sensor = ', Sensor::' + port['sensor'] if 'sensor' in port else ''
+        if port.get('auth'):
+            signed = True
+            direction = 'authenticated'
         if direction == 'native_to_zenoh' and robot == 'microduck' and topic.startswith('/microduck/cmd_'):
             if not motion:
                 headers.add('std_msgs/msg/string.hpp')
@@ -43,7 +47,10 @@ def generate(path, robot):
                         f'constexpr auto namespace_prefix = "{prefix}";',
                         'template<class Relay> void routes(Relay& relay, const std::string& ns) {',
                         *body, '}', ''])
-    return header, 'set(ROBOT_RELAY_LIBS ' + ' '.join(sorted(libs)) + ')\n'
+    cmake = 'set(ROBOT_RELAY_LIBS ' + ' '.join(sorted(libs)) + ')\n'
+    if signed:
+        cmake += 'set(ROBOT_AUTH_REQUIRED ON)\n'
+    return header, cmake
 
 
 def main():

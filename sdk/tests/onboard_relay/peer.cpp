@@ -7,6 +7,11 @@
 #include <limits>
 #include <cassert>
 #include "guard.hpp"
+#ifdef SIGNED_TEST
+#include "telemetry_auth.hpp"
+#include <std_msgs/msg/byte_multi_array.hpp>
+#include "onboard/telemetry_cdr.hpp"
+#endif
 
 int main(int argc, char** argv) {
     rclcpp::init(argc, argv);
@@ -24,7 +29,13 @@ int main(int argc, char** argv) {
 #else
     const std::string here = "second", there = "first";
     auto node = std::make_shared<rclcpp::Node>(here, "/sim");
+#ifdef SIGNED_TEST
+    s1::TelemetryAuth auth;
+    std_msgs::msg::ByteMultiArray packet;
+    auto pub = node->create_publisher<std_msgs::msg::ByteMultiArray>("sdk/auth/imu", rclcpp::QoS(1).best_effort());
+#else
     auto pub = node->create_publisher<Imu>("imu", rclcpp::QoS(1).best_effort());
+#endif
     auto sub = node->create_subscription<Msg>("peer/first", 1,
         [&](Msg::SharedPtr msg) { if (msg->data == there) ++received; });
     Imu imu{};
@@ -63,7 +74,14 @@ int main(int argc, char** argv) {
             case 3: imu.orientation.w = 0.; break;
             case 4: imu.angular_velocity.x = std::numeric_limits<double>::infinity(); break;
         }
+#ifdef SIGNED_TEST
+        if(i%5==4) imu.angular_velocity.x=0.;
+        auth.sign(1,lwrcl::Serialization<Imu>::serialize_to_vector(imu),packet.data);
+        if(i%5==4) packet.data.back()^=1;
+        pub->publish(packet);
+#else
         pub->publish(imu);
+#endif
 #endif
         blocked->publish(message);
         rclcpp::spin_some(node);

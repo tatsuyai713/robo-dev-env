@@ -213,7 +213,7 @@ class Transport:
 
 
 @contextmanager
-def connection(serial):
+def connection(serial, *, safety=False):
     directory = pairing(serial)
     key = (directory/'key').read_bytes()
     if len(key)!=32 or (directory/'key').stat().st_mode & 0o077:
@@ -227,7 +227,7 @@ def connection(serial):
         lowest_supported_version=tls.TLSVersion.TLSv1_2,
         highest_supported_version=tls.TLSVersion.TLSv1_2,
         validate_certificates=False)  # PSK-only cipher suite, no X.509 on the S1.
-    with socket.create_connection((str(ip),38652),timeout=6) as raw:
+    with socket.create_connection((str(ip),38653 if safety else 38652),timeout=2 if safety else 6) as raw:
         raw.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1)
         stream = RecordStream(raw,tls.ClientContext(config))
         yield Transport(stream)

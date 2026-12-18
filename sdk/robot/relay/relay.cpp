@@ -10,6 +10,10 @@
 #include "guard.hpp"
 #include "routes.hpp"
 #include "contract.hpp"
+#ifdef S1_TELEMETRY_AUTH
+#include "telemetry_auth.hpp"
+#include <std_msgs/msg/byte_multi_array.hpp>
+#endif
 
 namespace {
 std::shared_ptr<lwrcl::native::Context> context(std::string& directory) {
@@ -98,6 +102,28 @@ struct Relay {
                 monitor->record(now, source, start);
             }));
     }
+#ifdef S1_TELEMETRY_AUTH
+    s1::TelemetryAuth auth{};
+    template<class T, Sensor kind> void authenticated(const std::string& topic, const rclcpp::QoS& qos) {
+        using Envelope = std_msgs::msg::ByteMultiArray;
+        static_assert(kind == Sensor::imu || kind == Sensor::odometry);
+        auto monitor = monitors.emplace_back(std::make_shared<Monitor>(topic));
+        auto writer = local->create_publisher<T>(topic, qos);
+        auto wire = topic.substr(0,topic.rfind('/')) + "/sdk/auth" + topic.substr(topic.rfind('/'));
+        subscriptions.push_back(peer->create_subscription<Envelope>(wire, qos,
+            [this, writer, monitor, gate = Ingress{}](Envelope::SharedPtr packet) mutable {
+                const auto start = Monotonic::now();
+                const auto& data = packet->data;
+                if (!auth.verify(kind == Sensor::imu ? 1 : 2, data)) return monitor->drop();
+                auto msg = std::make_shared<T>();
+                lwrcl::Serialization<T>::deserialize_from_buffer(data.data()+4,data.size()-36,msg.get());
+                auto now = wall_ns();
+                if (!gate.accept<kind>(*msg, now)) return monitor->drop();
+                writer->publish(std::shared_ptr<const T>(std::move(msg)));
+                monitor->record(now, gate.last, start);
+            }));
+    }
+#endif
     template<class T, Sensor kind> void zenoh_to_native(const std::string& topic, const rclcpp::QoS& qos) {
         auto monitor = monitors.emplace_back(std::make_shared<Monitor>(topic));
         auto writer = local->create_publisher<T>(topic, qos);

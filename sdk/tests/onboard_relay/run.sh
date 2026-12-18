@@ -1,16 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-../../robot/relay/build io.yaml --target sil --robot s1 --contract "$(printf %064d 1)"
+spec=io.yaml
+options=()
+if [[ ${S1_SIGNED_SIL:-0} == 1 ]]; then
+  spec=$(mktemp)
+  trap 'rm -f "$spec"' EXIT
+  cat io.yaml >"$spec"
+  echo 'relay_auth: hmac-sha256' >>"$spec"
+  dev=${ROBOT_HOST_WORKSPACE:-$(cd ../../../dev-env && pwd)}
+  options=(-e SIGNED_TEST=1 -v "$dev/../sdk/robot/s1:/s1:ro" -v "$dev/artifacts/mbedtls-s1/include:/mbed:ro"
+           -v "$dev/artifacts/ci/s1-safety/library:/crypto:ro")
+fi
+../../robot/relay/build "$spec" --target sil --robot s1 --contract "$(printf %064d 1)"
 root=$(cd ../../.. && pwd)
 dev=${ROBOT_HOST_WORKSPACE:-$root/dev-env}
-docker run --rm -i --pull never --network none -v "$dev/vendor/lwrcl/lwrcl:/src:ro" \
+docker run "${options[@]}" --rm -i --pull never --network none -v "$dev/vendor/lwrcl/lwrcl:/src:ro" \
   -v "$dev/../sdk/robot/relay:/source:ro" \
   -v "$dev/../sdk/tests/onboard_relay:/test:ro" \
   -v "$dev/artifacts/bin/yocto/x86_64/bin/onboard_relay:/relay:ro" \
   robot-dev-lwrcl-native:local bash -se <<'TEST'
 common=(-std=c++17 -pthread -I/source -I/opt/zenoh-libs/include -I/opt/zenoh/include /test/peer.cpp
         -L/opt/zenoh-libs/lib -L/opt/zenoh/lib -lsensor_msgs -lgeometry_msgs -lstd_msgs -lrosgraph_msgs -lbuiltin_interfaces -lyaml-cpp -llwrcl_cdr)
+if [[ ${SIGNED_TEST:-0} == 1 ]]; then
+  mkdir -p /data/s1-launcher
+  head -c 32 /dev/urandom >/data/s1-launcher/telemetry.key
+  common+=(-DSIGNED_TEST -I/mbed -I/s1 /crypto/libmbedcrypto.a -lnav_msgs -ltf2_msgs)
+fi
 mkdir -p /tmp/bin /tmp/lib
 cp /relay /tmp/lib/onboard_relay
 g++ -std=c++17 -pthread -DRELAY_TEST_SECCOMP -DROBOT_RELAY_CONTRACT=\"$(printf %064d 1)\" -c /source/supervise.cpp -o /tmp/supervise.o

@@ -41,6 +41,11 @@ class Backend(unittest.TestCase):
                     resolve()
                 args.action = 'build'
                 self.assertEqual(resolve()[-1], '--sim')
+                if robot == 's1':
+                    io.write_text(io.read_text()+'relay_auth: hmac-sha256\n')
+                    args.sim, args.backend = False, 'zenoh'
+                    with self.assertRaisesRegex(AssertionError, 'relay_auth'):
+                        resolve()
 
     @patch('robot_cli.subprocess.run')
     def test_management(self, execute):

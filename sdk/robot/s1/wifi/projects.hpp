@@ -63,7 +63,7 @@ void session(Channel& c,int fd) {
             auto now=onboard::milliseconds();
             if(deadline && now>=deadline) break;
             deadline=now+400;
-            onboard::bench_until.store(deadline);
+            if (!onboard::stop_latch.renew(deadline)) break;
             connected=c.send("OK\n");
         } else if(header=="POLL") {
             if(!write_all(fd,"POLL\n",5) || !response(fd,line)) break;

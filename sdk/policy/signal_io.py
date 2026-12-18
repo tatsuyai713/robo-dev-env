@@ -138,8 +138,16 @@ def read(path, robot, extra=False, relay_out=None):
         raise ValueError(f'{path}: 同じトピックを 2 つの信号に使っています')
     if 'qos' in data:
         read_qos(path, data.pop('qos'), selected)
+    if 'relay_auth' in data and ('relay' not in data or robot != 's1' or data['relay_auth'] != 'hmac-sha256'):
+        raise ValueError(f'{path}: relay_auth requires an S1 relay and hmac-sha256')
     if 'relay' in data:
         routes = relay_routes(path, data.pop('relay'), selected, robot)
+        if data.pop('relay_auth', None):
+            inputs = [port for direction, port in routes.values() if direction == 'zenoh_to_native']
+            if not inputs:
+                raise ValueError(f'{path}: relay_auth requires zenoh_to_native inputs')
+            for port in inputs:
+                port['auth'] = True
         if relay_out is not None:
             relay_out.update(routes)
     if robot == 'microduck' and not extra and data != {'inputs': {}, 'outputs': {}}:

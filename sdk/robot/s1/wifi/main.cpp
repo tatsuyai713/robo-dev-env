@@ -5,6 +5,7 @@
 #include "onboard.hpp"
 #include "projects.hpp"
 #include "service_guard.hpp"
+#include "stop_channel.hpp"
 #include <mbedtls/ssl.h>
 #include <mbedtls/net_sockets.h>
 #include <mbedtls/ctr_drbg.h>
@@ -22,40 +23,7 @@
 namespace {
 constexpr uid_t app_uid=29051;
 std::string cpu_profile;
-struct Channel {
-    mbedtls_ssl_context ssl;
-    mbedtls_net_context peer;
-    Channel() { mbedtls_ssl_init(&ssl); mbedtls_net_init(&peer); }
-    ~Channel() { mbedtls_ssl_free(&ssl); mbedtls_net_free(&peer); }
-    bool send(const std::string& text) {
-        for(size_t i=0;i<text.size();) {
-            int n=mbedtls_ssl_write(&ssl,(const unsigned char*)text.data()+i,text.size()-i);
-            if(n<=0) return false;
-            i+=n;
-        }
-        return true;
-    }
-    bool read(void* data, size_t size) {
-        auto p=static_cast<unsigned char*>(data);
-        while(size) {
-            int n=mbedtls_ssl_read(&ssl,p,size);
-            if(n<=0) return false;
-            p+=n; size-=n;
-        }
-        return true;
-    }
-    bool command(std::string& value) {
-        value.clear();
-        char c;
-        while((value.size()<=160 || (value.size()<=256 && value.rfind("CALIB ",0)==0) || (value.size()<=1950 && value.rfind("SPK_DATA ",0)==0)) && read(&c,1)) {
-            if(c=='\n') return true;
-            if(c<' ' || c>'~') return false;
-            value+=c;
-        }
-        return false;
-    }
-};
-
+using s1::wifi::Channel;
 void session(Channel& c,int camera,int mic,int projects,int power) {
     std::string cmd;
     if(!c.command(cmd)) return;
@@ -83,7 +51,7 @@ void session(Channel& c,int camera,int mic,int projects,int power) {
             const auto now=s1::onboard::milliseconds();
             if(deadline && now>=deadline) { c.send("EXPIRED\n"); break; }
             deadline=now+400;
-            s1::onboard::bench_until.store(deadline);
+            if (!s1::onboard::stop_latch.renew(deadline)) break;
             if(!c.send("OK\n")) break;
         } while(c.command(cmd) && cmd=="BENCH_KEEP");
         s1::onboard::bench_until.store(0);
@@ -152,6 +120,8 @@ in_addr wifi_address() {
 }
 }
 
+using s1::wifi::Server;
+using s1::wifi::safety_loop;
 int main() {
     umask(077);
     std::signal(SIGPIPE,SIG_IGN);
@@ -197,18 +167,9 @@ int main() {
             std::to_string(app_policy)+",\"uid\":"+std::to_string(getuid())+
             ",\"hw\":"+identity+"}";
     } catch(const std::exception&) { return 7; }
-    static mbedtls_entropy_context entropy;
-    static mbedtls_ctr_drbg_context rng;
-    static mbedtls_ssl_config cfg;
-    mbedtls_entropy_init(&entropy); mbedtls_ctr_drbg_init(&rng); mbedtls_ssl_config_init(&cfg);
-    if(mbedtls_ctr_drbg_seed(&rng,mbedtls_entropy_func,&entropy,nullptr,0) ||
-       mbedtls_ssl_config_defaults(&cfg,MBEDTLS_SSL_IS_SERVER,MBEDTLS_SSL_TRANSPORT_STREAM,MBEDTLS_SSL_PRESET_DEFAULT) ||
-       mbedtls_ssl_conf_psk(&cfg,key,32,(const unsigned char*)"s1",2)) return 3;
-    mbedtls_ssl_conf_rng(&cfg,mbedtls_ctr_drbg_random,&rng);
-    mbedtls_ssl_conf_max_tls_version(&cfg,MBEDTLS_SSL_VERSION_TLS1_2);
-    static const int suites[]={MBEDTLS_TLS_PSK_WITH_AES_128_GCM_SHA256,0};
-    mbedtls_ssl_conf_ciphersuites(&cfg,suites);
-    mbedtls_ssl_conf_read_timeout(&cfg,8000);
+    static Server control, safety;
+    if (!control.init(key,8000) || !safety.init(key,1000)) return 3;
+    auto& cfg = control.cfg;
     for(;;sleep(2)) {
         sockaddr_in addr{};
         addr.sin_family=AF_INET; addr.sin_port=htons(38652);
@@ -219,12 +180,19 @@ int main() {
         int yes=1;
         setsockopt(listener,SOL_SOCKET,SO_REUSEADDR,&yes,sizeof(yes));
         if(bind(listener,(sockaddr*)&addr,sizeof(addr)) || listen(listener,2)) {close(listener);return 4;}
+        int stop_fd=socket(AF_INET,SOCK_STREAM,0);
+        sockaddr_in stop_addr=addr;
+        stop_addr.sin_port=htons(38653);
+        if(stop_fd<0 || setsockopt(stop_fd,SOL_SOCKET,SO_REUSEADDR,&yes,sizeof(yes)) ||
+           bind(stop_fd,(sockaddr*)&stop_addr,sizeof(stop_addr)) || listen(stop_fd,4)) return 9;
         if(guard>=0) {
             if(!s1::guard::activate(guard)) { close(listener); return 8; }
             power=guard;
             guard=-1;
             s1::onboard::boot(manager);
         }
+        std::atomic<bool> done{false};
+        std::thread stop_thread([&]{ safety_loop(stop_fd,safety,done); });
         while(wifi_address().s_addr==addr.sin_addr.s_addr) {
             if(!ready(listener,POLLIN,Clock::now()+3s)) continue;
             Channel c;
@@ -234,8 +202,17 @@ int main() {
             setsockopt(c.peer.fd,SOL_SOCKET,SO_SNDTIMEO,&tv,sizeof(tv));
             setsockopt(c.peer.fd,IPPROTO_TCP,TCP_NODELAY,&yes,sizeof(yes));
             mbedtls_ssl_set_bio(&c.ssl,&c.peer,mbedtls_net_send,mbedtls_net_recv,mbedtls_net_recv_timeout);
-            if(!mbedtls_ssl_handshake(&c.ssl)) {session(c,camera,mic,projects[0],power);mbedtls_ssl_close_notify(&c.ssl);}
+            auto& latch = s1::onboard::stop_latch;
+            if (!latch.enter(c.peer.fd)) continue;
+            if(!mbedtls_ssl_handshake(&c.ssl)) {
+                session(c,camera,mic,projects[0],power);
+                mbedtls_ssl_close_notify(&c.ssl);
+            }
+            latch.leave();
         }
+        done.store(true);
+        stop_thread.join();
+        close(stop_fd);
         close(listener);
     }
 }

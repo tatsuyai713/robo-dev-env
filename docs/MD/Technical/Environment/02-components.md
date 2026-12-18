@@ -4,13 +4,25 @@
 |---|---|
 | [tatsuyai713/lwrcl](https://github.com/tatsuyai713/lwrcl) | Linux / Android の Zenoh バックエンドと標準 ROS 型、SIL 診断トピック。Zenoh C/C++ のリビジョンは upstream のインストーラーで管理 |
 | [tatsuyai713/mcap-navigator](https://github.com/tatsuyai713/mcap-navigator) | Lichtblick ベースの保存済み MCAP 閲覧。Compose の `mcap-navigator` サービスで `artifacts/` を閲覧 |
-| [tatsuyai713/lwrclpy](https://github.com/tatsuyai713/lwrclpy)、[Web Node Editor](https://github.com/tatsuyai713/lwrclpy-web-node-editor) | Python の既存ノード、カメラ・MCAP ワークフローの調査と再利用 |
-| [tatsuyai713/ros2-bag-record-play-webapp](https://github.com/tatsuyai713/ros2-bag-record-play-webapp)、[mcap_builder](https://github.com/tatsuyai713/mcap_builder) | ROS 2 の Web 操作と、CMake から MCAP を組み込む場合の候補 |
 | [tatsuyai713/kde-selkies-webtop-devcontainer](https://github.com/tatsuyai713/kde-selkies-webtop-devcontainer) | 公開済みの KDE ベースイメージを取得し、[開発環境の設定](../../../../dev-env/containers/webtop/README.md)を追加 |
 | [rmw_zenoh](https://github.com/ros2/rmw_zenoh)、[rosbag2 MCAP](https://github.com/ros2/rosbag2/tree/jazzy/rosbag2_storage_mcap)、[Foxglove Bridge](https://github.com/foxglove/foxglove-sdk/tree/main/ros) | Jazzy のルーター、記録・再生、可視化 |
-| [MuJoCo](https://mujoco.readthedocs.io/)、[Gymnasium](https://gymnasium.farama.org/)、[Isaac Lab](https://github.com/isaac-sim/IsaacLab)、[LeRobot](https://github.com/huggingface/lerobot) | SIL、PPO、GPU 学習、模倣学習 |
+| [MuJoCo](https://mujoco.readthedocs.io/)、[Gymnasium](https://gymnasium.farama.org/)、[Isaac Lab](https://github.com/isaac-sim/IsaacLab) | SIL、PPO、GPU 学習 |
 
-`./scripts/prepare-assets tools` を実行すると、オプションのユーザー所有プロジェクト群を `vendor/` に取得します。グループとコミットは `config/sources.lock` に書いてあります。Ubuntu と ROS の apt パッケージ、Docker の基底タグは、ディストリビューションの更新をそのまま取り込みます。一方、Git で取得するプロジェクトと主要な Python パッケージは、バージョンを指定しています。
+## 任意取得の参考ソース
+
+[取得設定](../../../../dev-env/config/sources.lock) にある次のソースは、SDK の標準ビルド・学習・配布では使用しません。Python ノードは ROS 2 Jazzy の rclpy、C++ アプリは LWRCL を使用します。任意取得は dev-env ディレクトリで実行します。取得時の個別条件は次の通りです。
+
+| 取得グループ | 固定版 | ライセンスの記載 |
+|---|---|---|
+| tools | [lwrclpy](https://github.com/tatsuyai713/lwrclpy/tree/b0325179711c36e118b1fcab3832d1e422f3bd6d) | 本体と rclpy 互換層は Apache-2.0。tf2_py と tf2_ros は BSD-3-Clause |
+| tools | [mcap_builder](https://github.com/tatsuyai713/mcap_builder/tree/d6f3662b7204341797eaeca5ff97b8f659d02bda) | MIT |
+| tools | [lwrclpy-web-node-editor](https://github.com/tatsuyai713/lwrclpy-web-node-editor/tree/5850eb8645c7d740a04570c6bcf6541cc596df2e) | リポジトリ全体の許諾は明示なし |
+| tools | [ros2-bag-record-play-webapp](https://github.com/tatsuyai713/ros2-bag-record-play-webapp/tree/0c2c39d0a77b28cdafc267b92e76d27f63ed3204) | リポジトリ全体の許諾は明示なし |
+| imitation | [LeRobot](https://github.com/huggingface/lerobot/tree/0b067df57d21d3a02d6c511f1609172fa39ac29b) | Apache-2.0 |
+
+取得する場合は `./scripts/prepare-assets tools` または `./scripts/prepare-assets imitation` を使います。
+
+Ubuntu と ROS の apt パッケージ、Docker の基底タグは、ディストリビューションの更新をそのまま取り込みます。一方、Git で取得するプロジェクトと主要な Python パッケージは、バージョンを指定しています。
 
 
 ## Git サブモジュールの管理
