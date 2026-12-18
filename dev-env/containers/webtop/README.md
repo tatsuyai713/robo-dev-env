@@ -14,7 +14,7 @@
 | Robot KDE 共通層 | `files/robot-kde.base.dockerfile` で日本語入力、USB、ROS 2、Zenoh、Android NDK、シミュレーション環境を追加 | ローカルまたは GHCR |
 | ユーザー層 | `files/linuxserver-kde.user.dockerfile` でユーザー名、UID・GID、ホーム、表示言語、認証情報、手元の SDK とランチャーを追加 | ローカル限定 |
 
-利用者の PC では、セットアップがローカルにある共通イメージを優先して使います。ローカルになければ `ghcr.io/tatsuyai713/robot-kde-base:1.0.0` を取得し、取得できなければローカルで構築します。イメージが非公開の場合は、先に `docker login ghcr.io` を実行しておいてください。
+利用者の PC では、セットアップがローカルにある共通イメージを優先して使います。ローカルになければ `ghcr.io/tatsuyai713/robot-kde-base:1.0.1` を取得し、取得できなければローカルで構築します。イメージが非公開の場合は、先に `docker login ghcr.io` を実行しておいてください。
 
 ```bash
 ./dev-env/scripts/run-dev setup
@@ -27,7 +27,7 @@
 
 ```bash
 docker login ghcr.io
-./dev-env/scripts/build-desktop-base --push ghcr.io/OWNER/robot-kde-base:1.0.0
+./dev-env/scripts/build-desktop-base --push ghcr.io/OWNER/robot-kde-base:1.0.1
 ```
 
 Webtop 自体を変更する場合は、[上流のビルド手順](https://github.com/tatsuyai713/kde-selkies-webtop-devcontainer/blob/9f4b9cfbb3f69eed1f201d4bc2aa0d517be3e301/README_ja.md) に従ってベースイメージを作成します。作成したタグを指定し、Robot KDE 共通層とユーザー層を順に作り直します。

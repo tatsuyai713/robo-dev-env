@@ -12,7 +12,7 @@ build='cmake -S /repo/ci/native -B /tmp/build -G Ninja -DCMAKE_BUILD_TYPE=Releas
 case ${1:-} in
   sil)
     docker run "${mounts[@]}" -v "$host/vendor/lwrcl:/lwrcl:ro" --entrypoint bash \
-      ghcr.io/tatsuyai713/robot-kde-base:1.0.0 -ec \
+      ghcr.io/tatsuyai713/robot-kde-base:1.0.1 -ec \
       "$build && ctest --test-dir /tmp/build --no-tests=error --output-on-failure &&
        timeout -k 2 30 bash /repo/ci/native/timing.sh" ci sil
     python3 ci/check_native.py "$out/native.csv" "$out/native.json" \
