@@ -103,7 +103,6 @@ def emit(folder,name,backend,vision,model,seconds=0):
         put(app/'node.hpp','init',init)
         put(app/'app.hpp','control','    plan_step(*this,*channel_);')
     with (app/'CMakeLists.txt').open('a') as f:
-        print('target_include_directories(s1_app PRIVATE /lwrcl-api)',file=f)
         print('if(ANDROID AND CMAKE_ANDROID_ARCH_ABI STREQUAL "armeabi-v7a")\n  target_compile_options(s1_app PRIVATE -mfpu=neon)\nendif()',file=f)
         if not native:
             print('target_link_libraries(s1_app PRIVATE sensor_msgs geometry_msgs)',file=f)
