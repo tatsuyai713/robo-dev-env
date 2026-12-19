@@ -21,6 +21,9 @@ work=$(mktemp -d)
 # Native socket paths are limited to ~100 bytes, so its directory must be short.
 ipc=$(mktemp -d /tmp/lwrcl-conf.XXXXXX)
 trap 'rm -rf "$work" "$ipc"' EXIT
+# LWRCL's feature profile header and the runtime sources it adds (sdk/tools/lwrcl-runtime).
+lwrcl_flags=($("$sdk/tools/lwrcl-runtime" "$lwrcl" "$work/lwrcl-profile"))
+lwrcl_extra=$work/lwrcl-profile/lwrcl_extra.cpp
 domain=$(( 150 + $$ % 70 ))
 
 build() {  # backend
@@ -33,18 +36,19 @@ build() {  # backend
     defines=(-DZENOHCXX_ZENOHC)
   fi
   local flags=(-std=c++17 -O1 -pthread "${defines[@]}" -DROBOT_SIM_TIME=1 -I"$transport/include"
-               -I"$lwrcl/common/include" -I"$types/include" -I"$cdr/include" -I"$sdk/robot")
+               "${lwrcl_flags[@]}" -I"$lwrcl/common/include" -I"$types/include" -I"$cdr/include" -I"$sdk/robot")
   local out=$work/$backend
   mkdir -p "$out"
   "$cxx" "${flags[@]}" -Wno-unused-result -c "$transport/src/lwrcl.cpp" -o "$out/lwrcl.o" &
   "$cxx" "${flags[@]}" -c "$lwrcl/common/src/common_runtime.cpp" -o "$out/common_runtime.o" &
+  "$cxx" "${flags[@]}" -c "$lwrcl_extra" -o "$out/lwrcl_extra.o" &
   "$cxx" "${flags[@]}" -Wall -Wformat -c "$test_src" -o "$out/test.o" &
-  wait %1 && wait %2 && wait %3
+  wait %1 && wait %2 && wait %3 && wait %4
   # rcl_interfaces: the test includes its headers (LWRCL itself does not need the library).
   local libs=(-L"$types/lib" -lrcl_interfaces -lstd_srvs -lstd_msgs -lrosgraph_msgs -lbuiltin_interfaces -lyaml-cpp
               "$cdr/lib/liblwrcl_cdr.a")
   [[ $backend == zenoh ]] && libs+=("$cdr/lib/libzenohc.so")
-  "$cxx" "$out/test.o" "$out/lwrcl.o" "$out/common_runtime.o" "${libs[@]}" -pthread -Wl,--disable-new-dtags \
+  "$cxx" "$out/test.o" "$out/lwrcl.o" "$out/common_runtime.o" "$out/lwrcl_extra.o" "${libs[@]}" -pthread -Wl,--disable-new-dtags \
     -Wl,-rpath,"$types/lib" -Wl,-rpath,"$cdr/lib" -o "$out/conformance"
 }
 
@@ -101,8 +105,8 @@ build_area() {  # source backend
   local out=$work/$backend
   # shellcheck disable=SC2046
   "$cxx" -std=c++17 -O1 -pthread "${defines[@]}" -DROBOT_SIM_TIME=1 -Wall -Wformat "${extra_inc[@]}" -I"$area_dir" \
-    -I"$transport/include" -I"$lwrcl/common/include" -I"$types/include" -I"$cdr/include" -I"$sdk/robot" \
-    "$src" "$out/lwrcl.o" "$out/common_runtime.o" -L"$types/lib" $(directive "$src" conformance-libs-lwrcl) \
+    -I"$transport/include" "${lwrcl_flags[@]}" -I"$lwrcl/common/include" -I"$types/include" -I"$cdr/include" -I"$sdk/robot" \
+    "$src" "$out/lwrcl.o" "$out/common_runtime.o" "$out/lwrcl_extra.o" -L"$types/lib" $(directive "$src" conformance-libs-lwrcl) \
     -lrcl_interfaces -lstd_srvs -lstd_msgs -lrosgraph_msgs -lbuiltin_interfaces -lyaml-cpp "$cdr/lib/liblwrcl_cdr.a" \
     $([[ $backend == zenoh ]] && echo "$cdr/lib/libzenohc.so") -pthread -Wl,--disable-new-dtags \
     -Wl,-rpath,"$types/lib" -Wl,-rpath,"$cdr/lib" -o "$out/area-$name"
@@ -143,7 +147,7 @@ cat >"$work/format.cpp" <<'CPP'
 int main() { std::string s = "x"; RCLCPP_INFO(rclcpp::get_logger("a"), "%s", s); }
 CPP
 format_message='printf-style arguments must be scalars or pointers'
-if "$cxx" -std=c++17 -fsyntax-only -DZENOHCXX_ZENOHC -I"$lwrcl/zenoh/lwrcl/include" -I"$lwrcl/common/include" \
+if "$cxx" -std=c++17 -fsyntax-only -DZENOHCXX_ZENOHC -I"$lwrcl/zenoh/lwrcl/include" "${lwrcl_flags[@]}" -I"$lwrcl/common/include" \
     -I"$types/include" -I"$cdr/include" "$work/format.cpp" >"$work/format.log" 2>&1; then
   echo "NG: RCLCPP_INFO accepted a std::string for %s" >&2
   status=1
@@ -176,7 +180,7 @@ void use(rclcpp::Node &node)
 CPP
 for backend in zenoh native; do
   if [[ $backend == native ]]; then t=$lwrcl/native d=-DLWRCL_NATIVE_IPC=1; else t=$lwrcl/zenoh/lwrcl d=-DZENOHCXX_ZENOHC; fi
-  if "$cxx" -std=c++17 -fsyntax-only "$d" -I"$t/include" -I"$lwrcl/common/include" -I"$types/include" \
+  if "$cxx" -std=c++17 -fsyntax-only "$d" -I"$t/include" "${lwrcl_flags[@]}" -I"$lwrcl/common/include" -I"$types/include" \
       -I"$cdr/include" "$work/include_order.cpp" >"$work/include-order-$backend.log" 2>&1; then
     echo "OK: rcl_interfaces headers before rclcpp.hpp ($backend)"
   else
@@ -217,17 +221,18 @@ fi
 build_global() {  # backend
   local backend=$1 t d
   if [[ $backend == native ]]; then t=$lwrcl/native d=-DLWRCL_NATIVE_IPC=1; else t=$lwrcl/zenoh/lwrcl d=-DZENOHCXX_ZENOHC; fi
-  local flags=(-std=c++17 -O1 -g -pthread "${asan[@]}" "$d" -I"$t/include" -I"$lwrcl/common/include" -I"$types/include"
+  local flags=(-std=c++17 -O1 -g -pthread "${asan[@]}" "$d" -I"$t/include" "${lwrcl_flags[@]}" -I"$lwrcl/common/include" -I"$types/include"
                -I"$cdr/include")
   local out=$work/global-$backend
   mkdir -p "$out"
   "$cxx" "${flags[@]}" -c "$t/src/lwrcl.cpp" -o "$out/lwrcl.o" &
   "$cxx" "${flags[@]}" -c "$lwrcl/common/src/common_runtime.cpp" -o "$out/common_runtime.o" &
+  "$cxx" "${flags[@]}" -c "$lwrcl_extra" -o "$out/lwrcl_extra.o" &
   "$cxx" "${flags[@]}" -c "$work/global_node.cpp" -o "$out/main.o" &
-  wait %1 && wait %2 && wait %3
+  wait %1 && wait %2 && wait %3 && wait %4
   local libs=(-L"$types/lib" -lrcl_interfaces -lstd_msgs -lrosgraph_msgs -lbuiltin_interfaces -lyaml-cpp "$cdr/lib/liblwrcl_cdr.a")
   [[ $backend == zenoh ]] && libs+=("$cdr/lib/libzenohc.so")
-  "$cxx" "${asan[@]}" "$out/main.o" "$out/lwrcl.o" "$out/common_runtime.o" "${libs[@]}" -pthread \
+  "$cxx" "${asan[@]}" "$out/main.o" "$out/lwrcl.o" "$out/common_runtime.o" "$out/lwrcl_extra.o" "${libs[@]}" -pthread \
     -Wl,--disable-new-dtags -Wl,-rpath,"$types/lib" -Wl,-rpath,"$cdr/lib" -o "$out/global_node"
 }
 for backend in zenoh native; do
@@ -354,7 +359,7 @@ while rclpy.ok() and time.monotonic() < end:
     rclpy.spin_once(node, timeout_sec=.2)
 PY
   t=$lwrcl/zenoh/lwrcl
-  if "$cxx" -std=c++17 -O1 -pthread -DZENOHCXX_ZENOHC -DROBOT_SIM_TIME=1 -I"$t/include" -I"$lwrcl/common/include"       -I"$types/include" -I"$cdr/include" "$work/interop.cpp" "$t/src/lwrcl.cpp" "$lwrcl/common/src/common_runtime.cpp"       -L"$types/lib" -lrcl_interfaces -lstd_srvs -lstd_msgs -lrosgraph_msgs -lbuiltin_interfaces -lyaml-cpp "$cdr/lib/liblwrcl_cdr.a"       "$cdr/lib/libzenohc.so" -Wl,--disable-new-dtags -Wl,-rpath,"$types/lib" -Wl,-rpath,"$cdr/lib"       -o "$work/interop" >"$work/build-interop.log" 2>&1; then
+  if "$cxx" -std=c++17 -O1 -pthread -DZENOHCXX_ZENOHC -DROBOT_SIM_TIME=1 -I"$t/include" "${lwrcl_flags[@]}" -I"$lwrcl/common/include"       -I"$types/include" -I"$cdr/include" "$work/interop.cpp" "$t/src/lwrcl.cpp" "$lwrcl/common/src/common_runtime.cpp" "$lwrcl_extra"       -L"$types/lib" -lrcl_interfaces -lstd_srvs -lstd_msgs -lrosgraph_msgs -lbuiltin_interfaces -lyaml-cpp "$cdr/lib/liblwrcl_cdr.a"       "$cdr/lib/libzenohc.so" -Wl,--disable-new-dtags -Wl,-rpath,"$types/lib" -Wl,-rpath,"$cdr/lib"       -o "$work/interop" >"$work/build-interop.log" 2>&1; then
     port=$(( 20000 + $$ % 20000 ))
     endpoint="tcp/127.0.0.1:$port"
     common="scouting/multicast/enabled=false;connect/endpoints=[\"$endpoint\"]"

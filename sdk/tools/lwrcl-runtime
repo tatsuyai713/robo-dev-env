@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# For a build that compiles LWRCL's runtime from source without LWRCL's own CMake (the SDK's tests).
+#   lwrcl-runtime LWRCL_SOURCE_DIR OUT_DIR
+# LWRCL_SOURCE_DIR is the lwrcl/ folder of the LWRCL checkout (with common/, zenoh/, native/).
+# Writes OUT_DIR/lwrcl_profile.hpp (profile "all", the full rclcpp surface, as LWRCL's CMake does with
+# its default LWRCL_PROFILE) and OUT_DIR/lwrcl_extra.cpp (the runtime sources the profile adds), then
+# prints the compiler flags to add: -I for both folders. Compile OUT_DIR/lwrcl_extra.cpp with the other
+# LWRCL sources. The profile header must be visible to the application too: LWRCL's headers read its
+# LWRCL_HAS_* macros with #if, so without it they would quietly compile a smaller API than the library's.
+# An LWRCL without profiles (no common/lwrcl_profile.hpp.in) gets an empty lwrcl_extra.cpp.
+set -euo pipefail
+[[ $# == 2 ]] || { echo "使い方: $0 LWRCLのソース(lwrcl/) 出力先" >&2; exit 2; }
+src=$(cd "$1" && pwd)
+mkdir -p "$2"
+out=$(cd "$2" && pwd)
+template=$src/common/lwrcl_profile.hpp.in
+if [[ -f $template ]]; then
+  sed -e 's/@LWRCL_PROFILE@/all/' -e 's/^#cmakedefine01 \([A-Z_0-9]*\)$/#define \1 1/' "$template" > "$out/lwrcl_profile.hpp"
+  if grep -q '@\|cmakedefine' "$out/lwrcl_profile.hpp"; then
+    echo "lwrcl_profile.hpp.in に、この SDK が知らない書き方があります: $template" >&2
+    exit 1
+  fi
+  printf '#include "%s"\n' "$src/common/src/parameter_yaml.cpp" "$src/common/src/clock_override.cpp" > "$out/lwrcl_extra.cpp"
+  echo "-I$out -I$src/common/src"
+else
+  : > "$out/lwrcl_extra.cpp"
+  echo "-I$out"
+fi

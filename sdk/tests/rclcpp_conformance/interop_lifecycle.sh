@@ -14,6 +14,8 @@ domain=${CONFORMANCE_DOMAIN:-$(( 150 + $$ % 70 ))}
 sdk=${CONFORMANCE_SDK:-$(cd "$here/../.." && pwd)}
 [[ -x /opt/ros/jazzy/lib/rmw_zenoh_cpp/rmw_zenohd ]] || { echo "SKIP: lifecycle interop (no rmw_zenoh_cpp)"; exit 0; }
 work=$(mktemp -d "${CONFORMANCE_WORK:-/tmp}/interop-lifecycle.XXXXXX")
+# LWRCL's feature profile header and the runtime sources it adds (sdk/tools/lwrcl-runtime).
+lwrcl_flags=($("$(dirname "${BASH_SOURCE[0]}")/../../tools/lwrcl-runtime" "$lwrcl" "$work/lwrcl-profile"))
 trap 'rm -rf "$work"' EXIT
 
 cat >"$work/lc.cpp" <<'CPP'
@@ -126,8 +128,8 @@ while rclpy.ok() and time.monotonic() < end:
 PY
 
 t=$lwrcl/zenoh/lwrcl
-if ! "$cxx" -std=c++17 -O1 -pthread -DZENOHCXX_ZENOHC -DROBOT_SIM_TIME=1 -I"$t/include" -I"$lwrcl/common/include" \
-    -I"$types/include" -I"$cdr/include" "$work/lc.cpp" "$t/src/lwrcl.cpp" "$lwrcl/common/src/common_runtime.cpp" \
+if ! "$cxx" -std=c++17 -O1 -pthread -DZENOHCXX_ZENOHC -DROBOT_SIM_TIME=1 -I"$t/include" "${lwrcl_flags[@]}" -I"$lwrcl/common/include" \
+    -I"$types/include" -I"$cdr/include" "$work/lc.cpp" "$t/src/lwrcl.cpp" "$lwrcl/common/src/common_runtime.cpp" "$work/lwrcl-profile/lwrcl_extra.cpp" \
     -L"$types/lib" -llifecycle_msgs -lrcl_interfaces -lstd_msgs -lrosgraph_msgs -lbuiltin_interfaces -lyaml-cpp \
     "$cdr/lib/liblwrcl_cdr.a" "$cdr/lib/libzenohc.so" -Wl,--disable-new-dtags -Wl,-rpath,"$types/lib" \
     -Wl,-rpath,"$cdr/lib" -o "$work/lc" >"$work/build.log" 2>&1; then

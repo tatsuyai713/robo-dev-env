@@ -12,6 +12,8 @@ cdr=${CONFORMANCE_CDR:-/opt/zenoh}
 cxx=${CXX:-c++}
 domain=${CONFORMANCE_DOMAIN:-$(( 150 + $$ % 70 ))}
 work=$(mktemp -d "${CONFORMANCE_WORK:-/tmp}/interop-parameters.XXXXXX")
+# LWRCL's feature profile header and the runtime sources it adds (sdk/tools/lwrcl-runtime).
+lwrcl_flags=($("$(dirname "${BASH_SOURCE[0]}")/../../tools/lwrcl-runtime" "$lwrcl" "$work/lwrcl-profile"))
 [[ -x /opt/ros/jazzy/lib/rmw_zenoh_cpp/rmw_zenohd ]] || { echo "OK: parameter interop skipped (no rmw_zenoh_cpp)"; exit 0; }
 
 cat >"$work/node.cpp" <<'CPP'
@@ -65,8 +67,8 @@ while rclpy.ok() and time.monotonic() < end:
     rclpy.spin_once(node, timeout_sec=.2)
 PY
 t=$lwrcl/zenoh/lwrcl
-if ! "$cxx" -std=c++17 -O1 -pthread -DZENOHCXX_ZENOHC -I"$t/include" -I"$lwrcl/common/include" -I"$types/include" \
-    -I"$cdr/include" "$work/node.cpp" "$t/src/lwrcl.cpp" "$lwrcl/common/src/common_runtime.cpp" -L"$types/lib" \
+if ! "$cxx" -std=c++17 -O1 -pthread -DZENOHCXX_ZENOHC -I"$t/include" "${lwrcl_flags[@]}" -I"$lwrcl/common/include" -I"$types/include" \
+    -I"$cdr/include" "$work/node.cpp" "$t/src/lwrcl.cpp" "$lwrcl/common/src/common_runtime.cpp" "$work/lwrcl-profile/lwrcl_extra.cpp" -L"$types/lib" \
     -lstd_msgs -lrosgraph_msgs -lrcl_interfaces -lbuiltin_interfaces -lyaml-cpp "$cdr/lib/liblwrcl_cdr.a" "$cdr/lib/libzenohc.so" \
     -Wl,--disable-new-dtags -Wl,-rpath,"$types/lib" -Wl,-rpath,"$cdr/lib" -o "$work/node" >"$work/build.log" 2>&1; then
   grep -E 'error|undefined' "$work/build.log" | head -n 20 >&2

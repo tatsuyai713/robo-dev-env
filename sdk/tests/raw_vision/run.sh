@@ -11,10 +11,12 @@ docker run --rm -i --network none --pull never --ulimit memlock=-1 --shm-size 51
   -v "$dev/artifacts/bin/yocto/x86_64/bin/onboard_relay:/relay:ro" \
   robot-dev-lwrcl-native:local bash -se <<'TEST'
 cd /tmp
+# LWRCL's feature profile header and the runtime sources it adds.
+lwp=($(bash /sdk/tools/lwrcl-runtime /src /tmp/lwrcl-profile))
 common=(-std=c++17 -pthread -I/sdk/robot -I/opt/zenoh-libs/include -I/opt/zenoh/include /sdk/tests/raw_vision/peer.cpp
         -L/opt/zenoh-libs/lib -L/opt/zenoh/lib -lsensor_msgs -lstd_msgs -lrosgraph_msgs -lrcl_interfaces -lbuiltin_interfaces -lyaml-cpp -llwrcl_cdr)
-g++ -DLWRCL_NATIVE_IPC=1 -DPEER_NATIVE_SIDE=1 -I/src/native/include -I/src/common/include /src/native/src/lwrcl.cpp \
-    /src/common/src/common_runtime.cpp /sdk/robot/fixedsized_msgs/msg/FixedImage360pYuy2.cpp -lfixedsized_msgs /sdk/robot/s1/vision/model.cpp "${common[@]}" -o detector &
+g++ -DLWRCL_NATIVE_IPC=1 -DPEER_NATIVE_SIDE=1 -I/src/native/include "${lwp[@]}" -I/src/common/include /src/native/src/lwrcl.cpp \
+    /src/common/src/common_runtime.cpp /tmp/lwrcl-profile/lwrcl_extra.cpp /sdk/robot/fixedsized_msgs/msg/FixedImage360pYuy2.cpp -lfixedsized_msgs /sdk/robot/s1/vision/model.cpp "${common[@]}" -o detector &
 compiler=$!
 g++ -DZENOHCXX_ZENOHC "${common[@]}" -llwrcl -lzenohc -o camera
 wait "$compiler"

@@ -16,9 +16,20 @@ for abi in armeabi-v7a arm64-v8a; do
 ' "$inc/transport/uds.hpp"
     sed -i 's/epoll_create1(EPOLL_CLOEXEC)/epoll_create(1)/; s/WaitSet() { add/WaitSet() { checked(fcntl(poll_.get(), F_SETFD, FD_CLOEXEC), "cloexec"); add/' "$inc/transport/native_wait_set.hpp"
   fi
-  for src in lwrcl/native/src/lwrcl.cpp lwrcl/common/src/common_runtime.cpp; do
+  sources=(lwrcl/native/src/lwrcl.cpp lwrcl/common/src/common_runtime.cpp)
+  # LWRCL's feature profile (lwrcl/common/profiles.cmake): "all", as its CMake builds by default. The header
+  # is installed with the others, since LWRCL's headers read its LWRCL_HAS_* macros with #if.
+  if [[ -f lwrcl/common/lwrcl_profile.hpp.in ]]; then
+    sed -e 's/@LWRCL_PROFILE@/all/' -e 's/^#cmakedefine01 \([A-Z_0-9]*\)$/#define \1 1/' \
+      lwrcl/common/lwrcl_profile.hpp.in > "$inc/lwrcl_profile.hpp"
+    sources+=(lwrcl/common/src/parameter_yaml.cpp lwrcl/common/src/clock_override.cpp)
+  fi
+  objects=()
+  for src in "${sources[@]}"; do
     "$bin/${triple}${api}-clang++" -std=c++17 -fPIC -O3 -DNDEBUG -DLWRCL_NATIVE_IPC=1 \
-      -I"$inc" -I"$prefix/include" -c "$src" -o "/tmp/$(basename "$src").o"
+      -I"$inc" -Ilwrcl/common/src -I"$prefix/include" -c "$src" -o "/tmp/$(basename "$src").o"
+    objects+=("/tmp/$(basename "$src").o")
   done
-  "$bin/llvm-ar" rcs "$prefix/lib/liblwrcl_native.a" /tmp/lwrcl.cpp.o /tmp/common_runtime.cpp.o
+  rm -f "$prefix/lib/liblwrcl_native.a"
+  "$bin/llvm-ar" rcs "$prefix/lib/liblwrcl_native.a" "${objects[@]}"
 done

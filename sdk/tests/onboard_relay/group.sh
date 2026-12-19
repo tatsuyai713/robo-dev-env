@@ -23,12 +23,15 @@ cp "$root/dev-env/artifacts/bin/yocto/x86_64/bin/onboard_relay" "$work/plain"
 docker run --rm -i --pull never --network none -v "$lwrcl_src:/src:ro" \
   -v "$dev/../sdk/robot/relay:/source:ro" \
   -v "$dev/../sdk/tests/onboard_relay:/test:ro" \
+  -v "$dev/../sdk/tools/lwrcl-runtime:/lwrcl-runtime:ro" \
   -v "$dev/artifacts/${work##*/}:/relays:ro" \
   robot-dev-lwrcl-native:local bash -se <<'TEST'
+# LWRCL's feature profile header and the runtime sources it adds.
+lwp=($(bash /lwrcl-runtime /src /tmp/lwrcl-profile))
 libs=(-L/opt/zenoh-libs/lib -L/opt/zenoh/lib -lsensor_msgs -lgeometry_msgs -lstd_msgs -lrosgraph_msgs
       -lrcl_interfaces -lbuiltin_interfaces -lyaml-cpp -llwrcl_cdr)
-g++ -std=c++17 -pthread -I/source -DLWRCL_NATIVE_IPC=1 -DPEER_NATIVE_SIDE=1 -I/src/native/include -I/src/common/include \
-  -I/opt/zenoh-libs/include -I/opt/zenoh/include /src/native/src/lwrcl.cpp /src/common/src/common_runtime.cpp \
+g++ -std=c++17 -pthread -I/source -DLWRCL_NATIVE_IPC=1 -DPEER_NATIVE_SIDE=1 -I/src/native/include "${lwp[@]}" -I/src/common/include \
+  -I/opt/zenoh-libs/include -I/opt/zenoh/include /src/native/src/lwrcl.cpp /src/common/src/common_runtime.cpp /tmp/lwrcl-profile/lwrcl_extra.cpp \
   /test/peer.cpp "${libs[@]}" -o /tmp/native &
 compiler=$!
 g++ -std=c++17 -pthread -DZENOHCXX_ZENOHC -I/source -I/opt/zenoh-libs/include -I/opt/zenoh/include /test/peer.cpp \

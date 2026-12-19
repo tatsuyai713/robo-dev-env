@@ -46,16 +46,18 @@ docker run --rm -i --pull never --network none -v "$lwrcl_src:/src:ro" \
   -v "$dev/../sdk:/sdk:ro" -v "$dev/artifacts/$name:/work:ro" -e S1_ONESHOT=1 \
   robot-dev-lwrcl-native:local bash -se <<'TEST'
 set -e
+# LWRCL's feature profile header and the runtime sources it adds.
+lwp=($(bash /sdk/tools/lwrcl-runtime /src /tmp/lwrcl-profile))
 flags=(-std=c++17 -O2 -pthread -DLWRCL_NATIVE_IPC=1 -I/sdk/robot -I/src/native/include
-       -I/src/common/include -I/opt/zenoh-libs/include -I/opt/zenoh/include)
+       "${lwp[@]}" -I/src/common/include -I/opt/zenoh-libs/include -I/opt/zenoh/include)
 libs=(-L/opt/zenoh-libs/lib -L/opt/zenoh/lib -lfixedsized_msgs -lsensor_msgs -lgeometry_msgs -lvisualization_msgs
       -lstd_msgs -lrosgraph_msgs -lrcl_interfaces -lbuiltin_interfaces -lyaml-cpp -llwrcl_cdr)
 cd /tmp
-g++ "${flags[@]}" -c /src/native/src/lwrcl.cpp /src/common/src/common_runtime.cpp \
+g++ "${flags[@]}" -c /src/native/src/lwrcl.cpp /src/common/src/common_runtime.cpp /tmp/lwrcl-profile/lwrcl_extra.cpp \
     /sdk/robot/fixedsized_msgs/msg/FixedImage360pYuy2.cpp
 gcc -std=c99 -O2 -c /work/vision/model.c -o vision_model.o
 gcc -std=c99 -O2 -c /work/plan/model.c -o plan_model.o
-objects=(lwrcl.o common_runtime.o FixedImage360pYuy2.o)
+objects=(lwrcl.o common_runtime.o lwrcl_extra.o FixedImage360pYuy2.o)
 g++ "${flags[@]}" -I/work/vision /work/vision/main.cpp vision_model.o "${objects[@]}" "${libs[@]}" -lm -o /tmp/vision &
 g++ "${flags[@]}" -I/work/plan /work/plan/main.cpp plan_model.o "${objects[@]}" "${libs[@]}" -o /tmp/plan &
 g++ "${flags[@]}" /sdk/tests/pair/bench.cpp "${objects[@]}" "${libs[@]}" -o /tmp/bench &

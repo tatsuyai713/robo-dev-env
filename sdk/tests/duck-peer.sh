@@ -16,7 +16,7 @@ image=robot-dev-lwrcl-native:local
 # create PART MEMLOCK NETWORK
 create() {
   docker run -d --name "$prefix-$1" --pull never --ulimit "memlock=$2" --network "$3" "$image" sleep 600 >/dev/null
-  tar -cf - sdk/tools/duck-peer sdk/tests/zenoh_peer/peer.cpp | docker exec -i "$prefix-$1" tar -C / -xf -
+  tar -cf - sdk/tools/duck-peer sdk/tools/lwrcl-runtime sdk/tests/zenoh_peer/peer.cpp | docker exec -i "$prefix-$1" tar -C / -xf -
 }
 create local -1:-1 none
 docker exec "$prefix-local" mkdir /src
@@ -32,9 +32,11 @@ sed -e 's/argc!=2/argc!=1/' -e 's/argv\[1\]/argv[0]/' -e 's/=="first"/==".\/firs
   -e "s/msg->data == other/msg->data == other+std::string(4096,'x')/" \
   /sdk/tests/zenoh_peer/peer.cpp >/tmp/test.cpp
 [ "$(grep -c '4096' /tmp/test.cpp)" = 2 ]
-g++ -DDUCK_ACL_TEST -std=c++17 -pthread -DZENOHCXX_ZENOHC -I/src/zenoh/lwrcl/include -I/src/common/include \
+# LWRCL's feature profile header and the runtime sources it adds.
+lwp=($(bash /sdk/tools/lwrcl-runtime /src /tmp/lwrcl-profile))
+g++ -DDUCK_ACL_TEST -std=c++17 -pthread -DZENOHCXX_ZENOHC -I/src/zenoh/lwrcl/include "${lwp[@]}" -I/src/common/include \
   -I/opt/zenoh-libs/include -I/opt/zenoh/include /tmp/test.cpp /src/zenoh/lwrcl/src/lwrcl.cpp \
-  /src/common/src/common_runtime.cpp -L/opt/zenoh-libs/lib -L/opt/zenoh/lib \
+  /src/common/src/common_runtime.cpp /tmp/lwrcl-profile/lwrcl_extra.cpp -L/opt/zenoh-libs/lib -L/opt/zenoh/lib \
   -lstd_msgs -lrosgraph_msgs -lrcl_interfaces -lbuiltin_interfaces -lyaml-cpp -lzenohc -llwrcl_cdr -o first
 cp first second
 # Two apps on one robot. The soft limit must be raised by the launcher.
