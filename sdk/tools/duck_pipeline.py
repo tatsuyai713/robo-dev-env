@@ -1,6 +1,7 @@
 """Microduck 目標追従の学習、C++ 推論照合、robotd SIM 評価、記録確認を順に実行します。実機は使いません。"""
 import argparse
 import math
+import os
 import shlex
 import subprocess
 
@@ -14,7 +15,9 @@ def parse(argv):
     p.add_argument('--algorithm', choices=['ppo', 'sac', 'bc', 'cem'], help='既定は PPO')
     p.add_argument('--teacher', type=project.name, help='BC の教師モデル名')
     p.add_argument('--model', choices=['compact', 'wide'], help='学習用モデル')
-    p.add_argument('--engine', choices=['isaac', 'mujoco'], help='学習用。評価には robotd SIM の MuJoCo を使います')
+    p.add_argument('--engine', choices=['isaac', 'mujoco'],
+                   help='学習に使う物理エンジン。既定は mujoco（duck train と同じ）。isaac は NVIDIA の使用条件に同意して '
+                        'ACCEPT_EULA=Y を付けたときだけ。評価にはいつも robotd SIM の MuJoCo を使います')
     p.add_argument('--parallel', type=int)
     p.add_argument('--iterations', type=int, help='学習の反復回数')
     p.add_argument('--device', choices=['auto', 'cpu', 'gpu'])
@@ -37,6 +40,10 @@ def parse(argv):
         p.error('--iterations は 1 以上です')
     if not .25 < math.hypot(a.x, a.y) < math.inf or not 1 <= a.seconds <= 3600:
         p.error('目標距離は 0.25 m より遠い有限値、時間は 1〜3600 秒で指定してください')
+    if a.engine == 'isaac' and os.environ.get('ACCEPT_EULA') != 'Y' and not a.dry_run:
+        # Before anything is created: duck train would stop at the same check after the project is made.
+        p.error('Isaac Lab での学習は NVIDIA の使用条件への同意が必要です。読んで同意する場合だけ、'
+                'ACCEPT_EULA=Y duck workflow ... --engine isaac と実行してください（--engine を付けなければ MuJoCo で学習します）')
     return a
 
 
@@ -101,7 +108,8 @@ def main(argv):
                  if getattr(a, k) is not None}
     reuse = a.resume and result.exists()
     if not reuse:
-        overrides.setdefault('engine', 'isaac' if algorithm in ('ppo', 'sac') else 'mujoco')
+        # MuJoCo by default, as duck project new --training and duck train: it needs no NVIDIA licence.
+        overrides.setdefault('engine', 'mujoco')
         command('train', key, *(arg for k, v in overrides.items() for arg in ('--'+k, str(v))))
     if reuse or not a.dry_run:
         manifest = training(key)

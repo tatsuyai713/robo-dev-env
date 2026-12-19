@@ -75,7 +75,12 @@ class Workflow(unittest.TestCase):
         bag = results/'robotd-sil-123'
         bag.mkdir(parents=True)
         (bag/'data.mcap').write_bytes(b'recording')
-        (self.sdk/'duck').write_text(f'#!/bin/sh\necho MCAP {bag}/data.mcap\n')
+        # A stand-in duck sim hands its result over as duck_project.sim_result does (DUCK_SIM_RESULT), and prints
+        # only text for people: evaluate must not depend on that text (test_app_cli runs the real duck sim).
+        (self.sdk/'duck').write_text(
+            '#!/bin/sh\necho "SIM OK  duck sim demo-app: 終わりました。記録（MCAP）: ' f'{bag}/data.mcap"\n'
+            f'''printf '{{"version": 1, "exit_code": 0, "mcap": "{bag}/data.mcap", "recording": "{bag}"}}' '''
+            '> "$DUCK_SIM_RESULT"\n')
         for held in [False, True]:
             bag.with_suffix('.goal.json').write_text(json.dumps(dict(goal=[.8, 0], fallen=False,
                                                                      ended_early=held, success=True)))

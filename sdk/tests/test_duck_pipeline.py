@@ -1,6 +1,7 @@
 """Test the SIM-only training pipeline in a private workspace without Docker or hardware."""
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -50,7 +51,8 @@ class Pipeline(unittest.TestCase):
         text = self.command('--dry-run', '--model', 'wide', '--parallel', '8', '--iterations', '2')
         self.assertIn('--algorithm ppo --model wide', text)
         self.assertIn('duck train demo', text)
-        self.assertIn('--engine isaac', text)
+        # MuJoCo by default, as duck project new --training and duck train (Isaac needs ACCEPT_EULA=Y)
+        self.assertRegex(text, r'duck train demo .*--engine mujoco')
         self.assertIn('duck verify demo --sim', text)
         self.assertIn('duck evaluate demo --engine mujoco', text)
         self.assertIn('duck review demo', text)
@@ -64,7 +66,12 @@ class Pipeline(unittest.TestCase):
         text = self.command('--resume', '--dry-run', '--until', 'verify', '--iterations', '2')
         self.assertNotIn('duck train', text)
         self.assertNotIn('duck evaluate', text)
-        self.command('--resume', '--engine', 'isaac', status=1)
+        from unittest.mock import patch
+        with patch.dict(os.environ):
+            os.environ.pop('ACCEPT_EULA', None)
+            self.command('--resume', '--engine', 'isaac', status=2)  # stops before anything runs
+            os.environ['ACCEPT_EULA'] = 'Y'
+            self.command('--resume', '--engine', 'isaac', status=1)  # the saved result was trained with MuJoCo
         self.command('--resume', '--model', 'compact', status=1)
         self.command('--resume', '--iterations', '3', status=1)
         self.command('--resume', '--device', 'gpu', status=1)

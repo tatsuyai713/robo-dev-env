@@ -6,6 +6,7 @@ from datetime import datetime
 import fcntl
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import socket
@@ -61,7 +62,7 @@ def prepare():
     ET.ElementTree(tree).write(model / 's1.urdf', encoding='utf-8', xml_declaration=True)
     overlay = STAGE / 'messages'
     (overlay / 'lib').mkdir(parents=True, exist_ok=True)
-    for package in ('robomaster_msgs', 'ffmpeg_image_transport_msgs', 'foxglove_msgs'):
+    for package in ('robomaster_msgs', 'ffmpeg_image_transport_msgs', 'foxglove_msgs', 'fixedsized_msgs'):
         src = Path(get_package_prefix(package))
         for lib in (src/'lib').glob(f'lib{package}__*.so'):
             shutil.copyfile(lib, overlay/'lib'/lib.name)
@@ -75,10 +76,13 @@ def prepare():
 
 def build():
     out = Path(os.getenv('S1_ROS_WS', DEV/'artifacts'/('s1-ros2-container-jazzy' if SDK == Path('/sdk') else 's1-ros2-jazzy')))
-    if not (out/'install/foxglove_msgs/share/foxglove_msgs/msg/CompressedVideo.msg').is_file():
-        sp.run(ROS+['build'], check=True)
-    sp.run(['bash', '-ec', 'source /opt/ros/jazzy/setup.bash; source "$1"; exec python3 -B "$2" _prepare',
-            's1', out/'install/local_setup.bash', __file__], check=True)
+    log = os.getenv('S1_SESSION_LOG')  # as in child()
+    with open(log, 'ab') if log else open(os.devnull, 'rb') as sink:
+        quiet = dict(stdout=sink, stderr=sink) if log else {}
+        if not (out/'install/foxglove_msgs/share/foxglove_msgs/msg/CompressedVideo.msg').is_file():
+            sp.run(ROS+['build'], check=True, **quiet)
+        sp.run(['bash', '-ec', 'source /opt/ros/jazzy/setup.bash; source "$1"; exec python3 -B "$2" _prepare',
+                's1', out/'install/local_setup.bash', __file__], check=True, **quiet)
 
 
 def view(*, session=False):
@@ -93,7 +97,15 @@ def view(*, session=False):
 
 @contextmanager
 def child(command):
-    proc = sp.Popen(command, start_new_session=True)
+    # S1_SESSION_LOG (set by s1 sim, see s1_session.quiet): output to that file instead of the terminal.
+    log = os.getenv('S1_SESSION_LOG')
+    if [str(c) for c in command[:3]] == [str(c) for c in ROS] + ['sim']:
+        from tools.s1_once import announce_rebuild  # the SIM builds itself first when an SDK file changed
+        announce_rebuild()
+    out = open(log, 'ab') if log else None
+    proc = sp.Popen(command, start_new_session=True, stdout=out, stderr=out)
+    if out:
+        out.close()  # the child keeps its own descriptor
     try:
         yield proc
     finally:
@@ -144,7 +156,11 @@ def bridge(port, test):
             command += ['-p', f'127.0.0.1:{ws_port}:8765']
     else:
         command += ['--use-aliases']
-    proc = sp.Popen(command + ['s1-foxglove'], start_new_session=True)
+    log = os.getenv('S1_SESSION_LOG')  # as in child()
+    out = open(log, 'ab') if log else None
+    proc = sp.Popen(command + ['s1-foxglove'], start_new_session=True, stdout=out, stderr=out)
+    if out:
+        out.close()
     try:
         with ExitStack() as tunnels:
             if real:
@@ -171,7 +187,8 @@ def session_lock():
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            raise RuntimeError('Another S1 live session is open. Close it with Ctrl+C first.') from None
+            raise RuntimeError('S1 の SIM の表示・記録（s1 sim、s1 live、s1 demo など）がほかの端末で動いています。'
+                               '同時には 1 つだけです。そちらを Ctrl+C で終えてから、もう一度実行してください') from None
         yield
 
 
@@ -185,8 +202,21 @@ def recording_topics(extra_topics=(), simulation=False, namespace=None):
         raise ValueError('A recording needs an S1 namespace')
     topics = [*TOPICS, *extra_topics]
     if simulation:
-        topics += ['/clock', '/sim/sim/state', '/sim/sim/ack']
+        topics += ['/clock', '/sim/sim/state', '/sim/sim/ack', '/sim/sim/ball']  # sim/ball: only in the ball world
     return list(dict.fromkeys(t if t.startswith(prefix+'/') else prefix+'/'+t.lstrip('/') for t in topics))
+
+
+def recording_regex(simulation=False, namespace=None):
+    """Topics recorded besides the list (ros2 bag record --regex, added to --topics).
+
+    SIM: every topic of /sim an app or the SIM publishes, so that inter-node topics (/sim/local/ball,
+    /sim/local/follow_rates, the user's own /sim/local/... and other topics) are in the MCAP and report.json. The
+    camera topics are only those listed (raw images are large), and the desktop's Microduck observer stays out.
+    Robot: the inter-node topics NAMESPACE/local/... that reach the PC (Zenoh nodes; Native nodes talk to each other
+    inside the robot and are not seen from the PC)."""
+    if simulation:
+        return '^/sim/(?!camera/|microduck/|microduck_)'
+    return '^' + re.escape(namespace.rstrip('/')) + '/local/'
 
 
 def recorder(bag, extra_topics=(), simulation=False, namespace=None, record_camera=True):
@@ -196,7 +226,7 @@ def recorder(bag, extra_topics=(), simulation=False, namespace=None, record_came
     print('MCAP', bag, flush=True)
     return child(ROS+['ros2','bag','record','-s','mcap',
         '--storage-config-file',DEV/'config/mcap.yaml','--output',bag,
-        '--disable-keyboard-controls','--topics',*topics])
+        '--disable-keyboard-controls','--topics',*topics,'--regex',recording_regex(simulation, namespace)])
 
 
 @contextmanager

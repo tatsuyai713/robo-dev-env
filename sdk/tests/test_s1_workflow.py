@@ -205,3 +205,28 @@ class Onnx2cLock(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class WorkflowEngine(unittest.TestCase):
+    """s1 workflow trains PPO/SAC/BC with MuJoCo by default, as s1 project new --training and s1 train."""
+
+    def run_workflow(self, *args, eula=None):
+        env = {k: v for k, v in os.environ.items() if k != 'ACCEPT_EULA'}
+        if eula:
+            env['ACCEPT_EULA'] = eula
+        return subprocess.run([sys.executable, '-B', SDK/'tools/s1_workflow.py', 'zzwfcheck', *args],
+                              capture_output=True, text=True, env=env)
+
+    def test_default_and_isaac(self):
+        if (SDK.parent/'workspace/s1/training/zzwfcheck').exists():
+            self.skipTest('zzwfcheck exists in the workspace')
+        for algorithm in ('ppo', 'sac'):
+            run = self.run_workflow('--dry-run', '--algorithm', algorithm)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn('s1 train zzwfcheck --engine mujoco', run.stdout)
+        run = self.run_workflow('--engine', 'isaac')
+        self.assertEqual(run.returncode, 2)
+        self.assertIn('ACCEPT_EULA=Y', run.stderr)
+        run = self.run_workflow('--dry-run', '--engine', 'isaac')
+        self.assertIn('s1 train zzwfcheck --engine isaac', run.stdout)
+        self.assertFalse((SDK.parent/'workspace/s1/training/zzwfcheck').exists())

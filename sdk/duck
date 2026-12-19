@@ -243,6 +243,22 @@ def remote(args, parser):
 
 
 
+TOPIC_HELP = """使い方: duck topic list|info|echo [TOPIC] [--sim]
+  ROS 2 のトピックを表示します（中身は ros2 topic です）。
+  list            トピックの一覧
+  info TOPIC      型と、配信・購読しているノードの数
+  echo TOPIC      受信した中身を表示（Ctrl+C で終わる）
+  --sim           PC の SIM（名前空間 /sim）。例 duck topic echo /sim/microduck/odom --sim
+  --sim なし      同じ Wi-Fi のネットワークにいる機体（自動で探します）
+ほかの操作（hz、pub など）は、デスクトップの端末で ros2 topic を直接使います。"""
+NODE_HELP = """使い方: duck node list|info [NODE] [--sim]
+  ROS 2 のノードを表示します（中身は ros2 node です）。
+  list            ノードの一覧
+  info NODE       ノードの購読・配信・サービス
+  --sim           PC の SIM（名前空間 /sim）。例 duck node info /sim/app_NAME --sim
+  --sim なし      同じ Wi-Fi のネットワークにいる機体（自動で探します）"""
+
+
 def main(argv):
     if argv and argv[0] == 'experiments':
         import robot_experiments
@@ -253,10 +269,39 @@ def main(argv):
     if argv and argv[0] == 'workflow':
         import duck_pipeline
         return duck_pipeline.main(argv[1:])
+    if argv and argv[0] in ('topic', 'node') and (len(argv) == 1 or {'-h', '--help'} & set(argv[1:])):
+        sys.exit(print(TOPIC_HELP if argv[0] == 'topic' else NODE_HELP))
+    if argv and argv[0] in ('topic', 'node') and '--sim' in argv:
+        # The PC's SIM: ros2 in the dev container, on the desktop's ROS 2 graph (the router the SIM uses).
+        rest = [a for a in argv if a != '--sim']
+        if ' '.join(rest[:2]) not in ('topic list', 'topic info', 'topic echo', 'node list', 'node info'):
+            sys.exit('duck topic list|info|echo --sim か duck node list|info --sim を指定してください'
+                     '（例 duck topic echo /sim/microduck/odom --sim）')
+        if rest[1] in ('list', 'info'):
+            rest += ['--no-daemon', '--spin-time', '1']
+        cli_guard.docker_ready()
+        print('PC の SIM（/sim）のトピックを表示します。SIM を起動していないと何も出ません'
+              + ('。echo は Ctrl+C で終わります' if rest[1] == 'echo' else ''), file=sys.stderr, flush=True)
+        tty = [] if sys.stdin.isatty() and sys.stdout.isatty() else ['-T']
+        workspace = DEV / 'scripts/workspace'
+        # Zenoh warns once that its scouting delay elapsed: harmless for a one-off query, and other warnings stay.
+        quiet = ['-e', 'RUST_LOG=warn,zenoh::net::runtime::orchestrator=error,zenoh_shm::watchdog=error']
+        command = [str(workspace), 'exec', *tty, *quiet, 'dev', '/usr/local/bin/robot-entrypoint', 'ros2', *rest]
+        if rest[1] == 'list':
+            # Only Microduck's entries (tools/sim_graph.py): an S1 SIM on the same graph stays out.
+            ros2 = subprocess.Popen(command, stdout=subprocess.PIPE)
+            status = subprocess.run([sys.executable, '-B', SDK/'tools/sim_graph.py', 'microduck', rest[0]],
+                                    stdin=ros2.stdout).returncode
+            ros2.stdout.close()
+            sys.exit(ros2.wait() or status)
+        os.execv(workspace, command)
     if argv and argv[0] in ('topic', 'node'):
         os.execv(SDK / 'tools/peer-ros2', ['peer-ros2', 'duck', *argv])
     if argv and argv[0] == 'config':
         return cfg.main('duck', argv[1:])
+    if argv and argv[0] == 'teleop':
+        import robot_teleop
+        sys.exit(robot_teleop.main('duck', argv[1:]))
     if argv and argv[0] in ('live', 'record'):
         sys.path.insert(1, str(SDK))
         from observation import observe
@@ -304,8 +349,9 @@ def main(argv):
     sub.add_parser('experiments', help='学習結果の一覧と HTML 出力')
     sub.add_parser('demonstrate', help='BC 用の教師データを作成')
     sub.add_parser('workflow', help='学習、C++ 推論照合、robotd SIM 評価、記録確認（実機は使わない）')
-    sub.add_parser('topic', help='Wi-Fi のピア: list、info、echo')
-    sub.add_parser('node', help='Wi-Fi のピア: list、info')
+    sub.add_parser('topic', help='Wi-Fi の機体のトピック: list、info、echo（PC の SIM は --sim を付ける。例 duck topic list --sim）')
+    sub.add_parser('node', help='Wi-Fi の機体のノード: list、info（PC の SIM は --sim を付ける）')
+    sub.add_parser('teleop', help='キーボードで手動操縦: --sim は SIM（--live で SIM と Lichtblick も起動）、付けなければ実機（確認あり。実機では未確認）。押している間だけ歩き、Space で停止、Q で終了')
     sub.add_parser('live', help='動いている機体（--sim で SIM）を Lichtblick で見る')
     sub.add_parser('record', help='動いている機体（--sim で SIM）を MCAP に記録する')
     sub.add_parser('bridge', help='robotd と ROS 2 をつなぐ duck_bridge: deploy|start|stop|restart|status|logs|remove [USER@HOST] [--sim]')
@@ -361,7 +407,9 @@ def main(argv):
     platform = build.add_mutually_exclusive_group()
     platform.add_argument('--sim', action='store_true', help='この PC の SIM 用 x86_64（simapp_NAME）')
     platform.add_argument('--yocto', action='store_true', help='既定と同じ（機体用 aarch64。以前の書き方）')
-    words = {'deploy': 'アプリを配布して常駐登録する', 'check': '配布したファイルを照合する', 'start': 'アプリを起動する',
+    build.add_argument('--verbose', action='store_true',
+                       help='機体用のビルドの出力を全部端末に出す（既定は警告とエラーだけ。全部はログファイル）')
+    words = {'deploy': 'アプリを配布して常駐登録する', 'check': '配布したファイルの SHA-256 を照合する（機体ではアプリの --self-test も実行）', 'start': 'アプリを起動する',
              'stop': 'アプリを停止する', 'restart': 'アプリを再起動する', 'status': 'アプリの状態を表示する',
              'installed': '常駐登録したアプリの一覧', 'enable': 'アプリの自動起動を有効にする',
              'disable': 'アプリの自動起動を無効にする', 'remove': 'アプリの常駐登録を削除する', 'logs': 'アプリのログを表示する'}
@@ -386,10 +434,13 @@ def main(argv):
     filters.add_argument('--app', action='store_true')
     # Tab completion: only the names that the command accepts (sdk/tools/robot-completion.bash).
     filters.add_argument('--complete', choices=('sim', 'from', 'train', 'io-app'), help=argparse.SUPPRESS)
-    operations.add_parser('info', help='プロジェクトの場所、設定と学習結果').add_argument('name', type=name)
+    operations.add_parser('info', help='プロジェクトの種類、場所、信号、設定と学習結果のまとめ').add_argument('name', type=name)
+    deleting = operations.add_parser('delete', help='プロジェクトを消す（確認あり）。--results は学習結果だけ消して同じ名前で学習し直す')
+    deleting.add_argument('name', type=name)
+    deleting.add_argument('--results', action='store_true', help='学習用プロジェクトの学習結果だけを消す')
     train = sub.add_parser('train', help='学習する: io.yaml のプロジェクトは MuJoCo、Isaac、surrogate、以前の形式は MuJoCo か Isaac',
                            description='学習用プロジェクトを学習します。io.yaml から作ったプロジェクト（duck project new NAME --training）'
-                                       'は mujoco、isaac、surrogate です。ない名前はエラーです（s1 train と同じ）。'
+                                       'は mujoco、isaac、surrogate です。ない名前はエラーです（先に duck project new NAME --training で作ります）。'
                                        '以前の形式の学習パッケージ（mujoco か isaac）を新しく作るときだけ --legacy-package を付けます。')
     train.add_argument('name', type=name)
     train.add_argument('--legacy-package', action='store_true',
@@ -398,7 +449,7 @@ def main(argv):
                        help='surrogate は io.yaml のプロジェクトだけ、isaac は Isaac Lab を使用')
     train.add_argument('--seed', type=int, help='乱数の初期値')
     train.add_argument('--device', choices=['auto', 'gpu', 'cpu'], help='計算に使う装置（io.yaml のプロジェクトだけ）')
-    train.add_argument('--iterations', type=int, help='duck train NAME --engine isaac --iterations N（PPO）')
+    train.add_argument('--iterations', type=int, help='学習の反復回数（--algorithm ppo、sac、bc のプロジェクトだけ。training.json の iterations より優先。engine は mujoco か isaac）')
     train.add_argument('--parallel', type=int, help='同時に歩かせるダックの数（io.yaml のプロジェクトだけ）')
     train.add_argument('--io', type=Path, help='以前の形式の学習パッケージ: 最初に使う信号の選択 YAML')
     bench = sub.add_parser('bench',help='一時的な Yocto アプリをビルド、配置、実行、記録して削除する（以前の形式の CMake アプリ）',
@@ -423,8 +474,11 @@ def main(argv):
     sim.add_argument('--until-reached', type=float, nargs='?', const=3.0, metavar='HOLD',
                      help='io.yaml のアプリ（--x --y）: 目標から 0.25 m 以内に HOLD 秒（省略時 3）とどまったら早めに終える')
     sim.add_argument('--live', action=argparse.BooleanOptionalAction, help='KDE で Lichtblick を開く')
+    sim.add_argument('--verbose', action='store_true',
+                     help='io.yaml のアプリ: ビルド、SIM、記録の出力も全部端末に出す（既定はログファイルに保存）')
     sub.add_parser('stock', help='純正の流れ: 学習、ONNX の書き出し、robotd SIM、配布（duck stock --help）')
-    sub.add_parser('demo', help='Microduck の歩行デモを SIM で動かす')
+    sub.add_parser('demo', help='Microduck の歩行デモを SIM で動かす').add_argument(
+        '--verbose', action='store_true', help='SIM の細かい出力も端末に出す（既定は workspace/microduck/results/sessions/demo/ のログファイルだけ）')
     sub.add_parser('io', help='選べる信号の一覧（io.yaml のひな形）を表示')
     learn = sub.add_parser('learn', help='以前の形式: 学習パッケージの操作（今の形式は duck project と duck train）')
     learn.add_argument('mode', choices=LEARNING)
@@ -457,7 +511,7 @@ def main(argv):
     if args.action in ('select', 'shell', 'setup', 'services', *QUERIES):
         return remote(args, parser)
     if args.action in ('demo', 'io'):
-        os.execv(SDK / 'learn', ['learn', args.action, 'microduck'])
+        os.execv(SDK / 'learn', ['learn', args.action, 'microduck', *(['--verbose'] if getattr(args, 'verbose', False) else [])])
     if args.action == 'project' and args.operation == 'list':
         if args.complete:
             import duck_project
@@ -554,6 +608,8 @@ def main(argv):
     if args.action == 'sim' and (args.x is not None or args.y is not None or args.seconds is not None
                                  or args.until_reached is not None):
         parser.error('--x、--y、--seconds、--until-reached は io.yaml から作ったアプリ（duck project new APP --from TRAINING）だけで使えます')
+    if args.action == 'sim' and args.verbose:
+        parser.error('--verbose は io.yaml から作ったアプリ（duck project new APP）だけで使えます')
     if kind == 'training':
         if args.action == 'project':
             if config.is_file():

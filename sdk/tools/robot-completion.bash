@@ -9,7 +9,7 @@ _robot_sdk_complete() {
     local words='' groups='' key kind item
     COMPREPLY=()
     if (( n == 1 )); then
-        words='project train experiments demonstrate play verify review sim live record config io demo select shell topic node --help'
+        words='project train experiments demonstrate play verify review sim live record teleop config io demo select shell topic node --help'
         if [[ $robot == s1 ]]; then
             words+=' estop workflow results evaluate list id info help setup restore reboot poweroff devices usb connect disconnect
                 calib bench lichtblick ros2 wifi-status speaker services policy
@@ -20,6 +20,14 @@ _robot_sdk_complete() {
         fi
     elif [[ $robot == s1 && $action == estop ]]; then
         if [[ $prev == --id ]]; then words=$("$cmd" list --ids 2>/dev/null); else words="stop status reset --id"; fi
+    elif [[ $action == teleop ]]; then
+        words='--sim --start --live --record --yes --joy --level --repeat-delay --seconds'
+        if [[ $robot == s1 ]]; then words+=' --world'; fi
+        case $prev in
+            --world) words='arena ball' ;;
+            --level|--repeat-delay|--seconds) words='' ;;
+            *) if (( n == 2 )); then words+=" $("$cmd" list --ids 2>/dev/null)"; fi ;;
+        esac
     elif [[ $action == live || $action == record ]]; then
         words='--sim'
         if [[ $action == record ]]; then words+=' --seconds --live'; fi
@@ -172,13 +180,13 @@ _robot_sdk_complete() {
         esac
     elif [[ $action == project ]]; then
         if (( n == 2 )); then
-            words='new list info build'
+            words='new list info build delete'
             if [[ $robot == s1 ]]; then words+=' generate migrate deploy start stop restart status installed enable disable remove check logs export'; fi
             if [[ $robot == duck ]]; then words+=' generate migrate deploy check start stop restart status installed enable disable remove logs export'; fi
         elif (( n == 3 )); then
             case $op in
                 installed) words='--sim' ;;
-                info|generate) groups=all ;;
+                info|generate|delete) groups=all ;;
                 list) words='--app --training' ;;
                 build|deploy|migrate) groups=app ;;
                 check|start|stop|restart|status|enable|disable|remove|logs)
@@ -190,6 +198,7 @@ _robot_sdk_complete() {
             if [[ $op == build ]]; then words='--sim --backend'
             elif [[ $op == migrate ]]; then words='--dry-run --replace'
             elif [[ $op == generate || $op == info ]]; then words=''
+            elif [[ $op == delete ]]; then words='--results'
             else
                 if [[ " ${COMP_WORDS[*]} " != *' --sim '* ]]; then
                     if (( n == 4 )); then words=$("$cmd" list --ids); fi
@@ -219,6 +228,7 @@ _robot_sdk_complete() {
                 start|stop|restart|status|remove|check) words='--sim' ;;
                 logs) words='--sim --lines' ;;
                 migrate) words='--dry-run --replace' ;;
+                delete) words='--results' ;;
                 export) if (( n > 4 )); then words='--io'; fi ;;
             esac
         fi

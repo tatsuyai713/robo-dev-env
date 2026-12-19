@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""One KDE app window of Lichtblick per live stream. Run in the browser container.
+
+  lichtblick-window PATH URL            show: activate a window of wss://gateway:8080PATH if one is open
+                                        (Lichtblick reconnects by itself), else open one
+  lichtblick-window PATH URL --session  replace: close the open windows of PATH, then open a new one
+                                        (s1 sim --live: each run has its own bridge)
+  lichtblick-window PATH --close        close the windows of PATH
+
+PATH is /s1-live (S1) or /live (Microduck and the desktop graph). Windows are found by their title,
+"wss://gateway:8080PATH – Lichtblick", so a window that the user opened from the KDE menu for the same
+stream is reused too. Only those app windows are closed (EWMH close request); Chrome is never killed.
+
+Every failure (a missing tool, no X display, an old window that does not close, a new window that does not
+appear) is reported on stderr in Japanese with exit status 1."""
+import ctypes as c
+import fcntl
+import re
+import shutil
+import subprocess as sp
+import sys
+import time
+
+CHROME = '/usr/bin/google-chrome'
+# What each step needs: (command or library, how to tell it is there, Debian package).
+TOOLS = {'xwininfo': 'x11-utils', 'xdotool': 'xdotool', CHROME: 'google-chrome-stable', 'libX11.so.6': 'libx11-6'}
+
+
+class Failure(Exception):
+    """A failure to report in Japanese."""
+
+
+def missing(names):
+    """The tools of names that are not installed, as "name（package）"."""
+    gone_tools = []
+    for name in names:
+        if name.startswith('lib'):
+            try:
+                c.CDLL(name)
+                continue
+            except OSError:
+                pass
+        elif shutil.which(name):
+            continue
+        gone_tools.append(f'{name}（パッケージ {TOOLS[name]}）')
+    return gone_tools
+
+
+def windows(path):
+    try:
+        tree = sp.check_output(['xwininfo', '-root', '-tree'], text=True)
+    except (OSError, sp.CalledProcessError) as error:
+        raise Failure(f'KDE の画面（X ディスプレイ）のウィンドウ一覧を取れませんでした（xwininfo: {error}）。'
+                      'browser コンテナの中で、DISPLAY が KDE の画面を指しているか確かめてください') from None
+    return [int(x, 16) for x in re.findall(
+        r'^\s*(0x[\da-f]+) "wss://gateway:8080' + re.escape(path) + r' [–-] Lichtblick": '
+        r'\("gateway" "Google-chrome"\)', tree, re.M)]
+
+
+def retire(ids):
+    # Ask KWin to close only these app windows using EWMH. Never kill Chrome.
+    x = c.CDLL('libX11.so.6')
+    x.XOpenDisplay.restype = c.c_void_p
+    display = c.c_void_p(x.XOpenDisplay(None))
+    if not display:
+        raise Failure('KDE の画面（X ディスプレイ）に接続できないため、Lichtblick のウィンドウを閉じられませんでした。'
+                      'browser コンテナの中で、DISPLAY が KDE の画面を指しているか確かめてください')
+    root = x.XDefaultRootWindow(display)
+    close = x.XInternAtom(display, b'_NET_CLOSE_WINDOW', 0)
+
+    class Message(c.Structure):
+        _fields_ = [('type', c.c_int), ('serial', c.c_ulong), ('send', c.c_int),
+                    ('display', c.c_void_p), ('window', c.c_ulong), ('atom', c.c_ulong),
+                    ('format', c.c_int), ('data', c.c_long*5), ('padding', c.c_long*16)]
+    for wid in ids:
+        event = Message(33, 0, 1, display, wid, close, 32, (0, 1, 0, 0, 0))
+        x.XSendEvent(display, root, 0, (1 << 19) | (1 << 20), c.byref(event))
+    x.XCloseDisplay(display)
+
+
+def gone(path, timeout=2.):
+    """True when the windows of path have closed within timeout seconds."""
+    deadline = time.monotonic() + timeout
+    while windows(path) and time.monotonic() < deadline:
+        time.sleep(.05)
+    return not windows(path)
+
+
+def run(argv):
+    if len(argv) < 2 or not re.fullmatch(r'/[a-z0-9-]+', argv[0]):
+        sys.exit(__doc__)
+    path, rest = argv[0], argv[1:]
+    url, options = rest[0], rest[1:]
+    if rest != ['--close'] and (not url.startswith('https://gateway:8080/') or set(options) - {'--session'}):
+        sys.exit(__doc__)
+    needed = ['xwininfo', 'libX11.so.6'] + ([] if rest == ['--close'] else ['xdotool', CHROME])
+    absent = missing(needed)
+    if absent:
+        raise Failure('Lichtblick のウィンドウを操作するツールがありません: ' + '、'.join(absent) +
+                      '。browser コンテナのイメージにこれらのパッケージを入れてください')
+    stream = f'wss://gateway:8080{path}'
+    with open('/tmp/lichtblick-window.lock', 'a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        existing = windows(path)
+        if rest == ['--close']:
+            retire(existing)
+            if not gone(path):
+                raise Failure(f'Lichtblick のウィンドウ（{stream}）が 2 秒たっても閉じません。KDE の画面で手で閉じてください')
+            return
+        if existing and '--session' not in options:
+            try:
+                result = sp.run(['xdotool', 'windowactivate', str(existing[0])], check=False)
+            except OSError as error:
+                raise Failure(f'Lichtblick のウィンドウ（{stream}）を前に出せませんでした（xdotool: {error}）') from None
+            if result.returncode:
+                raise Failure(f'Lichtblick のウィンドウ（{stream}）を前に出せませんでした'
+                              f'（xdotool windowactivate の終了コード {result.returncode}）。KDE の画面で選んでください')
+            return
+        if existing:
+            retire(existing)
+            if not gone(path):
+                raise Failure(f'前の Lichtblick のウィンドウ（{stream}）が 2 秒たっても閉じないため、新しいウィンドウを'
+                              '開いていません。KDE の画面で前のウィンドウを閉じてから、もう一度実行してください')
+        try:
+            sp.Popen([CHROME, '--app=' + url], start_new_session=True)
+        except OSError as error:
+            raise Failure(f'Lichtblick のウィンドウを開けませんでした（{CHROME}: {error}）') from None
+        for _ in range(100):
+            if windows(path):
+                return
+            time.sleep(.1)
+        raise Failure(f'Lichtblick のウィンドウ（{stream}）が 10 秒たっても開きません。KDE の画面と Chrome の'
+                      '状態を確かめてください')
+
+
+def main(argv):
+    try:
+        run(argv)
+    except Failure as error:
+        sys.exit(f'lichtblick-window: {error}')
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

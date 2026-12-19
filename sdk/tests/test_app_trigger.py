@@ -72,7 +72,8 @@ class Trigger(unittest.TestCase):
                 info = self.generate(folder, robot)
                 self.assertEqual((info['trigger'], info['timer_only_template']), (trigger, False))
                 node = (folder/'node.hpp').read_text()
-                self.assertIn(f'{trigger}_ns_ = now().nanoseconds(); control_on_input_(); }});', node)
+                self.assertIn(f'{trigger}_ns_ = now().nanoseconds(); control_on_input_(); '
+                              f'if (on_{trigger}_) on_{trigger}_(*msg); }});', node)
                 self.assertIn(f'create_wall_timer(std::chrono::milliseconds({ms}), [this] {{ control_on_timer_(); }});', node)
                 self.assertIn(f'static constexpr int64_t control_period_ns_ = {ms}000000LL;', node)
                 self.assertIn('policy::step(*this);', (folder/'app.hpp').read_text())

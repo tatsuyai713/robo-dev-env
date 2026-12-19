@@ -307,6 +307,23 @@ def gpu_memory(container_name):
     return total
 
 
+def gpu_sampler(container_name, baseline):
+    """GPU memory of one training run: the container's processes, or when nvidia-smi lists no process of it
+    (it often cannot see into the container), the whole GPU's use above the baseline before the start.
+    sampler.whole tells which one was measured."""
+    def sampler():
+        own = gpu_memory(container_name)
+        if own:
+            return own
+        now = gpu_free()
+        if now is None or baseline is None:
+            return None
+        sampler.whole = True
+        return max(0, now['used_mib'] - baseline) or None
+    sampler.whole = False
+    return sampler
+
+
 def gpu_free():
     try:
         out = subprocess.run(['nvidia-smi', '--query-gpu=name,memory.used,memory.total',
@@ -490,7 +507,8 @@ def cmd_setup(args):
         call(f'学習イメージ {IMAGE} を作ります', str(DEV / 'scripts/workspace'), '--profile', 'microduck-training', 'build', 'microduck-train')
     call('学習用の Python 環境を uv sync で用意します', str(DEV / 'scripts/workspace'), '--profile', 'microduck-training', 'run', '--rm', '--no-deps',
          '--pull', 'never', '-T', 'microduck-train', 'uv', 'sync', '--locked')
-    print('学習環境の準備ができました。duck stock train NAME --task Mjlab-Velocity-Flat-MicroDuck で学習します')
+    print('学習環境の準備ができました。io.yaml の学習用プロジェクトは duck train NAME で、'
+          '純正の学習は duck stock train NAME --task Mjlab-Velocity-Flat-MicroDuck で学習します')
 
 
 def cmd_train(args):
@@ -540,8 +558,8 @@ def cmd_train(args):
     data.update(image=docker_image(IMAGE), slot=slot_for(args.task))
     progress = Progress(out / 'progress.csv')
     start = time.monotonic()
-    code, peak = stream(cmd, out / 'train.log', progress.feed,
-                        (lambda: gpu_memory(name)) if args.device == 'gpu' else None)
+    sampler = gpu_sampler(name, (free or {}).get('used_mib')) if args.device == 'gpu' else None
+    code, peak = stream(cmd, out / 'train.log', progress.feed, sampler)
     progress.flush()
     run.update(finished=now(), exit_code=code, wall_s=round(time.monotonic() - start, 1),
                device_reported=progress.device,
@@ -553,7 +571,10 @@ def cmd_train(args):
     save_json(out / 'manifest.json', data)
     summary = run['progress']
     print(f'\n結果: {out}\n  終了コード {code}  経過 {run["wall_s"]} s  装置 {progress.device or "?"} '
-          f'({run["gpu"] or "-"})  GPU 使用量 最大 {peak or "?"} MiB')
+          f'({run["gpu"] or "-"})  GPU 使用量 最大 '
+          + ('-（CPU で学習）' if not sampler else
+             f'{peak} MiB（GPU 全体の使用量の増加分。nvidia-smi がこの学習のプロセスの値を出さないため）'
+             if peak and sampler.whole else f'{peak} MiB' if peak else '不明（nvidia-smi から読めませんでした）'))
     if summary:
         print(f'  今回 {summary["iterations_logged"]} 反復（最終番号 {summary["last_iteration"]}）  steps/s 中央値 {summary["steps_per_s_median"]}  '
               f'1 反復 {summary["iteration_s_median"]} s  報酬 {summary["reward_first"]} → {summary["reward_last"]}')
@@ -640,7 +661,7 @@ def parse_session(text, policy):
 
 def cmd_sim(args):
     if not docker_image(ROBOTD_IMAGE):
-        raise RuntimeError(f'{ROBOTD_IMAGE} がありません。./dev-env/scripts/run-dev setup microduck で作ります')
+        raise RuntimeError(f'{ROBOTD_IMAGE} がありません。./dev-env/scripts/run-dev setup で作ります')
     if subprocess.run(['docker', 'ps', '-q', '--filter', f'name=^/{SESSION}$'], capture_output=True,
                       text=True).stdout.strip():
         raise RuntimeError('別の robotd SIM (duck sim) が実行中です。終了してから実行してください')

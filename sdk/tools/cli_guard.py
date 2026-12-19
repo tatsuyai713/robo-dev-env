@@ -48,6 +48,12 @@ def interrupted():
     return INTERRUPTED
 
 
+def build_failed(name, kind, code=1):
+    """The one Japanese line that ends a failed build (s1 and duck, SIM and robot builds)."""
+    return (f'{name}（{kind}）のビルドに失敗しました（終了コード {code}）。上に出ているエラー'
+            '（error: の行。ファイル名と行番号が付いています）を直してから、もう一度実行してください')
+
+
 def describe(exc):
     """One Japanese line for an OSError that a user can meet (missing file, permission ...)."""
     name = getattr(exc, 'filename', None)
@@ -164,14 +170,18 @@ QUIET = ('KeyboardInterrupt', 'subprocess.CalledProcessError', 'CalledProcessErr
 class _Relay(threading.Thread):
     """Copy the child's stderr to ours, holding back Python tracebacks until they are complete."""
 
-    def __init__(self, stream, user):
+    def __init__(self, stream, user, output=None):
         super().__init__(daemon=True)
-        self.stream, self.user = stream, user
+        self.stream, self.user, self.output = stream, user, output
         self.muted = False
         self.user_error = None  # (file, line, exception line) of a traceback through the user's files
         self.failed_command = None
 
     def write(self, lines):
+        if self.output:  # the caller decides (a log file, the terminal), also after Ctrl-C
+            for line in lines:
+                self.output(line, self.muted)
+            return
         if not self.muted:
             for line in lines:
                 sys.stderr.buffer.write(line)
@@ -214,7 +224,12 @@ class _Relay(threading.Thread):
             self.finish(block)
 
 
-def child(cmd, *, user=None, summary=None, stop=None, interrupt=None, env=None, cwd=None, stdin=None):
+def _copy(stream, output, relay):
+    for line in iter(stream.readline, b''):
+        output(line, relay.muted)
+
+
+def child(cmd, *, user=None, summary=None, stop=None, interrupt=None, env=None, cwd=None, stdin=None, output=None):
     """Run cmd in its own process group; return its exit status (INTERRUPTED after Ctrl-C).
 
     user: regex of paths of the user's own files (their tracebacks are kept and summarised).
@@ -222,11 +237,18 @@ def child(cmd, *, user=None, summary=None, stop=None, interrupt=None, env=None, 
     stop: called after Ctrl-C when the child has not ended within 20 s (e.g. docker stop NAME).
     interrupt: called on Ctrl-C instead of sending SIGINT to the child's process group. For a container whose
     CLI must stay attached to relay the end of the run (docker compose run exits at once on SIGINT and leaves
-    the container running): signal the container (docker kill --signal INT NAME) and keep reading."""
+    the container running): signal the container (docker kill --signal INT NAME) and keep reading.
+    output: called as output(line_bytes, muted) for every line of the child's stdout and stderr instead of
+    writing them to the terminal (duck sim sends the SIM's own output to a log file). muted is True after
+    Ctrl-C. Tracebacks are filtered as above before they reach it."""
     proc = subprocess.Popen([str(c) for c in cmd], stderr=subprocess.PIPE, start_new_session=True,
-                            env=env, cwd=cwd, stdin=stdin)
-    relay = _Relay(proc.stderr, re.compile(user) if isinstance(user, str) else user)
+                            env=env, cwd=cwd, stdin=stdin, stdout=subprocess.PIPE if output else None)
+    relay = _Relay(proc.stderr, re.compile(user) if isinstance(user, str) else user, output)
     relay.start()
+    copier = None
+    if output:
+        copier = threading.Thread(target=_copy, args=(proc.stdout, output, relay), daemon=True)
+        copier.start()
     previous = signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         status = proc.wait()
@@ -251,11 +273,15 @@ def child(cmd, *, user=None, summary=None, stop=None, interrupt=None, env=None, 
             except KeyboardInterrupt:
                 continue  # a second Ctrl-C: go on stopping, faster
         relay.join(timeout=5)
+        if copier:
+            copier.join(timeout=5)
         say('中断しました')
         return INTERRUPTED
     finally:
         signal.signal(signal.SIGTERM, previous)
     relay.join(timeout=10)
+    if copier:
+        copier.join(timeout=10)
     if status and relay.user_error:
         file, line, error = relay.user_error
         say((summary or '{file} の {line} 行目（自分のコード）でエラーになりました: {error}。上の Traceback で場所を確かめて直し、'

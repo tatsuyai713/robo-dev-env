@@ -5,7 +5,6 @@ import io
 import json
 import os
 import re
-import pwd
 from pathlib import Path
 import shutil
 import select
@@ -31,6 +30,13 @@ def environment(folder):
     env = dict(os.environ, MICRODUCK_BACKEND='robotd', MICRODUCK_SOCKET=SOCKET.read_text(),
                DUCK_NAMESPACE='/sim', LD_LIBRARY_PATH='/tools/native:'+os.getenv('LD_LIBRARY_PATH',''))
     env.pop('ROS_DOMAIN_ID', None)
+    try:
+        program = os.path.basename(units.executable(str(folder)))
+    except Exception:
+        program = ''
+    if program.startswith('simapp_'):
+        # The robot's unit names the node app_NAME (duck-node-unit): the same name here, not the template's duck_app.
+        env['DUCK_PROJECT_NODE'] = 'app_' + program[len('simapp_'):].replace('-', '_')
     return env
 
 
@@ -126,7 +132,12 @@ def operation(action, name='all', *, now=False, lines=100):
             print('SIM の SHA256 は一致しています:',verify(name))
             return
         if action=='logs':
-            subprocess.run(['tail','-n',str(lines),ROOT/name/'app.log'],check=True)
+            text = units.tail(str(ROOT/name), lines)
+            if text.strip():
+                print(text)
+            else:
+                print(f'{name} のログはまだありません（アプリが何も出力していないか、まだ起動していません。'
+                      f'起動は duck project start {name} --sim、状態は duck project status {name} --sim）')
             return
         cid=container()
         if not cid:
@@ -154,9 +165,13 @@ def run_shared(binary, live):
     if not cid:
         return False
     if live:
-        subprocess.run([DEV/'scripts/workspace','exec','-T','--user',pwd.getpwuid(os.getuid()).pw_name,
-                        'desktop','/usr/local/bin/robot-desktop-launch','lichtblick','--microduck','--robotd'],
-                       check=True)
+        # One window for the desktop graph: an open one is reused (tools/lichtblick-window).
+        workspace = DEV/'scripts/workspace'
+        subprocess.run([workspace,'up','-d','--no-recreate','--no-build','--pull','never','--wait',
+                        'gateway','browser','lichtblick','foxglove'],check=True)
+        subprocess.run([workspace,'exec','-T','-d','browser','python3','/sdk/tools/lichtblick-window','/live',
+                        'https://gateway:8080/?robot=microduck&openIn=web&ds=foxglove-websocket'
+                        '&ds.url=wss%3A%2F%2Fgateway%3A8080%2Flive&source=robotd'],check=True)
     # Closing stdin also stops the temporary app on cancellation, even while
     # other services continue to run in this container.
     command=['docker','exec','-i',cid,'python3','-B','/sdk/tools/duck_sim_units.py','once',binary]
@@ -229,7 +244,11 @@ def cleanup_targets():
         for project in sorted(parent.glob('*')):
             if project.is_symlink() or not project.is_dir():
                 continue
-            paths += sorted(p for p in project.iterdir() if re.fullmatch(r'(sim|sil)(\.json|-\d{8}-\d{6}-\d+)', p.name))
+            # sim-DATE-TIME-US.log: the build, SIM and recording output of one duck sim (duck_project.sim);
+            # sessions/demo/demo-DATE-TIME-US.log: the same for duck demo (sdk/learn)
+            paths += sorted(p for p in project.iterdir()
+                            if re.fullmatch(r'(sim|sil)(\.json|-\d{8}-\d{6}-\d+(\.log)?)', p.name)
+                            or re.fullmatch(r'demo-\d{8}-\d{6}-\d+\.log', p.name))
     for path in paths:
         if path.is_symlink():
             raise ValueError(f'{path} がシンボリックリンクです。削除しません')
@@ -246,8 +265,12 @@ def reset(dry_run):
             print('Microduck の SIM は空です。')
             return
         print('Microduck の SIM の常駐アプリと仮想機体を停止し、以下を削除します。')
+        apps = RESULTS.parent/'app'
         for path in targets:
-            print(path)
+            # A SIM program whose project is gone (deleted, or a name used for a test): only its build is left.
+            orphan = path.name.startswith('simapp_') and not (apps/path.name[len('simapp_'):]).is_dir()
+            print(f'{path}（プロジェクト {path.name[len("simapp_"):]} はもうありません。以前の SIM 用ビルドの残りです）'
+                  if orphan else path)
         print('ソース、学習済みモデル、実機の記録（robotd-hardware-*、microduck-observe-*、bench-*）と実機の登録は残ります。')
         if dry_run:
             print('（--dry-run なので削除していません）')

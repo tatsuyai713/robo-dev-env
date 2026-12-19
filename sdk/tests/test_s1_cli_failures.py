@@ -158,7 +158,7 @@ class S1Failures(unittest.TestCase):
         self.assertIn('s1 io', self.s1('io', '--help'))
         text = self.s1('project', '--help')
         self.assertIn('アプリを機体用にビルド', text)
-        self.assertIn('常駐登録する', text)
+        self.assertIn('停止状態で登録する', text)
 
     def test_completion_lists(self):  # G24
         self.training('trained')

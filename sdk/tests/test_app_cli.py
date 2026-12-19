@@ -2,6 +2,7 @@
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -15,7 +16,7 @@ class AppCommands(unittest.TestCase):
         self.root = Path(tmp.name)
         source = Path(__file__).resolve().parents[1]
         for name in ['s1', 'duck', 'microduck', 'tools/s1-project', 'tools/s1_sim_units.py', 'tools/duck_sim_units.py', 'tools/duck-peer', 'tools/duck_peers.py', 'tools/duck-unit', 'tools/s1_project_device.py', 'tools/robot_config.py', 'policy/signal_io.py', 'policy/app_io.py', 'policy/signals.yaml', 'policy/s1_lwrcl/io.yaml', 'sim/learning/s1/train.py', 'sim/learning/s1/model_io.py', 'tools/robot-completion.bash',
-                     'tools/duck_project.py', 'tools/cli_guard.py', 'tools/duck-node-unit', 'tools/duck-bridge-bundle', 'policy/duck_app_io.py', 'policy/onnx_c.py',
+                     'tools/duck_project.py', 'tools/duck_sim_output.py', 'tools/duck_workflow.py', 'tools/build_caches.py', 'tools/cli_guard.py', 'tools/duck-node-unit', 'tools/duck-bridge-bundle', 'policy/duck_app_io.py', 'policy/onnx_c.py',
                      'sim/learning/microduck/duck_learning.py', 'sim/learning/microduck/control.py']:
             dest = self.root/'sdk'/name
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -28,6 +29,9 @@ class AppCommands(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('#!/bin/sh\necho "$@"\n')
             path.chmod(0o755)
+        # A duck SIM session ends with the path of its recording; duck sim fails without one.
+        (self.root/'dev-env/scripts/run-dev').write_text(
+            '#!/bin/sh\necho "$@"\ncase "$*" in *robotd*) echo "MCAP /recordings/stand-in.mcap";; esac\n')
         # A reachable stand-in Docker daemon: the CLIs check the daemon before builds (no Docker needed here).
         stub = self.root/'bin'
         stub.mkdir()
@@ -90,9 +94,9 @@ class AppCommands(unittest.TestCase):
         self.assertIn('HIDDEN = (64,)', (folder/'model.py').read_text())
         self.assertEqual(json.loads((folder/'project.json').read_text())['model'], 'compact')
         cli = self.cli('s1', 'train', 'pilot', '--iterations', '7')
-        for flag in ('--engine isaac', '--device gpu', '--iterations 7', '--parallel 256'):
+        for flag in ('--engine mujoco', '--device auto', '--iterations 7', '--parallel 32'):
             self.assertIn(flag, cli)
-        self.assertIn('--engine mujoco', self.cli('s1', 'train', 'pilot', '--engine', 'mujoco'))
+        self.assertIn('--engine isaac', self.cli('s1', 'train', 'pilot', '--engine', 'isaac'))
         for args in (('--engine', 'planar'), ('--iterations', '0'), ('--physics-generations', '2')):
             self.cli('s1', 'train', 'pilot', *args, ok=False)
         original = (folder/'io.yaml').read_text()
@@ -179,7 +183,14 @@ class AppCommands(unittest.TestCase):
         self.cli('duck', 'project', 'run', 'localtest', '--sim', ok=False)
         app.write_bytes(b'changed')
         self.cli('duck', 'project', 'check', 'localtest', '--sim', ok=False)
-        self.assertIn('duck-sim-services',self.cli('duck','sim','reset','--dry-run'))
+        sessions = self.root/'workspace/microduck/results/sessions/localtest'
+        sessions.mkdir(parents=True)
+        (sessions/'sim-20261217-005412-008189.log').write_text('duck sim output')
+        (sessions/'bench-20261217-005412-008189.log').write_text('bench output')
+        listing = self.cli('duck','sim','reset','--dry-run')
+        self.assertIn('duck-sim-services',listing)
+        self.assertIn('sim-20261217-005412-008189.log',listing)  # the duck sim log goes with the SIM runs
+        self.assertNotIn('bench-20261217',listing)
         self.assertTrue(app.exists())
         self.assertIn('restart',self.cli('duck','project','--help'))
         self.assertIn('一時的な Yocto アプリ',self.cli('duck','--help'))  # duck bench
@@ -280,7 +291,7 @@ class AppCommands(unittest.TestCase):
                 self.cli(tool, 'project', 'new', 'app', 'myapp')
                 self.assertEqual(path.read_text(), mine)
                 self.assertIn('myapp app', self.cli(tool, 'project', 'list'))
-                output = self.cli(tool, 'sim', 'myapp', '--live')
+                output = self.cli(tool, 'sim', 'myapp', '--live', *(['--verbose'] if tool == 'duck' else []))
                 if tool == 'duck':
                     self.assertIn('--target sil -- -DDUCK_NAME=simapp_myapp', output)
                     self.assertIn('robotd --program simapp_myapp --backend robotd', output)
@@ -298,6 +309,54 @@ class AppCommands(unittest.TestCase):
         self.cli('duck', 'project', 'new', 'myapp', '--cmake', ok=False)
         self.assertIn('oldapp app 以前の形式', self.cli('duck', 'project', 'list'))
         self.assertIn('-DDUCK_NAME=simapp_oldapp', self.cli('duck', 'sim', 'oldapp'))
+
+    def test_project_nodes(self):
+        # One project, two programs: each node is an ordinary app folder with its own main.cpp,
+        # registered on the robot as PROJECT-NODE.
+        self.cli('s1', 'project', 'node', 'add', 'ball', 'vision', ok=False)  # the project comes first
+        self.assertIn('s1 project node add ball', self.cli('s1', 'project', 'new', 'ball'))
+        self.cli('s1', 'project', 'node', 'add', 'ball', 'vision')
+        self.cli('s1', 'project', 'node', 'add', 'ball', 'plan')
+        self.assertFalse((self.root/'workspace/s1/app/ball/io.yaml').exists())
+        project = self.root/'workspace/s1/app/ball'
+        self.assertEqual(json.loads((project/'project.json').read_text())['nodes'], ['vision', 'plan'])
+        listed = self.cli('s1', 'project', 'node', 'list', 'ball')
+        self.assertIn('vision  機体の登録名 ball-vision', listed)
+        self.assertIn('plan  機体の登録名 ball-plan', listed)
+        for bad in (['ball', 'vision'], ['ball', 'Vision'], ['ball', 'a-b']):
+            self.cli('s1', 'project', 'node', 'add', *bad, ok=False)
+        self.cli('s1', 'project', 'new', 'single')
+        io = self.root/'workspace/s1/app/single/io.yaml'
+        io.write_text(io.read_text().replace('  # imu: /imu', '  imu: /imu'))
+        self.cli('s1', 'project', 'node', 'add', 'single', 'x', ok=False)  # an app with its own io.yaml gets no nodes
+        for node in ('vision', 'plan'):
+            io = project/node/'io.yaml'
+            self.assertIn('runtime:\n  ipc_group: ball\n', io.read_text())
+            io.write_text(io.read_text().replace('  # imu: /imu', '  imu: /imu'))
+        # Out of date: the message names the command for the project (not the node folder) and keeps USER CODE.
+        stale = subprocess.run([self.root/'sdk/s1', 'project', 'build', 'ball', '--backend', 'zenoh'],
+                               cwd=self.root, capture_output=True, text=True)
+        self.assertNotEqual(stale.returncode, 0)
+        self.assertIn('s1 project generate ball を実行してください', stale.stderr)
+        self.cli('s1', 'project', 'generate', 'ball')
+        main = project/'vision/main.cpp'
+        main.write_text(main.read_text().replace('rclcpp::spin', 'rclcpp::spin ', 1))
+        stale = subprocess.run([self.root/'sdk/s1', 'project', 'build', 'ball', '--backend', 'zenoh'],
+                               cwd=self.root, capture_output=True, text=True)
+        self.assertIn('s1 project generate ball を実行してください。USER CODE BEGIN から USER CODE END までの間', stale.stderr)
+        self.cli('s1', 'project', 'generate', 'ball')
+        for node in ('vision', 'plan'):
+            self.assertIn('rclcpp::spin', (project/node/'main.cpp').read_text())
+            self.assertIn('set(ROBOT_IPC_GROUP ball)', (project/node/'signals.cmake').read_text())
+        built = self.cli('s1', 'project', 'build', 'ball', '--backend', 'zenoh')
+        self.assertLess(built.index('workspace/s1/app/ball/vision --target s1-zenoh'),
+                        built.index('workspace/s1/app/ball/plan --target s1-zenoh'))
+        self.assertIn('ball', self.cli('s1', 'project', 'list'))
+        # A training project and a node share the robot's names (PROJECT-NODE): neither may take the other's.
+        self.cli('s1', 'project', 'new', 'ball-vision', '--training', ok=False)
+        self.cli('s1', 'project', 'new', 'cam-left', '--training')
+        self.cli('s1', 'project', 'new', 'cam')
+        self.cli('s1', 'project', 'node', 'add', 'cam', 'left', ok=False)
 
     def test_s1_tab_completion(self):
         script = '''
@@ -318,6 +377,93 @@ printf '%s ' "${COMPREPLY[@]}"
                                                  cwd=self.root, text=True)
                 self.assertEqual(result.strip(), expected)
 
+    def test_project_nodes_sim(self):
+        # The SIM handles a project with nodes as the robot does: every node built and registered as
+        # PROJECT-NODE, started in node order, stopped in reverse, the last node supervised.
+        self.cli('s1', 'project', 'new', 'ball')
+        added = self.cli('s1', 'project', 'node', 'add', 'ball', 'vision')
+        self.assertIn('次の手順: SIM で確認: s1 sim ball --live（全ノードを一時実行）\n実機（四輪を浮かせて固定）: s1 project deploy ball → s1 project start ball', added)
+        self.cli('s1', 'project', 'node', 'add', 'ball', 'plan')
+        project = self.root/'workspace/s1/app/ball'
+        self.cli('s1', 'sim', 'ball', ok=False)  # nothing generated yet
+        for node in ('vision', 'plan'):
+            io = project/node/'io.yaml'
+            io.write_text(io.read_text().replace('  # joints:', '  joints:'))
+        generated = self.cli('s1', 'project', 'generate', 'ball')
+        self.assertIn('次の手順: SIM で確認: s1 sim ball --live（全ノードを一時実行）か s1 project deploy ball --sim', generated)
+        # s1 sim: one session for the whole project (s1_session.py reads the nodes from project.json)
+        self.assertIn(f'ball {project} --seconds 3.0 --sim', self.cli('s1', 'sim', 'ball', '--seconds', '3'))
+        for bad, message in ((('sim', 'ball', '--x', '0.2'), '--x と --y'),
+                             (('bench', 'ball', '--raised'), 's1 bench は 1 本のアプリ用です'),
+                             (('project', 'build', 'ball-vision'), 'プロジェクト ball のノード vision の登録名'),
+                             (('sim', 'ball-plan'), 's1 sim ball'),
+                             (('project', 'deploy', 'ball', '--sim', '--backend', 'native'), 'Zenoh')):
+            with self.subTest(bad=bad):
+                result = subprocess.run([self.root/'sdk/s1', *bad], cwd=self.root, capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+        for action in ('build', 'deploy'):
+            output = self.cli('s1', 'project', action, 'ball', '--sim')
+            first = output.index(f'sim-{action} ball-vision --project {project}/vision')
+            self.assertLess(first, output.index(f'sim-{action} ball-plan --project {project}/plan'))
+        # Every node is built before any is deployed: a node that fails to build leaves the others as they were.
+        self.assertLess(output.index('sim-build ball-plan'), output.index('sim-deploy ball-vision'))
+        # start/stop ... --sim through the SIM registry (a stand-in that prints what it is asked)
+        (self.root/'sdk/tools/s1_sim_units.py').write_text(
+            'def operation(action, name, now=False, binary=None, lines=100):\n'
+            '    print("SIM-OP", action, name)\n'
+            'def supervised(name, seconds=None):\n'
+            '    print("SIM-SUPERVISED", name)\n')
+        steps = lambda *args: [line.split(None, 1)[1] for line in self.cli('s1', 'project', *args).splitlines()
+                               if line.startswith('SIM-')]
+        self.assertEqual(steps('start', 'ball', '--sim'), ['start ball-vision', 'start ball-plan'])
+        self.assertEqual(steps('stop', 'ball', '--sim'), ['stop ball-plan', 'stop ball-vision'])
+        self.assertEqual(steps('remove', 'ball', '--sim'), ['remove ball-plan', 'remove ball-vision'])
+        self.assertEqual(steps('enable', 'ball', '--sim'), ['enable ball-vision', 'enable ball-plan'])
+        self.assertEqual(steps('disable', 'ball', '--sim'), ['disable ball-plan', 'disable ball-vision'])
+        self.assertEqual(steps('logs', 'ball', '--sim'), ['logs ball-vision', 'logs ball-plan'])
+        self.assertEqual(steps('start', 'ball', '--supervised', '--sim'),
+                         ['start ball-vision', 'ball-plan', 'stop ball-vision'])
+        self.assertEqual(steps('start', 'single', '--supervised', '--sim'), ['single'])
+        self.assertEqual(steps('status', 'ball-vision', '--sim'), ['status ball-vision'])
+        # Nodes this command started are stopped again however the supervised start ends: an error, an
+        # interrupt or SIGTERM while a later node starts, and one stop that fails does not skip the others.
+        self.cli('s1', 'project', 'node', 'add', 'ball', 'drive')
+        io = project/'drive/io.yaml'
+        io.write_text(io.read_text().replace('  # joints:', '  joints:'))
+        self.cli('s1', 'project', 'generate', 'ball')
+        (self.root/'sdk/tools/s1_sim_units.py').write_text(
+            'import os, signal, time\n'
+            'def operation(action, name, now=False, binary=None, lines=100):\n'
+            '    print("SIM-OP", action, name, flush=True)\n'
+            '    fail = os.environ.get("FAIL_" + action.upper())\n'
+            '    if fail == name:\n'
+            '        raise RuntimeError("stand-in failure")\n'
+            '    if fail == name + ":term":\n'
+            '        os.kill(os.getpid(), signal.SIGTERM)\n'
+            '        time.sleep(1)\n'
+            'def supervised(name, seconds=None):\n'
+            '    print("SIM-SUPERVISED", name, flush=True)\n'
+            '    if os.environ.get("FAIL_SUPERVISED") == "1":\n'
+            '        raise KeyboardInterrupt\n')
+        def run(**env):
+            result = subprocess.run([self.root/'sdk/s1', 'project', 'start', 'ball', '--supervised', '--sim'],
+                                    cwd=self.root, capture_output=True, text=True,
+                                    env=dict(__import__('os').environ, **env))
+            return result, [line.split(None, 1)[1] for line in result.stdout.splitlines() if line.startswith('SIM-')]
+        # A refused start (ball-plan already runs as a resident, say) leaves that node as it was; a failed
+        # start stops its own process (s1_project_device.start).
+        result, seen = run(FAIL_START='ball-plan')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(seen, ['start ball-vision', 'start ball-plan', 'stop ball-vision'])
+        result, seen = run(FAIL_START='ball-plan:term')  # the terminal closed while node 2 of 3 starts
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(seen, ['start ball-vision', 'start ball-plan', 'stop ball-plan', 'stop ball-vision'])
+        result, seen = run(FAIL_SUPERVISED='1', FAIL_STOP='ball-plan')
+        self.assertEqual(seen, ['start ball-vision', 'start ball-plan', 'ball-drive', 'stop ball-plan', 'stop ball-vision'])
+        self.assertIn('ball-plan', result.stderr)
+        self.assertIn('s1 project stop ball --sim', result.stderr)
+
     def test_s1_generate(self):
         app = self.root/'workspace/s1/app/myapp'
         self.cli('s1', 'project', 'new', 'myapp')
@@ -332,7 +478,12 @@ printf '%s ' "${COMPREPLY[@]}"
         self.assertIn('class App : public rclcpp::Node', (app/'node.hpp').read_text())
         # As in STM32CubeMX: user regions survive, everything around them follows io.yaml.
         mine = '    // USER CODE BEGIN control\n    count_++;  // mine\n    // USER CODE END control\n'
-        (app/'app.hpp').write_text(starter.replace('    // USER CODE BEGIN control\n    // USER CODE END control\n', mine)
+        # A new timer region has a commented-out starter that fits the signals (cmd_vel, logging).
+        self.assertIn('    // cmd_vel->publish(stop);', starter)
+        self.assertIn('RCLCPP_INFO_THROTTLE', starter)
+        region = re.compile(r'    // USER CODE BEGIN control\n.*?    // USER CODE END control\n', re.S)
+        self.assertEqual(len(region.findall(starter)), 1)
+        (app/'app.hpp').write_text(region.sub(lambda _: mine, starter)
                                    .replace('// 自分の処理を書くファイルです。', '// edited outside a region'))
         node = app/'node.hpp'
         node.write_text(node.read_text().replace('    // USER CODE BEGIN members\n',
@@ -567,10 +718,14 @@ printf '%s ' "${COMPREPLY[@]}"
             self.assertTrue((app/name).is_file(), name)
         self.assertIn('app1 inference', self.cli('duck', 'project', 'list', '--app'))  # as s1 project list
         # the robot by default, as s1 project build; --sim for SIM; --yocto is the former spelling of the default
-        self.assertIn('--target yocto --backend zenoh -- -DDUCK_NAME=app_app1', self.cli('duck', 'project', 'build', 'app1'))
+        # (--verbose: the robot build is compact like duck sim; its full output, with this command line, is in the log)
+        self.assertIn('--target yocto --backend zenoh -- -DDUCK_NAME=app_app1', self.cli('duck', 'project', 'build', 'app1', '--verbose'))
+        compact = self.cli('duck', 'project', 'build', 'app1')
+        self.assertNotIn('-DDUCK_NAME=app_app1', compact)
+        self.assertIn('-DDUCK_NAME=app_app1', Path(re.search(r'全部の出力: (\S+\.log)', compact)[1]).read_text())
         self.assertIn('--target sil -- -DDUCK_NAME=simapp_app1', self.cli('duck', 'project', 'build', 'app1', '--sim'))
         self.assertIn('--target yocto --backend zenoh -- -DDUCK_NAME=app_app1',
-                      self.cli('duck', 'project', 'build', 'app1', '--yocto'))
+                      self.cli('duck', 'project', 'build', 'app1', '--yocto', '--verbose'))
         out = self.cli('duck', 'sim', 'app1', '--x', '1', '--y', '0.5', '--seconds', '30')
         self.assertIn('robotd --program simapp_app1 --backend robotd --steps 1500 --goal 1.0 0.5', out)
         self.cli('duck', 'sim', 'app1', '--seconds', '0', ok=False)
@@ -579,6 +734,143 @@ printf '%s ' "${COMPREPLY[@]}"
         self.assertIn('変更はありません', self.cli('duck', 'project', 'generate', 'app1'))
         (app/'model.c').write_text('changed')
         self.cli('duck', 'project', 'build', 'app1', ok=False)  # the model must stay the trained one
+
+    def test_duck_evaluate_reads_the_sim_result(self):
+        """duck evaluate / play / workflow run the real duck sim (compact terminal output) and read its result
+        from DUCK_SIM_RESULT, never from the text meant for people (a parse of the text broke once already)."""
+        self.cli('duck', 'project', 'new', 'eval1')
+        io_file = self.root/'workspace/microduck/app/eval1/io.yaml'
+        io_file.write_text(io_file.read_text().replace('inputs:\n', 'inputs:\n  target: /microduck/goal\n', 1))
+        self.cli('duck', 'project', 'generate', 'eval1')
+        binary = self.root/'dev-env/artifacts/bin/yocto/x86_64/simapp_eval1'
+        binary.parent.mkdir(parents=True, exist_ok=True)
+        binary.write_text('program')
+        recording = self.root/'workspace/microduck/results/recordings/robotd-sil-20261219-131334-000001'
+        for success in (True, False):
+            with self.subTest(success=success):
+                # The stand-in session records like robotd_session.py: an MCAP folder and its .goal.json.
+                (self.root/'dev-env/scripts/run-dev').write_text(
+                    '#!/bin/sh\necho "$@"\ncase "$*" in *robotd*)\n'
+                    f'mkdir -p {recording} && echo x > {recording}/a.mcap\n'
+                    f"""echo '{{"goal": [0.8, 0.0], "success": {str(success).lower()}, "ended_early": {str(success).lower()}, """
+                    f""""fallen": false, "final_distance": 0.1}}' > {recording}.goal.json\n"""
+                    f'echo "MCAP {recording}/a.mcap";; esac\n')
+                code = ('import argparse, sys; sys.path.insert(0, "sdk/tools"); import duck_workflow as w\n'
+                        'w.trial(argparse.Namespace(name="eval1", x=0.8, y=0.0, seconds=5.0, live=False), '
+                        'dict(training="eval1", app="eval1", action="evaluate", onnx_sha256="0"))')
+                run = subprocess.run(['python3', '-c', code], cwd=self.root, capture_output=True, text=True)
+                self.assertEqual(run.returncode == 0, success, run.stdout + run.stderr)
+                self.assertIn('SIM OK', run.stdout)  # the compact output of today's duck sim
+                receipts = sorted((self.root/'workspace/microduck/results/evaluation/eval1').glob('*.json'))
+                receipt = json.loads(receipts[-1].read_text())
+                self.assertIs(receipt['success'], success, receipt)
+                self.assertEqual(receipt['mcap'], [str(recording/'a.mcap')])
+                self.assertEqual(receipt['report'], str(recording) + '.goal.json')
+                self.assertEqual(receipt['final_distance'], 0.1)
+
+    def test_duck_sim_compact_output(self):
+        """duck sim APP: the SIM's own output goes to a log file whose path is printed; --verbose shows it."""
+        self.cli('duck', 'project', 'new', 'quiet1')
+        self.cli('duck', 'project', 'generate', 'quiet1')
+        out = self.cli('duck', 'sim', 'quiet1', '--seconds', '2')
+        log = re.search(r'全部の出力: (\S+\.log)', out)
+        self.assertTrue(log, out)
+        self.assertIn('/workspace/microduck/results/sessions/quiet1/sim-', log[1])
+        self.assertIn('ビルドしました', out)
+        self.assertNotIn('-DDUCK_NAME=simapp_quiet1', out)  # the build's own lines are in the log
+        self.assertIn('-DDUCK_NAME=simapp_quiet1', Path(log[1]).read_text())
+        self.assertIn('robotd --program simapp_quiet1', out)  # an unknown line stays on the terminal
+        verbose = self.cli('duck', 'sim', 'quiet1', '--seconds', '2', '--verbose')
+        self.assertIn('-DDUCK_NAME=simapp_quiet1', verbose)
+        self.cli('duck', 'sim', 'oldname', '--verbose', ok=False)
+        # A session that printed no recording is not a success.
+        (self.root/'dev-env/scripts/run-dev').write_text('#!/bin/sh\necho "$@"\n')
+        result = subprocess.run([self.root/'sdk/duck', 'sim', 'quiet1', '--seconds', '2'], cwd=self.root,
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('記録（MCAP）ができませんでした', result.stderr)
+        self.assertNotIn('SIM OK', result.stdout)
+
+    def test_project_delete(self):
+        """duck/s1 project delete: confirmation, refusals, and the CMake build folders of the app only."""
+        art = self.root/'dev-env/artifacts'
+
+        def cache(key, build, line):
+            folder = art/'cmake'/key/build
+            (folder/'CMakeFiles').mkdir(parents=True)
+            (folder/'CMakeCache.txt').write_text(f'CMAKE_HOME_DIRECTORY:INTERNAL=/project\n{line}\n')
+            return folder
+
+        def delete(tool, name, answer, ok=True):
+            run = subprocess.run([self.root/'sdk'/tool, 'project', 'delete', name], cwd=self.root,
+                                 input=answer + '\n', capture_output=True, text=True)
+            self.assertEqual(run.returncode == 0, ok, run.stdout + run.stderr)
+            return run.stdout + run.stderr
+
+        for tool, folder, mine, other, extra in (
+                ('duck', 'microduck/app', 'DUCK_NAME:UNINITIALIZED=simapp_gone1',
+                 'DUCK_NAME:UNINITIALIZED=simapp_gone10', None),
+                ('s1', 's1/app', 'CMAKE_INSTALL_PREFIX:PATH=/artifacts/s1-sim/gone1/host',
+                 'CMAKE_INSTALL_PREFIX:PATH=/artifacts/s1-sim/gone10/host', art/'s1-sim/gone1/host')):
+            with self.subTest(tool=tool):
+                self.cli(tool, 'project', 'new', 'gone1')
+                ours = cache('a' * 15 + ('1' if tool == 'duck' else '2'), 'sil-zenoh', mine)
+                theirs = cache('b' * 15 + ('1' if tool == 'duck' else '2'), 'sil-zenoh', other)
+                if extra:
+                    extra.mkdir(parents=True)
+                    (extra.parent/'sil-20261215-000000-000000').mkdir()  # an earlier run's record stays
+                # A training result of the same name is not the app's: neither listed nor removed.
+                result = self.root/'workspace'/folder.split('/')[0]/'results/training/gone1'
+                result.mkdir(parents=True)
+                out = delete(tool, 'gone1', 'No')
+                self.assertNotIn('results/training/gone1', out)
+                self.assertIn('（ビルドの途中のファイル）', out)
+                self.assertIn('中止しました', out)
+                self.assertTrue(ours.is_dir())
+                self.assertIn('gone1 を消しました', delete(tool, 'gone1', 'Yes'))
+                self.assertFalse((self.root/'workspace'/folder/'gone1').exists())
+                self.assertFalse(ours.parent.exists())  # the empty KEY folder too
+                self.assertTrue(theirs.is_dir())  # another project's build stays
+                self.assertTrue(result.is_dir())
+                if extra:
+                    self.assertFalse(extra.exists())
+                    self.assertTrue((extra.parent/'sil-20261215-000000-000000').is_dir())
+                delete(tool, 'gone1', 'Yes', ok=False)  # no such project any more
+        # A SIM registration is refused, as duck refuses it (the robot's registrations are not on this PC for S1).
+        self.cli('s1', 'project', 'new', 'kept1')
+        (art/'s1-sim-services/projects/kept1/current').mkdir(parents=True)
+        self.assertIn('s1 project remove kept1 --sim', delete('s1', 'kept1', 'Yes', ok=False))
+        self.assertTrue((self.root/'workspace/s1/app/kept1').is_dir())
+        self.assertIn('SDK に入っている', delete('s1', 'smooth-01', 'Yes', ok=False))
+        self.assertIn('--results は学習用', subprocess.run([self.root/'sdk/s1', 'project', 'delete', 'kept1', '--results'],
+                                                         cwd=self.root, capture_output=True, text=True).stderr)
+        # The training lock stays held from the check through the confirmation and the removal.
+        import fcntl
+        import time
+        self.cli('s1', 'project', 'new', 'learn1', '--training')
+        (self.root/'workspace/s1/results/training/learn1').mkdir(parents=True)
+        lock = self.root/'workspace/s1/results/training/.learn1.lock'
+        proc = subprocess.Popen([self.root/'sdk/s1', 'project', 'delete', 'learn1', '--results'], cwd=self.root,
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        try:
+            for _ in range(100):  # until the command waits at its prompt
+                if lock.is_file():
+                    with lock.open('a') as handle:
+                        try:
+                            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                            fcntl.flock(handle, fcntl.LOCK_UN)
+                        except BlockingIOError:
+                            break
+                time.sleep(.05)
+            else:
+                self.fail('s1 project delete did not hold the training lock at its prompt')
+        finally:
+            out, _ = proc.communicate('Yes\n', timeout=30)
+        self.assertEqual(proc.returncode, 0, out)
+        self.assertFalse((self.root/'workspace/s1/results/training/learn1').exists())
+        with lock.open('a') as handle:  # released at the end
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertIn('s1 train learn1 が実行中です', delete('s1', 'learn1', 'Yes', ok=False))
 
     def test_duck_learn_pointer(self):
         run = subprocess.run([self.root/'sdk/duck', 'learn', 'train', 'old'], cwd=self.root, capture_output=True, text=True)
@@ -694,7 +986,7 @@ printf '%s ' "${COMPREPLY[@]}"
         cmake, template = app/'CMakeLists.txt', (self.root/'sdk/policy/s1_app/CMakeLists.txt').read_text()
         self.cli('s1', 'project', 'new', 'myapp')
         self.assertEqual(cmake.read_text(), template)
-        self.assertTrue(template.startswith('# s1-app-template 2 '))
+        self.assertTrue(template.startswith('# s1-app-template 3 '))
         self.cli('s1', 'project', 'generate', 'myapp')
         old = self.old_template(1)  # the template before b2175a6: no robomaster_msgs under ROS 2
         self.assertNotIn('ROBOT_ROS2_PACKAGES', old)
@@ -737,7 +1029,7 @@ printf '%s ' "${COMPREPLY[@]}"
         migrated = cmake.read_text()
         self.assertIn('main.cpp extra.cpp', migrated)                     # the user's edit stays
         self.assertIn('${ROBOT_SIGNAL_LIBS} ${ROBOT_ROS2_PACKAGES}', migrated)
-        self.assertTrue(migrated.startswith('# s1-app-template 2'))
+        self.assertTrue(migrated.startswith('# s1-app-template 3'))
         self.assertEqual(migrated.replace('main.cpp extra.cpp', 'main.cpp'), template)
         self.assertEqual((app/'CMakeLists.txt.bak').read_text(), mine)
         self.assertIn('最新', self.cli('s1', 'project', 'migrate', 'myapp'))

@@ -28,6 +28,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from contextlib import contextmanager
 from datetime import datetime
 
@@ -74,8 +75,9 @@ def lines(value):
 
 
 # Same defaults as s1 project build: the robot by default, --sim for this PC's SIM.
-NEW_HELP = ('プロジェクトを作ります。指定なしは io.yaml から作るアプリ（モデルなし。duck_bridge のトピックを使う。'
-            's1 project new NAME と同じ）、--training は学習用プロジェクト、--from TRAINING は学習結果を使う推論アプリ。'
+NEW_HELP = ('プロジェクトを作ります。指定なしは io.yaml から作るアプリ（モデルなし。io.yaml で信号を選び、app.hpp に処理を書く。'
+            'duck_bridge のトピックを使う）、--training は学習用プロジェクト（--example goal は完成したサンプル、'
+            '--algorithm ppo は PPO の目標追従）、--from TRAINING は学習結果を使う推論アプリ。'
             '作成済みの名前でもう一度実行すると、自動生成の部分だけを作り直します（USER CODE の区画と io.yaml は残る）')
 BUILD_HELP = ('アプリをビルドします。既定は機体用 aarch64（app_NAME、LWRCL Zenoh）、--sim でこの PC の SIM 用 x86_64'
               '（simapp_NAME）。duck sim と duck project deploy --sim は SIM 用を自分でビルドします')
@@ -151,7 +153,8 @@ def create(key, kind, source=None, example=None, io_path=None, model=None, algor
                      '（自分の処理は新しいプロジェクトの app.hpp に移します）')
         sys.exit(f'{key} はすでにあります。別の名前を指定してください（duck project list）')
     if kind == 'training' and (RESULTS/key).exists():
-        sys.exit(f'学習結果 {RESULTS/key} がすでにあります。別の名前を指定してください')
+        sys.exit(f'学習結果 {RESULTS/key} がすでにあります。別の名前を指定するか、'
+                 f'要らなければ duck project delete {key} --results で消してください')
     folder = (TRAINING if kind == 'training' else ROOT)/key
     folder.parent.mkdir(parents=True, exist_ok=True)
     folder.mkdir()
@@ -163,6 +166,7 @@ def create(key, kind, source=None, example=None, io_path=None, model=None, algor
             readme(folder, 'training', key)
             if example:
                 spec['example'] = example
+                readme(folder, example, key)
                 if example == 'ppo':
                     spec['algorithm'] = algorithm or 'ppo'
                     spec['model'] = model or 'compact'
@@ -180,17 +184,30 @@ def create(key, kind, source=None, example=None, io_path=None, model=None, algor
                             raise ValueError('goal モデルの旋回指令を確認してください')
                         actor = actor.replace(steering, 'TURN*torch.tanh(2.0*feature[:, 1] + 0.25*out[:, 1])')
                     (folder/'model.py').write_text(actor)
-                    write(folder/'training.json', dict(DEFAULTS, engine='isaac', parallel=64, iterations=50))
+                    # MuJoCo by default: it needs no NVIDIA licence (Isaac is the opt-in, --engine isaac with ACCEPT_EULA=Y).
+                    # 64 ducks on the CPU take about 4 s per iteration (measured: 4 iterations 16-19 s).
+                    write(folder/'training.json', dict(DEFAULTS, engine='mujoco', parallel=64, iterations=50))
                 for path in (TEMPLATE/'examples'/example).iterdir():
                     if path.is_file():
                         shutil.copyfile(path, folder/path.name)
                 if example == 'ppo':
                     duck.generate_training(folder)
-                steps = [('学習用の demonstrations.npz（float32 の x[N,5], y[N,4]）をプロジェクトに置いてください。'
-                          if algorithm == 'bc' else 'サンプル一式を作成しました。そのまま学習できます。'),
-                         ('目標と終了条件は task.py、報酬は reward.py にあります。' if example == 'ppo' else
-                          'モデルは model.py（PyTorch）、報酬と学習の方法は train.py、設定は training.json にあります。'),
-                         (f'duck train {key} --engine mujoco' if example == 'ppo' else f'duck train {key}')]
+                if example == 'ppo':
+                    word = {'ppo': 'PPO', 'sac': 'SAC', 'bc': 'BC（教師データの模倣）'}[spec['algorithm']]
+                    steps = [f'{word} で目標追従を学習するプロジェクトを作りました。ファイルの説明と手順は {folder}/README.md にあります。',
+                             '目標の出し方と成功の条件は task.py、報酬は reward.py、モデルは model.py、設定は training.json'
+                             '（engine mujoco、parallel 64、iterations 50）です。',
+                             *(['学習の前に、教師データ demonstrations.npz（float32 の x[N,5], y[N,4]）をこのフォルダに置いてください。']
+                               if algorithm == 'bc' else []),
+                             f'学習: duck train {key}  （MuJoCo。CPU 64 匹で 1 反復およそ 4 秒）',
+                             f'短い動作確認だけなら: duck train {key} --iterations 4  （学習結果がこの名前で保存されます。'
+                             f'やり直すときは duck project delete {key} --results）',
+                             f'Isaac Lab で学習するとき（NVIDIA の使用条件に同意した場合だけ）: ACCEPT_EULA=Y duck train {key} --engine isaac']
+                else:
+                    steps = ['目標点まで歩くサンプル一式（交差エントロピー法）を作りました。そのまま学習できます。'
+                             f'ファイルの説明と手順は {folder}/README.md にあります。',
+                             'モデルは model.py（PyTorch）、課題・報酬・学習の方法は train.py、設定は training.json です。',
+                             f'学習: duck train {key}']
             else:
                 (folder/'io.yaml').write_text(duck.io_template(True))
                 steps = [f'1. {folder}/io.yaml で信号を選び、model.inputs と model.outputs を書く',
@@ -229,7 +246,7 @@ def regenerate(key, kind, source, io_path):
                                               if trained else '学習済みモデルのないプロジェクトです。--from は付けられません'))
     print(f'{key} は作成済みです。自動生成部分だけを作り直します。USER CODE BEGIN から USER CODE END までの間と io.yaml は残します。')
     folder = folder_of(key)
-    readme(folder, 'inference' if source else kind, key)
+    readme(folder, 'inference' if source else (spec.get('example') or kind), key)
     if source:
         own = folder/'io.yaml'
         io().check_cmake(folder, f'duck project new {key} --from {source}', out=warn)
@@ -302,14 +319,137 @@ def check_generated(key, command):
     return info
 
 
+DELETE_HELP = ('プロジェクトを消します（確認あり）。学習用プロジェクトはフォルダと学習結果、検証記録（results/evaluation）、アプリはフォルダ、ビルドしたプログラム（--backend native のビルド dev-env/artifacts/bin/native/duck/NAME を含む）と、そのビルドの途中のファイル（dev-env/artifacts/cmake）を消します。SIM の記録とログは残します。'
+               '--results は学習結果だけを消し、同じ名前で duck train をやり直せるようにします。'
+               'SIM や機体に常駐登録しているアプリは、先に duck project remove で登録を消してください。'
+               '学習結果から作った推論アプリは、学習結果を消してもそのまま動きます（モデルはアプリの中にあります）')
+
+
+def robot_registrations(key):
+    """Robots this PC deployed the app to (duck project deploy NAME USER@HOST keeps a port file per robot)."""
+    import duck_peers
+    targets = set()
+    for file in (WORK/'settings/duck-targets', WORK/'settings/duck-ssh-target'):
+        if file.is_file():
+            targets |= {line.strip() for line in file.read_text().splitlines() if line.strip()}
+    return sorted(t for t in targets if duck_peers.endpoint(t, key).exists())
+
+
+def delete(key, results_only, parser):
+    spec = spec_of(key)
+    if not spec:
+        if taken(key) or (RESULTS/key).exists():
+            parser.error(f'{key} は以前の形式のプロジェクトなので、duck project delete では消せません。'
+                         f'{folder_of(key)} を自分で確かめてから消してください')
+        parser.error(f'{key} というプロジェクトはありません。duck project list で名前を確認してください')
+    folder = folder_of(key)
+    training = spec['type'] == 'training'
+    if results_only and not training:
+        parser.error(f'{key} はアプリです。--results は学習用プロジェクトだけに使えます')
+    held = None
+    if training:
+        # Held by duck train while it runs. This command keeps it until it returns, so a training run cannot
+        # start between the list below, the confirmation and the removal.
+        held = (ART/'.duck-train.lock').open('a') if ART.is_dir() else open(os.devnull)
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            parser.error('duck train が実行中です。終わってからもう一度実行してください')
+    else:
+        import duck_sim_units
+        if key in duck_sim_units.registered():
+            parser.error(f'{key} は PC の SIM に常駐登録されています。先に duck project remove {key} --sim を実行してください')
+        robots = robot_registrations(key)
+        if robots:
+            parser.error(f'{key} は機体 {"、".join(robots)} に登録されています。先に duck project remove {key} USER@HOST'
+                         'で機体から消してください（機体に届かないまま消すと、機体にアプリが残ります）')
+    # Training results belong to the training project of that name only, never to an app called the same.
+    targets = (sorted(p for p in [RESULTS/key, *RESULTS.glob(f'{key}.failed-*')] if p.exists() or p.is_symlink())
+               if training else [])
+    if not results_only:
+        targets.insert(0, folder)
+        if training:
+            evaluation = RESULTS.parent/'evaluation'/key
+            if evaluation.exists():
+                targets.append(evaluation)
+        else:
+            targets += [p for p in (ART/'bin/yocto/x86_64'/f'simapp_{key}', ART/'bin/lwrcl/zenoh'/f'app_{key}',
+                                    ART/'bin/duck-nodes'/key) if p.exists() or p.is_symlink()]
+            # The CMake build folders (artifacts/cmake/KEY/sil-zenoh, yocto-zenoh): their CMakeCache.txt names the program.
+            import build_caches
+            targets += build_caches.cmake_builds(ART, programs={f'simapp_{key}', f'app_{key}', f'bench_{key}'})
+            # The Native builds (duck project build --backend native, deploy --backend native): bin/native/duck/KEY.
+            targets += [f for f in [build_caches.native_folder(ART, 'duck', key)] if f]
+            targets += build_caches.native_cmake_builds(ART, 'duck', [key])
+    if not targets:
+        print(f'{key} の学習結果はありません。消すものはありません')
+        return
+    print('次のものを消します。元に戻せません。')
+    for path in targets:
+        note = '（ビルドの途中のファイル）' if path.parent.parent.name == 'cmake' else ''
+        print(f'  {shown_folder(path)}{note}')
+    if training and not results_only:
+        print('（このプロジェクトから作った推論アプリは消しません。そのまま動きます）')
+    try:
+        answer = input('消すには Yes と入力してください [デフォルト No] > ')
+    except EOFError:
+        answer = ''
+    if answer.strip() != 'Yes':
+        print('中止しました。何も消していません')
+        return
+    for path in targets:
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+    if not results_only and not training:
+        build_caches.remove_empty_keys(targets)
+    if results_only:
+        print(f'学習結果を消しました。duck train {key} で学習し直せます')
+    else:
+        print(f'{key} を消しました')
+    if held is not None:
+        held.close()  # releases the training lock
+
+
+def selected_has_target(folder):
+    try:
+        return 'target' in io().parse(folder/'io.yaml')[0]
+    except (OSError, ValueError):
+        return False
+
+
 def info(key):
+    """A summary: kind, folder, chosen signals, timers, model interface and settings. Files stay in the folder."""
     spec, folder = spec_of(key), folder_of(key)
-    print(folder)
-    print(json.dumps(spec, indent=2, ensure_ascii=False))
-    for file in ('io.yaml', 'training.json', 'model.json'):
-        if (folder/file).is_file():
-            print(f'--- {file}')
-            print((folder/file).read_text().rstrip())
+    kind = ('学習用プロジェクト' if spec['type'] == 'training' else
+            f'推論アプリ（学習 {spec.get("training")} から作成）' if spec.get('template') == 'inference' else 'アプリ（モデルなし）')
+    extra = [f'{field} {spec[field]}' for field in ('example', 'algorithm', 'model') if spec.get(field)]
+    print(f'{key}: {kind}' + (f'（{"、".join(extra)}）' if extra else ''))
+    print('場所:', folder)
+    try:
+        selected, model, timers = io().app_io.parse_all(folder/'io.yaml', io().ROBOT)
+    except FileNotFoundError:
+        print('io.yaml: ありません')
+    except ValueError as error:
+        print(f'io.yaml: 読めません（{error}）')
+    else:
+        for group, word in (('inputs', '入力'), ('outputs', '出力')):
+            names = [f'{name}（{topic}）' for name, (g, topic, _) in selected.items() if g == group]
+            print(f'{word}の信号:', '、'.join(names) or 'なし')
+        print('タイマー:', '、'.join(f'{name}() {ms:g} ms ごと' for name, ms in timers.items()) or 'なし')
+        if model:
+            print(f'モデルの入力 x（{len(model["inputs"])} 個）:', ', '.join(f.text for f in model['inputs']))
+            print(f'モデルの出力 y（{len(model["outputs"])} 個）:', ', '.join(f.text for f in model['outputs']))
+    if (folder/'training.json').is_file():
+        print('training.json:', ' '.join((folder/'training.json').read_text().split()))
+    if (folder/'model.json').is_file():
+        record = json.loads((folder/'model.json').read_text())
+        print(f'モデル: 学習 {record.get("training")}、重み {record.get("parameters")} 個、'
+              f'C と PyTorch の最大差 {record.get("pytorch_c_max_difference", 0):.2g}')
+    print(f'ファイルの中身は {folder} で確かめてください（io.yaml、README.md など）')
+    if spec['type'] == 'app':
+        print(f'次の手順: duck sim {key}' + (' --x 1.0 --y 0.5' if selected_has_target(folder) else ''))
     if spec['type'] == 'training':
         manifest = RESULTS/key/'manifest.json'
         failed = sorted(RESULTS.glob(f'{key}.failed-*'))
@@ -494,7 +634,7 @@ def settings_of(key, args, parser):
 def require_unused(run, key, parser):
     if run.exists() or run.is_symlink():
         parser.error(f'学習結果 {run} がすでにあります。duck project new APP --from {key} で使うか、'
-                     '別の名前のプロジェクトで学習してください')
+                     f'学習し直すなら duck project delete {key} --results で学習結果を消してから実行してください')
 
 
 @contextmanager
@@ -602,18 +742,91 @@ def throughput_lines(manifest):
 
 # ------------------------------------------------------------------ build, SIM, deploy
 
-def build(key, yocto=False, service=True):
+COMPILER_MESSAGE = re.compile(r'^(?:In file included from )?(/project/[^:\s]+):(\d+)(?::(\d+))?:?\s*(?:(error|fatal error|warning):\s*(.*))?')
+
+
+def shown_folder(folder):
+    """The project folder as the user finds it: workspace/microduck/app/NAME (relative to the repository root)."""
+    try:
+        return str(Path(folder).relative_to(WORK.parent))
+    except ValueError:
+        return str(folder)
+
+
+def compile_project(key, cmd, log=None, verbose=False):
+    """Run sdk/build for a project and relay its output with the user's paths.
+
+    The compiler runs in a container that mounts the project at /project, so its messages name
+    /project/app.hpp. Those paths become workspace/microduck/app/NAME/app.hpp, and after a failed build one
+    Japanese line names the first error (file and line) and where to look.
+    log (duck sim): the whole output goes to that file and the terminal shows only the compiler's warnings
+    and errors; after a failed build the whole output is shown as without log."""
+    folder = shown_folder(folder_of(key))
+    first = None
+    started = time.monotonic()
+    if log:
+        import duck_sim_output
+        relay, kept = duck_sim_output.build_filter(log, verbose)
+    else:
+        relay, kept = (lambda line: (sys.stdout.write(line), sys.stdout.flush())), None
+    proc = subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try:
+        for raw in iter(proc.stdout.readline, b''):
+            line = raw.decode(errors='replace')
+            match = COMPILER_MESSAGE.match(line)
+            if match and match[4] in ('error', 'fatal error') and first is None:
+                first = (match[1][len('/project/'):], match[2], (match[5] or '').strip())
+            relay(line.replace('/project/', folder + '/'))
+        status = proc.wait()
+        if log:
+            relay.close()
+            if status and not verbose:  # a failed build: all of its output, as without log
+                sys.stdout.write(f'--- ビルドの出力（全部。{log} にもあります）\n' + ''.join(kept) + '---\n')
+                sys.stdout.flush()
+            elif not status:
+                print(f'ビルドしました（{time.monotonic() - started:.0f} 秒）', flush=True)
+    except KeyboardInterrupt:
+        # sdk/build stops its container on the same Ctrl-C (its trap); wait for it, then end quietly.
+        try:
+            proc.wait(timeout=30)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt):
+            proc.kill()
+        print('\n中断しました', file=sys.stderr, flush=True)
+        sys.exit(130)
+    if status:
+        if first:
+            file, line, error = first
+            warn(f'ビルドに失敗しました: {folder}/{file} の {line} 行目でコンパイルエラーです（{error}）。'
+                 f'上の出力の「error:」の行と、その前後の行で原因を確かめて直してください。'
+                 f'自分で書く場所は app.hpp と node.hpp の USER CODE 区画です。自動生成のファイルにエラーが出たときは、'
+                 f'io.yaml を見直して duck project generate {key} を実行し直してください')
+        else:
+            warn(f'ビルドに失敗しました（終了コード {status}）。原因は上の出力にあります（{folder}）')
+        sys.exit(status)
+
+
+def build(key, yocto=False, service=True, log=None, verbose=False):
     """One source, two programs: simapp_KEY (x86_64, SIM) and app_KEY (aarch64 LWRCL Zenoh, robot)."""
     check_generated(key, 'duck project build')
     import cli_guard
     cli_guard.docker_ready()  # an unreachable daemon in Japanese, before the build container
     binary = ('app_' if yocto else 'simapp_') + key
     target = ['yocto', '--backend', 'zenoh'] if yocto else ['sil']
+    if log:  # duck sim: after the checks above, which print their own errors
+        log.parent.mkdir(parents=True, exist_ok=True)
+        if not verbose:
+            print(f'{"ビルド" if yocto else "ビルド、SIM、記録"}の細かい出力は {log} に保存します（端末に全部出すには --verbose）',
+                  flush=True)
     print(f'ビルド: {binary}（' + ('機体用 aarch64' if yocto else 'SIM 用 x86_64') + '）', flush=True)
-    cli_guard.run_child([SDK/'build', folder_of(key), '--target', *target, '--', '-DDUCK_NAME=' + binary])
+    compile_project(key, [SDK/'build', folder_of(key), '--target', *target, '--', '-DDUCK_NAME=' + binary],
+                    log, verbose)
     return binary
 
 
+# The status line (robot_units.status) is also read by tools, so it stays as it is; this explains it.
+STATUS_LEGEND = ('見かた: 名前  状態（active 動作中 / inactive 停止 / failed 異常終了）  '
+                 '自動起動（enabled する / disabled しない。duck project enable|disable で切り替え）  '
+                 'pid=プロセス番号  port=待ち受けポート（- はなし）  revision=配布した回数')
 GOAL_RADIUS = 0.25  # m, robotd_session.GoalTrial.ARRIVED: the goal verdict's radius
 ISAAC_REASON = ('io.yaml から作ったアプリは duck_bridge のトピックだけを使い、duck_bridge は robotd につながるので、'
                 'robotd SIM（MuJoCo）でだけ動きます。Isaac を使えるのは以前の形式の学習パッケージと CMake アプリです')
@@ -639,7 +852,9 @@ def sim(key, args, parser):
     if args.engine is None and saved.get('sim.engine') == 'isaac':
         warn(f'メモ: 保存した設定 sim.engine は isaac ですが、{ISAAC_REASON}。robotd SIM（MuJoCo）で動かします'
              '（この表示は duck config reset sim.engine で消えます）')
-    binary = build(key)
+    verbose = getattr(args, 'verbose', False)
+    log = WORK/'microduck/results/sessions'/key/f'sim-{datetime.now():%Y%m%d-%H%M%S-%f}.log'
+    binary = build(key, log=log, verbose=verbose)
     live = saved.get('sim.live', False) if args.live is None else args.live
     os.environ['ROBOTD_NO_VIEW'] = '0' if live else '1'
     command = [str(SDK/'microduck'), 'sil', binary, '--backend', 'robotd', '--steps', str(round(seconds*50))]
@@ -651,7 +866,54 @@ def sim(key, args, parser):
           + (f'、目標 x={goal[0]:g} y={goal[1]:g} m（odom 座標。出発点が原点）' if goal else '')
           + (f'。目標から {GOAL_RADIUS:g} m 以内に {args.until_reached:g} 秒とどまったら終える' if args.until_reached is not None
              else ''), flush=True)
-    return cfg.simulate('duck', 'mujoco', command, interrupt=session_interrupt())
+    node = 'app_' + key.replace('-', '_')
+    print(f'ノード名: /sim/{node}（ログの [ ] の中では sim.{node}）。機体では名前空間だけが /duck_機体ID に変わり、'
+          f'ノード名 {node} は同じになる設計です（実機ではまだ確かめていません）', flush=True)
+    if live:
+        print('表示: Lichtblick を KDE のデスクトップ（ブラウザで開いた https://127.0.0.1:6443/ 。'
+              '実際の URL は ./dev-env/scripts/run-dev urls）に開きます。KDE を開いていないと画面は出ませんが、記録は続けます。'
+              '終わった後は MCAP Navigator（https://127.0.0.1:8081/）で記録を再生できます', flush=True)
+    else:
+        print('画面は開きません（--live で Lichtblick を開きます）。記録は終了後に MCAP Navigator で再生できます', flush=True)
+    import duck_sim_output
+    output = duck_sim_output.SimOutput(log, verbose)
+    status = 0
+    try:
+        cfg.simulate('duck', 'mujoco', command, interrupt=session_interrupt(), output=output)
+    except SystemExit as stop:
+        status = stop.code if isinstance(stop.code, int) else 1
+        raise
+    finally:
+        output.close()
+        if status and status != 130 and not verbose:
+            tail = output.tail()
+            warn(f'--- {log} の最後の {len(tail)} 行\n' + '\n'.join(tail) + '\n---')
+        if status:
+            head = f'duck sim {key}: ' + ('中断しました。' if status == 130 else f'失敗しました（終了コード {status}）。')
+            warn(head + (f'記録（MCAP）: {output.mcap}。' if output.mcap else '') + f'全部の出力: {log}')
+            sim_result(key, status, output.mcap, log)
+    sim_result(key, 0 if output.mcap else 1, output.mcap, log)
+    if output.mcap:
+        print(f'SIM OK  duck sim {key}: 終わりました。記録（MCAP）: {output.mcap}', flush=True)
+    else:
+        # No recording: the run did not produce what duck sim promises, so it does not report success.
+        sys.exit(f'duck sim {key}: 終わりましたが、記録（MCAP）ができませんでした（出力に記録の場所がありません）。'
+                 f'全部の出力 {log} で原因を確かめてください')
+    if not verbose:
+        print(f'全部の出力: {log}', flush=True)
+
+
+def sim_result(key, status, mcap, log):
+    """DUCK_SIM_RESULT=FILE: the machine-readable result of duck sim for the tools that run it (duck evaluate,
+    duck play, duck workflow). They read this JSON instead of the terminal text, which is for people."""
+    target = os.environ.get('DUCK_SIM_RESULT')
+    if not target:
+        return
+    recording = Path(mcap).parent if mcap else None
+    report = recording.with_suffix('.goal.json') if recording else None
+    write(Path(target), dict(version=1, app=key, exit_code=status, mcap=str(mcap) if mcap else None,
+                             recording=str(recording) if recording else None,
+                             goal_report=str(report) if report and report.is_file() else None, log=str(log)))
 
 
 def session_interrupt():
@@ -668,7 +930,7 @@ def deploy_sim(key):
     cli_guard.docker_ready()
     binary = 'simapp_' + key
     print(f'ビルド: {binary}（SIM 用 x86_64）', flush=True)
-    cli_guard.run_child([SDK/'build', folder_of(key), '--target', 'sil', '--', '-DDUCK_NAME=' + binary])
+    compile_project(key, [SDK/'build', folder_of(key), '--target', 'sil', '--', '-DDUCK_NAME=' + binary])
     return duck_sim_units.operation('deploy', key)
 
 
@@ -724,7 +986,14 @@ def robot(key, action, target, args, parser):
             duck_peers.endpoint(target, key).unlink(missing_ok=True)
         return
     if getattr(args, 'native', None):
-        folder = Path(subprocess.check_output(args.native, text=True).splitlines()[-1])
+        built = subprocess.run(args.native, stdout=subprocess.PIPE, text=True)
+        if built.returncode:
+            sys.stdout.write(built.stdout)
+            import cli_guard
+            sys.exit(cli_guard.build_failed(key, '機体用 Native', built.returncode) + '。機体には何も送っていません')
+        folder = Path(built.stdout.splitlines()[-1])
+        import build_caches
+        build_caches.hold(folder)  # a later Native build of this app keeps this folder until the deploy ends
         binary = 'app_' + key
         if not (folder/'lib/onboard_relay').is_file() or not (folder/'bin'/binary).is_file():
             raise ValueError('Native の配布用アプリまたは中継プログラムがありません')
@@ -793,6 +1062,9 @@ def route(argv, resolve_target):
         parser.add_argument('--until-reached', type=float, nargs='?', const=3.0, metavar='HOLD',
                             help=f'目標から {GOAL_RADIUS:g} m 以内に HOLD 秒（省略時 3）とどまったら、--seconds より前に終える')
         parser.add_argument('--live', action=argparse.BooleanOptionalAction, help='Lichtblick で見る')
+        parser.add_argument('--verbose', action='store_true',
+                            help='ビルド、SIM、記録、robotd の出力も全部端末に出す（既定はアプリのログと結果だけを出し、'
+                                 '全部を workspace/microduck/results/sessions/NAME/sim-日時.log に保存）')
         parser.add_argument('--engine', choices=cfg.ENGINES,
                             help='io.yaml から作ったアプリは mujoco（robotd SIM）だけです。isaac は以前の形式の学習パッケージと CMake アプリ用')
         args = parser.parse_args(argv[1:])
@@ -867,6 +1139,13 @@ def project(argv, resolve_target):
             parser.add_argument('--replace', action='store_true', help='自動で更新できないファイルをひな形に置き換える（.bak に残す）')
         args = parser.parse_args(argv[1:])
         return generate(args.name) if operation == 'generate' else migrate(args.name, args.replace, args.dry_run)
+    if operation == 'delete':
+        parser = argparse.ArgumentParser(prog='duck project delete', description=DELETE_HELP)
+        parser.add_argument('name', type=name)
+        parser.add_argument('--results', action='store_true',
+                            help='学習用プロジェクトの学習結果だけを消す（同じ名前で duck train をやり直すとき）')
+        args = parser.parse_args(argv[1:])
+        return delete(args.name, args.results, parser)
     if len(argv) < 2 or not spec_of(argv[1]):
         return PASS
     key, spec = argv[1], spec_of(argv[1])
@@ -879,14 +1158,29 @@ def project(argv, resolve_target):
         cfg.backend_option(parser)
         group.add_argument('--sim', action='store_true', help='この PC の SIM 用 x86_64（simapp_NAME）')
         group.add_argument('--yocto', action='store_true', help='既定と同じ（機体用。以前の書き方）')
+        parser.add_argument('--verbose', action='store_true',
+                            help='機体用のビルドの出力を全部端末に出す（既定は警告とエラーだけを出し、全部を '
+                                 'workspace/microduck/results/sessions/NAME/build-日時.log に保存）')
         args = parser.parse_args(argv[1:])
         if spec['type'] != 'app':
             parser.error(f'duck train {key} を使ってください（学習用プロジェクト）')
         args.action = operation
         native = cfg.native_command('duck', folder_of(key), args, parser)
         if native:
-            return subprocess.run(native, check=True).returncode
-        print(ART/'bin'/('yocto/x86_64' if args.sim else 'lwrcl/zenoh')/build(key, yocto=not args.sim))
+            status = subprocess.run(native).returncode
+            if status:
+                import cli_guard
+                sys.exit(cli_guard.interrupted() if status in (130, -2) else cli_guard.build_failed(key, '機体用 Native', status))
+            return
+        if args.sim:  # duck verify reads the ctest lines of this output (self_test): it stays complete
+            print(ART/'bin/yocto/x86_64'/build(key))
+            return
+        # The robot build: compact like duck sim (the compiler's warnings and errors on the terminal, all in the log).
+        log = WORK/'microduck/results/sessions'/key/f'build-{datetime.now():%Y%m%d-%H%M%S-%f}.log'
+        binary = build(key, yocto=True, log=log, verbose=args.verbose)
+        if not args.verbose:
+            print(f'全部の出力: {log}', flush=True)
+        print(ART/'bin/lwrcl/zenoh'/binary)
         return
     if operation in DEVICE_ACTIONS:
         parser = argparse.ArgumentParser(prog='duck project ' + operation)
@@ -917,11 +1211,17 @@ def project(argv, resolve_target):
             if operation == 'deploy':
                 return deploy_sim(key)
             import duck_sim_units
-            return duck_sim_units.operation(operation, key, now=getattr(args, 'now', False),
-                                            lines=getattr(args, 'lines', 100))
+            result = duck_sim_units.operation(operation, key, now=getattr(args, 'now', False),
+                                              lines=getattr(args, 'lines', 100))
+            if operation == 'status':
+                warn(STATUS_LEGEND)
+            return result
         try:
             target = resolve_target(args.target)
         except ValueError as exc:
             parser.error(str(exc))
-        return robot(key, operation, target, args, parser)
+        result = robot(key, operation, target, args, parser)
+        if operation == 'status':
+            warn(STATUS_LEGEND)
+        return result
     return PASS

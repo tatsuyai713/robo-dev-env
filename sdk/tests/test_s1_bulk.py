@@ -40,7 +40,9 @@ class Bulk(unittest.TestCase):
                 with contextlib.redirect_stdout(io.StringIO()) as out:
                     sim.operation(action,key,binary=binary if action=='deploy' else None)
                 return out.getvalue()
-            with patch.multiple(sim,ART=root,STATE=state,ROOT=state/'projects',SDK=Path('/sdk')), \
+            # The shared SIM is not started here (spawn drops the driver), so there is nothing to wait for.
+            with patch.multiple(sim,ART=root,STATE=state,ROOT=state/'projects',SDK=Path('/sdk'),
+                                ready=lambda timeout=300: root/'hold'), \
                     patch.object(subprocess,'Popen',side_effect=spawn):
                 try:
                     for key in ('vision','plan'):

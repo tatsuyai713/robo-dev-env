@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import re
 import shlex
@@ -38,10 +39,12 @@ def verified_result(result):
 def parse(argv):
     p = argparse.ArgumentParser(prog='s1 workflow', description='目標追従の学習から C++ SIM まで。実機は使用しません。')
     p.add_argument('name', help='新しい学習名。推論アプリ名は NAME-app')
-    p.add_argument('--algorithm', choices=('ppo', 'sac', 'bc', 'cem'), default='ppo', help='既定の学習環境は ppo が Isaac、cem が planar')
+    p.add_argument('--algorithm', choices=('ppo', 'sac', 'bc', 'cem'), default='ppo',
+                   help='既定の学習環境は ppo、sac、bc が MuJoCo（s1 train と同じ）、cem が planar')
     p.add_argument('--teacher', help='BC の教師となる学習名')
     p.add_argument('--model', choices=('compact', 'wide'), help='学習用の生成モデル')
-    p.add_argument('--engine', choices=('isaac', 'mujoco'), help='学習に使う物理エンジン')
+    p.add_argument('--engine', choices=('isaac', 'mujoco'),
+                   help='学習に使う物理エンジン。既定は mujoco。isaac は NVIDIA の使用条件に同意して ACCEPT_EULA=Y を付けたときだけ')
     p.add_argument('--parallel', type=int)
     p.add_argument('--iterations', type=int, help='学習の反復回数')
     p.add_argument('--device', choices=('cpu', 'gpu', 'auto'))
@@ -74,14 +77,20 @@ def parse(argv):
         p.error('目標距離は 5 cm より遠く 30 cm 以内にしてください')
     if a.min_success is not None and (not 0 <= a.min_success <= 1 or a.until == 'train'):
         p.error('--min-success は評価以降に 0〜1 で指定します')
+    if a.engine == 'isaac' and a.algorithm == 'cem':
+        p.error('--engine は PPO・SAC・BC 専用です（cem は planar で学習します）')
+    if a.engine == 'isaac' and os.environ.get('ACCEPT_EULA') != 'Y' and not a.dry_run:
+        # Before anything is created: s1 train would stop at the same check after the project is made.
+        p.error('Isaac Lab での学習は NVIDIA の使用条件への同意が必要です。読んで同意する場合だけ、'
+                'ACCEPT_EULA=Y s1 workflow ... --engine isaac と実行してください（--engine を付けなければ MuJoCo で学習します）')
     return a
 
 
 def workflow(a):
     key, app = a.name, a.name + '-app'
     source, result, target = WORK/'training'/key, WORK/'results/training'/key, WORK/'app'/app
-    example, engine = ('ppo', 'mujoco' if a.algorithm == 'bc' else 'isaac') if a.algorithm != 'cem' else ('goal', 'planar')
-
+    # MuJoCo by default, as s1 project new --training and s1 train: it needs no NVIDIA licence.
+    example, engine = ('ppo', 'mujoco') if a.algorithm != 'cem' else ('goal', 'planar')
     engine = a.engine or engine
 
     def command(*args, capture=False):
@@ -130,6 +139,8 @@ def workflow(a):
                 path = SDK/'policy/s1_app/examples/ppo'/filename
             if hashlib.sha256(path.read_bytes()).hexdigest() != manifest['files'].get(filename):
                 raise ValueError(f'{filename} が保存済みの学習結果と違います。新しい名前で学習してください')
+        if a.engine is None and example == 'ppo':
+            engine = manifest.get('engine', engine)  # --resume without --engine: the engine of the saved result
         if manifest.get('engine') != engine or any(
                 manifest.get('requested_device' if k == 'device' else k) != val for k, val in overrides.items()):
             raise ValueError('既存の学習結果と指定条件が違います。条件を変えるときは別の名前を使ってください')
@@ -138,7 +149,7 @@ def workflow(a):
         return
     count = min(manifest.get('parallel', a.parallel or 256), 64) if example == 'ppo' else 64
     report = command('evaluate', key, '--engine', 'mujoco', '--scenario', 'transfer', '--episodes', str(count),
-                     capture=True)
+                     '--json', capture=True)
     if not a.dry_run:
         if report['model_sha256'] != manifest['files']['model.onnx']:
             raise ValueError('学習と評価のモデルが一致しません')

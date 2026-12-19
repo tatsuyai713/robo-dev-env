@@ -78,7 +78,9 @@ def warn(text):
     print(text, file=sys.stderr, flush=True)
 
 
-def readme(folder, kind, key):
+def readme(folder, kind, key, example=None):
+    if kind == 'training' and example in ('ppo', 'goal'):
+        kind = f'training-{example}'  # the finished samples: what each of their files is, where the reward goes
     text = (SDK/'policy/s1_app'/f'README-{kind}.md').read_text()
     (folder/'README.md').write_text(text.replace('NAME', key).replace('FOLDER', str(folder)))
 
@@ -100,7 +102,7 @@ def generate(key):
         old = folder/'model.hpp'
         if old.is_file():
             print('model.hpp は不要になりました（C のコードは学習結果から自動生成します）。消してかまいません。')
-        print(f'次の手順: {folder}/model.py にモデル（PyTorch）、train.py に報酬を書く → s1 train {key}')
+        print(f'次の手順: {folder}/model.py にモデル（PyTorch）、train.py に課題と報酬を書く → s1 train {key}')
         return
     io.check_cmake(folder, 's1 project generate', out=warn)
     info = io.generate_app(folder)
@@ -109,11 +111,23 @@ def generate(key):
     for name, ms in info['timers'].items():
         print(f'  タイマー {name}()  {ms:g} ms ごと')
     regions = '、'.join(info['timers']) or '（タイマーなし。io.yaml の timers に書くと増えます）'
-    print(f'次の手順: {folder}/app.hpp の USER CODE 区画 {regions} に自分のコードを書く → s1 sim {key}')
+    print(f'次の手順: {folder}/app.hpp の USER CODE 区画 {regions} に自分のコードを書く\n'
+          f'SIM で確認: s1 sim {key} --live（一時実行）か s1 project deploy {key} --sim → s1 project start {key} --sim（常駐）\n'
+          f'実機（四輪を浮かせて固定）: s1 project deploy {key} → s1 project start {key}')
 
 
 def migrate(key, args):
     """s1 project migrate: the template parts of an app that s1 project generate does not rewrite."""
+    nodes = node_list(key)
+    if nodes is not None:
+        # A project of nodes has no CMakeLists.txt of its own: each node folder is an app.
+        done = True
+        for node, path, _ in nodes:
+            print(f'--- ノード {node}', flush=True)
+            done = app_io().migrate_cmake(path, replace=args.replace, dry_run=args.dry_run) and done
+        if not done and not args.dry_run:
+            sys.exit(1)
+        return
     spec, folder = load(key), project_dir(key)
     if spec['type'] != 'app':
         sys.exit(f'{key} は学習用プロジェクトです。更新するひな形（CMakeLists.txt）は推論アプリと C++ アプリにだけあります。')
@@ -133,7 +147,16 @@ def check_generated(key, folder, command):
     try:
         info = io.generate_app(folder, check=True)
     except FileNotFoundError:
+        if node_list(key) is not None:
+            sys.exit(f'{key} はノードを持つプロジェクトです（プロジェクトのフォルダーに io.yaml はなく、各ノードのフォルダーにあります）。'
+                     f'{command} はプロジェクトに使えません。s1 sim {key}、s1 project deploy {key}（--sim で SIM）のように'
+                     f'プロジェクト名で全ノードを扱ってください（s1 project node list {key}）')
         sys.exit(f'io.yaml がありません: {folder}')
+    sim = command.startswith('s1 sim') or '--sim' in command or '--sim' in sys.argv
+    if info.get('sim_only') and not sim:
+        # These signals reach an app only through the SIM's adapters: on the robot they would do nothing.
+        import signal_io
+        sys.exit(f'{key}: ' + signal_io.sim_only_message(info['sim_only']))
     if info['timer_only_template']:
         warn(f'メモ: {key} は以前のひな形で、モデルをタイマーだけで呼びます（このままビルドできます）。'
              f'{info["model"]["trigger"]} の受信で呼ぶ今のひな形にするには s1 project migrate {key}（自分のコードは残ります）')
@@ -144,6 +167,13 @@ def check_generated(key, folder, command):
 
 def regenerate(key, kind, folder, source, io):
     """s1 project new on an existing project: as in STM32CubeMX, user code stays, generated parts are replaced."""
+    nodes = node_list(key)
+    if nodes is not None:
+        # A project of nodes has no app of its own: only its nodes are generated again.
+        if kind == 'training' or source:
+            sys.exit(f'{key} はすでにあり、ノードを持つプロジェクトです。別の名前を指定してください')
+        print(f'{key} は作成済みです（ノードを持つプロジェクト）。各ノードの自動生成部分だけを作り直します。')
+        return generate_nodes(key, nodes)
     spec = load(key)
     if spec.get('version') != 2:
         sys.exit(f'{key} はすでにあります。以前の形式のプロジェクトなので作り直せません。別の名前を指定してください。')
@@ -154,7 +184,7 @@ def regenerate(key, kind, folder, source, io):
     print(f'{key} は作成済みです。自動生成部分だけを作り直します。'
           'USER CODE BEGIN から USER CODE END までの間と io.yaml は、そのまま残します。')
     if kind == 'training':
-        readme(folder, 'training', key)
+        readme(folder, 'training', key, spec.get('example'))
         _, model = app_io().parse(folder/'io.yaml')
         if not model or not (model['inputs'] and model['outputs']):
             print(f'io.yaml の model がまだ空です。書いてから s1 project generate {key} を実行してください。')
@@ -193,6 +223,16 @@ def create(key, kind, source=None, profile='goal', io=None, example=None, model=
         return regenerate(key, kind, folder, source, io)
     if (ROOT/key).exists() or (TRAINING/key).exists():
         sys.exit(f'{key} はすでにあります。別の名前を指定してください（s1 project list）')
+    if ROOT.is_dir():
+        # Training projects too: s1 project info/delete NAME and the robot's PROJECT-NODE share one namespace.
+        for other in ROOT.iterdir():
+            # A node is registered on the robot as PROJECT-NODE: an app of that name would replace it.
+            if any(registered == key for _, _, registered in (node_list(other.name) or [])):
+                sys.exit(f'{key} はプロジェクト {other.name} のノードの登録名と同じです。別の名前を指定してください')
+        clash = graph_clash(key)
+        if clash:
+            sys.exit(f'{key} は {clash} と同じノード名 {key.replace("-", "_")} で動きます（- は _ になります）。'
+                     f'同じグラフで区別できないので、別の名前を指定してください')
     if kind == 'training' and (RESULTS/key).exists():
         sys.exit(f'学習結果 {RESULTS/key} がすでにあります。別の名前を指定してください')
     folder.parent.mkdir(parents=True, exist_ok=True)
@@ -215,8 +255,10 @@ def create(key, kind, source=None, profile='goal', io=None, example=None, model=
             readme(folder, 'training', key)
             if example:
                 spec['example'] = example
+                readme(folder, 'training', key, example)
                 if example == 'ppo':
-                    write(folder/'training.json', dict(engine='isaac', seed=43, parallel=256, device='gpu', iterations=50))
+                    # MuJoCo on the CPU: works without the NVIDIA license (Isaac is the documented opt-in, --engine isaac).
+                    write(folder/'training.json', dict(engine='mujoco', seed=43, parallel=32, device='auto', iterations=50))
                     goal = template/'examples/goal'
                     shutil.copyfile(goal/'io.yaml', folder/'io.yaml')
                 for path in (template/'examples'/example).iterdir():
@@ -235,9 +277,12 @@ def create(key, kind, source=None, profile='goal', io=None, example=None, model=
                     app_io().generate_training(folder)
                 steps = [f'{folder}/demonstrations.npz に教師データを用意してください。' if algorithm == 'bc'
                          else 'サンプル一式を作成しました。そのまま学習できます。',
-                         (f'{algorithm.upper()} の目標と終了条件は task.py、報酬は reward.py にあります。' if example == 'ppo' else
-                          'モデルは model.py（PyTorch）、報酬は train.py にあります。'),
-                         f's1 train {key}']
+                         (f'報酬は reward.py、目標点と試行を終える条件は task.py に書きます（README.md の「どのファイルに何を書くか」）。'
+                          if example == 'ppo' else
+                          'モデルは model.py、学習の方法と報酬は train.py に書いてあります（README.md の「どのファイルに何を書くか」）。'),
+                         f's1 train {key}' + ('  （training.json の既定: MuJoCo、CPU、32 台、50 反復。数十秒で終わります）' if example == 'ppo' else ''),
+                         *(['Isaac Lab で学習する場合（NVIDIA の利用条件に同意したときだけ）: '
+                            f'ACCEPT_EULA=Y s1 train {key} --engine isaac'] if example == 'ppo' else [])]
                 if algorithm == 'bc':
                     steps[1] = 'float32 で x[N,5]（位置、yaw、目標点）と y[N,2]（機体速度）を保存します。'
             else:
@@ -265,7 +310,8 @@ def create(key, kind, source=None, profile='goal', io=None, example=None, model=
             spec.update(version=2, target='s1_app', middleware='lwrcl')
             steps = [f'1. {folder}/io.yaml で使う信号を選ぶ',
                      f'2. s1 project generate {key}  （app.hpp のひな形と通信のコードができます）',
-                     f'3. app.hpp に自分のコードを書いて s1 sim {key}']
+                     f'3. app.hpp に自分のコードを書いて s1 sim {key}',
+                     f'複数のノード（プログラム）に分けるときは、io.yaml を編集する前に: s1 project node add {key} ノード名']
         if kind == 'app':
             spec['runtime']='zenoh-peer'
         write(folder/'project.json',spec)
@@ -274,6 +320,211 @@ def create(key, kind, source=None, profile='goal', io=None, example=None, model=
         raise
     print(folder)
     print('\n'.join(steps))
+
+
+# A project with nodes: workspace/s1/app/PROJECT/NODE, one ordinary app folder per node.
+# Each node is built into its own program and registered on the robot as PROJECT-NODE, so
+# the launcher on the robot sees ordinary apps. Native nodes of one project share the IPC
+# group PROJECT (io.yaml runtime.ipc_group) and talk to each other without a relay.
+NODE_NAME = '[a-z][a-z0-9_]{0,15}'
+
+
+def node_list(key):
+    """[(node, folder, registered name)] of a project with nodes, or None for an ordinary project."""
+    folder = ROOT/key
+    path = folder/'project.json'
+    if not path.is_file():
+        return None
+    spec = cli_guard.read_json(path)
+    if not isinstance(spec, dict) or 'nodes' not in spec:
+        return None
+    nodes = spec['nodes']
+    if not isinstance(nodes, list) or not all(isinstance(n, str) and re.fullmatch(NODE_NAME, n) for n in nodes):
+        sys.exit(f'{path} の nodes が正しくありません')
+    return [(n, folder/n, f'{key}-{n}') for n in nodes]
+
+
+def graph_clash(name):
+    """The registered name of another app of the workspace whose ROS node name equals NAME's, else None.
+
+    An app runs as the node S1_PROJECT_NODE, its registered name with - replaced by _ (robot and SIM alike), so
+    project a-b node c (a-b-c) and project a node b_c (a-b_c) would be two nodes named a_b_c on one graph."""
+    graph = name.replace('-', '_')
+    for other in sorted(ROOT.iterdir()) if ROOT.is_dir() else ():
+        if not (other/'project.json').is_file() or other.is_symlink():
+            continue
+        try:
+            nodes = node_list(other.name)
+        except SystemExit:
+            continue  # a damaged project.json: reported by the commands of that project
+        for registered in [r for _, _, r in nodes] if nodes is not None else [other.name]:
+            if registered != name and registered.replace('-', '_') == graph:
+                return registered
+    return None
+
+
+def node_owner(registered):
+    """(project, node) when REGISTERED is the name PROJECT-NODE of a node, else None."""
+    project, _, node = registered.rpartition('-')
+    if project and re.fullmatch(NODE_NAME, node) and (ROOT/project/node/'project.json').is_file():
+        if any(n == node for n, _, _ in node_list(project) or []):
+            return project, node
+    return None
+
+
+def node_io(key):
+    """io.yaml of a new node: the usual template, plus the IPC group of the project."""
+    return (app_io().io_template(False) +
+            '\n# 同じプロジェクトのノードは同じグループにします。Native では、ノード同士の通信と\n'
+            '# カメラ画像（camera_yuy2）が中継を通らずに直接届きます（Zenoh では使いません）。\n'
+            f'runtime:\n  ipc_group: {key}\n')
+
+
+def add_node(key, node, quiet=False):
+    """s1 project node add PROJECT NODE: one more program in the project, as an ordinary app folder."""
+    if not re.fullmatch(NODE_NAME, node):
+        sys.exit('ノード名は英小文字で始まる 1〜16 文字の英小文字・数字・_ です（- は使えません）')
+    if len(key) > 32:
+        sys.exit('ノードを持つプロジェクトの名前は 32 文字までです（IPC グループ名に使います）')
+    if len(f'{key}-{node}') > 49:
+        sys.exit(f'{key}-{node} が長すぎます。機体の登録名は 49 文字までです')
+    folder = ROOT/key
+    if not (folder/'project.json').is_file():
+        sys.exit(f'{key} というプロジェクトがありません。先に s1 project new {key} でプロジェクトを作ってください')
+    # Before anything changes: a refused node leaves the project as it was.
+    clash = graph_clash(f'{key}-{node}')
+    if clash:
+        sys.exit(f'ノード {node} の登録名 {key}-{node} は {clash} と同じノード名 {key.replace("-", "_")}_{node} で動きます'
+                 f'（- は _ になります）。同じグラフで区別できないので、別のノード名にしてください')
+    nodes = node_list(key)
+    if nodes is None:
+        # A project that s1 project new has just made (nothing chosen in io.yaml, nothing generated)
+        # becomes a project of nodes. One with its own app in it stays as it is.
+        spec = load(key)
+        template = SDK/'policy/s1_app'
+        untouched = (spec['type'] == 'app' and spec.get('version') == 2 and not spec.get('training')
+                     and {p.name for p in folder.iterdir()} <= {'io.yaml', 'CMakeLists.txt', 'README.md', 'project.json'}
+                     and (folder/'io.yaml').is_file() and (folder/'io.yaml').read_text() == app_io().io_template(False)
+                     and (folder/'CMakeLists.txt').read_text() == (template/'CMakeLists.txt').read_text())
+        if not untouched:
+            sys.exit(f'{key} は 1 本のアプリとして作成済み（io.yaml を編集済み、または生成済み）なので、ノードを追加できません。'
+                     f'新しい名前で s1 project new してから s1 project node add してください')
+        (folder/'io.yaml').unlink()
+        (folder/'CMakeLists.txt').unlink()
+        write(folder/'project.json', {'type': 'app', 'version': 2, 'middleware': 'lwrcl',
+                                      'runtime': 'zenoh-peer', 'nodes': []})
+        text = (template/'README-project.md').read_text()
+        (folder/'README.md').write_text(text.replace('NAME', key).replace('FOLDER', str(folder)))
+        nodes = []
+    if any(n == node for n, _, _ in nodes) or (folder/node).exists():
+        sys.exit(f'{key} にはノード {node} がすでにあります')
+    if (ROOT/f'{key}-{node}').exists() or (TRAINING/f'{key}-{node}').exists():
+        sys.exit(f'{key}-{node} という名前のプロジェクトがあり、登録名が重なります。別のノード名にしてください')
+    path = folder/node
+    path.mkdir()
+    (path/'io.yaml').write_text(node_io(key))
+    shutil.copyfile(SDK/'policy/s1_app/CMakeLists.txt', path/'CMakeLists.txt')
+    text = (SDK/'policy/s1_app/README-node.md').read_text()
+    (path/'README.md').write_text(text.replace('NODE', node).replace('NAME', key).replace('FOLDER', str(path)))
+    write(path/'project.json', {'type': 'app', 'version': 2, 'target': 's1_app', 'middleware': 'lwrcl',
+                                'runtime': 'zenoh-peer', 'project': key, 'node': node})
+    spec = cli_guard.read_json(folder/'project.json')
+    spec['nodes'].append(node)
+    write(folder/'project.json', spec)
+    if not quiet:
+        print(path)
+        print(f'1. {path}/io.yaml で使う信号を選ぶ（s1 io で一覧。ノード同士のトピックの作り方は {path}/README.md）')
+        print(f'2. s1 project generate {key}  （全ノードの main.cpp、node.hpp、app.hpp ができる）')
+        print(f'3. 各ノードの app.hpp に処理を書く')
+        print(f'次の手順: SIM で確認: s1 sim {key} --live（全ノードを一時実行）\n'
+              f'実機（四輪を浮かせて固定）: s1 project deploy {key} → s1 project start {key}')
+    return path
+
+
+def node_command(args, parser):
+    if args.node_action == 'add':
+        add_node(args.name, args.node)
+        return
+    nodes = node_list(args.name)
+    if nodes is None:
+        sys.exit(f'{args.name} はノードを持つプロジェクトではありません')
+    for node, folder, registered in nodes:
+        print(f'{node}  機体の登録名 {registered}  {folder}')
+
+
+def generate_nodes(key, nodes):
+    for node, folder, _ in nodes:
+        print(f'--- ノード {node}', flush=True)
+        io = app_io()
+        io.check_cmake(folder, 's1 project generate', out=warn)
+        info = io.generate_app(folder)
+        print('更新: ' + ' '.join(info['changed']) if info['changed'] else '変更はありません。')
+        for timer, ms in info['timers'].items():
+            print(f'  タイマー {timer}()  {ms:g} ms ごと')
+    print('USER CODE BEGIN から USER CODE END までの間（自分のコード）は、そのまま残しています。')
+    print(f'次の手順: SIM で確認: s1 sim {key} --live（全ノードを一時実行）か s1 project deploy {key} --sim → s1 project start {key} --sim（常駐）\n'
+          f'実機（四輪を浮かせて固定）: s1 project deploy {key} → s1 project start {key}')
+
+
+def execute_nodes(key, nodes, args, parser):
+    """build and deploy of a project with nodes: every node in turn, each its own program."""
+    if not nodes:
+        parser.error(f'{key} にはまだノードがありません。s1 project node add {key} ノード名 で追加してください')
+    if getattr(args, 'sim', False):
+        # SIM: every node through the same path as a single app (s1-policy sim-build / sim-deploy), each
+        # installed at its own place and registered as PROJECT-NODE. The SIM always uses Zenoh (--target sil).
+        if getattr(args, 'backend', None) not in (None, 'zenoh'):
+            parser.error('ノードを持つプロジェクトの SIM は Zenoh で動かします。--backend を付けずに --sim を指定してください')
+        # Every node is built before any is deployed: a node that does not compile leaves the SIM's nodes as they were.
+        steps = ['build'] if args.action == 'build' else ['build', 'deploy']
+        for step in steps:
+            for node, folder, registered in nodes:
+                print(f'--- ノード {node}（登録名 {registered}）' + ('の配布' if step == 'deploy' else ''), flush=True)
+                if step == 'build':
+                    check_generated(registered, folder, f's1 project {args.action} --sim')
+                cli_guard.docker_ready()
+                if subprocess.run([SDK/'tools/s1-policy', 'sim-'+step, registered, '--project', str(folder)]).returncode:
+                    sys.exit(f'ノード {node}（{registered}）の SIM 用の{"ビルド" if step == "build" else "配布"}に失敗しました。'
+                             + ('どのノードも配布していません。' if step == 'build' and args.action == 'deploy' else '')
+                             + f'上のエラーを直してから、もう一度 s1 project {args.action} {key} --sim を実行してください')
+        if args.action == 'deploy':
+            print(f'次の手順: s1 project start {key} --sim（ノードの順に起動。止めるのは s1 project stop {key} --sim）')
+        return
+    bundles = []
+    # Every node is built before any is deployed: a node that does not compile leaves the robot's nodes (and the
+    # model IDs they share) as they were.
+    for node, folder, registered in nodes:
+        spec = cli_guard.read_json(folder/'project.json')
+        node_args = argparse.Namespace(**vars(args))
+        required = spec.get('required_backend')
+        if required:
+            if getattr(args, 'backend', None) not in (None, required):
+                parser.error(f'{registered} は {required} 用です')
+            node_args.backend = required
+        print(f'--- ノード {node}（登録名 {registered}）', flush=True)
+        check_generated(registered, folder, f's1 project {args.action}')
+        native = cfg.native_command('s1', folder, node_args, parser)
+        cmd = native or [SDK/'build', folder, '--target', 's1-zenoh']
+        cli_guard.docker_ready()
+        result = subprocess.run(cmd, stdout=subprocess.PIPE, text=True)
+        if result.returncode:
+            sys.stdout.write(result.stdout)
+            sys.exit(cli_guard.build_failed(registered, '機体用 Native' if native else '機体用 Zenoh', result.returncode)
+                     + ('。どのノードも配布していません' if args.action == 'deploy' else ''))
+        bundle = Path(result.stdout.splitlines()[-1])
+        if args.action == 'build':
+            print(bundle)
+            continue
+        if native:
+            import build_caches
+            build_caches.hold(bundle)  # kept by a later Native build of this node until the deploy ends
+        bundles.append((node, registered, bundle))
+    if bundles:
+        import s1_onboard
+        uid = subprocess.check_output([sys.executable, '-B', SDK/'robot/s1/wifi/units.py', 'resolve'], text=True).strip()
+        for node, registered, bundle in bundles:
+            print(f'--- ノード {node}（登録名 {registered}）の配布', flush=True)
+            s1_onboard.dispatch('deploy', registered, bundle, uid)
 
 
 def untrained(key):
@@ -288,6 +539,11 @@ def untrained(key):
 def load(key):
     path = project_dir(key)/'project.json'
     if not path.is_file():
+        owner = node_owner(key)
+        if owner:
+            sys.exit(f'{key} はプロジェクト {owner[0]} のノード {owner[1]} の登録名で、プロジェクトではありません。'
+                     f'ビルド・配布・SIM はプロジェクト単位です: s1 sim {owner[0]}、s1 project deploy {owner[0]}（--sim で SIM）。'
+                     f'このノードだけの起動・停止・ログは s1 project start|stop|logs {key}（--sim で SIM）')
         sys.exit(f'{key} というプロジェクトはありません。s1 project list で名前を確認してください')
     try:
         spec = cli_guard.read_json(path)
@@ -298,6 +554,174 @@ def load(key):
     if spec.setdefault('profile','goal') != 'goal' and (spec['type'],spec['profile']) != ('training','roundtrip'):
         sys.exit(f'{key}: この SDK では扱えない種類のプロジェクトです（project.json の profile）')
     return spec
+
+
+DELETE_HELP = ('プロジェクトを消します（確認あり。duck project delete と同じ）。学習用プロジェクトはフォルダと学習結果、'
+               'アプリはフォルダ、SIM 用と機体用にビルドしたプログラムと、そのビルドの途中のファイル（dev-env/artifacts）を消します。'
+               'SIM の記録とログは残します。--results は学習結果だけを消し、同じ名前で s1 train をやり直せるようにします。'
+               'SIM や機体に常駐登録しているアプリは、先に s1 project remove で登録を消してください。'
+               '学習結果から作った推論アプリは、学習結果を消してもそのまま動きます（モデルはアプリの中にあります）')
+
+
+def shown(path):
+    try:
+        return str(Path(path).relative_to(WORK.parent))
+    except ValueError:
+        return str(path)
+
+
+def delete(key, results_only, parser):
+    """s1 project delete NAME [--results]: the same confirmations and refusals as duck project delete."""
+    folder = project_dir(key)
+    if folder.is_relative_to(BUILTINS):
+        parser.error(f'{key} は SDK に入っているパッケージなので消せません')
+    if not (folder/'project.json').is_file():
+        owner = node_owner(key)
+        if owner:
+            parser.error(f'{key} はプロジェクト {owner[0]} のノード {owner[1]} の登録名です。消すのはプロジェクト単位です'
+                         f'（s1 project delete {owner[0]}）')
+        if folder.exists() or folder.is_symlink() or (RESULTS/key).exists():
+            parser.error(f'{key} は s1 project new で作ったプロジェクトではないので、s1 project delete では消せません。'
+                         f'{folder} を自分で確かめてから消してください')
+        parser.error(f'{key} というプロジェクトはありません。s1 project list で名前を確認してください')
+    if folder.is_symlink():
+        parser.error(f'{folder} はシンボリックリンクです。自分で確かめてから消してください')
+    spec = load(key)
+    training = spec['type'] == 'training'
+    if results_only and not training:
+        parser.error(f'{key} はアプリです。--results は学習用プロジェクトだけに使えます')
+    import fcntl
+    held = None
+    if training:
+        # Held by s1 train while it runs (sim/learning/s1/workflow.py). This command keeps it until it returns,
+        # so a training run cannot start between the list below, the confirmation and the removal.
+        RESULTS.mkdir(parents=True, exist_ok=True)
+        held = (RESULTS/f'.{key}.lock').open('a')
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            parser.error(f's1 train {key} が実行中です。終わってからもう一度実行してください')
+    nodes = node_list(key) if not training else None
+    names = [key] if nodes is None else [registered for _, _, registered in nodes]
+    # Training results belong to the training project of that name only, never to an app called the same.
+    targets = (sorted(p for p in [RESULTS/key, *RESULTS.glob(f'{key}.failed-*')] if p.exists() or p.is_symlink())
+               if training else [])
+    if not training:
+        import s1_sim_units
+        import s1_project_device
+        root = s1_sim_units.ROOT
+        installed = set(s1_project_device.names(str(root))) if root.is_dir() else set()
+        found = [n for n in {key, *names} if n in installed]
+        if found:
+            parser.error(f'{"、".join(sorted(found))} は PC の SIM に常駐登録されています。先に s1 project remove {key} --sim を'
+                         '実行してください')
+    native_kept = []
+    if not results_only:
+        targets.insert(0, folder)
+        if training:
+            evaluation = RESULTS.parent/'evaluation'/key
+            if evaluation.exists():
+                targets.append(evaluation)
+        else:
+            import build_caches
+            for registered in names:
+                run = ART/'s1-sim'/registered
+                targets += [run/part for part in ('host', 'deployed') if (run/part).exists() and not (run/part).is_symlink()]
+            targets += build_caches.cmake_builds(ART, prefixes={f'/artifacts/s1-sim/{n}/host' for n in names})
+            for source in ([folder] if nodes is None else [f for _, f, _ in nodes]):
+                targets += build_caches.keyed_builds(ART, source, 'robot-dev-s1:ndk-r23c', 'armeabi-v7a',
+                                                     's1-zenoh-zenoh', 's1/zenoh-api19')
+            # Native robot builds (--backend native): artifacts/bin/native/s1/NAME, NAME the registered name. An
+            # app's folder is its own unless a node of another project has that name (earlier SDKs keyed a node's
+            # folder by the node's name alone); such folders and those of this project's nodes under their node name
+            # are only reported, with their size, not deleted.
+            others = {node for other in (ROOT.iterdir() if ROOT.is_dir() else ()) if other.name != key
+                      for node, _, _ in (node_list(other.name) or ())}
+            mine = [n for n in names if not (nodes is None and n in others)]
+            targets += [f for f in (build_caches.native_folder(ART, 's1', n) for n in mine) if f]
+            targets += build_caches.native_cmake_builds(ART, 's1', mine)
+            unsure = [n for n in names if n not in mine] + ([n for n, _, _ in nodes] if nodes else [])
+            native_kept = [f for f in (build_caches.native_folder(ART, 's1', n) for n in unsure) if f]
+    if native_kept:
+        import build_caches
+        print('次のフォルダーは、以前の SDK の Native ビルドが残したもので、ほかのプロジェクトのものかもしれないため消しません'
+              '（中身を確かめてから自分で消せます）:')
+        for path in native_kept:
+            print(f'  {shown(path)}  {build_caches.human(build_caches.size(path))}')
+    if not targets:
+        print(f'{key} の学習結果はありません。消すものはありません')
+        return
+    print('次のものを消します。元に戻せません。')
+    for path in targets:
+        note = '（ビルドの途中のファイル）' if path.parent.parent.name == 'cmake' else ''
+        print(f'  {shown(path)}{note}')
+    if training and not results_only:
+        print('（このプロジェクトから作った推論アプリは消しません。そのまま動きます）')
+    if not training:
+        print(f'機体に配布した場合は、先に s1 project remove {key} で機体から消してください（この PC には機体への登録の記録がないので、'
+              f'ここでは確かめられません。機体の電源を入れて s1 project installed で確かめられます）')
+    try:
+        answer = input('消すには Yes と入力してください [デフォルト No] > ')
+    except EOFError:
+        answer = ''
+    if answer.strip() != 'Yes':
+        print('中止しました。何も消していません')
+        return
+    for path in targets:
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+    if not training:
+        import build_caches
+        build_caches.remove_empty_keys(targets)
+        for registered in names:
+            try:
+                (ART/'s1-sim'/registered).rmdir()  # only when nothing else (an earlier run's record) is left
+            except OSError:
+                pass
+    if results_only:
+        print(f'学習結果を消しました。s1 train {key} で学習し直せます')
+    else:
+        print(f'{key} を消しました')
+    if held is not None:
+        held.close()  # releases the training lock
+
+
+def supervised_nodes(args, order):
+    """s1 project start PROJECT --supervised: the last node runs supervised for its session, the others around it.
+
+    Every node this command has started is stopped again when it ends, also after Ctrl+C, SIGTERM, SIGHUP (the
+    terminal closed) or an error while the earlier nodes are still starting. A node that was already running
+    (resident) is not stopped: its start fails ("stop it first") and the command ends. One stop that fails does
+    not keep the others running."""
+    import signal
+    previous = {sig: signal.signal(sig, signal.default_int_handler) for sig in (signal.SIGTERM, signal.SIGHUP)}
+    started = []
+    try:
+        for _, _, registered in order[:-1]:
+            try:
+                device_action(argparse.Namespace(**dict(vars(args), name=registered, supervised=False)))
+            except KeyboardInterrupt:
+                # Interrupted during its start (Ctrl+C, SIGTERM, SIGHUP): it may be running now. Stopping a
+                # stopped node does nothing, so it is stopped with the others.
+                started.append(registered)
+                raise
+            started.append(registered)  # only now: a refused start (already running) leaves it as it was
+        return device_action(argparse.Namespace(**dict(vars(args), name=order[-1][2])))
+    finally:
+        failed = []
+        for registered in reversed(started):
+            try:
+                device_action(argparse.Namespace(**dict(vars(args), action='stop', name=registered, supervised=False)))
+            except (Exception, KeyboardInterrupt, SystemExit) as exc:
+                failed.append(f'{registered}（{exc}）')
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+        if failed:
+            where = ' --sim' if getattr(args, 'sim', False) else ''
+            warn(f'次のノードを止められませんでした: {"、".join(failed)}。'
+                 f's1 project stop {args.name}{where} で止めてください')
 
 
 def manage(argv):
@@ -312,18 +736,46 @@ def manage(argv):
             argv = ['new', *argv[2:]]
     parser = argparse.ArgumentParser(prog='s1 project', description='S1 のアプリと学習用プロジェクトを管理します')
     sub = parser.add_subparsers(dest='action', required=True, metavar='OPERATION')
-    new = sub.add_parser('new', help='C++ アプリか学習用プロジェクトを作る')
-    new.add_argument('name', type=name, metavar='NAME')
+    new = sub.add_parser('new', help='C++ アプリか学習用プロジェクトを作る',
+                         description='C++ アプリ（io.yaml から作る）か学習用プロジェクトを作ります。'
+                                     '作成済みの名前を指定すると、自分のコード（USER CODE の区画）を残して自動生成部分だけを作り直します。',
+                         formatter_class=argparse.RawDescriptionHelpFormatter,
+                         epilog='例:\n'
+                                '  s1 project new myapp                          C++ アプリ（io.yaml を編集して s1 project generate myapp）\n'
+                                '  s1 project new ball                           複数のノード（プログラム）に分けるプロジェクト:\n'
+                                '  s1 project node add ball vision                 io.yaml を編集する前にノードを追加する\n'
+                                '  s1 project new mylearn --training --example goal   学習用プロジェクト（目標追従のサンプル）\n'
+                                '  s1 project new app1 --from mylearn            学習結果 mylearn から推論アプリを作る\n'
+                                '  s1 project new duo --example ball-follow --from 学習名   ボール追従の例題（ノード vision と plan）\n'
+                                '次の手順はコマンドの最後に表示されます（まず SIM: s1 sim NAME --live、そのあと実機: s1 project deploy NAME）。')
+    new.add_argument('name', type=name, metavar='NAME',
+                     help='プロジェクト名。英小文字で始まる 1〜49 文字の英小文字・数字・_・-（workspace/s1/app/NAME か workspace/s1/training/NAME に作る）')
     new.add_argument('--training', action='store_true', help='学習用プロジェクトを作る')
     new.add_argument('--from', dest='source', type=name,
                      help='推論アプリに使う学習結果。--training と一緒なら smooth-01')
     new.add_argument('--io', type=Path, help='--from と一緒に: 推論アプリの io.yaml')
     new.add_argument('--model', choices=['compact', 'wide'], help='目標追従の隠れ層 compact (64)、wide (128, 64)')
     new.add_argument('--algorithm', choices=['ppo', 'sac', 'bc'], help='目標追従の学習方法（bc には demonstrations.npz が必要）')
-    new.add_argument('--example', choices=['goal','ppo','ball-vision','ball-plan','ball-drive'],
+    new.add_argument('--example', choices=['goal','ppo','ball-follow','ball-drive'],
                      help='学習テンプレート、または --from 実験名 と組み合わせる画像推論アプリ')
-    new.add_argument('--backend', choices=['native','zenoh'], help='画像推論アプリの通信方式')
     sub.add_parser('generate', help='io.yaml からコードを書く（USER CODE の区画は残る）').add_argument('name', type=name)
+    nodes = sub.add_parser('node', help='1 つのプロジェクトに複数のノード（プログラム）を持たせる',
+                           description='ノードごとに main.cpp を持つ別々のプログラムになり、機体には PROJECT-NODE の名前で登録します。')
+    node_sub = nodes.add_subparsers(dest='node_action', required=True)
+    adding = node_sub.add_parser('add', help='s1 project new で作ったプロジェクトにノードを追加する',
+                                 description='s1 project new で作ったばかりのプロジェクト（io.yaml を編集する前）にノードを追加します。'
+                                             'ノードはプロジェクトのフォルダーの中のふつうのアプリのフォルダーで、機体と SIM には PROJECT-NODE の名前で登録します。',
+                                 formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 epilog='例:\n'
+                                        '  s1 project new ball\n'
+                                        '  s1 project node add ball vision     workspace/s1/app/ball/vision（登録名 ball-vision）\n'
+                                        '  s1 project node add ball plan       workspace/s1/app/ball/plan（登録名 ball-plan）\n'
+                                        '  （各ノードの io.yaml を編集して）s1 project generate ball\n'
+                                        '  s1 sim ball --live                  全ノードを PC の SIM で確認（ノードの順に起動）\n'
+                                        '  s1 project deploy ball → s1 project start ball   機体で動かす')
+    adding.add_argument('name', type=name, metavar='PROJECT', help='s1 project new で作ったプロジェクトの名前')
+    adding.add_argument('node', metavar='NODE', help='ノード名。英小文字で始まる 1〜16 文字の英小文字・数字・_（- は使えません）')
+    node_sub.add_parser('list', help='ノードと機体の登録名の一覧').add_argument('name', type=name, metavar='PROJECT', help='プロジェクトの名前')
     migrating = sub.add_parser('migrate', help='アプリの CMakeLists.txt と生成コードを今のひな形に更新（元のファイルは .bak に残る）',
                                description='アプリの CMakeLists.txt を今のひな形に更新します。自分で書き足した行は残し、元のファイルは CMakeLists.txt.bak に残します。'
                                            '推論アプリでは、モデルを入力の受信で呼ぶ node.hpp と app.hpp にします（USER CODE の区画は残ります）。')
@@ -337,6 +789,11 @@ def manage(argv):
     # Tab completion: only the names each command accepts (sdk/tools/robot-completion.bash).
     filters.add_argument('--complete', choices=('train', 'from', 'sim'), help=argparse.SUPPRESS)
     sub.add_parser('info', help='プロジェクトの場所、設定と学習結果').add_argument('name', type=name)
+    deleting = sub.add_parser('delete', help='プロジェクトを消す（確認あり）。--results は学習結果だけ消して同じ名前で学習し直す',
+                              description=DELETE_HELP)
+    deleting.add_argument('name', type=name)
+    deleting.add_argument('--results', action='store_true',
+                          help='学習用プロジェクトの学習結果だけを消す（同じ名前で s1 train をやり直すとき）')
     app_commands(sub)
     export = sub.add_parser('export', help='学習結果から推論アプリを作る（s1 project new APP --from 学習名 と同じ）')
     export.add_argument('name', type=name)
@@ -345,15 +802,36 @@ def manage(argv):
     args = parser.parse_args(argv)
     if getattr(args,'supervised',False) and args.name=='all':
         parser.error('--supervised と all は併用できません。個別のアプリ名を指定してください')
+    if getattr(args,'seconds',None) is not None:
+        if not getattr(args,'supervised',False):
+            parser.error('--seconds は --supervised と一緒に指定します（例 s1 project start NAME --supervised --seconds 30 --sim）')
+        if not 0 < args.seconds <= 86400:
+            parser.error('--seconds は 1〜86400 秒で指定してください')
+    if args.action == 'node':
+        return node_command(args, parser)
+    if args.action == 'delete':
+        return delete(args.name, args.results, parser)
+    nodes = node_list(args.name) if getattr(args, 'name', 'all') != 'all' else None
+    if nodes is not None and args.action in DEVICE:
+        # Start in node order, stop in reverse: the first nodes feed the later ones.
+        order = list(reversed(nodes)) if args.action in ('stop', 'remove', 'disable') else nodes
+        supervised = getattr(args, 'supervised', False)
+        if supervised and args.action == 'start':
+            return supervised_nodes(args, order)
+        for _, _, registered in order:
+            device_action(argparse.Namespace(**dict(vars(args), name=registered)))
+        return
     if args.action in ('installed', *DEVICE):
         try:
             return device_action(args)
         except (ValueError, RuntimeError) as exc:
             # status, logs ... of a name that is neither a project nor installed: say there is no such project
             if ('常駐登録されていません' in str(exc) and args.action != 'installed'
-                    and not (project_dir(args.name)/'project.json').is_file()):
+                    and not (project_dir(args.name)/'project.json').is_file() and not node_owner(args.name)):
                 sys.exit(f'{args.name} というプロジェクトはありません（s1 project list）。常駐登録もされていません')
             raise
+    if args.action in ('build', 'deploy') and nodes is not None:
+        return execute_nodes(args.name, nodes, args, parser)
     if args.action in ('build', 'deploy'):
         spec = load(args.name)
         if spec['type'] != 'app':
@@ -364,25 +842,53 @@ def manage(argv):
             parser.error(f'--io のファイル {args.io} がありません')
         return export_app(args.name, args, parser)
     if args.action == 'generate':
-        return generate(args.name)
+        return generate_nodes(args.name, nodes) if nodes is not None else generate(args.name)
     if args.action == 'migrate':
         return migrate(args.name, args)
     if args.action=='new':
         if args.name in ('training', 'inference', 'app') and len(argv) == 2:
             parser.error('種類の後ろにプロジェクト名を指定してください')
-        if args.example in ('ball-vision','ball-plan','ball-drive'):
-            if not args.source or not args.backend or args.training or args.io or args.model or args.algorithm:
-                parser.error('画像推論アプリは --from 実験名 --backend native|zenoh を指定してください')
-            sys.path.insert(0,str(SDK/'examples/s1-ball-follow'))
-            import pair
+        if args.example in ('ball-follow','ball-drive'):
+            if not args.source or args.training or args.io or args.model or args.algorithm:
+                parser.error('ボール追従の例題は --from 実験名 を指定してください')
+            # sdk/examples/s1-ball-follow: one project, nodes vision and plan (s1 project node add).
+            sys.path.insert(0,str(SDK/'tools'))
+            import ball_pair as pair
             folder=WORK/'s1/results/ball-follow'/args.source
             if (ROOT/args.name).exists():
                 parser.error(f'{args.name} は作成済みです')
-            print(pair.emit(folder,args.name,args.backend,args.example=='ball-vision',pair.state(folder),
-                            30 if args.example=='ball-drive' else 0))
+            if not all((folder/name).is_file() for name in ('vision.json','plan.json')):
+                parser.error(f'学習結果 {folder} に vision.json と plan.json がありません。先に '
+                             f'bash sdk/training/ball-follow/sim.sh train {args.source} --engine mujoco と '
+                             f'sdk/training/ball-follow/run {args.source} を実行してください')
+            drive=args.example=='ball-drive'
+            try:
+                model=pair.state(folder)
+                import contextlib, io as text_io
+                with contextlib.redirect_stdout(text_io.StringIO()):
+                    create(args.name,'app')
+                for node in ('vision','plan'):
+                    path=add_node(args.name,node,quiet=True)
+                    pair.fill(path,folder,args.name,node,model,drive)
+                with contextlib.redirect_stdout(text_io.StringIO()):
+                    generate_nodes(args.name,node_list(args.name))
+            except BaseException as error:
+                # Nothing half-made stays behind: a second try would otherwise say 作成済みです.
+                shutil.rmtree(ROOT/args.name,ignore_errors=True)
+                if isinstance(error,ValueError):
+                    parser.error(str(error))
+                raise
+            print(ROOT/args.name)
+            print('ノード vision（認識）と plan（行動計画）を作りました。ソースと io.yaml は Native でも Zenoh でも同じです。')
+            if drive:
+                print(f'次の手順: SIM で確認: s1 sim {args.name} --world ball --ball-at 0.9,0.35 --seconds 30 --live（PC の SIM でボールへ向かう）\n'
+                      f'実機（四輪を浮かせて固定）: s1 project deploy {args.name} --backend native（または zenoh）'
+                      f' → s1 project start {args.name} --supervised --seconds 30（30 秒で止まる）')
+            else:
+                print(f'次の手順: SIM で確認: s1 sim {args.name} --world ball --live（PC の SIM。床のボールを認識するとログに seen=1 が出る）\n'
+                      f'実機: s1 project deploy {args.name} --backend native（または zenoh）→ s1 project start {args.name}'
+                      f' → s1 project logs {args.name}-plan（車輪とジンバルは動きません）')
             return
-        if args.backend:
-            parser.error('--backend は通信方式を指定する画像推論サンプル用です')
         if args.algorithm:
             if args.example and args.example != 'ppo':
                 parser.error('--algorithm は --example goal と併用できません')
@@ -562,7 +1068,8 @@ def train_goal(key, args, parser):
     run = RESULTS/key
     if run.exists() or run.is_symlink():
         parser.error(f'学習結果 {run} がすでにあります。s1 project new APP --from {key} で使うか、'
-                     '別の名前のプロジェクトで学習してください')
+                     f'学習し直すなら s1 project delete {key} --results で学習結果だけを消してから（確認があります）、'
+                     'もう一度実行してください。別の名前のプロジェクトで学習することもできます')
     if load(key).get('version') == 2 and config['engine'] != 'isaac':
         cli_guard.docker_ready('robot-dev-s1-sim:jazzy', '学習イメージ robot-dev-s1-sim:jazzy がありません。'
                                '先に ./dev-env/scripts/setup-s1-sim を実行してください')
@@ -601,7 +1108,10 @@ def app_commands(sub):
         cmd.add_argument('name', type=installed_target, metavar='NAME|all', help='登録名。all は選択した実行先の登録済みアプリすべて')
         cmd.add_argument('--sim', action='store_true')
         if action == 'start':
-            cmd.add_argument('--supervised', action='store_true', help='登録済みのアプリを通信監視付きで実行し、切断時に終了')
+            cmd.add_argument('--supervised', action='store_true',
+                             help='監視付きで起動する。車輪とジンバルの指令はこの間だけ有効。端末に残り、アプリの終了、'
+                                  '--seconds の時間、Ctrl+C、端末を閉じる、実機では Wi-Fi の切断で止まる')
+            cmd.add_argument('--seconds', type=float, metavar='N', help='--supervised と一緒に: N 秒で止める（1〜86400）')
         if action in ('enable','disable'):
             cmd.add_argument('--now', action='store_true')
         if action == 'logs':
@@ -610,10 +1120,12 @@ def app_commands(sub):
 
 def device_action(args):
     if getattr(args, 'supervised', False):
+        seconds = getattr(args, 'seconds', None)
         if args.sim:
-            raise ValueError('--supervised は実機用です')
+            import s1_sim_units
+            return s1_sim_units.supervised(args.name, seconds)
         import s1_onboard
-        return s1_onboard.start_supervised(args.name)
+        return s1_onboard.start_supervised(args.name, seconds)
     if getattr(args, 'sim', False):
         import s1_sim_units
         return s1_sim_units.operation(args.action, getattr(args, 'name','all'), now=getattr(args,'now',False),
@@ -624,8 +1136,19 @@ def device_action(args):
                                getattr(args,'lines',100))
 
 
+def run_build(key, cmd, kind):
+    """A robot build: the compiler's output as it comes, then one Japanese line when it failed."""
+    code = subprocess.run(cmd).returncode
+    if code:
+        if code in (130, -2):
+            sys.exit(cli_guard.interrupted())
+        sys.exit(cli_guard.build_failed(key, kind, code))
+
+
 def execute_app(key, spec, args, parser):
     required = spec.get('required_backend')
+    if getattr(args, 'sim', False):
+        required = None  # the SIM uses Zenoh (--target sil); the sources do not depend on the robot's backend
     if required:
         if getattr(args,'backend',None) not in (None,required):
             parser.error(f'{key} は {required} 用です')
@@ -637,7 +1160,7 @@ def execute_app(key, spec, args, parser):
         parser.error('--backend は io.yaml アプリに指定してください')
     if native and args.action == 'build':
         check_generated(key, ROOT/key, 's1 project build')
-        os.execv(native[0], native)
+        return run_build(key, native, '機体用 Native')
     if spec.get('runtime') != 'zenoh-peer':
         parser.error('以前の SDK で作ったアプリです。s1 project new NAME で作り直し、自分の処理を新しいプロジェクトに移してください')
     if getattr(args, 'sim', False):
@@ -659,8 +1182,15 @@ def execute_app(key, spec, args, parser):
     cmd = native or [SDK/'build', folder, '--target', 's1-zenoh']
     cli_guard.docker_ready()
     if args.action == 'build':
-        os.execv(cmd[0], cmd)
-    bundle = Path(subprocess.check_output(cmd, text=True).splitlines()[-1])
+        return run_build(key, cmd, '機体用 Native' if native else '機体用 Zenoh')
+    result = subprocess.run(cmd, stdout=subprocess.PIPE, text=True)
+    if result.returncode:
+        sys.stdout.write(result.stdout)  # the compiler's messages: the deploy stops before anything is sent
+        sys.exit(f'{key} のビルドに失敗しました。機体には何も送っていません。上のエラーを直してから、もう一度実行してください')
+    bundle = Path(result.stdout.splitlines()[-1])
+    if native:
+        import build_caches
+        build_caches.hold(bundle)  # a later Native build of this app keeps this folder until the deploy ends
     import s1_onboard
     uid = subprocess.check_output([sys.executable, '-B', SDK/'robot/s1/wifi/units.py', 'resolve'], text=True).strip()
     return s1_onboard.dispatch(args.action, key, bundle, uid)
@@ -723,6 +1253,7 @@ def main(key,*argv):
             parser.add_argument('--episodes', type=int)
             parser.add_argument('--scenario', choices=('transfer', 'extended'), default='transfer')
             parser.add_argument('--seed', type=int, default=20261214)
+            parser.add_argument('--json', action='store_true', help='日本語の要約の代わりに結果の JSON を出力')
             args = parser.parse_args(rest)
             if args.episodes is None:
                 args.episodes = 64
@@ -740,14 +1271,15 @@ def main(key,*argv):
                 '--pull', 'never', '--entrypoint', '/opt/sim/bin/python', 's1-sim',
                 '-B', '/sdk/sim/learning/s1/evaluate_goal.py',
                 f'/robo-dev-env/workspace/s1/results/training/{args.name}', '--engine', args.engine,
-                '--episodes', str(args.episodes), '--seed', str(args.seed), '--scenario', args.scenario])
+                '--episodes', str(args.episodes), '--seed', str(args.seed), '--scenario', args.scenario,
+                *(['--json'] if args.json else [])])
         if action == 'sim' and rest[:1] == ['reset']:
             import s1_sim_units
             parser = argparse.ArgumentParser(prog='s1 sim reset')
             parser.add_argument('--dry-run',action='store_true',help='止めたり削除したりせずに対象を表示')
             return s1_sim_units.reset(parser.parse_args(rest[1:]).dry_run)
         parser = argparse.ArgumentParser(prog='s1 ' + action, description={
-            'train': '学習用プロジェクトを学習します。S1 の車輪は ±4 rad/s までです。出力 velocity なら、単独で linear.x と '
+            'train': '学習用プロジェクトを学習します。S1 の車輪は ±4 rad/s までです。出力 velocity か cmd_vel（車体速度）なら、単独で linear.x と '
                      'linear.y は ±0.2 m/s、angular.z は ±1.0 rad/s（組み合わせは |linear.x| + |linear.y| + 0.2×|angular.z| ≤ 0.2）。'
                      '超える出力では学習が止まるので、model.py で出力を範囲に収めます（例 torch.tanh(…) * 0.2）',
             'sim': 'アプリを SIM で動かし、MCAP に記録します。推論アプリの目標点 --x --y は、出発点から 5 cm より遠く 30 cm 以内です'
@@ -766,6 +1298,15 @@ def main(key,*argv):
             parser.add_argument('--x', type=float, help='推論アプリ: 目標点 X m（出発点から 0.05 m より遠く 0.30 m 以内。省略時 0.2）')
             parser.add_argument('--y', type=float, help='推論アプリ: 目標点 Y m（省略時 0.1）')
             parser.add_argument('--seconds', type=float, help='目標の試験をしないアプリの実行時間 秒（既定 10）')
+            parser.add_argument('--verbose', action='store_true', help='SIM、記録、Lichtblick の中継の出力も端末に出す（既定は記録フォルダの sim.log）')
+            parser.add_argument('--world', choices=('arena', 'ball'),
+                                help='SIM の世界。arena（既定。壁と色パネル）か ball（床にボールを 1 個置く）')
+            parser.add_argument('--ball', choices=('static', 'circle', 'line'),
+                                help='--world ball のボールの動き。static（既定。止まったまま）、circle（円）、line（左右に往復）')
+            parser.add_argument('--ball-at', metavar='X,Y',
+                                help='ボールの位置 m。出発時の車体から見て X が前、Y が左（既定 0.8,0）')
+            parser.add_argument('--ball-color', metavar='色',
+                                help='ボールの色。red、green、blue、yellow、magenta、cyan か R,G,B（0〜255）')
         if action == 'bench':
             parser.add_argument('--raised', action='store_true', required=True)
             parser.add_argument('--no-camera', action='store_true')
@@ -782,6 +1323,20 @@ def main(key,*argv):
                              'S1 の目標追従の学習と試験はこの範囲です。例 --x 0.2 --y 0.1')
         if action == 'sim':
             cli_guard.docker_ready()
+            if (args.ball or args.ball_at or args.ball_color) and args.world != 'ball':
+                parser.error('--ball、--ball-at、--ball-color は --world ball と一緒に指定します')
+            if args.ball_at and not re.fullmatch(r'-?\d+(\.\d+)?,-?\d+(\.\d+)?', args.ball_at):
+                parser.error('--ball-at は 0.8,0.2 のように X,Y（m）で指定してください')
+            # Zenoh's shared-memory watchdog warns on every start that it cannot raise its thread
+            # priority without root. It is harmless on a PC and hides the app's own output.
+            os.environ.setdefault('RUST_LOG', 'warn,zenoh_shm::watchdog=error')
+            if args.verbose:
+                os.environ['S1_VERBOSE'] = '1'  # s1_session.quiet
+            # The SIM (sdk/robot/s1/ros2 scene.py) reads these; it is started by this command.
+            for variable, value in (('S1_SIM_WORLD', args.world), ('S1_SIM_BALL', args.ball),
+                                ('S1_SIM_BALL_AT', args.ball_at), ('S1_SIM_BALL_COLOR', args.ball_color)):
+                if value:
+                    os.environ[variable] = value
         if spec['profile'] == 'roundtrip':
             if action == 'train' and any(v is not None for v in (args.engine, args.seed, args.physics_generations, args.iterations, args.parallel, args.device)):
                 parser.error('この往復パッケージは MuJoCo と固定の設定で学習します。オプションは付けられません')
@@ -801,7 +1356,17 @@ def main(key,*argv):
         if action in ('sim', 'bench') and spec['type'] == 'app':
             if spec.get('runtime') != 'zenoh-peer':
                 parser.error('以前の SDK で作ったアプリです。s1 project new NAME で作り直し、自分の処理を新しいプロジェクトに移してください')
-            if spec.get('version') == 2:
+            nodes = node_list(key) if project_dir(key) == ROOT/key else None
+            if nodes is not None:
+                # A project with nodes: s1 sim builds and runs every node against one SIM (s1_session.py).
+                if action == 'bench':
+                    parser.error(f's1 bench は 1 本のアプリ用です。ノードを持つプロジェクト {key} は s1 sim {key} で確認し、'
+                                 f'機体では四輪を浮かせて固定してから s1 project deploy {key} → s1 project start {key} --supervised を使ってください')
+                if not nodes:
+                    parser.error(f'{key} にはまだノードがありません。s1 project node add {key} ノード名 で追加してください')
+                for _, folder, registered in nodes:
+                    check_generated(registered, folder, f's1 sim {key}')
+            elif spec.get('version') == 2:
                 check_generated(key, project_dir(key), f's1 {action}')
             command = [SDK/'tools/s1-session-app', key, project_dir(key)]
             if args.live:

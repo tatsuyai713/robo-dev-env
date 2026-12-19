@@ -184,21 +184,43 @@ def staging(uid, payload, require_active=False):
             usb.checked('rm -f '+helper+' '+stage+'/bundle '+stage+'/payload && rmdir '+stage)
 
 
-def start_supervised(name):
-    """Run the checked, installed release under the Wi-Fi motion lease."""
+def start_supervised(name, seconds=None):
+    """Run the checked, installed release under the Wi-Fi motion lease, until it ends, `seconds` pass,
+    Ctrl+C, or the terminal closes (SIGTERM, SIGHUP). Without the lease the robot stops the app itself."""
     import projects
+    import signal
     import time
     uid = subprocess.check_output([sys.executable, '-B', SDK/'robot/s1/wifi/units.py', 'resolve'], text=True).strip()
-    with projects.launch(uid, name, None, None) as app:
-        try:
-            while app.poll() is None:
-                response = app.agent.request('BENCH_KEEP')
-                if response != 'OK':
-                    raise RuntimeError('Motion lease rejected')
-                time.sleep(.065)
-        finally:
-            if app.code is None:
-                app.poll(cancel=True)
-            print(app.log(), flush=True)
-        if app.code:
-            raise RuntimeError(f'{name} exited with code {app.code}')
+    previous = {sig: signal.signal(sig, signal.default_int_handler) for sig in (signal.SIGTERM, signal.SIGHUP)}
+    stopped_by = None
+    try:
+        print(f'{uid} の {name} を監視付きで起動します…', flush=True)
+        with projects.launch(uid, name, None, None) as app:
+            limit = f'{seconds:g} 秒たつか、' if seconds else ''
+            print(f'{name} を監視付きで起動しました。車輪とジンバルの指令は、この間だけ機体に届きます。\n'
+                  f'アプリが終わるか、{limit}Ctrl+C を押すと止めます（端末を閉じる、Wi-Fi が切れる場合も止まります）。'
+                  f'非常停止は別の端末で s1 estop stop。', flush=True)
+            deadline = time.monotonic()+seconds if seconds else None
+            try:
+                while app.poll() is None:
+                    if deadline and time.monotonic() >= deadline:
+                        stopped_by = f'{seconds:g} 秒たったので'
+                        break
+                    response = app.agent.request('BENCH_KEEP')
+                    if response != 'OK':
+                        raise RuntimeError('機体が動作の許可（監視の継続）を拒否しました。s1 estop status で停止状態を確認してください')
+                    time.sleep(.065)
+            except KeyboardInterrupt:
+                stopped_by = '中断の操作（Ctrl+C、端末の終了）があったので'
+            finally:
+                if app.code is None:
+                    app.poll(cancel=True)
+                print(app.log(), flush=True)
+            if stopped_by:
+                print(f'{name} を止めました（{stopped_by}）。登録は残っています（停止状態）。', flush=True)
+                return
+            if app.code:
+                raise RuntimeError(f'{name} が終了コード {app.code} で終わりました')
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)

@@ -16,6 +16,7 @@ import sys
 import time
 
 import rclpy
+import rclpy.parameter
 from rclpy.signals import SignalHandlerOptions
 
 from robot.microduck.bridge import Bridge, COMMANDS, DUCK_BRIDGE, Model
@@ -38,6 +39,24 @@ def deployed(program):
         shutil.copyfile(program,app)
         app.chmod(0o700)
         yield app
+
+
+def project_node(executable):
+    """DUCK_PROJECT_NODE of an io.yaml app (simapp_NAME): app_NAME, the node name the robot's unit gives it
+    (duck-node-unit), so logs and diagnostics name the project instead of the template's default duck_app."""
+    name = Path(executable).name if executable else ''
+    if not name.startswith('simapp_'):
+        return {}
+    return {'DUCK_PROJECT_NODE': 'app_' + name[len('simapp_'):].replace('-', '_')}
+
+
+def quiet_zenoh(args):
+    """RUST_LOG for the LWRCL processes of a SIM (duck_bridge and the app), as s1 sim sets it: Zenoh's
+    shared-memory watchdog warns at every start that it cannot raise its thread priority without root.
+    That is harmless on a PC; other warnings and errors stay visible. An explicit RUST_LOG is kept."""
+    if args.hardware:
+        return {}
+    return {'RUST_LOG': os.environ.get('RUST_LOG') or 'warn,zenoh_shm::watchdog=error'}
 
 
 BRIDGE = Path("artifacts/bin/yocto/x86_64/duck_bridge")
@@ -91,9 +110,19 @@ def duck_bridge(args, path, namespace):
         env["ZENOH_CONFIG_OVERRIDE"] = ";".join(filter(None, [current, queue + "=16"]))
     # A physical robot forwarded over SSH stays read-only, as robotd-live always was.
     with process([str(BRIDGE), *(["--observe"] if args.hardware else [])], MICRODUCK_SOCKET=path,
-                 DUCK_NAMESPACE=namespace, **env,
+                 DUCK_NAMESPACE=namespace, **env, **quiet_zenoh(args),
                  LD_LIBRARY_PATH="/tools/native:" + os.environ.get("LD_LIBRARY_PATH", "")) as proc:
         yield proc
+
+
+def recording_regex(namespace, hardware=False):
+    """Topics recorded besides the list (ros2 bag record --regex adds them to --topics), as s1 sim does.
+
+    SIM: every topic under /sim, so the topics an app creates itself (/sim/local/..., any other name, and io.yaml
+    topics renamed on the right-hand side) are in the MCAP too. The S1 SIM's camera images are left out (large;
+    they only appear when an S1 SIM runs at the same time). Robot: the inter-node topics [/NAMESPACE]/local/..."""
+    prefix = re.escape(namespace.rstrip("/"))
+    return "^(/[^/]+)?/local/" if hardware else f"^{prefix}/(?!camera/)"
 
 
 def run(node, args, graph):
@@ -126,7 +155,8 @@ def run(node, args, graph):
             topics += [node.resolve_topic_name(t) for t in DUCK_BRIDGE if t != "microduck/battery"]
         with process(["ros2", "bag", "record", "-s", "mcap", "--storage-config-file",
                       "config/mcap.yaml", "--output", bag, "--disable-keyboard-controls",
-                      "--topics", *dict.fromkeys([*topics, *extras])]) as recorder:
+                      "--topics", *dict.fromkeys([*topics, *extras]),
+                      "--regex", recording_regex(node.get_namespace(), args.hardware)]) as recorder:
             deadline = time.monotonic() + 25
             while not all(any(info.node_name.startswith("rosbag2_recorder")
                               for info in node.get_subscriptions_info_by_topic(name))
@@ -150,6 +180,7 @@ def run(node, args, graph):
                     (process([str(executable)], MICRODUCK_SOCKET=path, MICRODUCK_BACKEND=protocol,
                              **({"DUCK_FRAME_CLOCK": "1"} if protocol == "jsonl" else {}),
                              DUCK_NAMESPACE=node.get_namespace(),
+                             **project_node(executable), **quiet_zenoh(args),
                              LD_LIBRARY_PATH="/tools/native:" + os.environ.get("LD_LIBRARY_PATH", ""))
                      if args.program else nullcontext()) as app:
                 print(f"Connected to {path}. Recording {bag}", flush=True)
@@ -339,8 +370,14 @@ def main():
         parser.error("steps must be nonnegative and vx in [-0.2, 0.2]")
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
-    node = rclpy.create_node("microduck_robotd", namespace="/" if args.hardware else "/sim")
-    graph = PackageGraph(node, ("duck_node", "goal_policy"), monitor_frames=True)
+    # The session's own node publishes from its loop and never spins: services it advertised would never answer
+    # (ros2 param list /sim/microduck_robotd waited forever). It has no parameters, so it offers no services.
+    node = rclpy.create_node("microduck_robotd", namespace="/" if args.hardware else "/sim",
+                             start_parameter_services=False,
+                             parameter_overrides=[rclpy.parameter.Parameter("start_type_description_service", value=False)])
+    # The links of the app under test too (an io.yaml app is the node app_NAME, see project_node).
+    app = project_node(args.program).get("DUCK_PROJECT_NODE")
+    graph = PackageGraph(node, ("duck_node", "goal_policy", *([app] if app else [])), monitor_frames=True)
     try:
         run(node, args, graph)
     except KeyboardInterrupt:

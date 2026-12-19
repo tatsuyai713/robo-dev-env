@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -91,8 +92,8 @@ def native_command(robot, folder, args, parser):
         if not sim and robot == 's1' and (folder/'io.yaml').is_file():
             import yaml
             data = yaml.safe_load((folder/'io.yaml').read_text())
-            if isinstance(data, dict) and isinstance(data.get('inputs'), dict) and any(key in data['inputs'] for key in ('camera_yuy2', 'camera_gray', 'camera_patches', 'camera_small')):
-                parser.error('camera_yuy2 / camera_gray / camera_patches / camera_small には --backend native が必要です')
+            if isinstance(data, dict) and isinstance(data.get('inputs'), dict) and any(key in data['inputs'] for key in ('camera_gray', 'camera_patches', 'camera_small')):
+                parser.error('camera_gray / camera_patches / camera_small には --backend native が必要です')
             if isinstance(data, dict) and 'relay_auth' in data:
                 parser.error('relay_auth を使う機体用アプリは --backend native が必要です')
         return None
@@ -101,14 +102,72 @@ def native_command(robot, folder, args, parser):
     if sim and args.action == 'deploy':
         parser.error('Native の中継は機体内専用です。SIM は native-test または --backend zenoh を指定してください')
     if not sim:
-        import sys
         sys.path.insert(0, str(SDK/'policy'))
         import app_io
         routes = {}
         app_io.parse_all(folder/'io.yaml', 'microduck' if robot == 'duck' else 's1', relay_out=routes)
-        if not routes:
+        selected = app_io.parse_all(folder/'io.yaml', 's1')[0] if robot == 's1' else None
+        grouped = bool(selected and selected.runtime)
+        # Errors of the io.yaml, not of the command line: no usage dump before them.
+        if selected and 'camera_yuy2' in selected and not grouped and 'camera_yuy2' not in selected.ingress:
+            sys.exit(f'{folder}/io.yaml: Native で camera_yuy2 を使うには、runtime: {{ipc_group: 名前}} を書く（中継なしで届く）か、'
+                     'relay.zenoh_to_native に camera_yuy2 を書いてください')
+        if not routes and not grouped and robot == 'duck':
             parser.error('Native の機体用ビルドには io.yaml の relay に中継する信号名を指定してください')
+        if not routes and not grouped:
+            sys.exit(f'{folder}/io.yaml: --backend native で機体用にビルドするには、io.yaml に relay（機体内の中継）か '
+                     'runtime: ipc_group（Native アプリの組）のどちらかが必要です。書き方の例:\n'
+                     '  relay:\n'
+                     '    zenoh_to_native: [joints]      # 機体 → アプリ（pose、imu、joints、camera_yuy2 などの標準トピックだけ）\n'
+                     '    native_to_zenoh: [led_color]   # アプリ → 機体\n'
+                     'または\n'
+                     '  runtime:\n'
+                     '    ipc_group: グループ名\n'
+                     f'中継できない入力（raw など）を使うアプリは --backend zenoh を使います（docs/MD/User/signals.md の 5 章）')
+        if selected:
+            unreachable(folder, selected, grouped, routes)
+        if not routes:
+            # An app of an IPC group that talks only to that group has no relay to bundle.
+            return [SDK/'tools/native-build', robot, folder]
     return [SDK/'tools/native-build', robot, folder, '--sim' if sim else '--with-relay']
+
+
+# S1 inputs the relay can carry into Native (policy/signal_io.py relay_routes, zenoh_to_native).
+RELAYABLE = ('pose', 'imu', 'joints', 'camera_yuy2', 'camera_gray', 'camera_patches', 'camera_small', 'ball')
+# Inputs that reach a Native app of an IPC group without the relay: the camera and the other nodes' outputs.
+GROUP_INPUTS = ('camera_yuy2', 'ball')
+
+
+def unreachable(folder, selected, grouped, routes):
+    """S1 Native robot build: refuse inputs that can never arrive, warn about outputs that never leave."""
+    missing, impossible, silent, sibling = [], [], [], []
+    for name, (group, _, _) in selected.items():
+        if group == 'inputs':
+            if name in selected.ingress or (grouped and name in GROUP_INPUTS):
+                continue
+            if grouped and name not in RELAYABLE:
+                sibling.append(name)  # may come from another Native app of the same ipc_group
+                continue
+            (missing if name in RELAYABLE else impossible).append(name)
+    if not grouped:
+        relayed = {topic for topic, (direction, _) in routes.items() if direction == 'native_to_zenoh'}
+        silent = [name for name, (group, topic, _) in selected.items() if group == 'outputs' and topic not in relayed]
+    lines = []
+    if impossible:
+        lines.append(f'入力 {"、".join(impossible)} は機体内の中継（relay）で運べない信号なので、--backend native では届きません。'
+                     f'--backend zenoh を使うか、io.yaml の inputs から外してください。')
+    if missing:
+        lines.append(f'入力 {"、".join(missing)} は中継しないと届きません。io.yaml の relay に'
+                     f'  zenoh_to_native: [{", ".join(missing)}]  を書いてください'
+                     + ('（runtime: ipc_group のアプリでも、カメラとノード間の信号以外は中継が必要です）。' if grouped else '。'))
+    if lines:
+        sys.exit(f'{folder}/io.yaml: ' + '\n'.join(lines))
+    if sibling:
+        print(f'注意: 入力 {"、".join(sibling)} は機体内の中継（relay）で運べません。届くのは、同じ ipc_group の Native アプリが送る場合だけです。',
+              file=sys.stderr)
+    if silent:
+        print(f'注意: 出力 {"、".join(silent)} は relay.native_to_zenoh にないので、機体のほかのプログラムや PC には届きません。',
+              file=sys.stderr)
 
 
 def main(robot, argv):
@@ -154,18 +213,34 @@ def main(robot, argv):
         value = str(data.get(key, default)).lower()
         marker = '*' if key in data else ' '
         print(f'{marker} {key:26} {value:10} {description} {choices}')
-    print(f'* 保存済み   {robot} config set sim.engine isaac   |   {robot} config reset [KEY]')
+    print(f'行頭の * は保存した値（* のない行は既定値）。変更の例: {robot} config set KEY VALUE'
+          f'（例 {robot} config set sim.live true）  元に戻す: {robot} config reset [KEY]')
 
 
-def simulate(robot, engine, command, interrupt=None):
-    print(f'{robot} SIM engine={engine}', flush=True)
+def other_sim_warning(robot):
+    """observe.other_sim_warning for s1|duck. Never fails: a warning must not stop a SIM."""
+    try:
+        import sys
+        sys.path.insert(1, str(SDK))
+        from observation import observe
+        return observe.other_sim_warning('microduck' if robot == 'duck' else robot)
+    except Exception:
+        return None
+
+
+def simulate(robot, engine, command, interrupt=None, output=None):
+    print(f'{robot} SIM: 物理エンジン {"MuJoCo" if engine == "mujoco" else "Isaac Sim" if engine == "isaac" else engine}', flush=True)
+    warning = other_sim_warning(robot)
+    if warning:
+        import sys
+        print(warning, file=sys.stderr, flush=True)
     env = os.environ.copy()
     env.pop('ROBOT_ISAAC_SOCKET', None)
     if robot == 's1' and engine == 'isaac':
         print('S1 hybrid SIM: PhysX CPU translation + MuJoCo wheels, yaw, contacts and camera', flush=True)
     import cli_guard  # Ctrl-C: one line, exit 130, the session's MCAP path still printed (its stdout)
     if engine == 'mujoco':
-        status = cli_guard.child(command, env=env, interrupt=interrupt)
+        status = cli_guard.child(command, env=env, interrupt=interrupt, output=output)
         if status:
             raise SystemExit(status)
         return
@@ -191,7 +266,7 @@ def simulate(robot, engine, command, interrupt=None):
                 if process.poll() is not None or time.monotonic() > deadline:
                     raise SystemExit('Isaac SIM が起動しませんでした。Isaac のイメージ、GPU と上のログを確認してください')
                 time.sleep(.2)
-            status = cli_guard.child(command, env=env, interrupt=interrupt)
+            status = cli_guard.child(command, env=env, interrupt=interrupt, output=output)
             if status:
                 raise SystemExit(status)
             if not (folder/'connected').exists():

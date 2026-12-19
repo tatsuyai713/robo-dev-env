@@ -241,9 +241,29 @@ def launch_env(folder, peers, wifi, runtime=None, requested=None):
     return port, env
 
 
+RESIDENT_MARKER = bytes((0x53, 0x31, 0x52, 0x41))  # resident_marker of sdk/robot/s1/motion_source.hpp
+
+
+def resident_id():
+    """The Zenoh session id of a resident app: RESIDENT_MARKER in its four lowest bytes, the rest random.
+    Zenoh writes an id as one hex number, byte 0 in the last two digits, without a leading zero. LWRCL puts
+    the id into each publisher's gid (bytes 12-15 changed), and the robot's hardware node ignores motion
+    commands whose gid carries the marker (motion_source.hpp): a resident app never moves the robot."""
+    rest = bytearray(os.urandom(12))
+    rest[-1] |= 0x10
+    return bytes(reversed(RESIDENT_MARKER + bytes(rest))).hex()
+
+
+def resident_env(env):
+    """env with the resident Zenoh session id added (start(); a session's app, once(), keeps a random id)."""
+    override = env.get('ZENOH_CONFIG_OVERRIDE')
+    return dict(env, ZENOH_CONFIG_OVERRIDE=(override+';' if override else '')+'id="%s"' % resident_id())
+
+
 def start(folder, peers, wifi, runtime=None):
     binary = executable(folder)
     port, env = launch_env(folder, peers, wifi, runtime)
+    env = resident_env(env)
     with open(os.devnull, 'rb') as null, open(folder+'/app.log', 'ab') as log:
         child = subprocess.Popen([binary], cwd=folder, env=env, start_new_session=True,
                                  stdin=null, stdout=log, stderr=log, close_fds=True)

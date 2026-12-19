@@ -41,7 +41,9 @@ def collect(root):
 
 def main(robot, argv):
     p = argparse.ArgumentParser(prog=robot+' experiments', description=__doc__)
-    p.add_argument('--engine', choices=('isaac', 'mujoco', 'planar', 'surrogate'))
+    # planar is S1's planar simulator, surrogate Microduck's approximate model.
+    engines = ('isaac', 'mujoco', 'planar') if robot == 's1' else ('isaac', 'mujoco', 'surrogate')
+    p.add_argument('--engine', choices=engines, help='この学習エンジンの結果だけを表示')
     p.add_argument('--algorithm')
     mode = p.add_mutually_exclusive_group()
     mode.add_argument('--json', action='store_true')

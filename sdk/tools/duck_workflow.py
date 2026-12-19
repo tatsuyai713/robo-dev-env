@@ -1,12 +1,14 @@
 """Microduck の学習名から推論アプリを生成し、robotd SIM で検証する。"""
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime
 from hashlib import sha256
 import json
 import math
+import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 
 import duck_project as project
 
@@ -64,7 +66,7 @@ def application(key, expected, create):
 def record(key, item):
     folder = RESULTS/'evaluation'/key
     folder.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
+    stamp = datetime.now().astimezone().strftime('%Y%m%dT%H%M%S.%f%z')  # the PC's local time, as the SIM's logs and recordings
     path = folder/f"{stamp}-{item['action']}.json"
     project.write(path, item)
     print('検証記録', path)
@@ -74,14 +76,12 @@ def trial(args, receipt):
     app = receipt['app']
     command = [DUCK, 'sim', app, '--engine', 'mujoco', '--x', str(args.x), '--y', str(args.y),
                '--seconds', str(args.seconds), '--until-reached', '1', '--live' if args.live else '--no-live']
-    bag = None
-    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as proc:
-        for line in proc.stdout:
-            print(line, end='', flush=True)
-            match = re.search(r'MCAP .*/(robotd-sil-[0-9-]+)/[^/]+[.]mcap$', line.rstrip())
-            if match:
-                bag = RESULTS/'recordings'/match[1]
-        code = proc.wait()
+    # duck sim writes its result as JSON to DUCK_SIM_RESULT (duck_project.sim_result); its terminal text is for people.
+    with tempfile.TemporaryDirectory(prefix='duck-sim-result-') as folder:
+        result_file = Path(folder)/'result.json'
+        code = subprocess.run(command, env=dict(os.environ, DUCK_SIM_RESULT=str(result_file))).returncode
+        result = read(result_file) if result_file.is_file() else {}
+    bag = Path(result['recording']) if result.get('recording') else None
     receipt.update(engine='mujoco', goal=[args.x, args.y], seconds=args.seconds, success=False, exit_code=code)
     if bag:
         report = bag.with_suffix('.goal.json')
@@ -132,7 +132,14 @@ def review(args, manifest, app):
 
 def main(argv):
     action = argv[0]
-    p = argparse.ArgumentParser(prog='duck '+action, description=__doc__, allow_abbrev=False)
+    descriptions = {
+        'play': 'TRAIN の推論アプリ（TRAIN-app）を robotd SIM（MuJoCo）で動かし、Lichtblick で表示して記録します',
+        'evaluate': 'TRAIN の推論アプリを robotd SIM（MuJoCo）で 1 回試し、目標から 0.25 m 以内に 1 秒とどまれば合格とします',
+        'build': 'TRAIN の推論アプリ（TRAIN-app）を作ってビルドします（--sim は PC の SIM 用）',
+        'deploy': 'TRAIN の推論アプリを停止状態で常駐登録します（--sim は PC の SIM。省略すると機体）',
+        'verify': 'TRAIN の推論アプリを PC 用にビルドし、C++ の推論が学習時の PyTorch の出力と一致するか照合します（--sim）',
+        'review': 'TRAIN の学習時の評価と、evaluate・play の記録（workspace/microduck/results/evaluation/TRAIN/）を表示します'}
+    p = argparse.ArgumentParser(prog='duck '+action, description=descriptions.get(action, __doc__), allow_abbrev=False)
     p.add_argument('name', type=project.name, metavar='TRAIN', help='学習名。アプリ名は TRAIN-app')
     if action in ('play', 'evaluate'):
         p.add_argument('--engine', choices=['mujoco'], default='mujoco')
@@ -143,7 +150,10 @@ def main(argv):
     elif action == 'review':
         p.add_argument('--json', action='store_true')
     else:
-        p.add_argument('--sim', action='store_true', help='PC の SIM を使用。deploy で省略すると機体に停止状態で登録します')
+        sim_help = {'build': 'PC の SIM 用（x86_64）にビルドします。省略すると機体用（aarch64）にビルドします',
+                    'verify': 'PC 用にビルドして照合します（必須。機体の上での照合には対応していません）',
+                    'deploy': 'PC の SIM を使用。省略すると機体に停止状態で登録します'}
+        p.add_argument('--sim', action='store_true', help=sim_help.get(action))
         if action in ('deploy', 'build'):
             project.cfg.backend_option(p)
         if action == 'deploy':

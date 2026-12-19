@@ -13,6 +13,8 @@ usage(){
   cat <<'USAGE'
 RoboMaster S1 SDK。アプリの作成、SIM での実行、学習、実機への配布を行います。各コマンドの説明は s1 COMMAND --help。
 s1 project new NAME                    io.yaml から作る C++ アプリ（io.yaml を編集して generate）
+s1 project node add PROJECT NODE       プロジェクトにノード（別のプログラム）を追加（io.yaml を編集する前。登録名 PROJECT-NODE）
+s1 project node list PROJECT           ノードと登録名の一覧
 s1 project new NAME --training [--algorithm ppo|sac|bc [--model compact|wide] | --example goal | --from smooth-01]   学習用プロジェクト
 s1 project generate NAME               io.yaml からコードを書く（USER CODE の区画は残る）
 s1 project migrate NAME [--dry-run | --replace]   以前のアプリの CMakeLists.txt と生成コードを更新（.bak に残す）
@@ -20,6 +22,7 @@ s1 project new NAME --from TRAINING [--io FILE]   学習結果から推論アプ
 s1 project export TRAINING APP [--io FILE]        同上（s1 project new APP --from TRAINING）
 s1 project list [--training | --app]   プロジェクトの一覧
 s1 project info NAME                   プロジェクトの場所、設定と学習結果
+s1 project delete NAME [--results]     プロジェクトを消す（確認あり。--results は学習結果だけ）
 s1 experiments [--json | --html FILE]  学習結果の一覧
 s1 demonstrate TEACHER STUDENT [--samples N]  BC 用の教師データを作成
 s1 workflow NAME [--algorithm ppo|sac|bc|cem] [--model compact|wide] [--engine isaac|mujoco] [--until train|evaluate|export|sim] [--resume] [--dry-run]  目標追従のSIM検証
@@ -30,20 +33,25 @@ s1 verify NAME [--sim]                                       速度を配信し�
 s1 review NAME [--compare OTHER] [--json]  評価と C の出力を比較
 s1 results [NAME] [--json]             学習・評価・SIM の結果
 s1 train NAME [--engine planar|mujoco|isaac] [--seed N] [--physics-generations N | --iterations N] [--parallel N] [--device auto|cpu|gpu]
-s1 evaluate NAME [--engine mujoco|planar] [--scenario transfer|extended] [--episodes N] [--seed N]  目標追従モデルを評価
+s1 evaluate NAME [--engine mujoco|planar] [--scenario transfer|extended] [--episodes N] [--seed N] [--json]  目標追従モデルを評価（日本語の要約。--json で全数値）
 s1 sim NAME [--engine mujoco|isaac] [--live|--no-live] [--x X --y Y] [--seconds N]   SIM で動かして MCAP に記録
+s1 sim NAME --world ball [--ball static|circle|line] [--ball-at X,Y] [--ball-color 色]   床にボールを置いた SIM で動かす
+s1 sim PROJECT [--live] [--seconds N]  ノードを持つプロジェクト: 全ノードをビルドし、1 つの SIM でノードの順に起動して記録
 s1 sim reset [--dry-run]               S1 の SIM の常駐アプリ、ビルド、SIM の記録を削除（確認あり）
 s1 bench NAME --raised [--live]        実機で一時的に動かす（車輪を浮かせて固定、Wi-Fi で一時配布）
 s1 project build NAME [--sim] [--backend zenoh|native]          機体用にビルド（--sim で SIM 用）
 s1 project deploy NAME [--sim] [--backend zenoh|native]         Wi-Fi で停止状態に登録。起動は s1 project start NAME
 s1 project installed [--sim]           常駐登録したアプリの一覧
 s1 project start|stop|restart|status|remove|check NAME|all [--sim]
-s1 project start NAME --supervised    監視付き起動（個別指定）
+s1 project start NAME --supervised [--seconds N] [--sim]   監視付き起動。車輪とジンバルが動くのはこの間だけ。アプリの終了、N 秒、Ctrl+C、端末を閉じるで停止（個別指定。ノードを持つプロジェクトは最後のノードを監視付き）
 s1 project logs NAME|all [-n N] [--sim]
 s1 project enable|disable NAME|all [--now] [--sim]
+s1 teleop --sim [--live] [--start] [--world ball] [--record]   キーボードで SIM を手動操縦（押している間だけ動く。Space 停止、Q 終了）
+s1 teleop [ID] [--yes] [--live] [--record] [--joy]   キーボードで実機を手動操縦（車輪が動く。確認あり。実機では未確認）
 s1 live [ID] [--sim]                   動いているアプリを Lichtblick で見る（Ctrl+C まで）
 s1 record [ID] [--sim] [--seconds N] [--live]   動いているアプリを MCAP に記録
-s1 topic list|info|echo [ARGS...] | s1 node list|info [ARGS...]   Wi-Fi のピア
+s1 topic list|info|echo [ARGS...] [--sim] | s1 node list|info [ARGS...] [--sim]   実機（Wi-Fi のピア）のトピック。--sim は PC の SIM（/sim/...）
+s1 estop stop|status|reset             実機のソフトウェア非常停止（別の端末で stop を入力しておく）
 s1 config [list | get KEY | set KEY VALUE | reset [KEY]]   保存した SIM と学習の設定
 s1 io                                  推論で選べる信号の一覧（io.yaml のひな形）
 s1 demo                                MuJoCo の SIM、ライブ表示と記録のデモ
@@ -68,7 +76,7 @@ s1 wifi-status [ID] [--watch --seconds N]
 s1 uart --serial SERIAL [--seconds N] [--wait-stopped N] | --replay FILE
 s1 hdvt-audit SERIAL
 s1 services SERIAL status|recover|verify-boot
-s1 ros2 build|sim|router|test|samples|check-samples|smoke|topic|ros2 [arguments]
+s1 ros2 build|stale|sim|router|test|samples|check-samples|smoke|topic|ros2 [arguments]
 s1 new DIRECTORY
 s1 build DIRECTORY [arm64-v8a|armeabi-v7a|legacy|lwrcl32|host]
 s1 devices | usb auto | usb /dev/bus/usb/BBB/DDD | connect IP:PORT | disconnect IP:PORT
@@ -138,7 +146,39 @@ case $action in
       exit 1
     fi
     exec "$sdk/robot/s1/wifi/cli" "$action" ;;
-  topic|node) exec "$sdk/tools/peer-ros2" s1 "$action" "$@" ;;
+  topic|node)
+    if [[ " $* " == *" --sim "* ]]; then
+      # The SIM is on this desktop's ROS 2 graph (namespace /sim): plain ros2, no Wi-Fi peers.
+      args=()
+      for a in "$@"; do [[ $a == --sim ]] || args+=("$a"); done
+      set +u  # ROS setup scripts read unset variables
+      source "/opt/ros/${ROS_DISTRO:-jazzy}/setup.bash"
+      # Same graph settings as the SIM (s1_sim_units.environment).
+      export RMW_IMPLEMENTATION=rmw_zenoh_cpp
+      unset ROS_DOMAIN_ID ZENOH_CONFIG_OVERRIDE
+      export RUST_LOG=${RUST_LOG:-warn,zenoh::net::runtime::orchestrator=error,zenoh_shm::watchdog=error}
+      # The S1 SIM's message packages (foxglove_msgs for /sim/camera/image_color, fixedsized_msgs for
+      # /sim/camera/image_yuy2, robomaster_msgs): the overlay s1 sim builds. Without it echo and hz cannot
+      # read those topics ("The message type ... is invalid").
+      if [[ $sdk == /sdk ]]; then overlay=${S1_ROS_WS:-$envdir/artifacts/s1-ros2-container-jazzy}; else overlay=${S1_ROS_WS:-$envdir/artifacts/s1-ros2-jazzy}; fi
+      if [[ -f $overlay/install/local_setup.bash ]]; then
+        source "$overlay/install/local_setup.bash"
+      elif [[ $action == topic && ${args[0]:-} =~ ^(echo|hz|info)$ ]]; then
+        echo 'メモ: S1 の SIM のメッセージ型（カメラの foxglove_msgs、fixedsized_msgs など）がまだありません。一度 s1 sim か s1 demo を実行すると読めるようになります。' >&2
+      fi
+      case "$action ${args[0]:-}" in
+        'topic list'|'node list')
+          # Only this robot's entries (sdk/tools/sim_graph.py): the desktop's Microduck observer stays out.
+          set +e
+          ros2 "$action" "${args[@]}" --no-daemon --spin-time 2 | python3 -B "$sdk/tools/sim_graph.py" s1 "$action"
+          exit "${PIPESTATUS[0]}" ;;
+        'topic info'|'node info')
+          exec ros2 "$action" "${args[@]}" --no-daemon --spin-time 2 ;;
+        'topic echo'|'topic hz') exec ros2 "$action" "${args[@]}" ;;
+        *) echo "使い方  s1 topic list|info|echo|hz [ARGS...] --sim  /  s1 node list|info [ARGS...] --sim（SIM のトピックは /sim/... の名前）" >&2; exit 2 ;;
+      esac
+    fi
+    exec "$sdk/tools/peer-ros2" s1 "$action" "$@" ;;
   list|id|select|info|shell) exec python3 -B "$units" "$action" "$@" ;;
   wifi-status|speaker)
     explicit=false
@@ -182,6 +222,7 @@ case $action in
   workflow|results) exec python3 -B "$sdk/tools/s1_${action}.py" "$@" ;;
   train|evaluate|sim|bench) exec python3 -B "$sdk/tools/s1-project" --package "$action" "$@" ;;
   live|record) exec python3 -B "$sdk/observe" s1 "$action" "$@" ;;
+  teleop) exec python3 -B "$sdk/tools/robot_teleop.py" s1 "$@" ;;
   config) exec python3 -B "$sdk/tools/robot_config.py" s1 "$@" ;;
   project) exec python3 -B "$sdk/tools/s1-project" "$action" "$@" ;;
   policy) exec "$sdk/tools/s1-policy" "$@" ;;
@@ -198,7 +239,7 @@ case $action in
   firmware) exec "$sdk/tools/s1-firmware" "$@" ;;
   help|--help|-h)
     case ${1:-} in
-      project|train|evaluate|experiments|demonstrate|workflow|results|play|review|build|deploy|verify|sim|config|select|info|list|id|shell) exec "$sdk/s1" "$@" --help ;;
+      project|train|evaluate|experiments|demonstrate|workflow|results|play|review|build|deploy|verify|sim|config|select|info|list|id|shell|teleop) exec "$sdk/s1" "$@" --help ;;
       *) usage "${1:-}"; exit ;;
     esac ;;
   new) [[ $# == 1 ]] || exit 2; mkdir -- "$1"; cp -R "$sdk/../samples/robomaster-s1/." "$1/"; exit ;;

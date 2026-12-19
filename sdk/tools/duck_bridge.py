@@ -66,7 +66,7 @@ def stale(binary):
         return True
     built = binary.stat().st_mtime
     sources = [*SOURCE.rglob('*.[ch]pp'), SOURCE / 'CMakeLists.txt', SDK / 'robot/microduck/links.inc',
-               SDK / 'robot/zero_copy.hpp', SDK / 'robot/diagnostics.hpp', SDK / 'robot/package_health.hpp',
+               SDK / 'robot/diagnostics.hpp', SDK / 'robot/package_health.hpp',
                SDK / 'cmake/Lwrcl.cmake', SDK / 'cmake/RobotSDKConfig.cmake']
     for backend in ('common', 'zenoh'):
         sources += [p for p in (LWRCL / backend).rglob('*') if p.suffix in ('.hpp', '.cpp', '.inc', '.h')]
