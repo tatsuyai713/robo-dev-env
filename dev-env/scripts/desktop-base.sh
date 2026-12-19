@@ -1,6 +1,6 @@
 # Shared by setup-desktop and standalone desktop builds.
 local_base=robot-dev-desktop-base:local
-published_base=ghcr.io/tatsuyai713/robot-kde-base:1.0.1
+published_base=ghcr.io/tatsuyai713/robot-kde-base:1.0.2
 base_image=${ROBOT_DESKTOP_BASE_IMAGE:-}
 if [[ -n $base_image ]]; then
   docker image inspect "$base_image" >/dev/null 2>&1 || docker pull --platform linux/amd64 "$base_image"

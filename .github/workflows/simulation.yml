@@ -26,6 +26,8 @@ jobs:
           sudo apt-get update && sudo apt-get install -y python3-yaml python3-venv
           docker build -t robot-dev-lwrcl-native:local - < ci/Relay.Dockerfile
           sdk/tests/onboard_relay/run.sh
+          sdk/tests/onboard_relay/group.sh
+          sdk/tests/pair/run.sh
           python3 -m venv "$RUNNER_TEMP/safety"
           export S1_PYTHON="$RUNNER_TEMP/safety/bin/python"
           "$S1_PYTHON" -m pip install python-mbedtls==2.10.1

@@ -5,12 +5,10 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <cstring>
 #include "rclcpp/rclcpp.hpp"
+#include "rmw/rmw.h"
 #include "std_msgs/msg/string.hpp"
-
-#ifndef LWRCL_NATIVE_IPC
-#error "Native transport required"
-#endif
 
 using namespace std::chrono_literals;
 using Clock = std::chrono::steady_clock;
@@ -18,6 +16,10 @@ using Message = std_msgs::msg::String;
 
 int main(int argc, char **argv) {
     const bool echo = argc == 2 && std::string(argv[1]) == "--echo";
+    if (std::strcmp(rmw_get_implementation_identifier(), "rmw_lwrcl_native") != 0) {
+        std::cerr << "Native transport required, not " << rmw_get_implementation_identifier() << std::endl;
+        return 2;
+    }
     rclcpp::init(argc, argv);
     auto node = std::make_shared<rclcpp::Node>(echo ? "ci_echo" : "ci_probe");
     if (echo) {

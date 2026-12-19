@@ -190,14 +190,23 @@ case "${1:-start}" in
     ./scripts/workspace up -d --no-recreate --no-build --pull never --wait router
     if [[ $mode == robotd && ${ROBOTD_NO_VIEW:-0} == 1 ]]; then
       : # Batch simulation records MCAP without opening a viewer.
-    elif [[ -x /usr/local/bin/robot-desktop-launch && -n "${ROBOT_HOST_WORKSPACE:-}" ]]; then
+    elif [[ ( -x /usr/local/bin/robot-desktop-launch && -n "${ROBOT_HOST_WORKSPACE:-}" ) || -n "$(./scripts/workspace ps -q desktop)" ]]; then
       options+=(--wait-for-viewer)
-      /usr/local/bin/robot-desktop-launch lichtblick --microduck --robotd
-    elif [[ -n "$(./scripts/workspace ps -q desktop)" ]]; then
-      options+=(--wait-for-viewer)
-      ./scripts/workspace exec -T --user "$(id -un)" desktop /usr/local/bin/robot-desktop-launch lichtblick --microduck --robotd
+      # One Lichtblick window for the desktop graph (/live): an open one is reused, it reconnects by itself
+      # (sdk/tools/lichtblick-window). Every duck sim --live used to open one more window.
+      url='https://gateway:8080/?robot=microduck&openIn=web&ds=foxglove-websocket&ds.url=wss%3A%2F%2Fgateway%3A8080%2Flive&source=robotd'
+      if ! { ./scripts/workspace up -d --no-recreate --no-build --pull never --wait --wait-timeout 240 \
+               gateway browser lichtblick foxglove &&
+             ./scripts/workspace exec -T -d browser python3 /sdk/tools/lichtblick-window /live "$url"; }; then
+        echo "Lichtblick の画面を開けませんでした。記録は続けます" >&2
+      fi
     fi
     if [[ ! -t 0 ]]; then mounts+=(-T); fi
+    # The PC's local time (offset) inside the session: recording names, the app's log lines (LWRCL prints local
+    # time) and duck sim's log file name then use the same clock. A POSIX TZ needs no zoneinfo in the image.
+    offset=$(date +%z)
+    tz_sign='-'; [[ ${offset:0:1} == - ]] && tz_sign='+'
+    mounts+=(-e "TZ=<${offset}>${tz_sign}${offset:1:2}:${offset:3:2}")
     session=robot-dev-robotd-session
     # Tests and parallel duck sim runs name their own session container.
     if [[ -n ${ROBOTD_SESSION:-} ]]; then

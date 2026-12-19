@@ -22,7 +22,7 @@ validate() {
         readelf -Ws "$prefix/libzenohc.so" | grep "z_shm_provider_" >/dev/null ||
           { echo "Missing Zenoh SHM support for S1" >&2; exit 1; }
       fi
-      for lib in liblwrcl.so libzenohc.so libstd_msgs.so libyaml-cpp.so libbuiltin_interfaces.so librosgraph_msgs.so; do
+      for lib in liblwrcl.so libzenohc.so libstd_msgs.so libyaml-cpp.so libbuiltin_interfaces.so librosgraph_msgs.so librcl_interfaces.so; do
         hex=$(readelf -n "$prefix/$lib" | sed -n "s/.*description data: \([a-fA-F0-9]*\) .*/\1/p")
         [[ $hex =~ ^[a-fA-F0-9]{2}$ ]] || exit 1
         actual=$((16#$hex))

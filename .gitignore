@@ -21,3 +21,10 @@ dev-env/vendor/*
 /sdk/robot/s1/dji_scratch.py.bak
 
 /.devcontainer/host-extensions.txt*
+
+# Core dumps (kernel.core_pattern "core" or "core.<pid>"). Files only: a
+# directory named core/ (no tracked one exists) stays visible.
+/core
+core
+!core/
+core.[0-9]*

@@ -10,7 +10,7 @@ action=$1
 if [[ $# -gt 0 ]]; then shift; fi
 case "$action" in shell|build|export-metrics|import-microduck|run-microduck|train-microduck|train-s1) ;; *) echo "Unknown Isaac action: $action" >&2; exit 2 ;; esac
 if [[ "$action" != build && "${ACCEPT_EULA:-N}" != Y ]]; then
-  echo "Review the NVIDIA license and set ACCEPT_EULA=Y to use the Isaac image." >&2
+  echo "Isaac Lab を使うには NVIDIA Isaac Sim の利用条件への同意が必要です。条件を確認して同意する場合だけ、コマンドの前に ACCEPT_EULA=Y を付けて実行してください（例  ACCEPT_EULA=Y s1 train 名前 --engine isaac）。同意しない場合は MuJoCo で学習できます（--engine mujoco）。" >&2
   exit 2
 fi
 mkdir -p artifacts/isaac
