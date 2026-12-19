@@ -1,6 +1,7 @@
 #pragma once
 #include <sensor_msgs/msg/imu.hpp>
 #include "battery.hpp"
+#include "gimbal_travel.hpp"  // /sdk/robot/s1
 #ifdef S1_TELEMETRY_AUTH
 #include "telemetry_auth.hpp"
 #include <std_msgs/msg/byte_multi_array.hpp>
@@ -61,8 +62,11 @@ struct Sensors {
     s1::TelemetryAuth auth;
     Pub<Envelope> signed_imu,signed_odom;
     Envelope packet;
+    rclcpp::SerializedMessage cdr;  // reused: no allocation once it has grown
     template<class T> void publish_signed(const Pub<Envelope>& out, unsigned char signal, const T& value) {
-        auth.sign(signal,lwrcl::Serialization<T>::serialize_to_vector(value),packet.data);
+        rclcpp::Serialization<T>().serialize_message(&value,&cdr);
+        const auto& raw=cdr.get_rcl_serialized_message();
+        auth.sign(signal,reinterpret_cast<const uint8_t*>(raw.buffer),raw.buffer_length,packet.data);
         out->publish(packet);
     }
 #endif
@@ -72,6 +76,8 @@ struct Sensors {
     Pub<JointState> wheels,joints;
     Pub<UInt32> flags;
     Pub<TFMessage> tf;
+    // The newest gimbal angles (pan, tilt), for the travel limits of gimbal commands (controls.hpp).
+    s1::GimbalAngles angles;
     // One bus reader owns these objects. publish() serializes before return.
     Imu m{};
     JointState wheel{},j{};
@@ -128,6 +134,7 @@ struct Sensors {
         first=false;
         if(wheels->get_subscription_count()) wheels->publish(wheel);
         gimbal.update(b);
+        angles.set(gimbal.position[0],gimbal.position[1]);
         if(joints->get_subscription_count()) {
             std::copy_n(gimbal.position.begin(),2,j.position.begin()+4);
             std::copy_n(gimbal.velocity.begin(),2,j.velocity.begin()+4);

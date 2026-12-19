@@ -9,9 +9,6 @@
 #ifdef __ANDROID__
 #include "cpu_placement.h"
 #endif
-#if defined(ZENOHCXX_ZENOHC) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-#include "telemetry_cdr.hpp"
-#endif
 #include "microphone.hpp"
 #include "raw.hpp"
 #include "system.hpp"
@@ -77,7 +74,7 @@ static void telemetry(Node node,const std::string& ns) {
     onboard::Sensors sensors(*node,ns);
     s1::SensorSubscription bus;
     bus.start({},[&](const auto& data){ sensors.publish(data); },s1::SensorSubscription::History::FramesOnly);
-    onboard::Controls controls(*node,bus);
+    onboard::Controls controls(*node,bus,sensors.angles);
     std::string lease;
     // The launcher updates permission at 10 Hz. Dispatch 20 Hz commands
     // independently; only a real lease line may refresh the deadline.

@@ -127,14 +127,19 @@ inline void terminate(pid_t pid) {
     kill(pid,SIGKILL);
     while(waitpid(pid,nullptr,0)<0 && errno==EINTR) {}
 }
-inline bool finished(pid_t& pid) {
+inline bool finished(pid_t& pid,int* code=nullptr) {
     if(pid<=0) return true;
     int status;
     auto result=waitpid(pid,&status,WNOHANG);
     if(!result) return true;
     pid=-1;
+    if(code && result>0 && WIFEXITED(status)) *code=WEXITSTATUS(status);
     return result>0 && WIFEXITED(status) && WEXITSTATUS(status)==0;
 }
+// About one start in four, the stock ISP delivers under 9 frames a second for the whole
+// session (isp interrupts 40/s instead of 60/s, test_cam_hal idle in poll). The worker
+// reports it with this exit code and the broker starts the session again.
+constexpr int slow_camera=3;
 // The isolated HAL worker opens H1 and drops privileges before streaming.
 // Pass only a frame mapping and a synchronization socket to the ROS publisher.
 inline bool handoff(int socket,int sync,int memory) {
@@ -155,30 +160,31 @@ inline bool handoff(int socket,int sync,int memory) {
 
 // Raw pixels go to apps on the robot as the sensor saw them. Only the H.264
 // image for viewers is corrected, and only if s1 calib on stored coefficients.
-inline bool live_frames(int preview,unsigned count,const Calibration& profile) {
+inline int live_frames(int preview,unsigned count,const Calibration& profile,bool check_rate) {
     using namespace s1::camera;
     int input=open(fifo,O_RDONLY|O_NOFOLLOW);
-    if(input<0) return false;
+    if(input<0) return 1;
     Hantro encoder;
     encoder.init(false,false,fps);
-    if(!drop(false)) return false;
+    if(!drop(false)) return 1;
     int sync[2];
-    if(socketpair(AF_UNIX,SOCK_SEQPACKET,0,sync)) return false;
+    if(socketpair(AF_UNIX,SOCK_SEQPACKET,0,sync)) return 1;
     int memory=open("/dev/ashmem",O_RDWR|O_CLOEXEC);
-    if(memory<0 || ioctl(memory,_IOW(0x77,3,size_t),sizeof(Frame))<0) return false;
+    if(memory<0 || ioctl(memory,_IOW(0x77,3,size_t),sizeof(Frame))<0) return 1;
     Mapping storage;
     if(!storage.map(dup(memory),PROT_READ|PROT_WRITE) ||
-       !handoff(preview,sync[1],memory)) return false;
+       !handoff(preview,sync[1],memory)) return 1;
     close(memory); close(sync[1]); close(preview);
     auto& frame=*storage.frame;
     unsigned encoded=0;
     std::unique_ptr<s1::gal::CameraScale> gpu;
     std::unique_ptr<Rectifier> rectify;
     if(profile.width) rectify=std::make_unique<Rectifier>(profile);
+    std::chrono::steady_clock::duration blocked{};
     for(unsigned i=0;i<count;++i) {
         char demand;
-        if(recv(sync[0],&demand,1,0)!=1) return false;
-        if(!demand || (demand & ~(Video|Raw|Gray|Color))) return false;
+        if(recv(sync[0],&demand,1,0)!=1) return 1;
+        if(!demand || (demand & ~(Video|Raw|Gray|Color))) return 1;
         frame.raw=demand & Raw;
         frame.gray=demand & Gray;
         frame.color=demand & Color;
@@ -191,7 +197,12 @@ inline bool live_frames(int preview,unsigned count,const Calibration& profile) {
         const bool cached=frame.raw || scaled || bool(rectify);
         auto* luma=direct?gpu->luma():(cached?frame.pixels:encoder.luma());
         auto* chroma=direct?gpu->chroma():(cached?frame.pixels+plane:encoder.chroma());
-        if(!read_plane(input,luma,plane) || !read_plane(input,chroma,plane/2)) return false;
+        const auto waiting=std::chrono::steady_clock::now();
+        if(!read_plane(input,luma,plane) || !read_plane(input,chroma,plane/2)) return 1;
+        // Time spent waiting for the HAL alone, so a slow reader of our frames never counts.
+        // 16 frames take about 0.2 s of waiting at 30 frames a second and 1.4 s when slow.
+        if(i>=8 && i<24) blocked+=std::chrono::steady_clock::now()-waiting;
+        if(check_rate && i==24 && blocked>std::chrono::milliseconds(800)) return slow_camera;
         auto now=std::chrono::system_clock::now().time_since_epoch();
         frame.stamp=std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
         frame.size=0;
@@ -213,9 +224,9 @@ inline bool live_frames(int preview,unsigned count,const Calibration& profile) {
             }
             frame.size=encoder.encode_into(frame.packet,capacity,encoded++);
         }
-        if(send(sync[0],"F",1,MSG_NOSIGNAL)!=1) return false;
+        if(send(sync[0],"F",1,MSG_NOSIGNAL)!=1) return 1;
     }
-    return true;
+    return 0;
 }
 
 inline void broker(int fd,bool video,int preview) {
@@ -228,6 +239,7 @@ inline void broker(int fd,bool video,int preview) {
         if(!lstat(fifo,&st) && S_ISFIFO(st.st_mode) && st.st_uid==0) unlink(fifo);
     }
     unsigned count;
+    unsigned slow_starts=0;
     for(;;) {
         bool viewing=false;
         if(preview>=0) {
@@ -286,7 +298,8 @@ inline void broker(int fd,bool video,int preview) {
             if(viewing) {
                 close(fd);
                 s1_place_current(S1_MEDIA_CPU);
-                try { _exit(live_frames(preview,count,profile)?0:1); }
+                // Retry a slow start twice. A third one is the scene (long exposure): keep it.
+                try { _exit(live_frames(preview,count,profile,slow_starts<2)); }
                 catch(const std::exception& e) {
                     send(preview,e.what(),strlen(e.what()),MSG_NOSIGNAL);
                     _exit(2);
@@ -299,6 +312,7 @@ inline void broker(int fd,bool video,int preview) {
             }
         }
         bool ok=worker>0;
+        int status=0;
         pollfd control[]={{fd,POLLIN,0},{preview,POLLIN,0}};
         auto demand=std::chrono::steady_clock::now();
         const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(video?30+count/4:count+12);
@@ -312,11 +326,12 @@ inline void broker(int fd,bool video,int preview) {
                 if(recv(preview,&request,1,0)==1 && request=='V') demand=now;
             }
             if(viewing && now-demand>std::chrono::seconds(2)) break;
-            ok=finished(worker) && finished(hal);
+            ok=finished(worker,&status) && finished(hal);
         }
         terminate(worker);
         terminate(hal);
         if(camera) unlink(fifo);
+        slow_starts=status==slow_camera?slow_starts+1:0;
         if(viewing) continue;
         if(!write_all(fd,ok?"END "+std::to_string(video?count:count*100)+"\n":"ERR capture\n")) break;
     }

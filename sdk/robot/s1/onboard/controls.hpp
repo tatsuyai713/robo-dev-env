@@ -2,7 +2,11 @@
 #include "bench_drive.hpp"
 #include "indicators.hpp"
 #include "turret.hpp"
+#include "follow_rates.hpp"  // /sdk/robot/s1
+#include "gimbal_travel.hpp"  // /sdk/robot/s1
+#include "motion_source.hpp"  // /sdk/robot/s1
 #include <geometry_msgs/msg/twist.hpp>
+#include <geometry_msgs/msg/twist_stamped.hpp>
 #include <std_msgs/msg/color_rgba.hpp>
 #include <std_msgs/msg/float64_multi_array.hpp>
 #include <robomaster_msgs/msg/gimbal_command.hpp>
@@ -13,11 +17,14 @@
 
 namespace onboard {
 using geometry_msgs::msg::Twist;
+using geometry_msgs::msg::TwistStamped;
 using std_msgs::msg::ColorRGBA;
 using std_msgs::msg::Float64MultiArray;
 using std_msgs::msg::String;
 using robomaster_msgs::msg::GimbalCommand;
 inline constexpr char lease_required[]=R"({"applied":false,"error":"bench session required"})";
+inline constexpr char session_required[]=
+    R"({"applied":false,"error":"resident app: motion needs s1 project start NAME --supervised"})";
 
 // cmd_gimbal has its own thread and mutex: the mode change waits up to 65 ms for its
 // acknowledgement and must not delay a wheel command. Only the newest command is kept.
@@ -91,16 +98,37 @@ public:
 class Controls {
     using Clock=std::chrono::steady_clock;
     s1::SensorSubscription& bus;
+    const s1::GimbalAngles& angles;  // newest gimbal angles, from the telemetry (sensors.hpp)
     std::mutex mutex;
     std::unique_ptr<s1::BenchDrive> drive;
     Clock::time_point until{};
     Pub<String> ack;
     std::shared_ptr<rclcpp::Subscription<Twist>> velocity;
+    std::shared_ptr<rclcpp::Subscription<TwistStamped>> follow;
+    int64_t follow_stamp=0;  // newest accepted local/follow_rates
+    s1::FollowRejectLog follow_refused;
+    int follow_stops=0;
     std::shared_ptr<rclcpp::Subscription<ColorRGBA>> color;
     std::shared_ptr<rclcpp::Subscription<Float64MultiArray>> wheels;
     std::shared_ptr<rclcpp::Subscription<GimbalCommand>> turret;
     std::mutex ack_mutex;
+    std::mutex resident_mutex;
+    Clock::time_point resident_next{};
     std::unique_ptr<Gimbal> gimbal; // destroyed first: its thread uses the members above
+    // Motion from a resident app is dropped (motion_source.hpp), whoever holds the lease. It is not a stop
+    // either: that would let a resident app interrupt the session that holds the lease. Said at most 1/s.
+    bool resident(const rclcpp::MessageInfo& info) {
+        if(!s1::resident_publisher(info)) return false;
+        {
+            std::lock_guard<std::mutex> lock(resident_mutex);
+            const auto now=Clock::now();
+            if(now<resident_next) return true;
+            resident_next=now+std::chrono::seconds(1);
+        }
+        std::fprintf(stderr,"s1_telemetry: motion command of a resident app ignored (needs --supervised)\n");
+        reply(session_required);
+        return true;
+    }
     void reply(const std::string& status) {
         String m;
         m.data=status;
@@ -128,19 +156,33 @@ class Controls {
         reply(drive->apply(line));
     }
 public:
-    Controls(rclcpp::Node& n, s1::SensorSubscription& s):bus(s) {
+    Controls(rclcpp::Node& n, s1::SensorSubscription& s, const s1::GimbalAngles& a):bus(s),angles(a) {
         ack=n.create_publisher<String>("sdk/ack",5);
-        velocity=n.create_subscription<Twist>("cmd_vel",1,[this](Twist::SharedPtr m){
+        velocity=n.create_subscription<Twist>("cmd_vel",1,[this](Twist::SharedPtr m,const rclcpp::MessageInfo& info){
+            if(resident(info)) return;
             double x=m->linear.x,y=m->linear.y,w=m->angular.z;
             if(!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(w)||
-               m->linear.z || m->angular.x || m->angular.y || !(x||y||w)) return apply("STOP");
-            auto velocity=s1::body_command(x,y,w);
-            std::ostringstream out;
-            out.imbue(std::locale::classic());
-            out<<"DRIVE "<<velocity[0]<<" "<<velocity[1]<<" "<<velocity[2];
-            apply(out.str());
+               m->linear.z || m->angular.x || m->angular.y) return apply("STOP");
+            body(x,y,w);
         });
-        wheels=n.create_subscription<Float64MultiArray>("sdk/cmd_wheels",1,[this](Float64MultiArray::SharedPtr m){
+        // The timestamped command of an app, the same on every backend. A Native app's relay
+        // turns it into cmd_vel and cmd_gimbal; a Zenoh app's arrives here. One check for both.
+        follow=n.create_subscription<TwistStamped>("local/follow_rates",1,[this](TwistStamped::SharedPtr m,
+                                                                               const rclcpp::MessageInfo& info){
+            if(resident(info)) return;
+            const auto now=std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count();
+            const auto rates=s1::follow_rates(*m,now,follow_stamp);
+            follow_refused(rates,"s1_telemetry");  // still a stop, but say why (throttled)
+            body(rates.vx,rates.vy,rates.wz);
+            // As the relay does: a stopped head gets three stops, then silence.
+            if(rates.yaw || rates.pitch) follow_stops=0;
+            if(follow_stops<3) turn(rates.yaw,rates.pitch);
+            if(!rates.yaw && !rates.pitch && follow_stops<3) ++follow_stops;
+        });
+        wheels=n.create_subscription<Float64MultiArray>("sdk/cmd_wheels",1,[this](Float64MultiArray::SharedPtr m,
+                                                                            const rclcpp::MessageInfo& info){
+            if(resident(info)) return;
             if(m->data.size()!=4) return apply("STOP");
             std::ostringstream out;
             out.imbue(std::locale::classic());
@@ -160,16 +202,34 @@ public:
             reply("{\"led_status\":"+std::to_string(status)+"}");
         });
         gimbal=std::make_unique<Gimbal>(bus,[this](const std::string& status){ reply(status); });
-        turret=n.create_subscription<GimbalCommand>("cmd_gimbal",1,[this](GimbalCommand::SharedPtr m){
-            // ROS rad/s about the URDF axes to the SDK's deg/s: +yaw right, +pitch up.
-            const double yaw=-m->yaw_speed*180/3.141592653589793,pitch=-m->pitch_speed*180/3.141592653589793;
-            if(!std::isfinite(yaw) || !std::isfinite(pitch) || !(yaw || pitch)) return gimbal->command("STOP");
-            const double scale=std::max({1.,std::abs(yaw)/s1::gimbal_max_dps,std::abs(pitch)/s1::gimbal_max_dps});
-            std::ostringstream out;
-            out.imbue(std::locale::classic());
-            out<<"SPEED "<<yaw/scale<<" "<<pitch/scale;
-            gimbal->command(out.str());
+        turret=n.create_subscription<GimbalCommand>("cmd_gimbal",1,[this](GimbalCommand::SharedPtr m,
+                                                                     const rclcpp::MessageInfo& info){
+            if(resident(info)) return;
+            turn(m->yaw_speed,m->pitch_speed);
         });
+    }
+    // Chassis velocity in the body frame, m/s and rad/s. All zero stops.
+    void body(double x,double y,double w) {
+        if(!(x||y||w)) return apply("STOP");
+        auto velocity=s1::body_command(x,y,w);
+        std::ostringstream out;
+        out.imbue(std::locale::classic());
+        out<<"DRIVE "<<velocity[0]<<" "<<velocity[1]<<" "<<velocity[2];
+        apply(out.str());
+    }
+    // Gimbal rates in ROS rad/s about the URDF axes. Both zero, or not finite, stops.
+    // Every gimbal command of an app passes here (cmd_gimbal, and follow_rates directly or through the relay
+    // of a Native app as cmd_gimbal): near an end of the travel, the part that would go further out is zero.
+    void turn(double yaw_speed,double pitch_speed) {
+        angles.limit(yaw_speed,pitch_speed);
+        // To the SDK's deg/s: +yaw right, +pitch up.
+        const double yaw=-yaw_speed*180/3.141592653589793,pitch=-pitch_speed*180/3.141592653589793;
+        if(!std::isfinite(yaw) || !std::isfinite(pitch) || !(yaw || pitch)) return gimbal->command("STOP");
+        const double scale=std::max({1.,std::abs(yaw)/s1::gimbal_max_dps,std::abs(pitch)/s1::gimbal_max_dps});
+        std::ostringstream out;
+        out.imbue(std::locale::classic());
+        out<<"SPEED "<<yaw/scale<<" "<<pitch/scale;
+        gimbal->command(out.str());
     }
     void authorize(bool allowed) {
         std::lock_guard<std::mutex> lock(mutex);

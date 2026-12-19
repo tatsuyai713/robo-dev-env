@@ -31,10 +31,13 @@ public:
     // Version and signal ID precede the timestamped CDR message. Authenticate
     // before decoding, then apply the usual freshness and replay checks.
     void sign(unsigned char signal,const std::vector<uint8_t>& cdr,std::vector<uint8_t>& out) const {
+        sign(signal,cdr.data(),cdr.size(),out);
+    }
+    void sign(unsigned char signal,const uint8_t* cdr,size_t size,std::vector<uint8_t>& out) const {
         out.clear();
-        out.reserve(cdr.size()+36);
+        out.reserve(size+36);
         out.insert(out.end(),{1, signal, 0, 0});
-        out.insert(out.end(),cdr.begin(),cdr.end());
+        out.insert(out.end(),cdr,cdr+size);
         auto digest=mac(out.data(),out.size());
         out.insert(out.end(),digest.begin(),digest.end());
     }
