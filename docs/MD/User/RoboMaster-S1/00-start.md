@@ -219,12 +219,13 @@ python3 "$EX/background_test.py" "/robo-dev-env/workspace/s1/results/ball-follow
 R=/robo-dev-env/workspace/s1/results/ball-follow/$N
 bash "$EX/sim.sh" play "$N" --engine "$E"
 cat "$R/play-$E.json"
-xdg-open "$R/play-$E.mp4"
+cat "$R/play-$E-ball.json"
+xdg-open "$R/play-$E-ball.mp4"
 ```
 
 ### 動画を見る
 
-6 秒間の評価を 16 環境で実行し、最初の環境を動画で保存します。中央の白い円が目標の大きさ、左上の色見本と RGB 数値がモデルの点灯指令です。これらは再生時だけ映像に重ねます。
+背景ごとに 6 秒間の評価を 16 環境で実行し、最初の環境を動画で保存します。上のコマンドで開く `play-$E-ball.mp4` は、アプリの `--world ball` に近い床と無地の壁の場面です。色付きの図形や砲口を含む従来の評価は `play-$E.mp4` で見られます。両方の結果を別々に確認してください。中央の白い円が目標の大きさ、左上の色見本と RGB 数値がモデルの点灯指令です。これらは再生時だけ映像に重ねます。
 
 ### 数値を読む
 

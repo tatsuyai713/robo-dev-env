@@ -22,25 +22,29 @@ Lichtblick で `/sim/odom`、`/sim/rl/goal`、`/sim/rl/cmd_vel` と [診断](../
 
 ## 常駐アプリの SIM を観測する
 
-開発デスクトップの端末で [02 の登録手順](02-project.md) と同様にアプリを登録し、動作中の様子を確認します。`live` は Ctrl+C で終了してから記録に進みます。最後に `remove` で登録を解除します。
+[02 の登録手順](02-project.md) に沿って、開発デスクトップの端末でアプリを登録し、監視付きで起動します。起動中はこの端末を開いたままにします。記録の準備と 30 秒の録画に時間を取れるよう、ここでは 120 秒後に自動停止させます。
 
 ```bash
 s1 project deploy controller01 --sim
-s1 project start controller01 --supervised --seconds 30 --sim
-s1 project check controller01 --sim
-s1 project logs controller01 -n 30 --sim
-s1 live --sim
-s1 record --sim --seconds 30 --live
-s1 project remove controller01 --sim
+s1 project start controller01 --supervised --seconds 120 --sim
 ```
 
-`--supervised` は監視付きの起動です。端末の前面で動くので、`check` から先は別の端末で実行します。`--seconds 30` で 30 秒後に止まります。Ctrl+C でも止まります。
+別の端末で、起動を確認してから記録を始めます。`--live` で Lichtblick も開くので、記録中に下の手順で別の端末から目標点を送ると、入力と推論結果を一緒に保存できます。
+
+```bash
+s1 project status controller01 --sim
+s1 project check controller01 --sim
+s1 project logs controller01 -n 30 --sim
+s1 record --sim --seconds 30 --live
+```
+
+表示だけを試すときは `s1 live --sim` を使います。記録を保存したら、起動した端末で Ctrl+C を押すか自動停止を待ち、`s1 project remove controller01 --sim` で登録を解除します。
 
 **常駐の SIM では controller01 の車体は動きません。** controller01 の出力は `velocity`（`/rl/cmd_vel`）だけです。`s1 sim` の目標到達試験では、試験側のプログラムがこの出力を受け取って仮想機体を動かします。常駐の SIM には、このトピックを受け取って車輪を回すものがありません（実機も同じです）。そのため、ここで確かめられるのは、アプリが起動して目標点を受け取り、`/sim/rl/cmd_vel` に速度を出すところまでです。車体が動いて目標に近づく様子は、上の `s1 sim controller01 --live` で見ます。
 
 常駐の SIM や実機で車体を動かすには、出力を `cmd_vel`（`/cmd_vel`）にしたアプリを、監視付き（`--supervised`）で起動します。普通の `start --sim` で起動したアプリの速度指令は拒否され、車体は動きません（[02](02-project.md)）。
 
-`s1 sim` と違い、常駐の SIM では目標点を誰も配信しません。推論アプリは目標を受け取るまで速度を出しません。別の端末で目標点（odom 座標系、m）を配信し、出力を確かめます。
+`s1 sim` と違い、常駐の SIM では目標点を誰も配信しません。推論アプリは目標を受け取るまで速度を出しません。別の端末で目標点（odom 座標系、m）を配信し、出力を確かめます。記録に残すときは、記録用の端末に「Ctrl+C で保存します」と表示されてから送ります。
 
 ```bash
 s1 topic list --sim

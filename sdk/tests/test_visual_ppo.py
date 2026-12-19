@@ -299,3 +299,19 @@ def test_failure_advice_never_repeats_the_settings_used(tmp_path):
         assert f'シード {seed}' in out and f'反復 {iterations}' in out and expect in out, out
         assert f'--seed {seed} ' not in out+' ' and f'--iterations {iterations} ' not in out+' ', out
         assert ('ACCEPT_EULA=Y' in out)==(engine=='isaac')
+
+
+def test_ball_world_preserves_target_and_resets_clutter():
+    # Exercise the real renderer without starting physics workers.
+    from types import SimpleNamespace
+    scene = visual.Scene.__new__(visual.Scene)
+    scene.device, scene.n = 'cpu', 4
+    scene.body = SimpleNamespace(place=lambda x, y, yaw: dict(x=x, y=y, yaw=yaw))
+    original = scene.reset(43)
+    ball, color = scene.ball.clone(), scene.color.clone()
+    assert scene.background is not None and scene.muzzle is not None
+    plain = scene.reset(43, ball_world=True)
+    assert scene.background is None and scene.muzzle is None and scene.floor['on'].all()
+    assert torch.equal(scene.ball, ball) and torch.equal(scene.color, color)
+    assert not torch.equal(original, plain)
+    assert torch.equal(scene.reset(43), original)

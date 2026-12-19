@@ -199,7 +199,7 @@ class Scene:
             workers = batch.Workers('mujoco', count, min(8, count))
             self.body = batch.TensorView(workers, batch.Torch('cpu'))
 
-    def reset(self, seed):
+    def reset(self, seed, *, ball_world=False):
         g = torch.Generator(device=self.device).manual_seed(seed)
         def rand():
             return torch.rand(self.n, device=self.device, generator=g)
@@ -226,10 +226,14 @@ class Scene:
         offset = seed % 6 if self.n < 6 else 0
         self.color = palette[(torch.arange(self.n, device=self.device)+offset)%6]*(.75+.25*rand()[:, None])
         from backgrounds import backdrop, floors, muzzles
-        self.background = backdrop(self.n,self.device,seed+230017)
+        self.background = None if ball_world else backdrop(self.n,self.device,seed+230017)
         g = torch.Generator(device=self.device).manual_seed(seed+417)
         self.floor = floors(self.n, self.device, g)
         self.muzzle = muzzles(self.n, self.device, g)
+        if ball_world:
+            # Match the app SIM's ball world: tiled floor, plain wall, no blaster.
+            self.floor['on'].fill_(True)
+            self.muzzle = None
         self.step_id = 0
         self.previous = torch.zeros((self.n, 3), device=self.device)
         self.led = torch.zeros((self.n, 3), device=self.device)
@@ -330,7 +334,9 @@ def train_plan(env, vision, args):
         fade = 1-iteration/args.iterations
         std = torch.tensor([max(.08, .3*fade)]*4+[max(.04, .15*fade)]*3, device=env.device)
         with torch.no_grad():
-            obs = env.reset(args.seed+iteration)
+            # Alternate with the original distractor scenes so the controller
+            # also gets motion gradients when clutter hides the target.
+            obs = env.reset(args.seed+iteration, ball_world=iteration%2 == 0)
             batch = []
             for _ in range(48):
                 detection = vision.detect(pixels(obs))
@@ -383,7 +389,7 @@ def train_plan(env, vision, args):
             (policy+color_loss+.5*critic+led_aux+speed_aux).backward()
             torch.nn.utils.clip_grad_norm_(plan.parameters(), 1.)
             opt.step()
-        metrics = dict(iteration=iteration+1, reward=rewards.mean().item(), led_mse=-led_rewards.mean().item())
+        metrics = dict(iteration=iteration+1, reward=rewards.mean().item(), detections=int(acted.sum()), led_mse=-led_rewards.mean().item())
         with (args.folder/'metrics.jsonl').open('a') as out:
             print(json.dumps(metrics, allow_nan=False), file=out)
         stage.show(iteration+1, f"報酬 {metrics['reward']:.2f}、LED の二乗誤差 {metrics['led_mse']:.3f}")
@@ -392,27 +398,33 @@ def train_plan(env, vision, args):
 
 
 def play(env, args):
-    """Run a result in the SIM: background-only frames, an idle and a policy run from the same start, and a
-    still ball on each side. Writes play-ENGINE.json and play-ENGINE.npz (replay.py makes the video)."""
-    from image_actor import commands, pixels
+    """Run both worlds with identical initial poses, colours and trajectories."""
     vision, plan = load_vision(args.folder, env.device), load_plan(args.folder, env.device)
-    report = {}
+    # Keep the original clutter benchmark and filenames for comparison with older runs.
+    for ball_world in (False, True):
+        _play_world(env, args, vision, plan, ball_world)
+
+
+def _play_world(env, args, vision, plan, ball_world):
+    from image_actor import pixels
+    report = {'world': 'ball' if ball_world else 'clutter'}
+    suffix = '-ball' if ball_world else ''
     from backgrounds import backdrop, floors, muzzles
     with torch.no_grad():
         empty=0
         for k in range(16):
-            bg=backdrop(env.n,env.device,args.seed+800000+k)
+            bg=None if ball_world else backdrop(env.n,env.device,args.seed+800000+k)
             z=torch.zeros(env.n,device=env.device)
             g=torch.Generator(device=env.device).manual_seed(args.seed+810000+k)
-            fl=floors(env.n,env.device,g)
+            fl=floors(env.n,env.device,g,p=1. if ball_world else .75)
             fl['x0'],fl['y0']=z,z
             pitch=z+.25*k/15
             blank=camera(z-1,z,z,z,pitch,z[:,None].expand(-1,3),background=bg,floor=fl,
-                         muzzle=muzzles(env.n,env.device,g))
+                         muzzle=None if ball_world else muzzles(env.n,env.device,g))
             empty+=int(seen(vision.detect(pixels(blank)),pitch).sum())
         report['background_only']=dict(false_positives=empty,total=16*env.n)
         for mode in ('idle', 'policy'):
-            obs = env.reset(args.seed+100043)
+            obs = env.reset(args.seed+100043, ball_world=ball_world)
             frames, samples, commands_, found = [], [], [], []
             for _ in range(120):
                 detection = vision.detect(pixels(obs))
@@ -440,7 +452,7 @@ def play(env, args):
                                 reverse=int((cmd[:,:,0]<0).sum()))
         # Freeze the sphere on each side and measure body displacement, not just commands.
         for side, phase in [('left', 0.), ('right', math.pi)]:
-            env.reset(args.seed+100043)
+            env.reset(args.seed+100043, ball_world=ball_world)
             env.origin.fill_(1.05)
             env.offset.zero_()
             env.phase.fill_(phase)
@@ -457,7 +469,7 @@ def play(env, args):
             heading = (env.state['yaw'].float())*(1 if side=='left' else -1)
             report[side] = dict(approach_m=gain.mean().item(), turned_rad=heading.mean().item(),
                                 passed=int(((gain>0) & (heading>0)).sum()), total=env.n)
-        path = args.folder/('play-'+args.engine)
+        path = args.folder/('play-'+args.engine+suffix)
         np.savez_compressed(path.with_suffix('.npz'), frames=torch.stack(frames).cpu().numpy(),
                             led=s[:,0,4:7].cpu().numpy(), target=env.color[0].cpu().numpy())
         path.with_suffix('.json').write_text(json.dumps(report, indent=2, allow_nan=False))

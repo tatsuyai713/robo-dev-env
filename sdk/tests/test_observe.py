@@ -2,6 +2,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as N
+import runpy
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlsplit, parse_qs
@@ -11,6 +12,25 @@ from sdk.observation import observe
 
 
 class Observe(unittest.TestCase):
+    def test_s1_overlay_keeps_loaded_library_intact(self):
+        stage = runpy.run_path(str(observe.SDK / "tools/s1-lichtblick"))["stage_library"]
+        with TemporaryDirectory() as tmp:
+            src, dest = Path(tmp) / "new.so", Path(tmp) / "loaded.so"
+            src.write_bytes(b"new")
+            dest.write_bytes(b"old")
+            with dest.open("rb") as loaded:
+                stage(src, dest)
+                self.assertEqual(loaded.read(), b"old")
+            self.assertEqual(dest.read_bytes(), b"new")
+
+    def test_shared_s1_records_one_shot_goals_without_waiting_for_a_publisher(self):
+        with patch.object(observe, "recorder") as recorder, patch.object(observe.sp, "run"):
+            observe.sim_recorder("s1", observe.WORK / "test-goal", "shared")
+        command = recorder.call_args.args[1]
+        self.assertIn("--include-unpublished-topics", command)
+        self.assertIn("/sim/rl/goal", command)
+        self.assertIn("/sim/sim/ball", command)
+
     def test_recording_requires_data_and_summary(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

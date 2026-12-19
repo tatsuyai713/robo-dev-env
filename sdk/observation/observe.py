@@ -263,16 +263,17 @@ def sim_recorder(robot, path, graph):
     # s1 record --sim also keeps the 640x360 YUY2 image (about 14 MB/s; s1 sim records it only for apps that use it)
     # and the inter-node topics /sim/local/... (--regex below).
     listed = lb['TOPICS'] + ['/camera/image_yuy2']
-    topics = list(dict.fromkeys(listed + ['/sim/clock', '/sim/sim/state', '/sim/sim/ack'] + list(map(lb['sim_topic'], listed))))
+    topics = list(dict.fromkeys(listed + ['/sim/clock', '/sim/sim/state', '/sim/sim/ack', '/sim/sim/ball'] + list(map(lb['sim_topic'], listed))))
     if graph == 'isolated':
         return recorder(path,['s1-sim','record',path.name,*topics],name=path.name,env=['ROS_DOMAIN_ID='+domain(robot)])
+    # Subscribe to the controller's goal input before a one-shot publisher appears.
     # The development image has no S1 message types. Use the same overlay as the bridge.
     if not (ART/'s1-lichtblick/messages/share/fixedsized_msgs').is_dir():  # also an overlay from before image_yuy2
         sp.run([WS,'run','--rm','--no-deps','--pull','never','-T','s1-sim','prepare'],check=True)
     return recorder(path,['dev','bash','-ec',
         's1=/robo-dev-env/dev-env/artifacts/s1-lichtblick/messages; export AMENT_PREFIX_PATH="$s1:$AMENT_PREFIX_PATH" '
         'LD_LIBRARY_PATH="$s1/lib:${LD_LIBRARY_PATH:-}"; exec "$@"','record',
-        *BAG,'--output',inside(path),'--topics',*topics,'--regex','^/sim/local/'],name=path.name,env=['ROS_DOMAIN_ID=0'])
+        *BAG,'--include-unpublished-topics','--output',inside(path),'--topics',*topics,'--regex','^/sim/local/'],name=path.name,env=['ROS_DOMAIN_ID=0'])
 
 
 def record(robot, seconds):

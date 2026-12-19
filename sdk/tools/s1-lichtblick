@@ -13,6 +13,7 @@ import socket
 import subprocess as sp
 import sys
 import time
+from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 
 SDK = Path(__file__).resolve().parents[1]
@@ -32,6 +33,14 @@ TOPICS = """
 /vision/bright_region /vision/confidence /vision/inference_us /vision/frame_index
 /cmd_vel /sdk/cmd_wheels /cmd_gimbal /leds/color /leds/effect /camera/image_h264 /rl/cmd_vel /rl/goal /rl/distance
 """.split()
+
+
+def stage_library(src, dest):
+    # A running recorder may have the previous .so mapped. Never truncate it in place.
+    with TemporaryDirectory(dir=dest.parent) as tmp:
+        staged = Path(tmp) / dest.name
+        shutil.copyfile(src, staged)
+        staged.replace(dest)
 
 
 def prepare():
@@ -65,7 +74,7 @@ def prepare():
     for package in ('robomaster_msgs', 'ffmpeg_image_transport_msgs', 'foxglove_msgs', 'fixedsized_msgs'):
         src = Path(get_package_prefix(package))
         for lib in (src/'lib').glob(f'lib{package}__*.so'):
-            shutil.copyfile(lib, overlay/'lib'/lib.name)
+            stage_library(lib, overlay/'lib'/lib.name)
         for index in ('packages', 'rosidl_interfaces'):
             entry = Path('share/ament_index/resource_index') / index / package
             (overlay / entry.parent).mkdir(parents=True, exist_ok=True)

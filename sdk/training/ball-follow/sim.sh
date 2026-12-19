@@ -53,7 +53,7 @@ case $op in
     train-plan) echo "[学習] $name の $op を実行します。エンジン $engine、並列 $parallel、反復 $iterations、シード $seed" ;;
     play) echo "[SIM] $name を $engine で動かして評価します（16 環境、6 秒）" ;;
 esac
-if [[ $op == play ]]; then rm -f "$dir/play-$engine.npz"; fi
+if [[ $op == play ]]; then rm -f "$dir/play-$engine.npz" "$dir/play-$engine-ball.npz"; fi
 if [[ $engine == isaac ]]; then
     echo "[学習] Isaac Lab のコンテナを起動します（起動に 30 秒ほどかかります。Isaac のログも表示されます）"
     host=${ROBOT_HOST_WORKSPACE:-$root/dev-env}
@@ -78,8 +78,11 @@ case $op in
         echo "学習が終わりました（所要 $took）: $dir/vision.json と $dir/plan.json"
         echo "次のコマンド: ${eula}bash $EX/sim.sh play $name --engine $engine（SIM で動かす）、$EX/run $name（確認と書き出し）" ;;
     play)
+        echo "色付きの図形がある背景（従来の評価）"
         python3 "$here/replay.py" "$dir/play-$engine"
-        echo "SIM での評価が終わりました（所要 $took）: $dir/play-$engine.json と $dir/play-$engine.mp4"
+        echo "床と無地の壁（アプリの --world ball に近い条件）"
+        python3 "$here/replay.py" "$dir/play-$engine-ball"
+        echo "SIM での評価が終わりました（所要 $took）: $dir/play-$engine と $dir/play-$engine-ball（各 .json と .mp4）"
         echo "続けて、書き出し前の確認（$EX/run $name）を、何も書き出さずに行います。"
         if "$here/run" "$name" --check; then
             echo "確認に通ります。次のコマンド: $EX/run $name"
