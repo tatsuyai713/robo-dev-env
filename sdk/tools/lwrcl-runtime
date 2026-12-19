@@ -20,7 +20,11 @@ if [[ -f $template ]]; then
     echo "lwrcl_profile.hpp.in に、この SDK が知らない書き方があります: $template" >&2
     exit 1
   fi
-  printf '#include "%s"\n' "$src/common/src/parameter_yaml.cpp" "$src/common/src/clock_override.cpp" > "$out/lwrcl_extra.cpp"
+  extra=("$src/common/src/parameter_yaml.cpp" "$src/common/src/clock_override.cpp")
+  # Graph discovery (from 4802e6f) is for Native; Zenoh has its own and never calls it, so the unused
+  # definitions are harmless there and one file serves both backends.
+  [[ -f $src/common/src/graph_discovery.cpp ]] && extra+=("$src/common/src/graph_discovery.cpp")
+  printf '#include "%s"\n' "${extra[@]}" > "$out/lwrcl_extra.cpp"
   echo "-I$out -I$src/common/src"
 else
   : > "$out/lwrcl_extra.cpp"

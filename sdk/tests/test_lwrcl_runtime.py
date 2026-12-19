@@ -32,7 +32,7 @@ class LwrclRuntimeTest(unittest.TestCase):
             for macro in re.findall(r'#cmakedefine01 (\w+)', template):
                 self.assertIn(f'#define {macro} 1', header)
             extra = (Path(out)/'lwrcl_extra.cpp').read_text()
-            for source in ('parameter_yaml.cpp', 'clock_override.cpp'):
+            for source in ('parameter_yaml.cpp', 'clock_override.cpp', 'graph_discovery.cpp'):
                 self.assertIn(f'{LWRCL.resolve()}/common/src/{source}', extra)
                 self.assertTrue((LWRCL/'common/src'/source).exists())
 

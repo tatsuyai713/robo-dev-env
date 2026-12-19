@@ -83,17 +83,21 @@ add_library(RobotSDK::lwrcl ALIAS robot_lwrcl)
 robot_sdk_rclcpp_target()
 # LWRCL's feature profile (lwrcl/common/profiles.cmake, LWRCL_PROFILE). The SDK builds "all", LWRCL's own
 # default: the whole rclcpp surface (MultiThreadedExecutor, actions, lifecycle, parameter YAML and services,
-# use_sim_time). The generated lwrcl_profile.hpp is PUBLIC because LWRCL's headers test its LWRCL_HAS_* macros
+# use_sim_time, and from 4802e6f graph discovery across processes). The generated lwrcl_profile.hpp is PUBLIC because LWRCL's headers test its LWRCL_HAS_* macros
 # with #if: a program that did not see it would compile a smaller API than the library it links.
 # An LWRCL without profiles (no lwrcl_profile.hpp.in) builds as before.
 if(EXISTS "${src}/common/lwrcl_profile.hpp.in")
   set(LWRCL_PROFILE all)
-  foreach(feature MULTI_EXECUTOR PARAMETER_YAML CLOCK_OVERRIDE SIM_TIME PARAMETER_SERVICES)
+  foreach(feature MULTI_EXECUTOR PARAMETER_YAML CLOCK_OVERRIDE SIM_TIME PARAMETER_SERVICES GRAPH_DISCOVERY)
     set(LWRCL_HAS_${feature} ON)
   endforeach()
   set(robot_lwrcl_profile "${CMAKE_CURRENT_BINARY_DIR}/robot_lwrcl_profile")
   configure_file("${src}/common/lwrcl_profile.hpp.in" "${robot_lwrcl_profile}/lwrcl_profile.hpp" @ONLY)
   target_sources(robot_lwrcl PRIVATE "${src}/common/src/parameter_yaml.cpp" "${src}/common/src/clock_override.cpp")
+  # Graph discovery: Zenoh has its own (zenoh_graph_cache.inc); the other backends use this file.
+  if(EXISTS "${src}/common/src/graph_discovery.cpp" AND NOT ROBOT_BACKEND STREQUAL "zenoh")
+    target_sources(robot_lwrcl PRIVATE "${src}/common/src/graph_discovery.cpp")
+  endif()
   target_include_directories(robot_lwrcl PRIVATE "${src}/common/src")
   target_include_directories(robot_lwrcl SYSTEM BEFORE PUBLIC "${robot_lwrcl_profile}")
 endif()

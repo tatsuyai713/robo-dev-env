@@ -61,8 +61,17 @@ int main(int argc, char** argv) {
     m.data.assign(230400,64);
     for(int y=144;y<216;++y) std::memset(m.data.data()+640*y+112,230,96);
 #endif
+#ifdef PEER_NATIVE_SIDE
+    // Depth-1 subscriptions: poll well inside the camera's 33 ms period for as long as it sends
+    // (150 frames plus its connection time). Polling at the same 33 ms, this loop's own work made it
+    // drift behind the camera and lose a frame each time two arrived between polls, a count that
+    // depended on the machine's speed at the time.
+    for(auto end=steady_clock::now()+milliseconds(150*33+700); steady_clock::now()<end;) {
+        rclcpp::spin_some(node);
+        std::this_thread::sleep_for(milliseconds(5));
+    }
+#else
     for(int i=0;i<150;++i) {
-#ifndef PEER_NATIVE_SIDE
         auto stamp=duration_cast<nanoseconds>(system_clock::now().time_since_epoch()).count();
         m.header.stamp.sec=stamp/1000000000;
         m.header.stamp.nanosec=stamp%1000000000;
@@ -70,10 +79,10 @@ int main(int argc, char** argv) {
         yuy.header=m.header;
         rgb->publish(yuy);
         ++count;
-#endif
         rclcpp::spin_some(node);
         std::this_thread::sleep_for(milliseconds(33));
     }
+#endif
     std::cout<<node->get_name()<<" frames="<<count<<std::endl;
     rclcpp::shutdown();
 #ifdef PEER_NATIVE_SIDE

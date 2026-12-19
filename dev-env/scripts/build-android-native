@@ -23,6 +23,8 @@ for abi in armeabi-v7a arm64-v8a; do
     sed -e 's/@LWRCL_PROFILE@/all/' -e 's/^#cmakedefine01 \([A-Z_0-9]*\)$/#define \1 1/' \
       lwrcl/common/lwrcl_profile.hpp.in > "$inc/lwrcl_profile.hpp"
     sources+=(lwrcl/common/src/parameter_yaml.cpp lwrcl/common/src/clock_override.cpp)
+    # Graph discovery across processes (from 4802e6f), which LWRCL's CMake builds for Native.
+    if [[ -f lwrcl/common/src/graph_discovery.cpp ]]; then sources+=(lwrcl/common/src/graph_discovery.cpp); fi
   fi
   objects=()
   for src in "${sources[@]}"; do
