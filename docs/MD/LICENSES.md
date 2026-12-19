@@ -50,11 +50,11 @@
 
 ### LWRCL と機体内通信
 
-LWRCL は、このリポジトリで使う軽量の ROS 2 互換通信ライブラリです。S1 と Microduck の C++ アプリ、SIL、機体内中継で使います。下の表の版は [Git サブモジュール](../../.gitmodules)（`dev-env/vendor/lwrcl`）のコミット `6ccb6451` です。[Android SDK の固定版](../../dev-env/config/lwrcl-android.rev) は、イメージを作り直すまで `642286e` のままです（[16　LWRCL のイメージを作って公開する](Technical/Environment/16-lwrcl-images.md) の「今の状態」）。Yocto SDK の既定タグは [wrynose-642286e](../../dev-env/scripts/setup-lwrcl-yocto)、Android SDK のイメージ（タグ `armv7-api19-r23c-arm64-api31-r28c-642286e-shm1`）は [android-sdk](../../dev-env/scripts/android-sdk) が決めます。
+LWRCL は、このリポジトリで使う軽量の ROS 2 互換通信ライブラリです。S1 と Microduck の C++ アプリ、SIL、機体内中継で使います。下の表の版は [Git サブモジュール](../../.gitmodules)（`dev-env/vendor/lwrcl`）のコミット `c6e3a5cf` です。[Android SDK の固定版](../../dev-env/config/lwrcl-android.rev) は、イメージを作り直すまで `642286e` のままです（[16　LWRCL のイメージを作って公開する](Technical/Environment/16-lwrcl-images.md) の「今の状態」）。Yocto SDK の既定タグは [wrynose-642286e](../../dev-env/scripts/setup-lwrcl-yocto)、Android SDK のイメージ（タグ `armv7-api19-r23c-arm64-api31-r28c-642286e-shm1`）は [android-sdk](../../dev-env/scripts/android-sdk) が決めます。
 
 | 対象 | 版・コミット | ライセンスと適用範囲 |
 |---|---|---|
-| [LWRCL](https://github.com/tatsuyai713/lwrcl/blob/6ccb6451eff24967c2bbc19fe2a8c73431aef655/LICENSE) | `6ccb6451` | Apache-2.0。Native のプロセス間通信と Zenoh バックエンド |
+| [LWRCL](https://github.com/tatsuyai713/lwrcl/blob/c6e3a5cfe02ee48b3baf1a83cbb83376ecec3bfd/LICENSE) | `c6e3a5cf` | Apache-2.0。Native のプロセス間通信と Zenoh バックエンド |
 | [yaml-cpp](https://github.com/jbeder/yaml-cpp/blob/80ea0028c7ba35e6a267e1778eab78a3ee82e8b9/LICENSE) | `80ea0028` | MIT。LWRCL の設定読み込み（LWRCL のサブモジュール） |
 | [ros-data-types-cyclonedds](https://github.com/tatsuyai713/ros-data-types-cyclonedds/blob/4d8d4f5f72fdf7750024ca70efaacbc4814dec09/LICENSE) | `4d8d4f5f` | Apache-2.0。ROS メッセージの型定義（LWRCL のサブモジュール） |
 | [Cyclone DDS](https://github.com/eclipse-cyclonedds/cyclonedds/blob/11.1.0/LICENSE)・[Cyclone DDS C++](https://github.com/eclipse-cyclonedds/cyclonedds-cxx/blob/11.1.0/LICENSE) | 11.1.0 | EPL-2.0 または EDL-1.0。IDL 生成・CDR 処理 |
@@ -62,7 +62,7 @@ LWRCL は、このリポジトリで使う軽量の ROS 2 互換通信ライブ�
 | [Zenoh C++](https://github.com/eclipse-zenoh/zenoh-cpp/blob/1e343e61b92a73af3bc247c178214bcc1042c34c/LICENSE) | `1e343e61` | Apache-2.0 または EPL-2.0 |
 | [eclipse-zenoh](https://pypi.org/project/eclipse-zenoh/1.10.2/) | 1.10.2 | Apache-2.0 または EPL-2.0。S1 の Python 通信ツール |
 
-Zenoh と Cyclone DDS の版は、LWRCL の [Linux 用スクリプト](https://github.com/tatsuyai713/lwrcl/blob/6ccb6451eff24967c2bbc19fe2a8c73431aef655/scripts/install_zenoh.sh)、[Cyclone DDS 用スクリプト](https://github.com/tatsuyai713/lwrcl/blob/6ccb6451eff24967c2bbc19fe2a8c73431aef655/scripts/install_cyclonedds.sh)、[Android 用スクリプト](https://github.com/tatsuyai713/lwrcl/blob/6ccb6451eff24967c2bbc19fe2a8c73431aef655/scripts/install_zenoh_android.sh) の既定値です。ビルド済みイメージの収録物は、イメージの版に依存します。
+Zenoh と Cyclone DDS の版は、LWRCL の [Linux 用スクリプト](https://github.com/tatsuyai713/lwrcl/blob/c6e3a5cfe02ee48b3baf1a83cbb83376ecec3bfd/scripts/install_zenoh.sh)、[Cyclone DDS 用スクリプト](https://github.com/tatsuyai713/lwrcl/blob/c6e3a5cfe02ee48b3baf1a83cbb83376ecec3bfd/scripts/install_cyclonedds.sh)、[Android 用スクリプト](https://github.com/tatsuyai713/lwrcl/blob/c6e3a5cfe02ee48b3baf1a83cbb83376ecec3bfd/scripts/install_zenoh_android.sh) の既定値です。ビルド済みイメージの収録物は、イメージの版に依存します。
 
 ### ROS 2 と S1 の通信・映像
 

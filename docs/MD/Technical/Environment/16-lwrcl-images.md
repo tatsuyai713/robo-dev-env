@@ -32,16 +32,16 @@
 
 どちらも、固定タグと同じ中身に `latest` も付けて公開します。この開発環境は `latest` を使わず、固定タグを使います。
 
-## 今の状態（2026 年 12 月 19 日に確認）
+## 今の状態（2026 年 12 月 20 日に確認）
 
 | 何が指すコミット | 値 |
 |---|---|
-| サブモジュール `dev-env/vendor/lwrcl` の HEAD | `6ccb645`（v0.5.0-21）。データ型は `ros-data-types-cyclonedds` が `4d8d4f5`、`ros-data-types-for-fastdds` が `e3e1c7a`、`ros-data-types-for-rtidds` が `4b941cd` |
+| サブモジュール `dev-env/vendor/lwrcl` の HEAD | `c6e3a5c`（v0.5.0-24）。データ型は `ros-data-types-cyclonedds` が `4d8d4f5`、`ros-data-types-for-fastdds` が `e3e1c7a`、`ros-data-types-for-rtidds` が `f8fc807` |
 | `dev-env/config/lwrcl-android.rev`（Android の 2 つのイメージ） | `642286e`。タグ `armv7-api19-r23c-arm64-api31-r28c-642286e-shm1` で公開済み |
 | Yocto のイメージのタグ（`setup-lwrcl-yocto`、`LwrclYocto.Dockerfile`、`ci/native.sh`） | `wrynose-642286e`。公開済み |
 | `robot-kde-base:1.0.2`（公開済み。digest `sha256:dfbcedac…`） | `642286e`。1.0.1 は `2433980` |
 
-サブモジュールは `6ccb645` に上げましたが、Android と Yocto のイメージ、`robot-kde-base:1.0.2` は、まだ `642286e` で作ったものです（作り直す手順は下の「全体の流れ」）。`642286e` から `6ccb645` への変更は、LWRCL の中の作りの整理（5 つのビルドの構成への分割、バックエンドの間でのパラメーターと要求・応答の実装の共通化）で、データ型は変わっていません。そのため、サブモジュールをソースのままコンパイルするビルド（SIM、SIL、Microduck の既定の機体用ビルド）と、ビルド済みのイメージを使うビルドを混ぜても、通信できます。rclcpp 互換の拡張（型付きのパラメーター API とパラメーターのサービス、ライフサイクルノード、Action、ノードのインターフェース、Executor とコールバックグループ、`NodeOptions::context()`、データ型パッケージが生成する `rcl_interfaces` の型など）はこのコミットに入っていて、S1 の機体用のすべてのビルドと Microduck の `--backend native` も同じ API を使えます。範囲は [LWRCL の rclcpp 互換の範囲](21-lwrcl-rclcpp.md) にあります。
+サブモジュールは `c6e3a5c` に上げましたが、Android と Yocto のイメージ、`robot-kde-base:1.0.2` は、まだ `642286e` で作ったものです（作り直す手順は下の「全体の流れ」）。`642286e` から `c6e3a5c` への変更は、LWRCL の中の作りの整理（5 つのビルドの構成への分割、機能とヘッダーの分離、バックエンドの間でのパラメーター、要求・応答、Executor の実装の共通化）と、Native のプロセスをまたいだグラフの発見の追加です（`c6e3a5c` は `4802e6f` に性能の測定結果を足しただけで、ソースは同じです）。データ型は変わっていません（変わったのは、この環境では使わない RTI DDS 用のものだけです）。そのため、サブモジュールをソースのままコンパイルするビルド（SIM、SIL、Microduck の既定の機体用ビルド）と、ビルド済みのイメージを使うビルドを混ぜても、通信できます。rclcpp 互換の拡張（型付きのパラメーター API とパラメーターのサービス、ライフサイクルノード、Action、ノードのインターフェース、Executor とコールバックグループ、`NodeOptions::context()`、データ型パッケージが生成する `rcl_interfaces` の型など）はこのコミットに入っていて、S1 の機体用のすべてのビルドと Microduck の `--backend native` も同じ API を使えます。範囲は [LWRCL の rclcpp 互換の範囲](21-lwrcl-rclcpp.md) にあります。
 
 デスクトップと CI の土台 `robot-kde-base` も、`642286e` で作り直した 1.0.2 を公開しています。[desktop-base.sh](../../../../dev-env/scripts/desktop-base.sh) は、ローカルで作った `robot-dev-desktop-base:local` があればそれを、なければ `robot-kde-base:1.0.2` を土台に使います。
 
@@ -61,10 +61,12 @@
 
 #### LWRCL のビルドの構成（`6ccb645` から）
 
-`6ccb645` の LWRCL は、機能の範囲を 5 つの構成（`light`、`basic`、`standard`、`extended`、`all`）から選んでビルドします（LWRCL の `lwrcl/common/profiles.cmake` の `LWRCL_PROFILE`）。この開発環境は、どのビルドでも LWRCL の既定と同じ `all`（rclcpp 互換のすべての機能）を使います。
+`6ccb645` 以降の LWRCL は、機能の範囲を 5 つの構成（`light`、`basic`、`standard`、`extended`、`all`）から選んでビルドします（LWRCL の `lwrcl/common/profiles.cmake` の `LWRCL_PROFILE`）。この開発環境は、どのビルドでも LWRCL の既定と同じ `all`（rclcpp 互換のすべての機能）を使います。
 
 - LWRCL 自身の CMake でビルドするもの（Android と Yocto のイメージ、`robot-dev-lwrcl:jazzy`）は、何も指定しないので `all` になります。
-- SDK がソースから直接コンパイルするもの（[Lwrcl.cmake](../../../../sdk/cmake/Lwrcl.cmake)、Android の Native 版の [build-android-native](../../../../dev-env/scripts/build-android-native)、テスト用のスクリプトが使う [lwrcl-runtime](../../../../sdk/tools/lwrcl-runtime)）は、LWRCL の雛形 `lwrcl_profile.hpp.in` から `all` の `lwrcl_profile.hpp` を作り、構成が足すソース（`parameter_yaml.cpp`、`clock_override.cpp`）も一緒にコンパイルします。
+- SDK がソースから直接コンパイルするもの（[Lwrcl.cmake](../../../../sdk/cmake/Lwrcl.cmake)、Android の Native 版の [build-android-native](../../../../dev-env/scripts/build-android-native)、テスト用のスクリプトが使う [lwrcl-runtime](../../../../sdk/tools/lwrcl-runtime)）は、LWRCL の雛形 `lwrcl_profile.hpp.in` から `all` の `lwrcl_profile.hpp` を作り、構成が足すソース（`parameter_yaml.cpp`、`clock_override.cpp`、`4802e6f` からは Native 用の `graph_discovery.cpp`）も一緒にコンパイルします。
+
+`4802e6f` からは、`all` に「グラフの発見」（`LWRCL_HAS_GRAPH_DISCOVERY`）も入ります。Native のノードは、同じ機械の別のプロセスのノードを見つけ、`count_publishers()`、`count_subscribers()`、`get_node_names()`、`get_topic_names_and_types()` の答えにそれらを含めます。Zenoh には前から自前の発見があり、このファイルは使いません。見つけ合えるのは `4802e6f` 以降の Native のプロセスどうしだけです。ビルド済みのイメージ（`642286e`）で作ったプロセスはこれらの一覧に出てきませんが、メッセージのやり取りには影響しません。
 
 `lwrcl_profile.hpp` は、ライブラリだけでなくアプリからも見える必要があります。LWRCL のヘッダーは、このファイルにある `LWRCL_HAS_…` のマクロを `#if` で調べます。そのため、このファイルが見えないアプリは、エラーにならないまま、ライブラリより機能の少ない API でコンパイルされます。
 
