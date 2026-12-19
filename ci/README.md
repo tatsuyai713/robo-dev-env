@@ -20,7 +20,7 @@ flowchart TD
   A5 --> A6["check_native.py で合否"]
   J2 --> Q1["native.sh qemu：Yocto SDK でビルド"]
   Q1 --> Q2["QEMU で aarch64 版を実行"]
-  J3 --> T1["sdk/tests などの unittest"]
+  J3 --> T1["unittest とボール追跡の pytest"]
   T1 --> T2["train.sh：PPO を 2 反復"]
   J4 --> G1["pdf.sh：PDF の生成と検査"]
   A6 --> U["成果物 native-sil"]
@@ -44,10 +44,10 @@ flowchart TD
 
 ## 使うイメージと取得物
 
-- sil: `dev-env/scripts/fetch-sources core` で LWRCL を取得し、`ghcr.io/tatsuyai713/robot-kde-base:1.0.2` の中で `ci/native/` を CMake でビルドします。中継の試験には `ci/Relay.Dockerfile` から作る `robot-dev-lwrcl-native:local` を使います。`ci/s1-safety.sh` は mbedtls 3.6.8（固定コミット）を取得してビルドします。
+- sil: `dev-env/scripts/fetch-sources core` で LWRCL を取得し、`ghcr.io/tatsuyai713/robot-kde-base:1.0.2` の中で `ci/native/` を CMake でビルドします。ランナーの Python 仮想環境に PyYAML、ペア試験用の onnx、認証試験用の python-mbedtls を入れます。中継の試験には `ci/Relay.Dockerfile` から作る `robot-dev-lwrcl-native:local` を使います。`ci/s1-safety.sh` は mbedtls 3.6.8（固定コミット）を取得してビルドします。
 - qemu: `ghcr.io/tatsuyai713/lwrcl-yocto-sdk:wrynose-c6e3a5c` と `ghcr.io/tatsuyai713/lwrcl-yocto:wrynose-c6e3a5c` を使います。
-- training: Python 3.12 に、torch 2.9.1（CPU 版）、rsl-rl-lib 3.0.1、tensordict 0.10.0、mujoco 3.10.0、onnx、onnxruntime などを固定版で入れます。`dev-env/containers/setup-microduck-assets` で MuJoCo の機体モデルと歩行ポリシーを用意します。
-- guides: `dev-env/scripts/fetch-sources microduck` でリンク先を取得し、ランナーの Chrome、Noto CJK フォント、PyMuPDF・playwright・markdown-it-py を使います。
+- training: Python 3.12 に、torch 2.9.1（CPU 版）、rsl-rl-lib 3.0.1、tensordict 0.10.0、mujoco 3.10.0、onnx、onnxruntime、pytest などを固定版で入れます。`dev-env/containers/setup-microduck-assets` で MuJoCo の機体モデルと歩行ポリシーを用意します。
+- guides: `dev-env/scripts/fetch-sources` の `core`、`onnx2c`、`microduck` でリンク先を取得し、ランナーの Chrome、Noto CJK フォント、PyMuPDF・playwright・markdown-it-py を使います。
 
 ## 学習ジョブ
 
