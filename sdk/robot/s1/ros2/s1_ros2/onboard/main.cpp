@@ -98,7 +98,8 @@ inline int poll_bus(pollfd* handles,nfds_t count,int timeout) {
 #undef recv
 #undef poll
 
-// 2. battery.hpp serializes a message that the LWRCL release lacks. Publish the same bytes.
+// 2. battery.hpp and compressed_video.hpp serialize messages that the LWRCL release lacks.
+// Publish the same bytes as the robot does, with the ROS type of the same name.
 namespace lwrcl {
 template<class T> class Serialization;
 namespace zenoh_compat {
@@ -107,27 +108,38 @@ template<class T> std::string get_type_hash();
 }
 }
 #include "onboard/battery.hpp"
-namespace rclcpp {
-template<> class Publisher<onboard::Power,std::allocator<void>> {
-    std::shared_ptr<GenericPublisher> generic;
+#include "onboard/compressed_video.hpp"
+namespace sim {
+template<class T> class SerializedPublisher {
+    std::shared_ptr<rclcpp::GenericPublisher> generic;
 public:
-    explicit Publisher(std::shared_ptr<GenericPublisher> p):generic(std::move(p)) {}
+    explicit SerializedPublisher(std::shared_ptr<rclcpp::GenericPublisher> p):generic(std::move(p)) {}
     size_t get_subscription_count() const { return generic->get_subscription_count(); }
-    void publish(const onboard::Power& power) {
-        const auto bytes=lwrcl::Serialization<onboard::Power>::serialize_to_vector(power);
-        SerializedMessage message(bytes.size());
+    void publish(const T& value) {
+        const auto bytes=lwrcl::Serialization<T>::serialize_to_vector(value);
+        rclcpp::SerializedMessage message(bytes.size());
         auto& target=message.get_rcl_serialized_message();
         std::memcpy(target.buffer,bytes.data(),bytes.size());
         target.buffer_length=bytes.size();
         generic->publish(message);
     }
 };
-template<> inline std::shared_ptr<Publisher<onboard::Power>>
-Node::create_publisher<onboard::Power,std::allocator<void>,Publisher<onboard::Power>>(
-    const std::string& topic,const QoS& qos,const PublisherOptionsWithAllocator<std::allocator<void>>&) {
-    return std::make_shared<Publisher<onboard::Power>>(create_generic_publisher(topic,"sensor_msgs/msg/BatteryState",qos));
 }
+#define SIM_SERIALIZED_PUBLISHER(T,ros_type) \
+namespace rclcpp { \
+template<> class Publisher<T,std::allocator<void>>:public sim::SerializedPublisher<T> { \
+public: \
+    using sim::SerializedPublisher<T>::SerializedPublisher; \
+}; \
+template<> inline std::shared_ptr<Publisher<T>> \
+Node::create_publisher<T,std::allocator<void>,Publisher<T>>( \
+    const std::string& topic,const QoS& qos,const PublisherOptionsWithAllocator<std::allocator<void>>&) { \
+    return std::make_shared<Publisher<T>>(create_generic_publisher(topic,ros_type,qos)); \
+} \
 }
+SIM_SERIALIZED_PUBLISHER(onboard::Power,"sensor_msgs/msg/BatteryState")
+SIM_SERIALIZED_PUBLISHER(foxglove_msgs::msg::CompressedVideo,"foxglove_msgs/msg/CompressedVideo")
+#undef SIM_SERIALIZED_PUBLISHER
 
 // 3. Host files under a private root, in the layout that the robot's kernel provides.
 #include "raw.hpp"
@@ -275,12 +287,8 @@ inline std::string sim_input_state_json() { return sim::input_state_json(); }
 #define system_json sim_system_json
 #define input_state_json sim_input_state_json
 
-// 5. The camera is rendered by robomaster_driver. See sim_camera.py.
-namespace onboard {
-inline void preview(rclcpp::Node&,const std::string&,bool (*)(int)) {
-    throw std::runtime_error("s1_camera runs in robomaster_driver");
-}
-}
+// 5. The camera: s1_camera is the robot's preview.hpp (S1_ZENOH_CAMERA, no Native groups). robomaster_driver
+// renders the frames and plays the camera HAL on S1_PREVIEW_FD, as the robot's broker does. See sim_camera.py.
 
 // 6. ROS arguments. The robot has none. The driver passes its remapping rules.
 namespace sim {
@@ -296,5 +304,5 @@ inline void init(int,char**) {
 }
 }
 
-// CMake copies onboard/main.cpp and replaces the include of preview.hpp and rclcpp::init.
+// CMake copies onboard/main.cpp and replaces rclcpp::init.
 #include "s1_onboard_main.cpp"

@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import fcntl
+import json
 import filecmp
 import shutil
 import subprocess
@@ -17,6 +18,17 @@ from robot_cli import native_target, profile_for
 
 ROOT = Path('/robo-dev-env') if SDK == Path('/sdk') else SDK.parent
 ART = ROOT/'dev-env/artifacts'
+
+
+def registered_name(project):
+    """PROJECT-NODE for a node of a project with nodes (s1 project node add), else the folder's name."""
+    try:
+        nodes = json.loads((project.parent/'project.json').read_text()).get('nodes')
+    except (OSError, ValueError, AttributeError):
+        nodes = None
+    if isinstance(nodes, list) and project.name in nodes:
+        return f'{project.parent.name}-{project.name}'
+    return project.name
 
 
 def install_dir(command, **options):
@@ -54,7 +66,22 @@ def paired(command, profile, project, name):
         fcntl.flock(lock, fcntl.LOCK_EX)
         relay = install_dir([SDK/'robot/relay/build', io, '--robot', profile['name'],
                              '--target', target, '--contract', signature], ROBOT_RELAY_BUILD='1')
-    app = install_dir(command, ROBOT_NATIVE_APP=robot, ROBOT_WITH_RELAY='1')
+        # Held until the folder is removed below: the next relay build removes only folders nobody holds
+        # (those of a build that was killed), tools/build-project.
+        held = os.open(relay, os.O_RDONLY)
+        fcntl.flock(held, fcntl.LOCK_SH)
+    try:
+        bundle(command, robot, project, name, relay, config, io, contract, signature)
+    finally:
+        # The relay's own install folder is private to this build (copied into the app's on success): remove it,
+        # also when the app's build fails or is interrupted.
+        shutil.rmtree(relay, ignore_errors=True)
+        os.close(held)
+
+
+def bundle(command, robot, project, name, relay, config, io, contract, signature):
+    app = install_dir(command, ROBOT_NATIVE_APP=robot, ROBOT_WITH_RELAY='1', ROBOT_NATIVE_NAME=registered_name(project),
+                      ROBOT_NATIVE_HOLDER=str(os.getppid()))
     if config != io.read_bytes() or contract() != signature:
         raise ValueError('Relay contract changed during build')
     if robot == 's1':
@@ -114,7 +141,10 @@ def main():
         cmd += ['--', '-DDUCK_NAME=' + name]
     if args.with_relay:
         return paired(cmd, profile, project, name)
-    os.execve(cmd[0], cmd, dict(os.environ, ROBOT_NATIVE_APP=args.robot))
+    # ROBOT_NATIVE_HOLDER: the command that runs this one deploys the folder next; tools/build-project keeps the
+    # folder (shared lock) until that command has ended, so a concurrent build of the same app cannot remove it.
+    os.execve(cmd[0], cmd, dict(os.environ, ROBOT_NATIVE_APP=args.robot, ROBOT_NATIVE_NAME=registered_name(project),
+                                ROBOT_NATIVE_HOLDER=str(os.getppid())))
 
 
 if __name__ == '__main__':

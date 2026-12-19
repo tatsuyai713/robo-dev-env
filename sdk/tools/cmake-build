@@ -25,12 +25,31 @@ esac
 cmake -S /project -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DRobotSDK_DIR=/sdk/cmake -DROBOT_TARGET="$target" -DROBOT_BACKEND="$backend" \
   -DCMAKE_INSTALL_PREFIX="$dest" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON "${options[@]}" "$@"
-cmake --build "$build" --parallel 2
+log=$(mktemp) errors=$(mktemp)
+# stdout and stderr stay separate streams; both are kept for the hints below. pipefail makes the status
+# that of cmake --build (tee succeeds), and it is passed on as it is.
+status=0
+{ cmake --build "$build" --parallel 2 2>&1 1>&3 3>&- | tee "$errors" >&2 3>&-; } 3>&1 | tee "$log" || status=$?
+cat "$errors" >>"$log"
+rm -f "$errors"
+if (( status )); then
+  # A message package that the SDK lacks (sdk/cmake/MessagePackages.cmake warned at configure and listed it).
+  if [[ -s $build/robot-unknown-message-packages.txt ]]; then
+    while read -r package source; do
+      [[ $package =~ ^[A-Za-z0-9_]+$ ]] && grep -q "$package" "$log" || continue
+      echo "ヒント: メッセージパッケージ $package は、このビルドで使える SDK にありません（$source の #include）。" \
+        "設定（configure）のときの警告に、使えるパッケージの一覧があります。" >&2
+    done < "$build/robot-unknown-message-packages.txt"
+  fi
+  rm -f "$log"
+  exit "$status"
+fi
+rm -f "$log"
 if [[ $target == sil || $target == s1-host ]]; then
   if [[ -n ${ROBOT_NATIVE_TEST:-} ]]; then
     ctest --test-dir "$build" --output-on-failure --no-tests=error --timeout 30 -V
-  else
-    ctest --test-dir "$build" --output-on-failure
+  elif [[ $(ctest --test-dir "$build" -N 2>/dev/null | sed -n 's/^Total Tests: //p') != 0 ]]; then
+    ctest --test-dir "$build" --output-on-failure  # skipped when the project has no tests (no "No tests were found!!!")
   fi
 fi
 cmake --install "$build"

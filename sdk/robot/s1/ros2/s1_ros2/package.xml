@@ -4,11 +4,12 @@
   <version>0.1.0</version>
   <description>ROS 2 interface for the Robot SDK S1 Zenoh gateway</description>
   <maintainer email="maintainer@example.invalid">Robot SDK maintainers</maintainer>
-  <license>Proprietary</license>
+  <license>Apache-2.0</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>ament_cmake_python</buildtool_depend>
   <depend>robomaster_msgs</depend>
   <depend>foxglove_msgs</depend>
+  <depend>fixedsized_msgs</depend>
   <exec_depend>rmw_zenoh_cpp</exec_depend>
   <depend>image_transport</depend>
   <depend>rclcpp</depend>

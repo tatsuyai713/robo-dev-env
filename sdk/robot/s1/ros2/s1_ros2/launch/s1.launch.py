@@ -12,7 +12,8 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
-DEFAULTS = dict(external_sim_driver='false', mesh_materials='true', router=os.environ.get('S1_ROS_ROUTER', 'true'), sim='true', rviz='false', namespace='')
+DEFAULTS = dict(external_sim_driver='false', mesh_materials='true', router=os.environ.get('S1_ROS_ROUTER', 'true'), sim='true', rviz='false', namespace='',
+                world=os.environ.get('S1_SIM_WORLD', '').strip() or 'arena')  # arena | ball (s1_ros2/scene.py)
 
 
 def private_tempdir():

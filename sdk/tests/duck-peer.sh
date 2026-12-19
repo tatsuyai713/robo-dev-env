@@ -35,7 +35,7 @@ sed -e 's/argc!=2/argc!=1/' -e 's/argv\[1\]/argv[0]/' -e 's/=="first"/==".\/firs
 g++ -DDUCK_ACL_TEST -std=c++17 -pthread -DZENOHCXX_ZENOHC -I/src/zenoh/lwrcl/include -I/src/common/include \
   -I/opt/zenoh-libs/include -I/opt/zenoh/include /tmp/test.cpp /src/zenoh/lwrcl/src/lwrcl.cpp \
   /src/common/src/common_runtime.cpp -L/opt/zenoh-libs/lib -L/opt/zenoh/lib \
-  -lstd_msgs -lrosgraph_msgs -lbuiltin_interfaces -lyaml-cpp -lzenohc -llwrcl_cdr -o first
+  -lstd_msgs -lrosgraph_msgs -lrcl_interfaces -lbuiltin_interfaces -lyaml-cpp -lzenohc -llwrcl_cdr -o first
 cp first second
 # Two apps on one robot. The soft limit must be raised by the launcher.
 pair() { # on|off

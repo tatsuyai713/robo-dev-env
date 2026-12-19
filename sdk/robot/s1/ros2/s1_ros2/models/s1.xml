@@ -39,7 +39,12 @@
         <body>
           <joint name="tilt" axis="0 1 0" range="-.610865 .349066" armature=".005"/>
           <geom size=".05 .034 .025" mass=".1" contype="0" conaffinity="0"/>
-          <camera name="rgb" pos=".07453 .00034 .0295" xyaxes="0 -1 0 .04161 0 .99913" fovy="58.72"/>
+          <!-- Pose of camera_optical_link in robomaster_description (camera.urdf.xacro): 7.7 cm ahead of and
+               3 cm above the tilt axis, 0.235 m above the floor, optical axis 2.38 deg above the blaster axis.
+               fovy 58.72 = f 640 px at 1280x720 (HFOV 90 deg), ideal pinhole. No S1 calibration is stored in
+               the repo; one real 1280x720 frame (recording s1-real-20261216-043210) shows the blaster muzzle
+               at the bottom edge where this pose and f 620-640 px put it, but not f 960 px. -->
+          <camera name="rgb" pos=".07453 .00034 .0295" xyaxes="0 -1 0 -.04161 0 .99913" fovy="58.72"/>
         </body>
       </body>
     </body>

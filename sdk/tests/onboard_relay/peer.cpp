@@ -13,12 +13,13 @@
 #include "onboard/telemetry_cdr.hpp"
 #endif
 
+// PEER_NATIVE_SIDE (run.sh): this build is the Native IPC app; otherwise the Zenoh robot side.
 int main(int argc, char** argv) {
     rclcpp::init(argc, argv);
     using Msg = std_msgs::msg::String;
     using Imu = sensor_msgs::msg::Imu;
     std::atomic<int> received{0}, unexpected{0};
-#ifdef LWRCL_NATIVE_IPC
+#ifdef PEER_NATIVE_SIDE
     const std::string here = "first", there = "second";
     auto node = std::make_shared<rclcpp::Node>(here, "/sim");
     auto pub = node->create_publisher<Msg>("peer/first", 1);
@@ -57,7 +58,7 @@ int main(int argc, char** argv) {
     Msg message;
     message.data = here;
     for (int i = 0; i < 100; ++i) {
-#ifdef LWRCL_NATIVE_IPC
+#ifdef PEER_NATIVE_SIDE
         pub->publish(message);
 #else
         const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -76,7 +77,10 @@ int main(int argc, char** argv) {
         }
 #ifdef SIGNED_TEST
         if(i%5==4) imu.angular_velocity.x=0.;
-        auth.sign(1,lwrcl::Serialization<Imu>::serialize_to_vector(imu),packet.data);
+        rclcpp::SerializedMessage cdr;
+        rclcpp::Serialization<Imu>().serialize_message(&imu,&cdr);
+        const auto* bytes=reinterpret_cast<const uint8_t*>(cdr.get_rcl_serialized_message().buffer);
+        auth.sign(1,std::vector<uint8_t>(bytes,bytes+cdr.size()),packet.data);
         if(i%5==4) packet.data.back()^=1;
         pub->publish(packet);
 #else

@@ -10,7 +10,7 @@ target_include_directories(onboard_relay PRIVATE "${ROBOT_RELAY_DIR}" /sdk/robot
 if("fixedsized_msgs" IN_LIST ROBOT_RELAY_LIBS)
   target_sources(onboard_relay PRIVATE /sdk/robot/fixedsized_msgs/msg/FixedImage360pYuy2.cpp)
 endif()
-target_link_libraries(onboard_relay PRIVATE RobotSDK::lwrcl ${ROBOT_RELAY_LIBS})
+target_link_libraries(onboard_relay PRIVATE RobotSDK::rclcpp ${ROBOT_RELAY_LIBS})
 if(ROBOT_TARGET STREQUAL "s1-zenoh")
   include(/sdk/cmake/S1Ashmem.cmake)
   s1_ashmem(onboard_relay PRIVATE)

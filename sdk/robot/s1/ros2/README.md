@@ -73,7 +73,21 @@ s1 ros2 topic echo /sim/odom --once
 
 四輪、IMU、電池、マイク、OS の情報と、`cmd_vel` などの指令は、実機の配信プログラムを PC 用にビルドした `s1_onboard` が処理します。実機側のソースを変更したときは、`s1 ros2 build` で作り直してください。
 
-カメラはジンバルの左右、上下の回転に追従し、実機と同じ 1280×720、30 fps で描画します。起動前に `export S1_SIM_CAMERA=640x360@10` を設定すると負荷を下げられます。映像の処理には EGL と PyAV の libx264 が必要なので、既存の環境でも requirements.txt のインストールと ROS 2 ビルドをやり直してください。実機のカメラ校正、ローラー個々の接触、段差、転倒、センサー雑音は再現していません。バッテリーは簡易的な負荷モデルです。
+カメラはジンバルの左右、上下の回転に追従し、実機と同じ 1280×720、30 fps で描画します。校正値がないときのカメラは焦点距離 640 px（1280×720、水平画角 90°）の理想ピンホールで、位置と向きはロボットモデルの `camera_optical_link`（床から 0.235 m、光軸は砲身より 2.4° 上）と同じです。起動前に `export S1_SIM_CAMERA=640x360@10` を設定すると負荷を下げられます。映像の処理には EGL と PyAV の libx264 が必要なので、既存の環境でも requirements.txt のインストールと ROS 2 ビルドをやり直してください。実機のカメラ校正、ローラー個々の接触、段差、転倒、センサー雑音は再現していません。バッテリーは簡易的な負荷モデルです。
+
+### ボールのある SIM（ボール追従の例題の確認）
+
+起動する端末で `export S1_SIM_WORLD=ball` を設定するか、`s1 ros2 sim world:=ball` を実行すると、[ボール追従の学習](../../../training/ball-follow/visual.py) と同じ半径 5 cm、同じ 6 色のボールが車体の前の床に置かれます。壁は無彩色の灰色になり、色付きのパネルはなくなります。照明はほぼ均一で、カメラ側を向いたボールの面は学習と同じ色（BT.601 の YUV）で写ります。設定しなければ従来の SIM（`arena`）のままです。`s1 sim`（`s1 project start --sim`）でも、同じ端末で設定した環境変数を SIM が引き継ぎます。
+
+| 環境変数 | 値（既定） |
+|---|---|
+| `S1_SIM_BALL` | `static`（止まる）、`circle`（`S1_SIM_BALL_AT` を中心に左回り）、`line`（`S1_SIM_BALL_AT` から左右に往復）。既定 `static` |
+| `S1_SIM_BALL_AT` | ボールの位置、または経路の中心。odom 座標 `X,Y`（m）。既定 `0.8,0` |
+| `S1_SIM_BALL_SPAN` | 円の半径、または往復の片側の長さ（m）。既定 `0.3` |
+| `S1_SIM_BALL_SPEED` | 経路上の速さ（m/s）。既定 `0.15` |
+| `S1_SIM_BALL_COLOR` | `red`、`green`、`blue`、`yellow`、`magenta`、`cyan`、または `R,G,B`。既定 `red` |
+
+ボールの位置は SIM の時刻だけで決まり、物理計算の刻みごとに更新します。車体とは接触しません。SIM だけのトピック `sim/ball`（`geometry_msgs/msg/PointStamped`、frame `sim/odom`）が正解の位置です。ボール追従の学習は、この SIM と同じカメラの模型で画像を作ります。値はすべて [optics.py](../../../training/ball-follow/optics.py) にあります。焦点距離は 640×360 の画像で 320 px（水平画角約 90°）、カメラの位置と向きはロボットモデルの `camera_optical_link` と同じ（ジンバルの上下の回転軸より前と上、光軸は 2.38° 上向き）、ボールは半径 0.05 m で床に置きます。この焦点距離は校正した値ではありません。根拠は、実機の記録 1 コマに写った砲身の先端の位置と大きさです（`optics.py` のコメント）。レンズのゆがみも再現していません。ジンバルの下向きの限界は 20° なので、床のボールを画面の中央に捉えられるのは、車体の中心から約 0.58 m より遠いときだけです（`optics.py` のコメント。学習が扱う距離と止まる距離も `optics.py` の定数です）。この変更より前に学習した結果は、焦点距離 480 px と浮いたボールで学習していたため、ボールに近づきすぎて止まります。学習をやり直してください（[10　認識と行動計画を 2 つのノードで動かす](../../../../docs/MD/User/RoboMaster-S1/10-ball-pair.md)）。
 
 ## SIM の H.264 と ROS 2 の計測
 
@@ -90,6 +104,8 @@ s1 ros2 topic echo /sim/diagnostics --once
 ```
 
 `camera/image_color` は実機と同じ `foxglove_msgs/msg/CompressedVideo`（H.264）、`camera/image_raw` は NV12 です。SIM だけの `camera/image_decoded` は、購読している間だけ `camera/image_color/ffmpeg`（`ffmpeg_image_transport_msgs/msg/FFMPEGPacket`）を BGR8 に復号します。復号画像が出ない場合は `s1 ros2 run image_transport list_transports` で ffmpeg の購読プラグインを確認し、次のキーフレームを待ちます。車輪角は rad、角速度は rad/s です。
+
+カメラの配信は実機の `s1_camera`（`onboard/preview.hpp`）そのものです。`camera/image_raw`、`camera/image_color`、`camera/gal_yuy2`、`camera/gal_gray`、`camera/image_yuy2`（`fixedsized_msgs/msg/FixedImage360pYuy2`、LWRCL アプリの `camera_yuy2`）を実機と同じ型、QoS、frame_id、時刻、購読者がいるときだけの描画で出します。描画はドライバーが実機のカメラ HAL の代わりに行います。640×360 YUY2 は実機の GC320 縮小の近似（2×2 平均）です。`S1_SIM_CAMERA` で 1280×720 以外にすると `s1_camera` は動かず、`camera/image_raw` と `camera/image_color` だけを Python が出します。
 
 ## 実機で計測する
 

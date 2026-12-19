@@ -56,6 +56,17 @@ else
   mkdir -p "$workspace/artifacts"
 fi
 mounts=()
+unique=  # the private install folder of a Native app or relay build (removed again when the build fails)
+# Remove the build.* folders under $1 that nobody holds: those of earlier builds (a deploy that is still sending
+# one, or the command that built it, holds a shared lock on it) and of builds that were killed.
+sweep() {
+  local old
+  for old in "$1"/build.*; do
+    [[ $old != "$unique" && ${old##*/} =~ ^build\.[A-Za-z0-9]{8}$ && -d $old && ! -L $old ]] || continue
+    [[ $(realpath -e -- "$old") == "$(realpath -e -- "$1")/${old##*/}" ]] || continue
+    ( flock -n -x 7 && rm -rf -- "$old" ) 7<"$old" || true
+  done
+}
 case "$target/$backend" in
   yocto/native) ;;
   sil/*|yocto/*)
@@ -76,7 +87,9 @@ key=$(printf '%s' "$project:$image_id:$abi" | sha256sum | cut -c1-16)
 artifacts="$workspace/artifacts"
 if [[ -n ${ROBOT_NATIVE_APP:-} ]]; then
   [[ $backend == native && -z ${ROBOT_NATIVE_TEST:-} ]] || exit 2
-  app=${project##*/}
+  # The registered name (PROJECT-NODE for a node, tools/native-build): nodes of different projects that share a
+  # name must not share this folder.
+  app=${ROBOT_NATIVE_NAME:-${project##*/}}
   [[ $app =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]] || { echo "Invalid Native app name" >&2; exit 2; }
   parent="$local_workspace/artifacts/bin/native/$ROBOT_NATIVE_APP/$app/$target"
   [[ $(realpath -m "$parent") == "$(realpath -e "$local_workspace/artifacts")/bin/native/$ROBOT_NATIVE_APP/$app/$target" ]] || exit 2
@@ -101,8 +114,11 @@ if [[ ${ROBOT_RELAY_BUILD:-} == 1 ]]; then
   [[ $backend == zenoh && $project == */sdk/robot/relay ]] || exit 2
   parent="$local_workspace/artifacts/bin/onboard-relay/$target"
   mkdir -p "$parent"
+  [[ $(realpath -m "$parent") == "$(realpath -e "$local_workspace/artifacts")/bin/onboard-relay/$target" ]] || exit 2
   exec 8<"$parent"
   flock 8
+  # tools/native-build holds its relay folder (shared lock) until it has copied it into the app's folder.
+  sweep "$parent"
   key="relay-$key"
   unique=$(mktemp -d "$parent/build.XXXXXXXX")
   out=onboard-relay/$target/${unique##*/}
@@ -127,7 +143,25 @@ docker run --rm --pull never --name "$name" --user "$(id -u):$(id -g)" -e HOME=/
   --mount "type=bind,src=$artifacts,dst=/artifacts" \
   "$image" bash /sdk/tools/cmake-build "$target" "$backend" "$out" "$key" "$@" <&0 &
 build=$!
-trap 'docker stop -t 1 "$name" >/dev/null 2>&1; wait "$build"; exit 130' INT TERM
-wait "$build"
+# A Native app or relay build gets its own folder (unique). A failed or interrupted build leaves none behind.
+trap 'docker stop -t 1 "$name" >/dev/null 2>&1; wait "$build"; [[ -z $unique ]] || rm -rf -- "$unique"; exit 130' INT TERM
+status=0
+wait "$build" || status=$?
 trap - INT TERM
+if [[ -n $unique ]] && (( status )); then
+  rm -rf -- "$unique"
+elif [[ -n ${ROBOT_NATIVE_APP:-} ]]; then
+  # The command that started this build deploys the folder next (s1 project deploy, duck project deploy).
+  # Keep it for that command: the exclusive lock on the folder (fd 9) becomes shared and stays with a small
+  # background process until that command (ROBOT_NATIVE_HOLDER, set by tools/native-build) has ended. The
+  # per-app lock (fd 8) is not passed on, so the next build of the app does not wait for it.
+  if [[ ${ROBOT_NATIVE_HOLDER:-} =~ ^[1-9][0-9]*$ ]]; then
+    flock -s 9
+    ( while kill -0 "$ROBOT_NATIVE_HOLDER" 2>/dev/null; do sleep 1; done ) 8<&- </dev/null >/dev/null 2>&1 &
+    disown
+  fi
+  # This build replaces the earlier ones of the same app and target, except those still held.
+  sweep "$parent"
+fi
+(( status == 0 )) || exit "$status"
 if [[ $target == s1-zenoh || -n ${ROBOT_NATIVE_APP:-} || ${ROBOT_RELAY_BUILD:-} == 1 ]]; then printf "%s\n" "$local_dir"; fi

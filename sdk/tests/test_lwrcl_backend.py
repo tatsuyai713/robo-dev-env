@@ -28,9 +28,15 @@ class Backend(unittest.TestCase):
                 self.assertIsNone(resolve())
                 cfg.path(robot).parent.mkdir()
                 cfg.path(robot).write_text(json.dumps({'lwrcl.backend': 'native'}))
-                with self.assertRaisesRegex(AssertionError, 'relay'):
+                # S1: an io.yaml error without a usage dump (sys.exit); Microduck: parser.error.
+                with self.assertRaisesRegex(SystemExit if robot == 's1' else AssertionError, 'relay'):
                     resolve()
                 io.write_text(io.read_text()+'\nrelay:\n  zenoh_to_native: ['+signal+']\n')
+                if robot == 's1':
+                    # target (/rl/goal) cannot be relayed: a Native S1 build refuses an input that never arrives.
+                    with self.assertRaisesRegex(SystemExit, 'target'):
+                        resolve()
+                    io.write_text(io.read_text()+'runtime:\n  ipc_group: goal\n')  # a group node may send it
                 self.assertEqual(resolve()[-1], '--with-relay')
                 args.backend = 'zenoh'
                 self.assertIsNone(resolve())

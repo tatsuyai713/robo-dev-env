@@ -1,3 +1,16 @@
+# The user-facing target is RobotSDK::rclcpp (the rclcpp API; LWRCL is the library that provides it
+# here). RobotSDK::lwrcl stays as the same target under its older name.
+macro(robot_sdk_rclcpp_target)
+  if(NOT TARGET RobotSDK::rclcpp)
+    get_target_property(robot_rclcpp_real RobotSDK::lwrcl ALIASED_TARGET)
+    if(robot_rclcpp_real)
+      add_library(RobotSDK::rclcpp ALIAS ${robot_rclcpp_real})
+    else()
+      add_library(RobotSDK::rclcpp ALIAS RobotSDK::lwrcl)
+    endif()
+  endif()
+endmacro()
+
 # Yocto ships a complete Native SDK, including standalone CDR and IDL.
 if(ROBOT_TARGET STREQUAL "yocto" AND ROBOT_BACKEND STREQUAL "native")
   set(prefix /opt/native-libs)
@@ -9,10 +22,11 @@ if(ROBOT_TARGET STREQUAL "yocto" AND ROBOT_BACKEND STREQUAL "native")
   target_compile_features(RobotSDK::lwrcl INTERFACE cxx_std_17)
   target_compile_definitions(RobotSDK::lwrcl INTERFACE LWRCL_NATIVE_IPC=1)
   target_compile_options(RobotSDK::lwrcl INTERFACE -pthread)
-  target_include_directories(RobotSDK::lwrcl INTERFACE "${types}/include")
+  target_include_directories(RobotSDK::lwrcl INTERFACE "${types}/include" "${CMAKE_CURRENT_LIST_DIR}/compat")
   target_link_directories(RobotSDK::lwrcl INTERFACE "${types}/lib")
-  target_link_libraries(RobotSDK::lwrcl INTERFACE lwrcl_native std_msgs builtin_interfaces yaml-cpp lwrcl_cdr)
+  target_link_libraries(RobotSDK::lwrcl INTERFACE lwrcl_native std_msgs builtin_interfaces rcl_interfaces yaml-cpp lwrcl_cdr)
   target_link_options(RobotSDK::lwrcl INTERFACE -pthread "-Wl,-rpath-link,${types}/lib" "-Wl,-rpath,${prefix}/lib")
+  robot_sdk_rclcpp_target()
   return()
 endif()
 
@@ -45,7 +59,8 @@ if(ANDROID AND (ROBOT_BACKEND STREQUAL "zenoh" OR EXISTS "${types}/lib/liblwrcl_
   endif()
   add_library(RobotSDK::lwrcl INTERFACE IMPORTED GLOBAL)
   target_compile_features(RobotSDK::lwrcl INTERFACE cxx_std_17)
-  target_include_directories(RobotSDK::lwrcl INTERFACE "${types}/include")
+  # compat/: rclcpp-standard headers that older prebuilt LWRCL images lack (after the image's own).
+  target_include_directories(RobotSDK::lwrcl INTERFACE "${types}/include" "${CMAKE_CURRENT_LIST_DIR}/compat")
   target_link_directories(RobotSDK::lwrcl INTERFACE "${types}/lib")
   if(TARGET RobotSDK::s1)
     target_link_libraries(RobotSDK::lwrcl INTERFACE RobotSDK::s1)
@@ -58,17 +73,29 @@ if(ANDROID AND (ROBOT_BACKEND STREQUAL "zenoh" OR EXISTS "${types}/lib/liblwrcl_
     target_compile_definitions(RobotSDK::lwrcl INTERFACE ZENOHCXX_ZENOHC)
     target_link_libraries(RobotSDK::lwrcl INTERFACE lwrcl zenohc)
   endif()
-  target_link_libraries(RobotSDK::lwrcl INTERFACE std_msgs rosgraph_msgs builtin_interfaces yaml-cpp lwrcl_cdr log)
+  target_link_libraries(RobotSDK::lwrcl INTERFACE std_msgs rosgraph_msgs builtin_interfaces rcl_interfaces yaml-cpp lwrcl_cdr log)
   target_link_options(RobotSDK::lwrcl INTERFACE "-Wl,-rpath,$ORIGIN/lib")
+  robot_sdk_rclcpp_target()
   return()
 endif()
 add_library(robot_lwrcl STATIC "${transport}/src/lwrcl.cpp" "${src}/common/src/common_runtime.cpp")
 add_library(RobotSDK::lwrcl ALIAS robot_lwrcl)
+robot_sdk_rclcpp_target()
 set_target_properties(robot_lwrcl PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_features(robot_lwrcl PUBLIC cxx_std_17)
-target_include_directories(robot_lwrcl PUBLIC "${transport}/include" "${src}/common/include" "${types}/include")
+# Older LWRCL revisions wrote to stderr from the signal handler with "(void)::write(...)", which GCC
+# reports as -Wunused-result on every project build. The current vendored source has no such call and
+# builds without the warning; the flag stays so a different LWRCL revision does not warn about its
+# own source in the user's build. It applies to this library only, not to the user's code.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(robot_lwrcl PRIVATE -Wno-unused-result)
+endif()
+# SYSTEM: warnings from the SDK's headers (LWRCL, the message types, zenoh-cpp; zenoh-cpp marks some of
+# its own fields deprecated) are not the user's to fix and must not appear among the user's warnings.
+# The user's own sources are not under these folders, so their warnings stay.
+target_include_directories(robot_lwrcl SYSTEM PUBLIC "${transport}/include" "${src}/common/include" "${types}/include")
 target_link_directories(robot_lwrcl PUBLIC "${types}/lib")
-target_link_libraries(robot_lwrcl PUBLIC std_msgs rosgraph_msgs builtin_interfaces yaml-cpp)
+target_link_libraries(robot_lwrcl PUBLIC std_msgs rosgraph_msgs builtin_interfaces rcl_interfaces yaml-cpp)
 if(ANDROID)
   target_link_options(robot_lwrcl PUBLIC "-Wl,-rpath,$ORIGIN/lib")
   target_link_libraries(robot_lwrcl PUBLIC log)
@@ -79,7 +106,7 @@ else()
   target_link_options(robot_lwrcl PUBLIC "-Wl,-rpath-link,${types}/lib" "-Wl,-rpath,${prefix}/lib")
 endif()
 if(ROBOT_BACKEND MATCHES "^(native|zenoh)$")
-  target_include_directories(robot_lwrcl PUBLIC "${cdr}/include")
+  target_include_directories(robot_lwrcl SYSTEM PUBLIC "${cdr}/include")
   if(ROBOT_BACKEND STREQUAL "native")
     target_compile_definitions(robot_lwrcl PUBLIC LWRCL_NATIVE_IPC=1)
   else()

@@ -1,10 +1,11 @@
 """The simulated S1: MuJoCo, the robot's bus and the SIM-only topics.
 
-Every topic that the robot also has comes from its own sources (onboard.py), except the
-camera (sim_camera.py), whose hardware encoder has no equivalent on the PC.
+Every topic that the robot also has comes from its own sources (onboard.py). The camera topics
+come from the robot's s1_camera too; sim_camera.py renders the frames and plays its camera HAL.
 """
 from collections import deque
 import json
+import os
 import sys
 import time
 
@@ -13,6 +14,7 @@ from rclpy.node import Node
 from rclpy.executors import ExternalShutdownException
 from rclpy.qos import QoSProfile, DurabilityPolicy
 from std_msgs.msg import Bool, String
+from geometry_msgs.msg import PointStamped
 from rosgraph_msgs.msg import Clock
 from robomaster_msgs.msg import ArmorHit
 from . import duss
@@ -52,18 +54,36 @@ class Driver(Node):
         from .world import World
         self.world = World(self)
         from .physics import Physics
-        from .sim_camera import SimCamera
+        from .sim_camera import SimCamera, robot_camera
         from s1_sensors.encoder import EncoderTracker
         self.encoder_tracker = EncoderTracker()
-        self.robot = Physics()
+        # The world (scene.py): launch argument world:=, or S1_SIM_WORLD. arena is the default.
+        world = self.declare_parameter('world', os.environ.get('S1_SIM_WORLD', '').strip() or 'arena').value
+        if world != 'arena':
+            from .scene import world_name
+            world = world_name(world)
+        self.robot = Physics(world=world)
+        self.ball = None
+        if self.robot.ball is not None:
+            # SIM-only ground truth of the ball, in the frame of odom (the robot's start).
+            self.ball = self.create_publisher(PointStamped, 'sim/ball', 10)
+            self.get_logger().info(f'SIM world {world}: ball {self.robot.ball.describe()}')
         self.sim_clock = self.create_publisher(Clock, 'clock', 1)
-        # The robot's camera process has its own node. It has no parameters or services here.
-        self.camera_node = rclpy.create_node('s1_camera', namespace=self.get_namespace(),
+        # The robot's s1_camera runs from its own sources. This node renders for it, as the robot's
+        # camera HAL broker does, and has the SIM-only H.264 topics. Without s1_camera (another
+        # S1_SIM_CAMERA size) it stands in for s1_camera. It has no parameters or services.
+        robot = robot_camera()
+        self.camera_node = rclpy.create_node('s1_cam_hal' if robot else 's1_camera', namespace=self.get_namespace(),
                                              start_parameter_services=False, enable_rosout=False)
-        self.camera = SimCamera(self.camera_node, self.tf_frame('camera_optical_link'))
+        self.camera = SimCamera(self.camera_node, self.tf_frame('camera_optical_link'), robot=robot)
         self.requests = deque()
-        self.onboard = Onboard(self.get_namespace(), self.request,
-                               remap_rules(sys.argv if ros_args is None else ros_args))
+        try:
+            self.onboard = Onboard(self.get_namespace(), self.request,
+                                   remap_rules(sys.argv if ros_args is None else ros_args),
+                                   camera=self.camera.broker.child.fileno() if self.camera.broker else None)
+        finally:
+            if self.camera.broker:
+                self.camera.broker.close_child()
         self.set_online(True)
         self.commands = Commands(self, self.send)
         from s1_sensors.package_graph import PackageGraph
@@ -93,22 +113,35 @@ class Driver(Node):
     def apply_requests(self):
         while self.requests:
             now, receiver, group, op, payload = self.requests.popleft()
-            if (receiver, group, op) == (duss.CHASSIS, 0x3f, 0x20):
-                rates = duss.wheel_rates(payload)
-                if any(rates):
-                    # BenchDrive stops the wheels itself. This limit only covers its failure.
-                    self.watchdog.arm(now, COMMAND_TIMEOUT+.1)
-                    self.robot.apply('wheels', rad_s=rates)
-                else:
+            try:
+                self.apply_request(now, receiver, group, op, payload)
+            except (ValueError, KeyError, TypeError, ArithmeticError, duss.struct.error) as exc:
+                # A command the simulated firmware cannot take stops that actuator. The driver keeps running.
+                self.get_logger().warning(f'bus command {receiver:#x}/{group:#x}/{op:#x} rejected, stopped ({exc})',
+                                          throttle_duration_sec=1.)
+                if receiver == duss.CHASSIS:
                     self.watchdog.stopped(now)
                     self.robot.apply('stop')
-            elif (receiver, group, op) == (duss.SENSORS, 0x3f, 0x33):
-                light = duss.led_command(payload)
-                self.robot.apply('led', **light)
-                self.text('sdk/display', light)
-            elif (receiver, group, op) == (duss.GIMBAL, 0x04, 0x0c):
-                yaw, _, pitch = (v/10 for v in duss.struct.unpack('<3h2x', payload))
-                self.robot.apply('gimbal', yaw=yaw, pitch=pitch)
+                elif receiver == duss.GIMBAL:
+                    self.robot.apply('gimbal_stop')
+
+    def apply_request(self, now, receiver, group, op, payload):
+        if (receiver, group, op) == (duss.CHASSIS, 0x3f, 0x20):
+            rates = duss.wheel_rates(payload)
+            if any(rates):
+                # BenchDrive stops the wheels itself. This limit only covers its failure.
+                self.watchdog.arm(now, COMMAND_TIMEOUT+.1)
+                self.robot.apply('wheel_output', rad_s=rates)
+            else:
+                self.watchdog.stopped(now)
+                self.robot.apply('stop')
+        elif (receiver, group, op) == (duss.SENSORS, 0x3f, 0x33):
+            light = duss.led_command(payload)
+            self.robot.apply('led', **light)
+            self.text('sdk/display', light)
+        elif (receiver, group, op) == (duss.GIMBAL, 0x04, 0x0c):
+            yaw, _, pitch = (v/10 for v in duss.struct.unpack('<3h2x', payload))
+            self.robot.apply('gimbal', yaw=yaw, pitch=pitch)
 
     def send(self,op,**fields):
         """A SIM-only command. Commands shared with the robot arrive through request()."""
@@ -154,6 +187,11 @@ class Driver(Node):
             value=self.encoder_tracker.update(value['esc'], seq, ns)))
         if self.robot.contact:
             self.text('sdk/contact',self.robot.contact)
+        if self.ball:
+            msg = PointStamped()
+            msg.header.stamp, msg.header.frame_id = stamp, self.tf_frame('odom')
+            msg.point.x, msg.point.y, msg.point.z = self.robot.ball_position
+            self.ball.publish(msg)
         self.world.update(self.robot,stamp)
         if self.lockstep:
             self.camera.step(self.robot.render, stamp, self.robot.elapsed)
@@ -174,6 +212,7 @@ class Driver(Node):
     def close(self):
         self.camera.close()
         self.onboard.close()
+        self.camera.close_broker()
         self.package_graph.close()
         self.robot.close()
         if rclpy.ok():

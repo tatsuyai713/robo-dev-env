@@ -1,6 +1,7 @@
 #include <microduck/dynamixel.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <rmw/rmw.h>
 #include <sensor_msgs/msg/imu.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
 #include <std_msgs/msg/string.hpp>
@@ -8,6 +9,7 @@
 #include <iostream>
 #include <fstream>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <random>
@@ -66,9 +68,8 @@ Options parse(int argc, char **argv) {
     else
         require(o.role == "bus" && (o.mount == "beta" || o.mount == "zero3"),
                 "specify bus and --mount beta|zero3");
-#ifndef LWRCL_NATIVE_IPC
-    require(!o.bench, "physical output requires Native local IPC");
-#endif
+    if (std::strcmp(rmw_get_implementation_identifier(), "rmw_lwrcl_native") != 0)
+        require(!o.bench, "physical output requires Native local IPC");
     return o;
 }
 template <class Pub> void emit(const Pub &pub, const Json &json) {

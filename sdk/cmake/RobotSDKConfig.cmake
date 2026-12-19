@@ -1,8 +1,22 @@
 include_guard(GLOBAL)
-if("fixedsized_msgs" IN_LIST ROBOT_SIGNAL_LIBS AND TARGET s1_app)
-  target_sources(s1_app PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../robot/fixedsized_msgs/msg/FixedImage360pYuy2.cpp")
+# Message packages that the sources #include beyond io.yaml's signals (linked at the end of the configure).
+# It also adds the SDK's FixedImage360pYuy2.cpp to s1_app when fixedsized_msgs is used and the prebuilt
+# libfixedsized_msgs lacks that type.
+include("${CMAKE_CURRENT_LIST_DIR}/MessagePackages.cmake")
+# io.yaml runtime.ipc_group (signals.cmake): the Native domain this app shares on the robot.
+if(ROBOT_IPC_GROUP AND TARGET s1_app)
+  if(NOT ROBOT_IPC_GROUP MATCHES "^[a-z][a-z0-9_-]*$")
+    message(FATAL_ERROR "Invalid runtime.ipc_group")
+  endif()
+  if(ROBOT_TARGET STREQUAL "android" AND ROBOT_BACKEND STREQUAL "native")
+    target_sources(s1_app PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../robot/relay/ipc_group.cpp")
+    set_source_files_properties("${CMAKE_CURRENT_LIST_DIR}/../robot/relay/ipc_group.cpp"
+      PROPERTIES COMPILE_DEFINITIONS "ROBOT_IPC_GROUP=\"${ROBOT_IPC_GROUP}\"")
+  endif()
 endif()
 if(ROBOT_TARGET STREQUAL "s1-zenoh")
+  # cmake-build always passes ROBOT_BACKEND; reading it here avoids CMake's "not used" warning.
+  set(robot_s1_zenoh_backend "${ROBOT_BACKEND}")
   set(types /opt/android/zenoh/armeabi-v7a)
   if(NOT ANDROID_ABI STREQUAL "armeabi-v7a" OR NOT ANDROID_PLATFORM STREQUAL "android-19" OR NOT EXISTS "${types}/lib/liblwrcl.so")
     message(FATAL_ERROR "Run dev-env/scripts/setup-s1-lwrcl --api 19 for S1 ARMv7")
@@ -10,15 +24,19 @@ if(ROBOT_TARGET STREQUAL "s1-zenoh")
   add_library(RobotSDK::lwrcl INTERFACE IMPORTED GLOBAL)
   target_compile_features(RobotSDK::lwrcl INTERFACE cxx_std_17)
   target_compile_definitions(RobotSDK::lwrcl INTERFACE ZENOHCXX_ZENOHC)
-  target_include_directories(RobotSDK::lwrcl INTERFACE "${types}/include" "${CMAKE_CURRENT_LIST_DIR}/../robot")
+  target_include_directories(RobotSDK::lwrcl INTERFACE "${types}/include" "${CMAKE_CURRENT_LIST_DIR}/../robot"
+    "${CMAKE_CURRENT_LIST_DIR}/compat")
   include("${CMAKE_CURRENT_LIST_DIR}/S1Cdr.cmake")
   set(s1_cdr "${CMAKE_CURRENT_BINARY_DIR}/s1_cdr_stream.hpp")
   s1_cdr_header("${types}/include/org/eclipse/cyclonedds/core/cdr/cdr_stream.hpp" "${s1_cdr}")
   # basic_cdr_ser.hpp includes its sibling by quoted path. Load the guarded
   # replacement first without changing the shared, prebuilt SDK.
   target_compile_options(RobotSDK::lwrcl INTERFACE "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${s1_cdr}>")
+  # The same optimization as the Native build below (-O3, NEON on the S1's ARMv7 cores).
+  target_compile_options(RobotSDK::lwrcl INTERFACE "$<$<CONFIG:Release>:-O3>" -mfpu=neon)
   target_link_directories(RobotSDK::lwrcl INTERFACE "${types}/lib")
-  target_link_libraries(RobotSDK::lwrcl INTERFACE lwrcl zenohc std_msgs builtin_interfaces rosgraph_msgs yaml-cpp lwrcl_cdr log atomic)
+  target_link_libraries(RobotSDK::lwrcl INTERFACE lwrcl zenohc std_msgs builtin_interfaces rcl_interfaces rosgraph_msgs yaml-cpp lwrcl_cdr log atomic)
+  add_library(RobotSDK::rclcpp ALIAS RobotSDK::lwrcl)  # the user-facing name (see Lwrcl.cmake)
   return()
 endif()
 if(ROBOT_TARGET STREQUAL "android" OR ROBOT_TARGET MATCHES "^s1(-host|-legacy|-lwrcl)?$")
@@ -56,8 +74,16 @@ if(ROBOT_TARGET STREQUAL "android" OR ROBOT_TARGET MATCHES "^s1(-host|-legacy|-l
     if(ROBOT_BACKEND STREQUAL "native" AND ANDROID_ABI STREQUAL "armeabi-v7a")
       include("${CMAKE_CURRENT_LIST_DIR}/S1Ashmem.cmake")
       s1_ashmem(RobotSDK::lwrcl INTERFACE)
-      # API 19 Native Release flags may contain only -DNDEBUG. Optimize image deserialization too.
+    endif()
+    if(ANDROID)
+      # NDK Release flags may contain only -DNDEBUG. Optimize the app too: image deserialization and the
+      # trained model's model.c (onnx2c output; a CNN on camera images is several times slower without it).
       target_compile_options(RobotSDK::lwrcl INTERFACE "$<$<CONFIG:Release>:-O3>")
+      if(ANDROID_ABI STREQUAL "armeabi-v7a")
+        # The S1's ARMv7 cores have NEON (docs/MD/Research/RoboMaster-S1/capacity.md); the API 19 toolchain
+        # defaults to vfpv3-d16. Lets the compiler vectorize the app's loops, model.c among them.
+        target_compile_options(RobotSDK::lwrcl INTERFACE -mfpu=neon)
+      endif()
     endif()
   endif()
   return()

@@ -25,7 +25,7 @@ mkdir -p bin lib /data/s1-launcher/{.incoming,work}
 chown 29051:29051 /data/s1-launcher/work
 chmod 700 /data/s1-launcher/{.incoming,work}
 g++ -std=c++17 -pthread -DZENOHCXX_ZENOHC -I/opt/zenoh-libs/include -I/opt/zenoh/include main.cpp \
-  -L/opt/zenoh-libs/lib -L/opt/zenoh/lib -llwrcl -lstd_msgs -lbuiltin_interfaces -lyaml-cpp -lzenohc -llwrcl_cdr -o bin/node
+  -L/opt/zenoh-libs/lib -L/opt/zenoh/lib -llwrcl -lstd_msgs -lrcl_interfaces -lbuiltin_interfaces -lyaml-cpp -lzenohc -llwrcl_cdr -o bin/node
 LD_LIBRARY_PATH=/opt/zenoh/lib:/opt/zenoh-libs/lib ldd bin/node | awk '$3 ~ /^\/opt\/zenoh/ {print $3}' | xargs -r cp -L -t lib
 PYTHONPATH=/sdk/tools python3 -B - <<'END'
 from pathlib import Path

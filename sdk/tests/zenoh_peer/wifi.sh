@@ -9,7 +9,7 @@ docker network create "$net" >/dev/null
 image=robot-dev-lwrcl-native:local
 run=(docker run --rm --pull never --network "$net" -v "$PWD:/sdk:ro" -v "$dir:/test")
 "${run[@]}" "$image" g++ -std=c++17 -pthread -DZENOHCXX_ZENOHC -I/opt/zenoh-libs/include -I/opt/zenoh/include /sdk/tests/zenoh_peer/peer.cpp \
-  -L/opt/zenoh-libs/lib -L/opt/zenoh/lib -llwrcl -lstd_msgs -lbuiltin_interfaces -lyaml-cpp -lzenohc -llwrcl_cdr -o /test/node
+  -L/opt/zenoh-libs/lib -L/opt/zenoh/lib -llwrcl -lstd_msgs -lrcl_interfaces -lbuiltin_interfaces -lyaml-cpp -lzenohc -llwrcl_cdr -o /test/node
 peer(){
   "${run[@]}" --network-alias "$1" "$image" bash -ec '
     export LD_LIBRARY_PATH=/opt/zenoh/lib:/opt/zenoh-libs/lib

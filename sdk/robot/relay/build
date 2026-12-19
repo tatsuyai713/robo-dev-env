@@ -17,7 +17,7 @@ import app_io
 
 def generate(path, robot):
     routes = {}
-    app_io.parse_all(path, robot, relay_out=routes)
+    group = app_io.parse_all(path, robot, relay_out=routes)[0].runtime.get('ipc_group')
     if not routes:
         raise ValueError(f'{path}: relay を明示してください')
     namespace = profile_for(robot)['namespace']
@@ -58,6 +58,7 @@ def generate(path, robot):
     header = '\n'.join(['#pragma once', *(f'#include <{h}>' for h in sorted(headers)),
                         *(['#define ROBOT_FOLLOW 1'] if any('relay.template follow<' in line for line in body) else []),
                         *(['#define ROBOT_RAW_IMAGE 1'] if any('relay.template raw_image<' in line for line in body) else []),
+                        *([f'#define ROBOT_IPC_GROUP "{group}"'] if group else []),
                         f'constexpr auto namespace_env = "{env}";',
                         f'constexpr auto namespace_prefix = "{prefix}";',
                         'template<class Relay> void routes(Relay& relay, const std::string& ns) {',

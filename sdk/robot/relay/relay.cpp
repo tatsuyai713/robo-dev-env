@@ -1,54 +1,60 @@
+// Plain rclcpp: one node on Zenoh (the default context) and one on the robot's Native IPC graph (a
+// context of its own whose enclave "/" names that graph, see the LWRCL rclcpp documentation).
 #include <rclcpp/rclcpp.hpp>
-// LWRCL Zenoh provides Serialization<T>. Use Native's direct CDR buffer codec for IPC.
-#include <dds/topic/TopicTraits.hpp>
-#define LWRCL_NATIVE_RUNTIME 1
-#include <transport/route_config.hpp>
-#include <transport/idl.hpp>
-#undef LWRCL_NATIVE_RUNTIME
+#include <cctype>
+#include <cerrno>
 #include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <system_error>
 #include <thread>
+#include <unistd.h>
+#include "middleware.hpp"
 #include "guard.hpp"
 #include "routes.hpp"
 #include "contract.hpp"
+#ifdef ROBOT_FOLLOW
+#include <s1/follow_rates.hpp>  // the same check as the Zenoh hardware node
+#endif
 #ifdef S1_TELEMETRY_AUTH
 #include "telemetry_auth.hpp"
 #include <std_msgs/msg/byte_multi_array.hpp>
 #endif
 
 namespace {
-std::shared_ptr<lwrcl::native::Context> context(std::string& directory) {
-    const char* value = std::getenv("ROS_DOMAIN_ID");
-    const std::string id = value ? value : "0";
-    size_t end = 0;
-    const int domain = std::stoi(id, &end);
-    if (domain < 0 || end != id.size()) throw std::invalid_argument("Invalid ROS_DOMAIN_ID");
-    const auto suffix = "-" + std::to_string(domain);
-    if (auto file = std::getenv("LWRCL_NATIVE_CONFIG")) {
-        auto config = YAML::LoadFile(file);
-        auto dir = config["lwrcl"]["ipc_directory"];
-        directory = dir.as<std::string>() + suffix;
-        dir = directory;
-        return lwrcl::native::context_from_yaml(config);
-    }
-    const char* dir = std::getenv("LWRCL_IPC_DIR");
-#ifdef __ANDROID__
-    if (!dir) throw std::invalid_argument("Set LWRCL_IPC_DIR on Android");
-#endif
-    const std::string path = dir ? dir : "/tmp/lwrcl-" + std::to_string(geteuid());
-    directory = path + suffix;
-    return std::make_shared<lwrcl::native::Context>(directory);
+// An open lock file (fcntl locks belong to the process and end with the descriptor).
+struct Fd {
+    int fd = -1;
+    explicit Fd(int value) : fd(value) {}
+    Fd(Fd&& other) noexcept : fd(other.fd) { other.fd = -1; }
+    Fd& operator=(Fd&&) = delete;
+    ~Fd() { if (fd >= 0) close(fd); }
+};
+
+Fd lock_file(const std::string& path, short type, const std::string& failure) {
+    Fd lock(open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600));
+    if (lock.fd < 0) throw std::system_error(errno, std::generic_category(), "relay lock");
+    struct flock request{};
+    request.l_type = type;
+    request.l_whence = SEEK_SET;
+    if (fcntl(lock.fd, F_SETLK, &request) < 0) throw std::system_error(errno, std::generic_category(), failure);
+    return lock;
 }
 
 // One relay per Native domain and robot. A second binary could contain the reverse routes.
-lwrcl::native::Fd lock_relay(const std::string& directory, const std::string& ns) {
-    using namespace lwrcl::native;
-    const std::string path = directory + "/.onboard_relay_" + ns.substr(1);
-    Fd lock(checked(open(path.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600), "relay lock"));
-    struct flock request{};
-    request.l_type = F_WRLCK;
-    request.l_whence = SEEK_SET;
-    checked(fcntl(lock.get(), F_SETLK, &request), "relay lock already held or unavailable");
-    return lock;
+// The relays of an IPC group (io.yaml runtime.ipc_group) share the domain instead and
+// claim each bridged topic, see Relay::claim. The two kinds never share a domain.
+Fd lock_relay(const std::string& directory, const std::string& ns) {
+#ifdef ROBOT_IPC_GROUP
+    const short type = F_RDLCK;
+#else
+    const short type = F_WRLCK;
+#endif
+    // The IPC directory as Native creates it (the lock is taken before the node exists).
+    if (mkdir(directory.c_str(), 0700) < 0 && errno != EEXIST)
+        throw std::system_error(errno, std::generic_category(), "relay IPC directory " + directory);
+    return lock_file(directory + "/.onboard_relay_" + ns.substr(1), type, "relay lock already held or unavailable");
 }
 
 std::string robot_namespace() {
@@ -65,11 +71,34 @@ std::string robot_namespace() {
 }
 
 struct Relay {
-    std::shared_ptr<lwrcl::native::Node> local;
+    std::shared_ptr<rclcpp::Node> local;  // on the Native IPC graph
     std::shared_ptr<rclcpp::Node> peer = std::make_shared<rclcpp::Node>("onboard_relay");
     std::vector<std::shared_ptr<void>> subscriptions;
 
     std::vector<std::shared_ptr<Monitor>> monitors;
+    std::string directory;
+    std::vector<Fd> claims;
+
+    // Every route calls this with its Native topic. In an IPC group, a topic bridged by
+    // two relays would arrive twice, or loop forever when the directions differ.
+    // The lock file name percent-encodes the topic (every byte but [A-Za-z0-9_-], '%' too),
+    // so two different topics never share a file. fcntl locks belong to the process and do
+    // not exclude each other within it: one relay bridging a topic in both directions is not
+    // caught here, only two relays of the group.
+    void claim(const std::string& topic) {
+#ifdef ROBOT_IPC_GROUP
+        std::string name;
+        for (unsigned char c : topic) {
+            if (std::isalnum(c) || c == '_' || c == '-') { name += char(c); continue; }
+            static const char hex[] = "0123456789ABCDEF";
+            name += '%'; name += hex[c >> 4]; name += hex[c & 15];
+        }
+        claims.push_back(lock_file(directory + "/.relay_route." + name, F_WRLCK,
+            "IPC group " ROBOT_IPC_GROUP ": another app already relays " + topic));
+#else
+        (void)topic;
+#endif
+    }
 
     void report() {
         for (auto& monitor : monitors) monitor->report();
@@ -84,14 +113,14 @@ struct Relay {
     }
 
     template<class T, Motion kind = Motion::none> void native_to_zenoh(const std::string& topic, const rclcpp::QoS& qos) {
+        claim(topic);
         auto monitor = monitors.emplace_back(std::make_shared<Monitor>(topic));
         auto writer = peer->create_publisher<T>(topic, qos);
         subscriptions.push_back(local->create_subscription<T>(topic, qos,
-            [writer, monitor, safety = gate](std::shared_ptr<const T> msg, const lwrcl::MessageInfo& info) {
+            [writer, monitor, safety = gate](typename T::ConstSharedPtr msg, const rclcpp::MessageInfo& info) {
                 const auto start = Monotonic::now();
                 const auto now = wall_ns();
-                const auto source = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                    info.source_timestamp.time_since_epoch()).count();
+                const int64_t source = info.get_rmw_message_info().source_timestamp;
                 if constexpr (kind != Motion::none) {
                     if (!safety->allow(start, now, source)) {
                         if constexpr (kind == Motion::velocity) writer->publish(T{});
@@ -107,19 +136,26 @@ struct Relay {
     template<class T, Sensor kind> void authenticated(const std::string& topic, const rclcpp::QoS& qos) {
         using Envelope = std_msgs::msg::ByteMultiArray;
         static_assert(kind == Sensor::imu || kind == Sensor::odometry);
+        claim(topic);
         auto monitor = monitors.emplace_back(std::make_shared<Monitor>(topic));
         auto writer = local->create_publisher<T>(topic, qos);
         auto wire = topic.substr(0,topic.rfind('/')) + "/sdk/auth" + topic.substr(topic.rfind('/'));
         subscriptions.push_back(peer->create_subscription<Envelope>(wire, qos,
-            [this, writer, monitor, gate = Ingress{}](Envelope::SharedPtr packet) mutable {
+            [this, writer, monitor, gate = Ingress{}, cdr = rclcpp::SerializedMessage()](Envelope::ConstSharedPtr packet) mutable {
                 const auto start = Monotonic::now();
                 const auto& data = packet->data;
                 if (!auth.verify(kind == Sensor::imu ? 1 : 2, data)) return monitor->drop();
-                auto msg = std::make_shared<T>();
-                lwrcl::Serialization<T>::deserialize_from_buffer(data.data()+4,data.size()-36,msg.get());
+                // The CDR between the 4-byte envelope header and the 32-byte MAC (reused buffer).
+                const size_t size = data.size() - 36;
+                cdr.reserve(size);
+                auto& raw = cdr.get_rcl_serialized_message();
+                std::memcpy(raw.buffer, data.data() + 4, size);
+                raw.buffer_length = size;
+                auto msg = std::make_unique<T>();
+                rclcpp::Serialization<T>().deserialize_message(&cdr, msg.get());
                 auto now = wall_ns();
                 if (!gate.accept<kind>(*msg, now)) return monitor->drop();
-                writer->publish(std::shared_ptr<const T>(std::move(msg)));
+                writer->publish(std::move(msg));
                 monitor->record(now, gate.last, start);
             }));
     }
@@ -128,6 +164,7 @@ struct Relay {
     template<class T> void follow(const std::string& ns) {
         const auto once=std::getenv("S1_ONESHOT");
         if (!once || std::strcmp(once,"1")) throw std::runtime_error("follow requires a temporary session");
+        claim(ns+"/local/follow_rates");
         using Drive=geometry_msgs::msg::Twist;
         using Head=robomaster_msgs::msg::GimbalCommand;
         auto wheels=peer->create_publisher<Drive>(ns+"/cmd_vel",1);
@@ -141,24 +178,13 @@ struct Relay {
                 }
             }));
         subscriptions.push_back(local->create_subscription<T>(ns+"/local/follow_rates",rclcpp::QoS(1),
-            [wheels,head,last=int64_t{0},stops=0](std::shared_ptr<const T> in,const lwrcl::MessageInfo&) mutable {
-                const auto& s=in->header.stamp;
-                const int64_t stamp=int64_t(s.sec)*1000000000LL+s.nanosec;
-                const auto age=wall_ns()-stamp;
-                const auto& v=in->twist;
+            [wheels,head,last=int64_t{0},stops=0,refused=s1::FollowRejectLog{}](typename T::ConstSharedPtr in) mutable {
+                // Checked and limited by the code the hardware node uses for its own subscription.
+                const auto rates=s1::follow_rates(*in,wall_ns(),last);
+                refused(rates,"relay");  // still a stop, but say why (throttled)
                 Drive d{}; Head h{};
-                if (stamp>last && s.nanosec<1000000000 && age>=0 && age<=80000000 &&
-                    finite_vector(v.linear) && !v.linear.z && finite_vector(v.angular)) {
-                    last=stamp;
-                    constexpr double omega=1.5707963267948966;
-                    const double scale=std::max(1.,std::hypot(v.linear.x,v.linear.y)/1.5);
-                    d.linear.x=v.linear.x/scale;
-                    d.linear.y=v.linear.y/scale;
-                    // Local follow_rates packs chassis yaw in angular.x and head yaw in z.
-                    d.angular.z=std::clamp(v.angular.x,-omega,omega);
-                    h.yaw_speed=std::clamp(v.angular.z,-omega,omega);
-                    h.pitch_speed=std::clamp(v.angular.y,-omega,omega);
-                }
+                d.linear.x=rates.vx; d.linear.y=rates.vy; d.angular.z=rates.wz;
+                h.yaw_speed=rates.yaw; h.pitch_speed=rates.pitch;
                 wheels->publish(d);
                 if(h.yaw_speed || h.pitch_speed) stops=0;
                 if(stops<3) head->publish(h);
@@ -168,9 +194,9 @@ struct Relay {
 #endif
 #ifdef ROBOT_RAW_IMAGE
     template<class T, bool color = false> void raw_image(const std::string& topic, const rclcpp::QoS& qos) {
+        claim(topic);
         auto monitor = monitors.emplace_back(std::make_shared<Monitor>(topic));
         auto writer = local->create_publisher<T>(topic, qos);
-        static_assert(!color || lwrcl::native::mapped_idl<T>, "FixedImage requires mapped IDL");
         if (color && !writer->can_loan_messages())
             throw std::runtime_error("FixedImage requires Native SHM loans");
         using Image = sensor_msgs::msg::Image;
@@ -181,7 +207,7 @@ struct Relay {
                 std::shared_ptr<const Image> in, const rclcpp::MessageInfo& info) mutable {
                 const auto start = Monotonic::now();
                 const auto now = wall_ns();
-                if (info.delivery_path != lwrcl::DeliveryPath::SharedMemory || in->data.size() != (color?460800u:230400u) ||
+                if (!relay_middleware::from_shared_memory(info) || in->data.size() != (color?460800u:230400u) ||
                     !(color ? gate.accept<Sensor::gal_yuy2>(*in, now)
                             : gate.accept<Sensor::gal_gray>(*in, now))) return monitor->drop();
                 if constexpr (color) {
@@ -202,7 +228,7 @@ struct Relay {
                     std::memcpy(frame.data.data(),in->data.data(),frame.data.size());
                     writer->publish(std::move(loan));
                 } else {
-                    auto msg = std::make_shared<T>();
+                    auto msg = std::make_unique<T>();
                     msg->header = in->header;
                     msg->height = in->height;
                     msg->width = in->width;
@@ -230,21 +256,22 @@ struct Relay {
                     } else {
                         msg->data.assign(in->data.data(),in->data.data()+in->data.size());
                     }
-                    writer->publish(std::shared_ptr<const T>(std::move(msg)));
+                    writer->publish(std::move(msg));
                 }
                 monitor->record(now, gate.last, start);
             }));
     }
 #endif
     template<class T, Sensor kind> void zenoh_to_native(const std::string& topic, const rclcpp::QoS& qos) {
+        claim(topic);
         auto monitor = monitors.emplace_back(std::make_shared<Monitor>(topic));
         auto writer = local->create_publisher<T>(topic, qos);
         subscriptions.push_back(peer->create_subscription<T>(topic, qos,
-            [writer, monitor, gate = Ingress{}](typename T::SharedPtr msg) mutable {
+            [writer, monitor, gate = Ingress{}](typename T::ConstSharedPtr msg) mutable {
                 const auto start = Monotonic::now();
                 const auto now = wall_ns();
                 if (!gate.accept<kind>(*msg, now)) return monitor->drop();
-                writer->publish(std::shared_ptr<const T>(std::move(msg)));
+                writer->publish(*msg);  // LWRCL forwards this received sample without a copy
                 monitor->record(now, gate.last, start);
             }));
     }
@@ -263,14 +290,18 @@ int main(int argc, char** argv) {
             argv[1] = nullptr;
         } else if (argc != 1) return 2;
         const auto ns = robot_namespace();
-        std::string directory;
-        auto graph = context(directory);
+        const auto directory = relay_middleware::ipc_directory();
         auto lock = lock_relay(directory, ns);
         rclcpp::init(argc, argv);
-        Relay relay{std::make_shared<lwrcl::native::Node>(graph)};
+        // The robot's Native IPC graph: a context of its own, enclave "/" (the configured graph).
+        auto ipc = std::make_shared<rclcpp::Context>();
+        const char* ipc_args[] = {"onboard_relay", "--ros-args", "--enclave", "/"};
+        ipc->init(4, ipc_args);
+        Relay relay{std::make_shared<rclcpp::Node>("onboard_relay_ipc", rclcpp::NodeOptions().context(ipc))};
+        relay.directory = directory;
         routes(relay, ns);
         auto watchdog = relay.peer->create_wall_timer(std::chrono::seconds(5), [&] { relay.report(); });
-        lwrcl::native::Executor executor;
+        rclcpp::executors::SingleThreadedExecutor executor;
         executor.add_node(relay.local);
         std::exception_ptr failure;
         std::thread local([&] {
@@ -290,6 +321,7 @@ int main(int argc, char** argv) {
         relay.report();
         if (failure) std::rethrow_exception(failure);
         rclcpp::shutdown();
+        ipc->shutdown("relay done");
     } catch (const std::exception& error) {
         std::cerr << "onboard_relay: " << error.what() << '\n';
         return 1;

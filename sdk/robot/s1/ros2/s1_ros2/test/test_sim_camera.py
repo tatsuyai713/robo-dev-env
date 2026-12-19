@@ -1,4 +1,4 @@
-"""Camera contract shared with the robot, without ROS discovery or MuJoCo."""
+"""The camera of another S1_SIM_CAMERA size, published from Python. No ROS discovery or MuJoCo."""
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
@@ -30,7 +30,7 @@ class TestSimCamera(TestCase):
         lens = patch.dict('os.environ', S1_SIM_LENS='pinhole')
         lens.start()
         self.addCleanup(lens.stop)
-        self.camera = SimCamera(self.node, 'sim/camera_optical_link')
+        self.camera = SimCamera(self.node, 'sim/camera_optical_link', robot=False)
         self.tick = 0
 
         def render(width, height, fovy=None):

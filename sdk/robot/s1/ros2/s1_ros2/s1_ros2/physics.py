@@ -18,13 +18,22 @@ _WALLS = ('east', 'west', 'north', 'south')
 
 
 class Physics(Simulation):
-    def __init__(self, path=None):
+    def __init__(self, path=None, world='arena', ball=None):
+        """world: a scene.WORLDS name. ball: a scene.Ball for world='ball' (default: from S1_SIM_BALL*)."""
         super().__init__()
         if path is None:
             from ament_index_python.packages import get_package_share_directory
             path = Path(get_package_share_directory('s1_ros2'))/'models/s1.xml'
-        self.model = mj.MjModel.from_xml_path(str(path))
+        self.world, self.ball, self._ball_body = world, None, -1
+        if world == 'arena':
+            self.model = mj.MjModel.from_xml_path(str(path))
+        else:
+            from . import scene
+            self.ball = ball or scene.Ball.from_env()
+            self.model = mj.MjModel.from_xml_string(scene.model_xml(path, world, self.ball))
+            self._ball_body = self.model.body('ball').mocapid[0]
         self.data = mj.MjData(self.model)
+        self.ball_position = None  # (x, y, z) m in the odom frame, with a ball
         # Arena walls by geom id, so that the contact check in every substep is one array lookup.
         ids = {mj.mj_name2id(self.model, mj.mjtObj.mjOBJ_GEOM, name): name for name in _WALLS}
         self._wall_names = {index: name for index, name in ids.items() if index >= 0}
@@ -41,7 +50,14 @@ class Physics(Simulation):
                 sock.settimeout(5)
                 sock.connect(os.environ['ROBOT_ISAAC_SOCKET'])
                 self.physx = sock.makefile('rwb')
+        self._move_ball()
         mj.mj_forward(self.model, self.data)
+
+    def _move_ball(self):
+        """The ball's place at the current simulation time. It has no contacts, so only images change."""
+        if self.ball is not None:
+            self.ball_position = self.ball.position(self.data.time)
+            self.data.mocap_pos[self._ball_body] = self.ball_position
 
     def randomize(self, friction=1., mass=1., force=1.):
         """Multipliers for training: wheel slip stiffness, mass and inertia of every body, wheel force limit."""
@@ -53,6 +69,7 @@ class Physics(Simulation):
         """Copy the pose into data, moved on from the last step to a monotonic time."""
         with self.lock:
             data.qpos[:], data.qvel[:] = self.data.qpos, self.data.qvel
+            data.mocap_pos[:] = self.data.mocap_pos
             age = moment-self.stepped
         mj.mj_integratePos(self.model, data.qpos, data.qvel, min(max(age, 0.), .04))
         mj.mj_forward(self.model, data)
@@ -127,6 +144,7 @@ class Physics(Simulation):
             # Keep the contact solver's correction on collision frames.
             if not walls:
                 d.qpos[:2], d.qvel[:2] = position, velocity
+        self._move_ball()
         mj.mj_forward(m, d)  # Align IMU and camera transforms with final qpos.
         self.elapsed = d.time
         self._display()

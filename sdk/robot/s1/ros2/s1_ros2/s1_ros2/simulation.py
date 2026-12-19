@@ -11,6 +11,10 @@ _K = 0.20  # half length plus half width in the SDK's default geometry
 _GIMBAL_YAW = 250.0             # deg, either side (S1 specification)
 _GIMBAL_PITCH = (-20.0, 35.0)   # deg, down and up
 _GIMBAL_TIMEOUT = 0.3           # s, same as the onboard watchdog
+# The stock chassis command of s1_onboard (subscription.hpp wheel_output) carries up to
+# drive_wheel_rad_s (mecanum.hpp), rounded to whole RPM. sdk/cmd_wheels stays within 4 rad/s.
+WHEEL_OUTPUT_RAD_S = 49.
+_RPM_ROUNDING = math.pi/60      # half an RPM in rad/s
 
 
 def _rotate(x, y, angle):
@@ -105,8 +109,15 @@ class Simulation(Display):
         self.set_led(zone='all', rgb=(0, 198, 198), effect='on')
 
     def apply(self, op, **fields):
-        """Apply one gateway command. Wheel order is FL, FR, RL, RR."""
-        if op in ('stop', 'drive', 'wheels'):
+        """Apply one gateway command. Wheel order is FL, FR, RL, RR.
+
+        wheels: the SIM-only command, within 4 rad/s. wheel_output: the robot's stock chassis
+        command as s1_onboard sends it for cmd_vel, local/follow_rates and sdk/cmd_wheels.
+        """
+        if op == 'wheel_output':
+            self._rates = _IDLE
+            self._rates = _rates(fields['rad_s'], maximum=WHEEL_OUTPUT_RAD_S+_RPM_ROUNDING)
+        elif op in ('stop', 'drive', 'wheels'):
             self._rates = _IDLE
             if op == 'drive':
                 x, y, w = (fields[k] for k in ('vx', 'vy', 'wz'))

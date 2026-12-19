@@ -64,33 +64,20 @@ std::int64_t mono_ns() {
 enum Beat { kSpinBeat, kStateBeat, kControlBeat, kBeats };
 std::atomic<std::int64_t> g_beats[kBeats];
 void beat(Beat which) { g_beats[which].store(mono_ns(), std::memory_order_relaxed); }
-// SIGINT/SIGTERM before the bridge runs: LWRCL's own handler only sets a flag that
-// nothing reads until spin starts, so a stop request during startup would wait for the
-// watchdog or SIGKILL. No robotd connection exists yet, so exiting at once is safe.
-std::atomic<int> g_signal{0};
+// SIGINT/SIGTERM before the bridge runs: rclcpp's handler (installed by rclcpp::init) only
+// makes rclcpp::ok() false, which nothing reads until spin starts, so a stop request during
+// startup would wait for the watchdog or SIGKILL. The watchdog thread reads rclcpp::ok()
+// instead. No robotd connection exists yet, so exiting at once is safe.
+std::atomic<bool> g_initialized{false};  // rclcpp::init() returned
 std::atomic<bool> g_running{false};
-void (*g_previous_handler)(int) = nullptr;
-extern "C" void on_stop_signal(int sig) {
-    g_signal.store(sig, std::memory_order_relaxed);
-    if (g_previous_handler && g_previous_handler != SIG_DFL && g_previous_handler != SIG_IGN) g_previous_handler(sig);
-}
-void chain_stop_signals() {
-    for (int sig : {SIGINT, SIGTERM}) {
-        struct sigaction old{}, now{};
-        sigaction(sig, nullptr, &old);
-        if (!(old.sa_flags & SA_SIGINFO)) g_previous_handler = old.sa_handler;
-        now.sa_handler = on_stop_signal;
-        sigemptyset(&now.sa_mask);
-        sigaction(sig, &now, nullptr);
-    }
-}
 void start_watchdog() {
     for (auto& b : g_beats) b.store(mono_ns() + 5'000'000'000, std::memory_order_relaxed);
     std::thread([] {
         static const char* names[kBeats] = {"spin", "state loop", "control loop"};
         for (;;) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
-            if (g_signal.load(std::memory_order_relaxed) && !g_running.load(std::memory_order_relaxed)) {
+            if (g_initialized.load(std::memory_order_relaxed) && !g_running.load(std::memory_order_relaxed) &&
+                !rclcpp::ok()) {
                 static const char line[] = "[duck_bridge] stopped by a signal during startup\n";
                 (void)!::write(2, line, sizeof line - 1);
                 std::_Exit(0);
@@ -1014,7 +1001,7 @@ int main(int argc, char** argv) {
     }
     try {
         rclcpp::init(argc, argv);
-        chain_stop_signals();  // after LWRCL installed its own handlers, which still run
+        g_initialized.store(true);
         auto node = std::make_shared<rclcpp::Node>("duck_bridge", options.ns);
         if (options.self_test) {
             Bridge bridge(node, options);

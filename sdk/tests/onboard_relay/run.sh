@@ -15,13 +15,16 @@ fi
 ../../robot/relay/build "$spec" --target sil --robot s1 --contract "$(printf %064d 1)"
 root=$(cd ../../.. && pwd)
 dev=${ROBOT_HOST_WORKSPACE:-$root/dev-env}
-docker run "${options[@]}" --rm -i --pull never --network none -v "$dev/vendor/lwrcl/lwrcl:/src:ro" \
+# LWRCL_SOURCE_DIR: another LWRCL source tree (its lwrcl/ folder), e.g. an export of the pinned
+# submodule commit, to check that this test still builds against it.
+lwrcl_src=${LWRCL_SOURCE_DIR:-$dev/vendor/lwrcl/lwrcl}
+docker run "${options[@]}" --rm -i --pull never --network none -v "$lwrcl_src:/src:ro" \
   -v "$dev/../sdk/robot/relay:/source:ro" \
   -v "$dev/../sdk/tests/onboard_relay:/test:ro" \
   -v "$dev/artifacts/bin/yocto/x86_64/bin/onboard_relay:/relay:ro" \
   robot-dev-lwrcl-native:local bash -se <<'TEST'
 common=(-std=c++17 -pthread -I/source -I/opt/zenoh-libs/include -I/opt/zenoh/include /test/peer.cpp
-        -L/opt/zenoh-libs/lib -L/opt/zenoh/lib -lsensor_msgs -lgeometry_msgs -lstd_msgs -lrosgraph_msgs -lbuiltin_interfaces -lyaml-cpp -llwrcl_cdr)
+        -L/opt/zenoh-libs/lib -L/opt/zenoh/lib -lsensor_msgs -lgeometry_msgs -lstd_msgs -lrosgraph_msgs -lrcl_interfaces -lbuiltin_interfaces -lyaml-cpp -llwrcl_cdr)
 if [[ ${SIGNED_TEST:-0} == 1 ]]; then
   mkdir -p /data/s1-launcher
   head -c 32 /dev/urandom >/data/s1-launcher/telemetry.key
@@ -32,11 +35,11 @@ cp /relay /tmp/lib/onboard_relay
 g++ -std=c++17 -pthread -DRELAY_TEST_SECCOMP -DROBOT_RELAY_CONTRACT=\"$(printf %064d 1)\" -c /source/supervise.cpp -o /tmp/supervise.o
 (
   cd /tmp
-  g++ -std=c++17 -pthread -I/source -DLWRCL_NATIVE_IPC=1 -I/src/native/include -I/src/common/include \
+  g++ -std=c++17 -pthread -I/source -DLWRCL_NATIVE_IPC=1 -DPEER_NATIVE_SIDE=1 -I/src/native/include -I/src/common/include \
     -I/opt/zenoh-libs/include -I/opt/zenoh/include -c /src/native/src/lwrcl.cpp \
     /src/common/src/common_runtime.cpp /test/peer.cpp
   link=(-pthread lwrcl.o common_runtime.o peer.o -L/opt/zenoh-libs/lib -L/opt/zenoh/lib
-        -lsensor_msgs -lgeometry_msgs -lstd_msgs -lrosgraph_msgs -lbuiltin_interfaces -lyaml-cpp -llwrcl_cdr)
+        -lsensor_msgs -lgeometry_msgs -lstd_msgs -lrosgraph_msgs -lrcl_interfaces -lbuiltin_interfaces -lyaml-cpp -llwrcl_cdr)
   g++ "${link[@]}" -o /tmp/native
   g++ "${link[@]}" /tmp/supervise.o -Wl,--wrap=main -o /tmp/bin/native
 ) &

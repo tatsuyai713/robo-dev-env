@@ -5,6 +5,7 @@ read from sdk/robot/s1/onboard, the JSON layout comes from its headers compiled 
 and the conversions are checked on the real C++ with synthetic bus frames. Run lwrcl_contract.sh
 to repeat the last part on the unmodified LWRCL program.
 """
+from collections import deque
 import importlib
 import json
 from math import isnan, nan, pi, radians, tau
@@ -30,6 +31,14 @@ S1 = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(S1))
 from feedback import decode_feedback
 LWRCL = os.getenv('S1_ONBOARD_BINARY')  # The robot's own build. It has no ROS arguments and one bus name.
+# Endpoints of the robot's s1-zenoh build that the SIM does not offer, each one named here.
+# The signed copies of imu and odom need the robot's telemetry key (#ifdef S1_TELEMETRY_AUTH).
+# The camera's Native IPC groups (preview.hpp, S1_NATIVE_CAMERA, topic_) are not ROS topics.
+ROBOT_ONLY = {
+    ('publisher', 'sdk/auth/imu'): ('s1_telemetry', 'std_msgs/msg/ByteMultiArray', 1),
+    ('publisher', 'sdk/auth/odom'): ('s1_telemetry', 'std_msgs/msg/ByteMultiArray', 1),
+    ('native publisher', 'camera/image_yuy2'): ('s1_camera', 'fixedsized_msgs/msg/FixedImage360pYuy2', 1),
+}
 
 
 def robot_endpoints():
@@ -57,22 +66,31 @@ def robot_endpoints():
                          if hasattr(importlib.import_module(package+'.msg'), name)]
         return name.replace('::', '/')
 
-    result = {}
+    result, robot_only = {}, {}
     for file, text in files.items():
         found = 0
-        for match in re.finditer(r'create_(publisher|subscription)<([\w:]+)>\("([^"]+)",(\d+)'
+        signed = [m.span() for m in re.finditer(r'#ifdef S1_TELEMETRY_AUTH\n.*?#(?:else|endif)\n', text, re.S)]
+        for match in re.finditer(r'create_(publisher|subscription)<([\w:]+)>\((?:"([^"]+)"|(topic_)),(?:rclcpp::QoS\()?(\d+)'
                                  r'|zero_copy::Image(Publisher) \w+\(node,"([^"]+)",rclcpp::QoS\((\d+)\)\)', text):
-            kind, name, topic, depth, image, image_topic, image_depth = match.groups()
+            kind, name, topic, native, depth, image, image_topic, image_depth = match.groups()
             before = text[:match.start()]
             function = owner.get(file) or re.findall(r'static void (\w+)\(', before)[-1]
             if image:
                 kind, name, topic, depth = 'publisher', 'sensor_msgs::msg::Image', image_topic, image_depth
-            result[kind, topic] = roles[function], ros_type(name, before), int(depth)
+            into = result
+            if native:
+                kind, topic, into = 'native '+kind, re.search(r'topic_\(ns\+"/([^"]+)"\)', text).group(1), robot_only
+            elif any(start <= match.start() < end for start, end in signed):
+                into = robot_only
+            into[kind, topic] = roles[function], ros_type(name, before), int(depth)
             found += 1
-        # A new way to create an endpoint must not slip through.
+        # A new way to create an endpoint must not slip through: every one is understood, and one
+        # that only the robot's build has is in ROBOT_ONLY.
         declared = len(re.findall(r'create_(?:publisher|subscription|service|client|timer)\b|ImagePublisher ', text))
         if declared != found:
             raise AssertionError(f'{file}: {declared} endpoints, {found} understood')
+    if robot_only != ROBOT_ONLY:
+        raise AssertionError(f'robot-only endpoints {robot_only}, expected {ROBOT_ONLY}')
     return result
 
 
@@ -119,9 +137,12 @@ class Case(TestCase):
     def listen(cls, topics):
         for topic, name in topics.items():
             package, _, message = name.split('/')
-            cls.messages[topic] = []
+            # Camera frames: keep the newest only. A fixed-size image stays CDR (rclpy is slow on byte[460800]).
+            image = name in ('sensor_msgs/msg/Image', 'fixedsized_msgs/msg/FixedImage360pYuy2')
+            store = cls.messages[topic] = deque(maxlen=5) if image else []
             cls.node.create_subscription(getattr(importlib.import_module(package+'.msg'), message), topic,
-                                         cls.messages[topic].append, 50)
+                                         lambda m, store=store: store.append(m), 50,
+                                         raw=package == 'fixedsized_msgs')
 
 
 class Graph(Case):
@@ -185,7 +206,7 @@ class Graph(Case):
                 for item in message:
                     yield from frames(item)
         for topic, messages in self.messages.items():
-            for name in set(frames(messages[-5:])):
+            for name in set(frames(list(messages)[-5:])):
                 with self.subTest(topic=topic):
                     self.assertTrue(name.startswith(self.ns+'/'), name)
         links = {t.child_frame_id for m in self.messages['tf']+self.messages['tf_static'] for t in m.transforms}
@@ -237,6 +258,22 @@ class Graph(Case):
         size = [int(re.search(rf'\b{name}\s*=\s*(\d+)', source).group(1)) for name in ('width', 'height')]
         if not os.getenv('S1_SIM_CAMERA'):
             self.assertEqual([image.width, image.height], size)
+        # The GPU-scaled frames, with the encodings and sizes that preview.hpp writes.
+        color, gray = self.messages['camera/gal_yuy2'][-1], self.messages['camera/gal_gray'][-1]
+        self.assertEqual((color.encoding, color.width, color.height, color.step, len(color.data)),
+                         (re.search(r'yuy2\.encoding="(\w+)"', preview).group(1), 640, 360, 1280, 640*360*2))
+        self.assertEqual((gray.encoding, gray.width, gray.height, gray.step, len(gray.data)), ('mono8', 640, 360, 640, 640*360))
+        self.assertEqual((color.header.frame_id, gray.header.frame_id), (frame, frame))
+        # camera/image_yuy2: fixedsized_msgs/msg/FixedImage360pYuy2 in CDR.
+        data = self.messages['camera/image_yuy2'][-1]
+        sec, nanosec, size = struct.unpack_from('<iII', data, 4)
+        self.assertEqual(data[16:16+size].decode(), frame)
+        size, = struct.unpack_from('<I', data, 88)
+        encoding = data[92:92+size].decode()
+        height, width, = struct.unpack_from('<II', data, 80)
+        step, = struct.unpack_from('<I', data, 128)
+        self.assertEqual((width, height, step, encoding, len(data)), (640, 360, 1280, 'yuv422_yuy2', 132+640*360*2))
+        self.assertLess(abs(time.time()-sec-nanosec*1e-9), 5)
 
     def test_rates(self):
         hz = int(re.search(r'unsigned hz = (\d+)', (S1/'subscription.hpp').read_text()).group(1))

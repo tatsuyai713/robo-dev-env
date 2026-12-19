@@ -26,7 +26,12 @@ class RelayTest(unittest.TestCase):
         self.assertIn('std_msgs', libs)
 
     def test_follow(self):
-        header, libs = self.render((HERE.parent/'examples/s1-ball-follow/motion.yaml').read_text())
+        # The relay of the drive version of the ball-follow plan node (sdk/tools/ball_pair.py io_yaml)
+        header, libs = self.render("""robot: s1
+inputs: {joints: /joint_states}
+outputs: {led_color: /leds/color, follow_rates: /local/follow_rates}
+relay: {zenoh_to_native: [joints], native_to_zenoh: [led_color, follow_rates]}
+""")
         self.assertIn('#define ROBOT_FOLLOW 1', header)
         self.assertIn('relay.template follow<geometry_msgs::msg::TwistStamped>(ns)', header)
         self.assertNotIn('ns + "/local/follow_rates"', header)
@@ -65,6 +70,46 @@ relay: {zenoh_to_native: [camera_gray]}
                 self.render(EXAMPLE.replace('{depth: 4, reliability: reliable}', invalid))
         with self.assertRaises(ValueError):
             self.render(EXAMPLE.replace('raw: {depth:', 'unknown: {depth:'))
+
+    def test_runtime(self):
+        app = build['app_io']
+        plain, _ = self.render(EXAMPLE)
+        self.assertNotIn('ROBOT_IPC_GROUP', plain)
+        grouped, _ = self.render(EXAMPLE + 'runtime: {ipc_group: ball-pair}\n')
+        self.assertEqual(grouped.replace('#define ROBOT_IPC_GROUP "ball-pair"\n', ''), plain)
+
+        def cmake(text):
+            path = self.write(text)
+            selected, _, timers = app.parse_all(path)
+            return app._app_files(path.parent, selected, None, timers, False, 's1', app.TEMPLATE, None, None,
+                                  None)[0]['signals.cmake']
+        before = cmake(EXAMPLE)
+        self.assertNotIn('ROBOT_IPC_GROUP', before)
+        after = cmake(EXAMPLE + 'runtime: {ipc_group: ball-pair}\n')
+        self.assertTrue(after.startswith(before) and after.endswith('set(ROBOT_IPC_GROUP ball-pair)\n'))
+        for invalid in ('{}', 'pair', '{cpu_profile: vision}', '{ipc_group: Pair}', '{ipc_group: ../x}',
+                        '{ipc_group: 1}', '{ipc_group: ""}', '{ipc_group: ' + 'a'*33 + '}',
+                        '{ipc_group: pair, other: 1}'):
+            with self.subTest(runtime=invalid), self.assertRaisesRegex(ValueError, 'runtime'):
+                self.render(EXAMPLE + 'runtime: ' + invalid + '\n')
+        # An app that talks only to its group needs no relay. The camera reaches the group directly.
+        direct = 'robot: s1\ninputs: {camera_yuy2: /camera/image_yuy2}\noutputs: {}\nruntime: {ipc_group: pair}\n'
+        self.assertEqual(app.parse_all(self.write(direct))[0].runtime, {'ipc_group': 'pair'})
+        with self.assertRaisesRegex(ValueError, 'relay.zenoh_to_native から外して'):
+            app.parse_all(self.write(direct + 'relay: {zenoh_to_native: [camera_yuy2]}\n'))
+        # Without a group the io.yaml is still valid (Zenoh gets the frame directly); gray needs a relay.
+        self.assertIn('camera_yuy2', app.parse_all(self.write(direct.replace('runtime: {ipc_group: pair}\n', '')))[0])
+        with self.assertRaisesRegex(ValueError, r'relay: \{zenoh_to_native: \[camera_gray\]\}'):
+            app.parse_all(self.write(direct.replace('camera_yuy2: /camera/image_yuy2', 'camera_gray: /camera/image_gray')))
+        with self.assertRaisesRegex(ValueError, 'runtime'):
+            path = HERE.parent/'policy/duck_app/examples/goal/io.yaml'
+            self.render(path.read_text() + '\nrelay: {native_to_zenoh: [odom]}\nruntime: {ipc_group: pair}\n', 'microduck')
+
+    def write(self, text):
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__('shutil').rmtree, folder)
+        (folder/'io.yaml').write_text(text)
+        return folder/'io.yaml'
 
     def test_deny_untrusted_commands(self):
         for robot, folder, sensor, timeout in [('s1', 's1_app', 'pose', 200), ('microduck', 'duck_app', 'odom', 300)]:

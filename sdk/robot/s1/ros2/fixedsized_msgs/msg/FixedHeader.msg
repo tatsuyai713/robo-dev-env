@@ -1,0 +1,2 @@
+FixedTime stamp
+FixedString64 frame_id

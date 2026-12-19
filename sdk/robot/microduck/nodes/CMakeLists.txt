@@ -5,7 +5,7 @@ if(NOT ROBOT_BACKEND MATCHES "^(native|zenoh)$" OR NOT ROBOT_TARGET MATCHES "^(s
   message(FATAL_ERROR "Use sil or yocto with native or zenoh")
 endif()
 add_executable(duck_nodes nodes.cpp)
-target_link_libraries(duck_nodes PRIVATE RobotSDK::microduck RobotSDK::lwrcl sensor_msgs geometry_msgs)
+target_link_libraries(duck_nodes PRIVATE RobotSDK::microduck RobotSDK::rclcpp sensor_msgs geometry_msgs)
 target_compile_options(duck_nodes PRIVATE -Wall -Wextra)
 install(TARGETS duck_nodes RUNTIME DESTINATION .)
 if(ROBOT_TARGET STREQUAL "sil" AND ROBOT_BACKEND STREQUAL "zenoh")

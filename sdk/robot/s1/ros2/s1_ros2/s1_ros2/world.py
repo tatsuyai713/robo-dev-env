@@ -44,10 +44,17 @@ class World:
             m.color.a = 1. if any(rgb) else 0.
             scene.markers.append(m)
 
-        for x,y,color in [(2.,0.,(45,120,230)),(-2.,0.,(255,140,40)),
-                          (0.,2.,(48,170,85)),(0.,-2.,(155,85,195))]:
+        walls = [(2.,0.,(45,120,230)),(-2.,0.,(255,140,40)),(0.,2.,(48,170,85)),(0.,-2.,(155,85,195))]
+        ball = getattr(robot, 'ball', None)
+        if ball is not None:
+            from .scene import BALL_WALLS, BALL_RADIUS
+            walls = [(x, y, tuple(round(255*c) for c in BALL_WALLS[name])) for (x, y, _), name
+                     in zip(walls, ('east', 'west', 'north', 'south'))]
+        for x,y,color in walls:
             if self.arena:
                 add('odom', (x,y,.15), (.02,4.,.30) if x else (4.,.02,.30), color)
+        if ball is not None:
+            add('odom', robot.ball_position, (2*BALL_RADIUS,)*3, ball.color, Marker.SPHERE)
         for zone, frame, pos, index, uri, scale in self.lights:
             rgb = robot.leds[zone] if index is None else robot.segments[zone][index]
             add(frame, pos, scale, rgb, Marker.MESH_RESOURCE)
