@@ -38,7 +38,7 @@ tmp=$(mktemp -d "$out/.build.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 # Yocto CXX contains the compiler, target CPU options and sysroot.
 $CXX -std=c++17 -I"$p/include" -I/sdk/robot -I/opt/duck/include "$src" \
-  -L"$p/lib" -l"$runtime" -lstd_msgs -lbuiltin_interfaces -lyaml-cpp "${flags[@]}" \
+  -L"$p/lib" -l"$runtime" -lstd_msgs -lrcl_interfaces -lbuiltin_interfaces -lyaml-cpp "${flags[@]}" \
   -Wl,-rpath-link,"$p/lib" -Wl,-rpath,"$prefix/lib" "$@" -o "$tmp/app"
 mv -T "$tmp/app" "$out/$name"
 echo "Built dev-env/artifacts/bin/lwrcl/$backend/$name"

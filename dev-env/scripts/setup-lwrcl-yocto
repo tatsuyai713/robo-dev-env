@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ./scripts/fetch-sources core
 # Published Yocto binaries have their own version, independent of the Android source revision.
-tag=${LWRCL_YOCTO_TAG:-wrynose-642286e}
+tag=${LWRCL_YOCTO_TAG:-wrynose-c6e3a5c}
 sdk=ghcr.io/tatsuyai713/lwrcl-yocto-sdk:$tag
 runtime=ghcr.io/tatsuyai713/lwrcl-yocto:$tag
 ensure_image() {

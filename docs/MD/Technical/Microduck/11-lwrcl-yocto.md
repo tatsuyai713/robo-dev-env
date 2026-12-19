@@ -11,8 +11,8 @@
 
 | GHCR イメージ | 用途 |
 |---|---|
-| `ghcr.io/tatsuyai713/lwrcl-yocto-sdk:wrynose-642286e` | linux/amd64 上で動く Yocto SDK、CMake、Ninja、Cortex-A57 用 sysroot |
-| `ghcr.io/tatsuyai713/lwrcl-yocto:wrynose-642286e` | linux/arm64 実行環境、lwrcl、RouDi |
+| `ghcr.io/tatsuyai713/lwrcl-yocto-sdk:wrynose-c6e3a5c` | linux/amd64 上で動く Yocto SDK、CMake、Ninja、Cortex-A57 用 sysroot |
+| `ghcr.io/tatsuyai713/lwrcl-yocto:wrynose-c6e3a5c` | linux/arm64 実行環境、lwrcl、RouDi |
 
 GHCR が `unauthorized` を返したら、表示されたタグとパッケージの読み取り権限を確認してください。非公開パッケージの場合は、読み取り権限のあるアカウントで `docker login ghcr.io` を実行してからセットアップを再実行します。
 

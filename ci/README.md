@@ -45,7 +45,7 @@ flowchart TD
 ## 使うイメージと取得物
 
 - sil: `dev-env/scripts/fetch-sources core` で LWRCL を取得し、`ghcr.io/tatsuyai713/robot-kde-base:1.0.2` の中で `ci/native/` を CMake でビルドします。中継の試験には `ci/Relay.Dockerfile` から作る `robot-dev-lwrcl-native:local` を使います。`ci/s1-safety.sh` は mbedtls 3.6.8（固定コミット）を取得してビルドします。
-- qemu: `ghcr.io/tatsuyai713/lwrcl-yocto-sdk:wrynose-642286e` と `ghcr.io/tatsuyai713/lwrcl-yocto:wrynose-642286e` を使います。
+- qemu: `ghcr.io/tatsuyai713/lwrcl-yocto-sdk:wrynose-c6e3a5c` と `ghcr.io/tatsuyai713/lwrcl-yocto:wrynose-c6e3a5c` を使います。
 - training: Python 3.12 に、torch 2.9.1（CPU 版）、rsl-rl-lib 3.0.1、tensordict 0.10.0、mujoco 3.10.0、onnx、onnxruntime などを固定版で入れます。`dev-env/containers/setup-microduck-assets` で MuJoCo の機体モデルと歩行ポリシーを用意します。
 - guides: `dev-env/scripts/fetch-sources microduck` でリンク先を取得し、ランナーの Chrome、Noto CJK フォント、PyMuPDF・playwright・markdown-it-py を使います。
 

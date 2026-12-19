@@ -56,7 +56,7 @@ robotd は届いた指令を次の 20 ms の周期で読むので、odom の元�
 | `duck project deploy 名前 --sim` | PC の SIM のコンテナに常駐登録する |
 | `duck project migrate 名前 [--dry-run] [--replace]` | io.yaml から作ったアプリの CMakeLists.txt と生成ノードを今のひな形に合わせる（USER CODE は残る）。`--dry-run` は差分の表示だけ。CMakeLists.txt が編集されていて自動で直せないときは、`--replace` で今のファイルを `.bak` に残して置き換える。ビルド時に以前のひな形だと分かると、このコマンドを案内するメモが出る |
 
-`duck sim`（`--target sil`）と既定の機体用ビルド（`--target yocto --backend zenoh`）は、どちらもサブモジュールの LWRCL をコンパイルします。`--backend native` の機体用ビルドはビルド済みの Yocto Native SDK（`wrynose-642286e`、サブモジュールと同じコミット）を使います。どれも同じ rclcpp 互換の API を使えます（[LWRCL の rclcpp 互換の範囲](../Environment/21-lwrcl-rclcpp.md#どのビルドで使えるか)）。
+`duck sim`（`--target sil`）と既定の機体用ビルド（`--target yocto --backend zenoh`）は、どちらもサブモジュールの LWRCL をコンパイルします。`--backend native` の機体用ビルドはビルド済みの Yocto Native SDK（`wrynose-c6e3a5c`、サブモジュールと同じコミット）を使います。どれも同じ rclcpp 互換の API を使えます（[LWRCL の rclcpp 互換の範囲](../Environment/21-lwrcl-rclcpp.md#どのビルドで使えるか)）。
 
 ## 機体での動き
 

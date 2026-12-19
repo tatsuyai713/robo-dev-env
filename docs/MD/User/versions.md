@@ -26,19 +26,19 @@
 | Microduck の疑似機体 | `robot-dev-duck-fake-robot:trixie`（Debian 13） | [10　Microduck の SIL](../Technical/Microduck/10-microduck.md) |
 | Lichtblick | `robot-dev-lichtblick:local`。土台は `node:24-bookworm` | [compose.yaml](../../../dev-env/compose.yaml)、[Lichtblick.Dockerfile](../../../dev-env/containers/Lichtblick.Dockerfile) |
 | S1 の機体用ビルド（Android） | `robot-dev-s1:ndk-r23c`（ARMv7、API 19）、`robot-dev-android:ndk-r28c`（ARM64、API 31） | [16　ビルドが LWRCL を取る場所](../Technical/Environment/16-lwrcl-images.md#ビルドが-lwrcl-を取る場所)、[11　Android ARMv7 は API 19、ARM64 は API 31](../Technical/Microduck/11-lwrcl-yocto.md#android-armv7-は-api-19arm64-は-api-31) |
-| LWRCL の Android イメージ | `lwrcl-android-sdk`、`lwrcl-android` の `armv7-api19-r23c-arm64-api31-r28c-642286e-shm1` | [02　主な外部コンポーネントと版](../Technical/Environment/02-components.md#主な外部コンポーネントと版)、[04　使うイメージ](../Technical/Environment/04-cross.md#使うイメージ) |
-| LWRCL の Yocto イメージ | `lwrcl-yocto-sdk`、`lwrcl-yocto` の `wrynose-642286e` | [setup-lwrcl-yocto](../../../dev-env/scripts/setup-lwrcl-yocto)、[LwrclYocto.Dockerfile](../../../dev-env/containers/LwrclYocto.Dockerfile)、[ci/native.sh](../../../ci/native.sh) |
+| LWRCL の Android イメージ | `lwrcl-android-sdk`、`lwrcl-android` の `armv7-api19-r23c-arm64-api31-r28c-c6e3a5c-shm1` | [02　主な外部コンポーネントと版](../Technical/Environment/02-components.md#主な外部コンポーネントと版)、[04　使うイメージ](../Technical/Environment/04-cross.md#使うイメージ) |
+| LWRCL の Yocto イメージ | `lwrcl-yocto-sdk`、`lwrcl-yocto` の `wrynose-c6e3a5c` | [setup-lwrcl-yocto](../../../dev-env/scripts/setup-lwrcl-yocto)、[LwrclYocto.Dockerfile](../../../dev-env/containers/LwrclYocto.Dockerfile)、[ci/native.sh](../../../ci/native.sh) |
 
 ## LWRCL の版
 
 | 何が指す LWRCL | コミット | 出典 |
 |---|---|---|
 | サブモジュール `dev-env/vendor/lwrcl` | `c6e3a5c`（`v0.5.0-24-gc6e3a5c`） | [16　今の状態](../Technical/Environment/16-lwrcl-images.md#今の状態2026-年-12-月-20-日に確認) |
-| Android の 2 つのイメージ | `642286e` | [lwrcl-android.rev](../../../dev-env/config/lwrcl-android.rev) |
-| Yocto の 2 つのイメージ | `642286e`（タグ `wrynose-642286e`） | [setup-lwrcl-yocto](../../../dev-env/scripts/setup-lwrcl-yocto) |
+| Android の 2 つのイメージ | `c6e3a5c` | [lwrcl-android.rev](../../../dev-env/config/lwrcl-android.rev) |
+| Yocto の 2 つのイメージ | `c6e3a5c`（タグ `wrynose-c6e3a5c`） | [setup-lwrcl-yocto](../../../dev-env/scripts/setup-lwrcl-yocto) |
 | `robot-kde-base:1.0.2` | `642286e` | [16　今の状態](../Technical/Environment/16-lwrcl-images.md#今の状態2026-年-12-月-20-日に確認) |
 
-S1 の機体用のビルドはビルド済みの Android の LWRCL を、Microduck の `--backend native` はビルド済みの Yocto の LWRCL を、PC の SIM と Microduck の既定の機体用ビルドはサブモジュールの LWRCL を使います。サブモジュールは `c6e3a5c`、ビルド済みのイメージ（Android、Yocto、デスクトップと CI の土台 `robot-kde-base:1.0.2`）は作り直すまで `642286e` です。2 つの違いは LWRCL の中の作りの整理と Native のグラフの発見の追加で、API とデータ型は同じです。ビルドごとの違いは [どのビルドがどの LWRCL を使うか](../Technical/Environment/16-lwrcl-images.md#どのビルドがどの-lwrcl-を使うか) にあります。
+S1 の機体用のビルドはビルド済みの Android の LWRCL を、Microduck の `--backend native` はビルド済みの Yocto の LWRCL を、PC の SIM と Microduck の既定の機体用ビルドはサブモジュールの LWRCL を使います。サブモジュールと Android・Yocto のイメージは `c6e3a5c`、デスクトップと CI の土台 `robot-kde-base:1.0.2` は `642286e` です。ビルドごとの違いは [どのビルドがどの LWRCL を使うか](../Technical/Environment/16-lwrcl-images.md#どのビルドがどの-lwrcl-を使うか) にあります。
 
 ## ROS 2、シミュレーター、学習ライブラリ
 

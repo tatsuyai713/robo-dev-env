@@ -50,7 +50,7 @@
 
 ### LWRCL と機体内通信
 
-LWRCL は、このリポジトリで使う軽量の ROS 2 互換通信ライブラリです。S1 と Microduck の C++ アプリ、SIL、機体内中継で使います。下の表の版は [Git サブモジュール](../../.gitmodules)（`dev-env/vendor/lwrcl`）のコミット `c6e3a5cf` です。[Android SDK の固定版](../../dev-env/config/lwrcl-android.rev) は、イメージを作り直すまで `642286e` のままです（[16　LWRCL のイメージを作って公開する](Technical/Environment/16-lwrcl-images.md) の「今の状態」）。Yocto SDK の既定タグは [wrynose-642286e](../../dev-env/scripts/setup-lwrcl-yocto)、Android SDK のイメージ（タグ `armv7-api19-r23c-arm64-api31-r28c-642286e-shm1`）は [android-sdk](../../dev-env/scripts/android-sdk) が決めます。
+LWRCL は、このリポジトリで使う軽量の ROS 2 互換通信ライブラリです。S1 と Microduck の C++ アプリ、SIL、機体内中継で使います。下の表の版は [Git サブモジュール](../../.gitmodules)（`dev-env/vendor/lwrcl`）のコミット `c6e3a5cf` です。[Android SDK の固定版](../../dev-env/config/lwrcl-android.rev) も同じコミットです（[16　LWRCL のイメージを作って公開する](Technical/Environment/16-lwrcl-images.md) の「今の状態」）。Yocto SDK の既定タグは [wrynose-c6e3a5c](../../dev-env/scripts/setup-lwrcl-yocto)、Android SDK のイメージ（タグ `armv7-api19-r23c-arm64-api31-r28c-c6e3a5c-shm1`）は [android-sdk](../../dev-env/scripts/android-sdk) が決めます。
 
 | 対象 | 版・コミット | ライセンスと適用範囲 |
 |---|---|---|
@@ -157,7 +157,7 @@ Zenoh と Cyclone DDS の版は、LWRCL の [Linux 用スクリプト](https://g
 | Node.js のベースイメージ | `node:24-bookworm` | Lichtblick コンテナ |
 | Webtop のベースイメージ（KDE、Selkies、s6-overlay を含む） | `ghcr.io/tatsuyai713/robot-kde-base:1.0.2` | デスクトップ、CI |
 | Android NDK | r28c、r23c | S1 と Android 向けのビルド |
-| LWRCL の SDK イメージ | `ghcr.io/tatsuyai713/lwrcl-android-sdk:armv7-api19-r23c-arm64-api31-r28c-642286e-shm1`、`ghcr.io/tatsuyai713/lwrcl-yocto-sdk:wrynose-642286e` | S1 の ARMv7 版 LWRCL、Microduck の Yocto 向けビルド |
+| LWRCL の SDK イメージ | `ghcr.io/tatsuyai713/lwrcl-android-sdk:armv7-api19-r23c-arm64-api31-r28c-c6e3a5c-shm1`、`ghcr.io/tatsuyai713/lwrcl-yocto-sdk:wrynose-c6e3a5c` | S1 の ARMv7 版 LWRCL、Microduck の Yocto 向けビルド |
 | Rust ツールチェーン | `rust:1.92-bookworm`、rustup の 1.95.0 | Zenoh C のビルド、robotd のビルド |
 | uv | 0.8.22 | Microduck 純正の学習環境 |
 | apt パッケージ | nginx、adb、rclone、qemu-user-static など | Gateway、S1 の ADB、Lichtblick、エミュレーション |

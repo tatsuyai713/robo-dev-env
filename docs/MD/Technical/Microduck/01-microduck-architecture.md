@@ -60,7 +60,7 @@ Microduck の歩行は、純正 OS の `robotd`（機体のセンサーとサー
 
 ![図1　コンテナレジストリから実行まで](figures/duck-images.svg)
 
-- 既定のタグは `wrynose-642286e` です（`LWRCL_YOCTO_TAG` で変更）。取得したイメージの ID とダイジェストは `dev-env/artifacts/lwrcl-images.txt` に残ります。
+- 既定のタグは `wrynose-c6e3a5c` です（`LWRCL_YOCTO_TAG` で変更）。取得したイメージの ID とダイジェストは `dev-env/artifacts/lwrcl-images.txt` に残ります。
 - ARM64 の実行確認は QEMU（CPU は Cortex-A57）で行います。動的リンクと通信の初期化は PC で確かめられますが、実機のドライバー、センサーの応答時間、モーターの挙動は確かめられません。
 
 取得の仕組み、CMake での使い方、通信方式ごとの制約は [11　lwrcl の Yocto SDK](11-lwrcl-yocto.md) にあります。イメージを作り直して公開する手順は [16　LWRCL のイメージ](../Environment/16-lwrcl-images.md) にあります。

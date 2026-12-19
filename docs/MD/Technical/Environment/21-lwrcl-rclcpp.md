@@ -4,16 +4,16 @@
 
 ## どのビルドで使えるか
 
-この章の API は、サブモジュール `dev-env/vendor/lwrcl` の `c6e3a5c` のものです。ビルド済みのイメージはまだ `642286e` で作ったものですが、`642286e` から `c6e3a5c` への変更は LWRCL の中の作りの整理と Native のグラフの発見の追加なので、次のどのビルドでも同じ API を使えます（[16 の「今の状態」](16-lwrcl-images.md#今の状態2026-年-12-月-20-日に確認)）。
+この章の API は、サブモジュール `dev-env/vendor/lwrcl` の `c6e3a5c` のものです。Android と Yocto のイメージも同じコミットで作っています（[16 の「今の状態」](16-lwrcl-images.md#今の状態2026-年-12-月-20-日に確認)）。
 
 - SIM と SIL（`s1 sim`、`s1 project start --sim`、`duck sim`、`duck project start --sim`）
-- S1 の機体用のすべてのビルド（`s1 project build`、`deploy`、`s1 bench`、`--backend native`。Android SDK イメージ `…-642286e-shm1`）
-- Microduck の機体用のビルド（`duck project build`、`deploy`。`--backend native` は Yocto Native SDK `wrynose-642286e`）
+- S1 の機体用のすべてのビルド（`s1 project build`、`deploy`、`s1 bench`、`--backend native`。Android SDK イメージ `…-c6e3a5c-shm1`）
+- Microduck の機体用のビルド（`duck project build`、`deploy`。`--backend native` は Yocto Native SDK `wrynose-c6e3a5c`）
 - `sdk/build lwrcl`、CI の QEMU ジョブ
 
 パラメーター API のメッセージ（`ParameterDescriptor`、`ParameterType`、`IntegerRange`、`FloatingPointRange`、`ListParametersResult`、サービスの `ListParameters`、`DescribeParameters`）は、LWRCL の中の手書きの定義ではなく、データ型パッケージ（`data_types/src/ros-data-types-*`）が生成する `rcl_interfaces` から取ります。`rclcpp.hpp` がこれらの生成ヘッダーを読み込み、プログラムは rclcpp と同じく `rcl_interfaces` のライブラリにリンクします（SDK の CMake のターゲットは自動でリンクします）。
 
-メッセージのライブラリをデスクトップの土台 `robot-kde-base` から取るビルド（SIM、SIL、CI の SIL ジョブ）も同じです。土台の 1.0.2 は同じ LWRCL `642286e` で作ってあり、この `rcl_interfaces` の型を持ちます（LWRCL `2433980` で作った 1.0.1 は持たないので使えません）。詳しくは [16 の「今の状態」](16-lwrcl-images.md#今の状態2026-年-12-月-20-日に確認) にあります。
+メッセージのライブラリをデスクトップの土台 `robot-kde-base` から取るビルド（SIM、SIL、CI の SIL ジョブ）も同じです。土台の 1.0.2 はLWRCL `642286e` で作ってあり、この `rcl_interfaces` の型を持ちます（LWRCL `2433980` で作った 1.0.1 は持たないので使えません）。詳しくは [16 の「今の状態」](16-lwrcl-images.md#今の状態2026-年-12-月-20-日に確認) にあります。
 
 ## 対応している API
 

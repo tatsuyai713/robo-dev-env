@@ -11,7 +11,7 @@ LWRCL（ROS 2 互換の C++ 通信ライブラリ）の Android 版は、ビル�
 | `lwrcl-android-sdk` | PC でのクロスコンパイル用。NDK、ヘッダー、リンク用ライブラリ | `robot-dev-s1:ndk-r23c`、`robot-dev-android:ndk-r28c` |
 | `lwrcl-android` | 機体への配布用。ARMv7 と ARM64 の共有ライブラリと `SHA256SUMS` | — |
 
-タグは `armv7-api19-r23c-arm64-api31-r28c-コミット7桁-shm1` の形で、[lwrcl-android.rev](../../../../dev-env/config/lwrcl-android.rev) に書いた LWRCL のコミットから [android-sdk](../../../../dev-env/scripts/android-sdk) が組み立てます。現在は `642286e` です。`shm1` は S1 用の共有メモリ対応版を表します。
+タグは `armv7-api19-r23c-arm64-api31-r28c-コミット7桁-shm1` の形で、[lwrcl-android.rev](../../../../dev-env/config/lwrcl-android.rev) に書いた LWRCL のコミットから [android-sdk](../../../../dev-env/scripts/android-sdk) が組み立てます。現在は `c6e3a5c` です。`shm1` は S1 用の共有メモリ対応版を表します。
 
 | 実行先 | ABI | Android API | NDK |
 |---|---|---|---|
@@ -39,7 +39,7 @@ S1 のアプリは、LWRCL の Native バックエンドでもビルドできま
 
 LWRCL を更新したときは、SDK イメージと配布用イメージを同じ版にそろえ、ユーザーアプリも再ビルドして配り直します。
 
-S1 の機体用のビルドは、LWRCL のヘッダーとライブラリをこのビルド済みイメージ（今は `642286e`。サブモジュールの `c6e3a5c` より 5 つ前のコミットで、API は同じ）から取り、サブモジュール `dev-env/vendor/lwrcl` は使いません。サブモジュールに入れた変更は SIM 用のビルド（`--target sil`）にはすぐ入りますが、S1 の機体用のビルドに入るのはイメージを作り直して公開した後です（[16 の「どのビルドがどの LWRCL を使うか」](16-lwrcl-images.md#どのビルドがどの-lwrcl-を使うか)、[LWRCL の rclcpp 互換の範囲](21-lwrcl-rclcpp.md)）。
+S1 の機体用のビルドは、LWRCL のヘッダーとライブラリをこのビルド済みイメージ（サブモジュールと同じ `c6e3a5c`）から取り、サブモジュール `dev-env/vendor/lwrcl` は使いません。サブモジュールに入れた変更は SIM 用のビルド（`--target sil`）にはすぐ入りますが、S1 の機体用のビルドに入るのはイメージを作り直して公開した後です（[16 の「どのビルドがどの LWRCL を使うか」](16-lwrcl-images.md#どのビルドがどの-lwrcl-を使うか)、[LWRCL の rclcpp 互換の範囲](21-lwrcl-rclcpp.md)）。
 
 ## Android ARM64 の診断ノード
 
@@ -53,7 +53,7 @@ file artifacts/container-build/android/robot_diagnostic
 
 KDE の端末では、`/robo-dev-env/dev-env` で `./scripts/build-native android`（Native IPC 版は `android-native`）を実行しても同じものを作れます。ARMv7 と ARM64 を選べる Native のビルドと ADB での転送は [lwrcl の Yocto SDK と実行環境](../Microduck/11-lwrcl-yocto.md) にあります。
 
-診断ノードを動かすには、同じ ABI の依存共有ライブラリと、到達できる開発用の Zenoh ルーターが必要です。Compose のルーターは外部に公開していません。配置と動作確認は LWRCL の [Android 手順](https://github.com/tatsuyai713/lwrcl/blob/642286eba17a9d9310715f8fe812fe9427e79f99/README_JA.md) を参照してください。NDK の利用条件は [Android NDK](https://developer.android.com/ndk/downloads) で確かめられます。
+診断ノードを動かすには、同じ ABI の依存共有ライブラリと、到達できる開発用の Zenoh ルーターが必要です。Compose のルーターは外部に公開していません。配置と動作確認は LWRCL の [Android 手順](https://github.com/tatsuyai713/lwrcl/blob/c6e3a5cfe02ee48b3baf1a83cbb83376ecec3bfd/README_JA.md) を参照してください。NDK の利用条件は [Android NDK](https://developer.android.com/ndk/downloads) で確かめられます。
 
 ## イメージを更新する（配布担当者）
 
