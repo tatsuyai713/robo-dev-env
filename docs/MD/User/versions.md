@@ -33,12 +33,12 @@
 
 | 何が指す LWRCL | コミット | 出典 |
 |---|---|---|
-| サブモジュール `dev-env/vendor/lwrcl` | `642286e`（`v0.5.0-19-g642286e`） | [16　今の状態](../Technical/Environment/16-lwrcl-images.md#今の状態2026-年-12-月-19-日に確認) |
+| サブモジュール `dev-env/vendor/lwrcl` | `6ccb645`（`v0.5.0-21-g6ccb645`） | [16　今の状態](../Technical/Environment/16-lwrcl-images.md#今の状態2026-年-12-月-19-日に確認) |
 | Android の 2 つのイメージ | `642286e` | [lwrcl-android.rev](../../../dev-env/config/lwrcl-android.rev) |
 | Yocto の 2 つのイメージ | `642286e`（タグ `wrynose-642286e`） | [setup-lwrcl-yocto](../../../dev-env/scripts/setup-lwrcl-yocto) |
 | `robot-kde-base:1.0.2` | `642286e` | [16　今の状態](../Technical/Environment/16-lwrcl-images.md#今の状態2026-年-12-月-19-日に確認) |
 
-S1 の機体用のビルドはビルド済みの Android の LWRCL を、Microduck の `--backend native` はビルド済みの Yocto の LWRCL を、PC の SIM と Microduck の既定の機体用ビルドはサブモジュールの LWRCL を使います。デスクトップと CI の土台 `robot-kde-base:1.0.2` も含め、どれも同じ `642286e` です。ビルドごとの違いは [どのビルドがどの LWRCL を使うか](../Technical/Environment/16-lwrcl-images.md#どのビルドがどの-lwrcl-を使うか) にあります。
+S1 の機体用のビルドはビルド済みの Android の LWRCL を、Microduck の `--backend native` はビルド済みの Yocto の LWRCL を、PC の SIM と Microduck の既定の機体用ビルドはサブモジュールの LWRCL を使います。サブモジュールは `6ccb645`、ビルド済みのイメージ（Android、Yocto、デスクトップと CI の土台 `robot-kde-base:1.0.2`）は作り直すまで `642286e` です。2 つの違いは LWRCL の中の作りの整理で、API とデータ型は同じです。ビルドごとの違いは [どのビルドがどの LWRCL を使うか](../Technical/Environment/16-lwrcl-images.md#どのビルドがどの-lwrcl-を使うか) にあります。
 
 ## ROS 2、シミュレーター、学習ライブラリ
 

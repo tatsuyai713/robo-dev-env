@@ -4,7 +4,7 @@
 
 ## どのビルドで使えるか
 
-この章の API は、サブモジュール `dev-env/vendor/lwrcl` の `642286e` のものです。ビルド済みのイメージも同じコミットで作って公開しているので、次のどのビルドでも同じ API を使えます。
+この章の API は、サブモジュール `dev-env/vendor/lwrcl` の `6ccb645` のものです。ビルド済みのイメージはまだ `642286e` で作ったものですが、`642286e` から `6ccb645` への変更は LWRCL の中の作りの整理なので、次のどのビルドでも同じ API を使えます（[16 の「今の状態」](16-lwrcl-images.md#今の状態2026-年-12-月-19-日に確認)）。
 
 - SIM と SIL（`s1 sim`、`s1 project start --sim`、`duck sim`、`duck project start --sim`）
 - S1 の機体用のすべてのビルド（`s1 project build`、`deploy`、`s1 bench`、`--backend native`。Android SDK イメージ `…-642286e-shm1`）

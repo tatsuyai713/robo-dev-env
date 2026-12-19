@@ -11,7 +11,7 @@
 | `lwrcl-yocto-sdk` | PC（linux/amd64） | Yocto 向けのクロスコンパイル。SDK と Cortex-A57 用の sysroot |
 | `lwrcl-yocto` | linux/arm64 | Yocto の実行環境。LWRCL と RouDi |
 
-このほかに、LWRCL を中に含むイメージがもう一つあります。KDE デスクトップと CI の土台になる `ghcr.io/tatsuyai713/robot-kde-base:1.0.2` です。このイメージは、サブモジュール `dev-env/vendor/lwrcl` からビルドした `robot-dev-lwrcl:jazzy` の `/opt/zenoh` と `/opt/zenoh-libs` をコピーして作られます（[robot-kde.base.dockerfile](../../../../dev-env/containers/webtop/files/robot-kde.base.dockerfile)、作り方は [webtop の README](../../../../dev-env/containers/webtop/README.md)）。今の 1.0.2 は、サブモジュールと同じ LWRCL `642286e` で作りました（digest `sha256:dfbcedac…`）。イメージのラベルには LWRCL のコミットが入っていないので、イメージそのものからは確かめられません。中に `642286e` で増えた `rcl_interfaces` のヘッダー（`list_parameters_result.hpp` など）があることで見分けられます。LWRCL を上げたときは、このイメージも新しい版の番号で作り直して公開し、参照している [desktop-base.sh](../../../../dev-env/scripts/desktop-base.sh)、[ci/native.sh](../../../../ci/native.sh)、[ci/Relay.Dockerfile](../../../../ci/Relay.Dockerfile)、[ci/README.md](../../../../ci/README.md)、webtop の README を書き換えます。
+このほかに、LWRCL を中に含むイメージがもう一つあります。KDE デスクトップと CI の土台になる `ghcr.io/tatsuyai713/robot-kde-base:1.0.2` です。このイメージは、サブモジュール `dev-env/vendor/lwrcl` からビルドした `robot-dev-lwrcl:jazzy` の `/opt/zenoh` と `/opt/zenoh-libs` をコピーして作られます（[robot-kde.base.dockerfile](../../../../dev-env/containers/webtop/files/robot-kde.base.dockerfile)、作り方は [webtop の README](../../../../dev-env/containers/webtop/README.md)）。今の 1.0.2 は、LWRCL `642286e` で作りました（digest `sha256:dfbcedac…`）。イメージのラベルには LWRCL のコミットが入っていないので、イメージそのものからは確かめられません。中に `642286e` で増えた `rcl_interfaces` のヘッダー（`list_parameters_result.hpp` など）があることで見分けられます。LWRCL を上げたときは、このイメージも新しい版の番号で作り直して公開し、参照している [desktop-base.sh](../../../../dev-env/scripts/desktop-base.sh)、[ci/native.sh](../../../../ci/native.sh)、[ci/Relay.Dockerfile](../../../../ci/Relay.Dockerfile)、[ci/README.md](../../../../ci/README.md)、webtop の README を書き換えます。
 
 全体の流れは次のとおりです。Android と Yocto は別々に進められます。
 
@@ -36,12 +36,12 @@
 
 | 何が指すコミット | 値 |
 |---|---|
-| サブモジュール `dev-env/vendor/lwrcl` の HEAD | `642286e`（v0.5.0-19）。データ型は `ros-data-types-cyclonedds` が `4d8d4f5`、`ros-data-types-for-fastdds` が `e3e1c7a`、`ros-data-types-for-rtidds` が `4b941cd` |
+| サブモジュール `dev-env/vendor/lwrcl` の HEAD | `6ccb645`（v0.5.0-21）。データ型は `ros-data-types-cyclonedds` が `4d8d4f5`、`ros-data-types-for-fastdds` が `e3e1c7a`、`ros-data-types-for-rtidds` が `4b941cd` |
 | `dev-env/config/lwrcl-android.rev`（Android の 2 つのイメージ） | `642286e`。タグ `armv7-api19-r23c-arm64-api31-r28c-642286e-shm1` で公開済み |
 | Yocto のイメージのタグ（`setup-lwrcl-yocto`、`LwrclYocto.Dockerfile`、`ci/native.sh`） | `wrynose-642286e`。公開済み |
 | `robot-kde-base:1.0.2`（公開済み。digest `sha256:dfbcedac…`） | `642286e`。1.0.1 は `2433980` |
 
-Android と Yocto のイメージは、サブモジュールと同じ `642286e` です。rclcpp 互換の拡張（型付きのパラメーター API とパラメーターのサービス、ライフサイクルノード、Action、ノードのインターフェース、Executor とコールバックグループ、`NodeOptions::context()`、データ型パッケージが生成する `rcl_interfaces` の型など）はこのコミットに入っていて、S1 の機体用のすべてのビルドと Microduck の `--backend native` も同じ API を使えます。範囲は [LWRCL の rclcpp 互換の範囲](21-lwrcl-rclcpp.md) にあります。
+サブモジュールは `6ccb645` に上げましたが、Android と Yocto のイメージ、`robot-kde-base:1.0.2` は、まだ `642286e` で作ったものです（作り直す手順は下の「全体の流れ」）。`642286e` から `6ccb645` への変更は、LWRCL の中の作りの整理（5 つのビルドの構成への分割、バックエンドの間でのパラメーターと要求・応答の実装の共通化）で、データ型は変わっていません。そのため、サブモジュールをソースのままコンパイルするビルド（SIM、SIL、Microduck の既定の機体用ビルド）と、ビルド済みのイメージを使うビルドを混ぜても、通信できます。rclcpp 互換の拡張（型付きのパラメーター API とパラメーターのサービス、ライフサイクルノード、Action、ノードのインターフェース、Executor とコールバックグループ、`NodeOptions::context()`、データ型パッケージが生成する `rcl_interfaces` の型など）はこのコミットに入っていて、S1 の機体用のすべてのビルドと Microduck の `--backend native` も同じ API を使えます。範囲は [LWRCL の rclcpp 互換の範囲](21-lwrcl-rclcpp.md) にあります。
 
 デスクトップと CI の土台 `robot-kde-base` も、`642286e` で作り直した 1.0.2 を公開しています。[desktop-base.sh](../../../../dev-env/scripts/desktop-base.sh) は、ローカルで作った `robot-dev-desktop-base:local` があればそれを、なければ `robot-kde-base:1.0.2` を土台に使います。
 
@@ -59,7 +59,16 @@ Android と Yocto のイメージは、サブモジュールと同じ `642286e` 
 
 `--target stock`（Microduck の純正 robotd だけを使う C++ アプリ）と `--target s1-host`（PC の ROS 2 Jazzy）は LWRCL を使いません。
 
-`642286e` の `rclcpp.hpp` は、パラメーター API のメッセージ（`ParameterDescriptor`、`ListParametersResult` など）をデータ型パッケージが生成する `rcl_interfaces` から読み込みます。メッセージのライブラリを土台のイメージから取るビルド（SIM、SIL、CI の SIL ジョブ）は、この型を持つ `robot-kde-base:1.0.2` 以降か、同じ LWRCL で作った `robot-dev-desktop-base:local` が必要です。LWRCL の `2433980` で作った 1.0.1 では、これらのビルドは通りません。
+#### LWRCL のビルドの構成（`6ccb645` から）
+
+`6ccb645` の LWRCL は、機能の範囲を 5 つの構成（`light`、`basic`、`standard`、`extended`、`all`）から選んでビルドします（LWRCL の `lwrcl/common/profiles.cmake` の `LWRCL_PROFILE`）。この開発環境は、どのビルドでも LWRCL の既定と同じ `all`（rclcpp 互換のすべての機能）を使います。
+
+- LWRCL 自身の CMake でビルドするもの（Android と Yocto のイメージ、`robot-dev-lwrcl:jazzy`）は、何も指定しないので `all` になります。
+- SDK がソースから直接コンパイルするもの（[Lwrcl.cmake](../../../../sdk/cmake/Lwrcl.cmake)、Android の Native 版の [build-android-native](../../../../dev-env/scripts/build-android-native)、テスト用のスクリプトが使う [lwrcl-runtime](../../../../sdk/tools/lwrcl-runtime)）は、LWRCL の雛形 `lwrcl_profile.hpp.in` から `all` の `lwrcl_profile.hpp` を作り、構成が足すソース（`parameter_yaml.cpp`、`clock_override.cpp`）も一緒にコンパイルします。
+
+`lwrcl_profile.hpp` は、ライブラリだけでなくアプリからも見える必要があります。LWRCL のヘッダーは、このファイルにある `LWRCL_HAS_…` のマクロを `#if` で調べます。そのため、このファイルが見えないアプリは、エラーにならないまま、ライブラリより機能の少ない API でコンパイルされます。
+
+`642286e` 以降の `rclcpp.hpp` は、パラメーター API のメッセージ（`ParameterDescriptor`、`ListParametersResult` など）をデータ型パッケージが生成する `rcl_interfaces` から読み込みます。メッセージのライブラリを土台のイメージから取るビルド（SIM、SIL、CI の SIL ジョブ）は、この型を持つ `robot-kde-base:1.0.2` 以降か、同じ LWRCL で作った `robot-dev-desktop-base:local` が必要です。LWRCL の `2433980` で作った 1.0.1 では、これらのビルドは通りません。
 
 ## ビルドが LWRCL を取る場所
 
@@ -108,7 +117,7 @@ flowchart TB
   AR["lwrcl-android（GHCR）"] -->|"展開"| RT["dev-env/artifacts/android-runtime"]
 ```
 
-- `robot-dev-lwrcl:jazzy` は、サブモジュールから作るか（[Dockerfile](../../../../dev-env/containers/Dockerfile) の `lwrcl` ステージ）、デスクトップの土台 `robot-kde-base` がキャッシュにあれば、その `/opt/zenoh` と `/opt/zenoh-libs` を [LwrclPrebuilt.Dockerfile](../../../../dev-env/containers/LwrclPrebuilt.Dockerfile) で写して作ります（[setup-lwrcl-yocto](../../../../dev-env/scripts/setup-lwrcl-yocto)）。今の `robot-kde-base:1.0.2` は、サブモジュールと同じ LWRCL `642286e` で作ってあります（上の「今の状態」）。
+- `robot-dev-lwrcl:jazzy` は、サブモジュールから作るか（[Dockerfile](../../../../dev-env/containers/Dockerfile) の `lwrcl` ステージ）、デスクトップの土台 `robot-kde-base` がキャッシュにあれば、その `/opt/zenoh` と `/opt/zenoh-libs` を [LwrclPrebuilt.Dockerfile](../../../../dev-env/containers/LwrclPrebuilt.Dockerfile) で写して作ります（[setup-lwrcl-yocto](../../../../dev-env/scripts/setup-lwrcl-yocto)）。今の `robot-kde-base:1.0.2` は、LWRCL `642286e` で作ってあります（上の「今の状態」）。
 - [setup-lwrcl-yocto](../../../../dev-env/scripts/setup-lwrcl-yocto) が、[LwrclYocto.Dockerfile](../../../../dev-env/containers/LwrclYocto.Dockerfile) の `native`、`cross`、`emulator` の 3 つのステージから `robot-dev-lwrcl-native:local`、`robot-dev-lwrcl-cross:local`、`robot-dev-lwrcl-emulator:local` を作ります。
 - CI の SIL ジョブは、`robot-kde-base:1.0.2` の中でビルドし、中継の試験には `ci/Relay.Dockerfile` で同じ土台から作った `robot-dev-lwrcl-native:local` を使います（[CI の文書](../../../../ci/README.md)）。
 
