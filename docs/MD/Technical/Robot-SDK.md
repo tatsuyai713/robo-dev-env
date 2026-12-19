@@ -12,7 +12,7 @@ robot s1 review goalcpu
 robot duck review walkcpu
 ```
 
-両方の workflow は SIM 専用です。S1 は学習、通常・外乱評価、推論アプリ生成、C++ 走行試験を行います。Duck は学習、C++ 参照入力試験、robotd 走行試験、記録の表示を行います。学習内容は [学習 API](Isaac-PPO.md) を参照してください。
+両方の workflow は SIM 専用です。PPO・SAC・BC の学習は、`--engine` を付けなければ MuJoCo で行います（`project new --training` と `train` と同じ）。Isaac Lab は `ACCEPT_EULA=Y` と `--engine isaac` を付けたときだけ使います。S1 は学習、通常・外乱評価、推論アプリ生成、C++ 走行試験を行います。Duck は学習、C++ 参照入力試験、robotd 走行試験、記録の表示を行います。学習内容は [S1・Microduck の PPO 学習と SIM 検証](Isaac-PPO.md) を参照してください。
 
 ## 機体プロファイル
 
@@ -28,6 +28,85 @@ robot duck review walkcpu
 | deployment | Wi-Fi Launcher | SSH、robotd |
 
 機種を追加するときは SDK 内にプロファイル、信号群、モデル、アダプターを配置します。同じ通信方式とコマンド仕様ならアダプターを共有できます。機種固有の物理環境、機体内通信、配布先への変換はアダプターの実装が必要です。build.device と architecture がクロスビルドのターゲットと ABI を決めます。namespace は機体名の環境変数と接頭辞、deployment.command は管理操作を渡すコマンドです。独自の OS や通信方式には対応するアダプターとツールチェーンが必要です。limits.max_parallel は学習の並列数の上限で、parallel_by_engine でエンジンごとに指定できます。破損したプロファイルはパスと原因を表示して他の機種から隔離します。
+
+## io.yaml からのコード生成
+
+アプリの入出力は、プロジェクトのフォルダにある `io.yaml` に書きます。`s1 project generate NAME`（Microduck では `duck project generate NAME`）は、この `io.yaml` を読んで、rclcpp のノードとして動く C++ のコードを書き出します。Microduck も同じ生成処理を `robot='microduck'` で使います。ここでは S1 を例に、生成の流れと、自分で書いたコードが残る仕組みを説明します。
+
+```mermaid
+flowchart TD
+  Y["io.yaml（信号名、タイマー、relay、runtime）"] --> V["signal_io.py で検査"]
+  C["信号カタログ sdk/policy/signals.yaml"] --> V
+  V --> G["app_io.py の generate_app"]
+  G --> N["node.hpp（購読と配信）"]
+  G --> A["app.hpp（USER CODE 区画）"]
+  G --> M["main.cpp（ひな形の写し）"]
+  G --> S["signals.cmake（ビルド変数）"]
+  G -->|"推論アプリだけ"| P["policy.hpp"]
+  OLD["前回のファイル"] -->|"USER CODE 区画を引き継ぐ"| G
+  S --> L["CMakeLists.txt が include"]
+  L --> R["find_package(RobotSDK)：sdk/cmake/RobotSDKConfig.cmake"]
+  B["s1 project build・deploy・sim"] --> K["check_generated：生成済みのコードが io.yaml と一致するか検査"]
+  K -->|"一致"| L
+  K -->|"不一致"| E["中止して s1 project generate を案内"]
+```
+
+### 信号カタログと検査
+
+- 信号カタログ [sdk/policy/signals.yaml](../../../sdk/policy/signals.yaml) は、機種ごとに `inputs` と `outputs` の信号名、標準のトピック名、メッセージ型、説明を並べた一覧です。`io.yaml` に書ける信号名は、このカタログにあるものだけです。C++ の識別子になるのもカタログの名前だけです。
+- 検査は [signal_io.py](../../../sdk/policy/signal_io.py) の `read` が行います。同じキーの重複、カタログにない信号名、`relay` の書き方（入力・出力に宣言した信号か、同じトピックの重複や双方向指定がないか）、`relay_auth`、`runtime.ipc_group`（S1 だけ。英小文字で始まる 32 文字以内）、カメラ入力の条件を調べ、違反があれば理由を表示して止まります。
+- タイマー（`timers`）と学習済みモデル（`model`）の検査は [app_io.py](../../../sdk/policy/app_io.py) の `parse_all` が行います。
+
+### 生成するファイル
+
+[app_io.py](../../../sdk/policy/app_io.py) の `generate_app` が、次のファイルをプロジェクトのフォルダに書きます。
+
+| ファイル | 中身 |
+| --- | --- |
+| `node.hpp` | 選んだ信号の publisher と subscription を持つノードのクラス。入力は最新値を保持し、出力は publisher を作るだけで自動では送りません。入力ごとに受信時に呼ぶ関数のメンバー `on_信号名_`（`std::function`）があります（下記） |
+| `app.hpp` | タイマーごとの関数。中身は同じ名前の USER CODE 区画に書きます。新しくできた区画には、コメントにした例のコードが入ります（下記） |
+| `main.cpp` | ひな形 [sdk/policy/s1_app/main.cpp](../../../sdk/policy/s1_app/main.cpp) の写し |
+| `signals.cmake` | 下の表のビルド変数 |
+| `policy.hpp` | 推論アプリ（`model.hpp` があるアプリ）だけ。モデルの入力を信号から組み立て、出力を信号へ書く処理 |
+
+### 受信時の処理（`on_信号名_`）と例のコード
+
+- `io.yaml` の入力には、どれも `node.hpp` に `std::function` 型のメンバー `on_信号名_` ができます。購読コールバックが最新値を保存した直後に、同じスレッドで呼ばれます。タイマーを待たずに受信と同時に処理したいときは、`node.hpp` の `USER CODE BEGIN init` 区画で `on_pose_ = [this] (const auto& msg) { ... };` のように登録します。登録しなければ何も呼ばれません。
+- この名前と重ならないよう、`timers` には `on_` で始まる名前、`_age_ms` で終わる名前、`bridge_blocked` を使えません（[app_io.py](../../../sdk/policy/app_io.py) の `_timers`）。
+- `app.hpp` に新しいタイマーの区画ができたとき、区画の中にコメントにした例（停止の速度指令を作って送る行と、1 秒に 1 回ログを出す行）が入ります（`timer_starter`）。行頭の `//` を外すと動きます。例が入るのは区画ができたときの 1 回だけで、既存の区画の中身は変えません。
+
+### 自分で書いたコードを残す仕組み
+
+各ファイルの `USER CODE BEGIN 名前` から `USER CODE END 名前` までが利用者の区画です。生成し直すと、区画の外はすべて `io.yaml` から作り直し、区画の中は前回のファイルから引き継ぎます。
+
+- 前回のファイルに区画が 1 つもない場合（区画ができる前に作ったファイルや、目印の行を消したファイル）は、元の内容を `ファイル名.bak` に残してから作り直します。自分のコードは `.bak` から区画の中へ移します。
+- `io.yaml` の変更でなくなった区画がある場合（タイマーを消したときなど）も、元の内容を `ファイル名.bak` に残します。
+- `s1 project migrate NAME`（Microduck は `duck project migrate NAME`）は、`generate` が書き換えない `CMakeLists.txt` を今のひな形に更新し、元のファイルを `CMakeLists.txt.bak`（既にあれば `.bak2`、`.bak3` と番号を増やす）に残します（[app_io.py](../../../sdk/policy/app_io.py) の `migrate_cmake`、`backup`）。SDK のひな形のままのファイルは置き換え、自分で書き足したファイルは書き足した行を残して必要な行だけを直します。更新する行そのものを書き換えたファイルは自動では直さず、直し方を表示して終了コード 1 で終わります。`--replace` を付けると、そのファイルも `.bak` に残してひな形に置き換えます。`--dry-run` は書き込まずに差分を表示します。推論アプリでは、モデルを入力の受信で呼ぶ `node.hpp` と `app.hpp` にも更新します（`migrate_trigger`。USER CODE の区画は残ります）。ノードを持つプロジェクトでは、ノードごとに `CMakeLists.txt` を更新します。
+
+### signals.cmake とビルド
+
+アプリの `CMakeLists.txt` は `signals.cmake` を読み込み、`find_package(RobotSDK)` で [sdk/cmake/RobotSDKConfig.cmake](../../../sdk/cmake/RobotSDKConfig.cmake) を使います。RobotSDK が見つからない環境（PC の ROS 2 でのビルド）では、`ROBOT_SIGNAL_LIBS` と `ROBOT_ROS2_PACKAGES` のパッケージを `find_package` で探します。
+
+| 変数 | 内容 |
+| --- | --- |
+| `ROBOT_SIGNAL_LIBS` | 選んだ信号のメッセージパッケージ。リンクするライブラリ |
+| `ROBOT_ROS2_PACKAGES` | ROS 2 でビルドするときだけ探すパッケージ（`robomaster_msgs`）。LWRCL では SDK のヘッダーだけで足ります |
+| `ROBOT_MODEL_SOURCES` | 推論アプリでは `model.c`。それ以外は空 |
+| `ROBOT_IPC_GROUP` | `io.yaml` に `runtime.ipc_group` があるときだけ書かれるグループ名 |
+
+`RobotSDKConfig.cmake` は [MessagePackages.cmake](../../../sdk/cmake/MessagePackages.cmake) も読み込みます。これは configure のたびにプロジェクトのソース（ビルドのフォルダーと隠しフォルダーを除く）の `#include <パッケージ/msg|srv|action/…>` を探し、`io.yaml` の信号にないメッセージパッケージも実行ファイルにリンクします（`CMakeLists.txt` の最後に遅延実行）。SDK のヘッダーだけのパッケージ（`robomaster_msgs`）はリンクしません。ツールチェーンにないパッケージは、名前とファイルと使えるパッケージの一覧を表示して configure を止めます。`RobotSDK::rclcpp` がないビルド（Microduck の `stock` など）では何もしません。
+
+`RobotSDKConfig.cmake` は、`ROBOT_SIGNAL_LIBS` に `fixedsized_msgs` があればカメラ画像の型 `FixedImage360pYuy2` のソースを加えます。`ROBOT_IPC_GROUP` があり、ターゲットが android、通信方式が native のときは、IPC ディレクトリを `/tmp/s1-native-グループ名` に設定する [ipc_group.cpp](../../../sdk/robot/relay/ipc_group.cpp) を加えます。
+
+### ビルド前の検査（check_generated）
+
+`s1 project build`、`deploy`、`--sim` 付きの実行などは、ビルドの前に [s1-project](../../../sdk/tools/s1-project) の `check_generated` を呼びます。`check_generated` は `CMakeLists.txt` のひな形の版を確かめ、`generate_app` をファイルを書かない検査モードで実行します。生成済みのファイルがない、または区画の外が `io.yaml` と一致しない場合は、`s1 project generate NAME` を実行するよう表示して止まります。推論アプリでは、モデルの C コードが学習結果と一致することも確かめます。Native のビルド（[native-build](../../../sdk/tools/native-build)）も同じ検査をします。
+
+### SIM 専用の型とアダプター
+
+`robomaster_msgs`（`GimbalCommand` を除く）、`ffmpeg_image_transport_msgs`、`foxglove_msgs` の型は、機体用の LWRCL に含まれていません。これらの信号を選ぶと、生成コードは型を `std_msgs/msg/String`、トピックを `s1/io/信号名` に置き換えます（[signal_io.py](../../../sdk/policy/signal_io.py) の `endpoint`）。SIM では [adapters.py](../../../sdk/sim/learning/s1/adapters.py) が元の型のトピックと `s1/io/信号名` の間を JSON 文字列で中継します。実機にはこの中継がないため、これらの信号は実機では届きません。
+
+そのため、これらの信号を選んだアプリの実機用ビルドは拒否します。`generate_app` は SIM だけで届く信号の名前を `info['sim_only']` で返し（[signal_io.py](../../../sdk/policy/signal_io.py) の `sim_only`）、`check_generated` は `s1 sim` や `--sim` 付きの操作でなければ、`sim_only_message` の説明（`io.yaml` の該当行をコメントに戻して `s1 project generate` を実行する）を表示して止まります。SIM 用のビルドと実行はそのまま進みます。生成コードにも、その入出力が SIM 専用であることがコメントで書かれます。
 
 ## 通信方式の選択とビルド
 
@@ -50,7 +129,12 @@ robot s1 native-test goalcpu --sil-only
 robot duck native-test walkcpu
 ```
 
-機体用の native には io.yaml の relay が必要です。未指定時はビルドを中止します。SIM の既定は zenoh です。`build --sim --backend native` は中継を伴わない SIL ビルドです。`deploy --sim --backend native` は受け付けません。PC に中継サービスは設置しません。
+機体用の native では、io.yaml に次のどちらかが必要です。
+
+- `relay` に中継する信号名を書く。配布物に中継 `lib/onboard_relay` と起動監視（`supervise.cpp`）が入ります。
+- S1 で `runtime.ipc_group` を書き、同じグループのアプリとだけ通信する。中継する信号がなければ、中継も起動監視も配布物に入りません（[tools/robot_config.py](../../../sdk/tools/robot_config.py) の `native_command`）。
+
+どちらもない場合はビルドを中止します。SIM の既定は zenoh です。`build --sim --backend native` は中継を伴わない SIL ビルドです。`deploy --sim --backend native` は受け付けません。PC に中継サービスは設置しません。
 
 `native-test` は別の一時領域で C++ 推論を参照値と照合します。S1 の QEMU 試験は `robot s1 native-test goalcpu --firmware DIR` で、DIR は dev-env/artifacts 内の `abi/system` を含む機体 ABI 資料のディレクトリです。Android のログ出力のみ試験用の代替ライブラリを使います。S1 の試験版には参照値と試験用エントリーポイントを組み込みます。QEMU の試験範囲は CPU 命令と推論出力です。機体の入出力、スケジューリング、制御周期、安全停止は実機での確認が必要です。
 
@@ -69,7 +153,8 @@ qos:
 
 アプリと中継には信号単位で履歴深度 1〜32 と reliable または best_effort を指定できます。既定は深度 1、reliable です。履歴深度はイベントの永続化や配信保証を意味しません。
 
-- Zenoh から Native に渡せる入力は標準トピックの S1 の pose、imu と Microduck の odom、pose、imu です。外部指令、目標点、同一トピックの重複指定は生成時に拒否します。
+- Zenoh から Native に渡せる入力は、標準トピックの S1 の pose、imu、joints、カメラ画像（camera_yuy2、camera_gray、camera_patches、camera_small）、ball と、Microduck の odom、pose、imu です（[signal_io.py](../../../sdk/policy/signal_io.py) の `relay_routes`）。外部指令、目標点、同一トピックの重複指定は生成時に拒否します。
+- S1 の `camera_yuy2`（`camera/image_yuy2`）と `follow_rates`（`local/follow_rates`）は、Zenoh と Native のどちらのアプリでも同じ信号名とトピックで使えます。ただし、今のソースの Native の IPC グループ（`ipc_group.cpp`、`s1_camera` からグループへの直接配信 `NativeCamera`）、中継の排他、Zenoh の `camera/image_yuy2` と `follow_rates` の経路は、ソースをまとめ直してから実機で動かしていません。下の「静止時の実機計測」も、それより前のビルドでの結果です。
 - 送信時刻から 200 ms を超えた入力、未来時刻、重複、逆順、不正な数値や四元数を破棄します。送受信側には共通の時計が必要です。モデルが使う受信信号には model.timeout_ms で個別または default の期限を 1〜500 ms で設定します。
 - 中継は 5 秒ごとと正常終了時に転送数、破棄数、送信元時刻からの最大経過時間、転送処理の最大時間、無受信時間を標準エラーに出力します。転送処理時間に宛先のコールバック完了までの時間は含みません。
 - S1 のセンサー認証は io.yaml の relay_auth で指定します。指令の制限、途絶時の停止、非常停止には機体側の安全機能が必要です。
@@ -80,9 +165,18 @@ robot duck build walkcpu-app --backend native
 robot s1 relay-build goalcpu-app
 ```
 
-relay-build は中継単体の診断用ビルドです。Native の出力先は dev-env/artifacts/bin/native/アダプター/アプリ/ターゲット/ 以下です。アプリと中継は起動時に io.yaml、信号カタログ、生成コードの入力から作った SHA-256 を照合します。不一致または準備失敗時は起動を拒否し、中継の異常終了時はアプリを停止します。これは同梱ペアの検査です。別の Native プロセスとの IDL 互換性は検査しません。
+relay-build は中継単体の診断用ビルドです。Native の出力先は `dev-env/artifacts/bin/native/アダプター/アプリ/ターゲット/build.XXXXXXXX/` です。「アプリ」は機体の登録名で、S1 のノードを持つプロジェクトのノードは `プロジェクト名-ノード名` です。`build.XXXXXXXX` はビルドごとに作る新しいフォルダーで、成功すると同じアプリとターゲットの古いフォルダーを消します（[build-project](../../../sdk/tools/build-project)）。アプリと中継は起動時に io.yaml、信号カタログ、生成コードの入力から作った SHA-256 を照合します。不一致または準備失敗時は起動を拒否し、中継の異常終了時はアプリを停止します。これは同梱ペアの検査です。別の Native プロセスとの IDL 互換性は検査しません。
 
-同じ UID、ROS_DOMAIN_ID、IPC ディレクトリを使います。Android で LWRCL_NATIVE_CONFIG と LWRCL_IPC_DIR の両方が未指定なら HOME/ipc を使用します。IPC ディレクトリと機体名前空間の組み合わせにつき中継は 1 プロセスです。Microduck の duck_bridge は robotd への指令制限と監視を担うため、両方式で使用します。
+アプリと中継は同じ UID、ROS_DOMAIN_ID、IPC ディレクトリを使います。Android で LWRCL_NATIVE_CONFIG と LWRCL_IPC_DIR の両方が未指定なら、起動監視が LWRCL_IPC_DIR に HOME/ipc を設定します。LWRCL は指定された名前の末尾に `-ドメイン番号` を付けるので、実際のディレクトリは `$HOME/ipc-0` です。
+
+中継の数の決まりは、IPC ディレクトリの種類で異なります（[relay.cpp](../../../sdk/robot/relay/relay.cpp) の `lock_relay` と `claim`）。
+
+| IPC ディレクトリ | 中継の数 |
+| --- | --- |
+| アプリごとのディレクトリ（`$HOME/ipc-0`） | ディレクトリと機体名前空間の組み合わせにつき 1 プロセス。2 個目は起動に失敗する |
+| S1 の `runtime.ipc_group` で共有するディレクトリ（`/tmp/s1-native-グループ名-0`） | 複数の中継が同じディレクトリを共有できる。ただし 1 つのトピックを扱える中継は 1 つだけで、同じトピックを扱う 2 個目は起動に失敗する |
+
+Microduck の duck_bridge は robotd への指令制限と監視を担うため、両方式で使用します。
 
 Microduck の Native 中継は /microduck/cmd_ で始まる出力がある場合に /microduck/status を内部で監視します。接続中で停止理由がない状態を受信してから 300 ms 未満、かつ Native 側の送信から 100 ms 以内の指令だけを転送します。条件を満たさない場合は速度指令をゼロに置き換え、他の指令を破棄します。指令が途絶えた場合は duck_bridge のウォッチドッグが作動します。Native 配布では --remote-commands を指定できません。
 
@@ -167,4 +261,16 @@ Linux・Yocto 参照実装は sdk/tools/robot_launcher.py を /usr/local/bin/rob
 
 デスクトップの /robo-dev-env/workspace はホストの利用者別ディレクトリをマウントします。保存先は [作業領域](Environment/20-workspace-data.md) に記載しています。Markdown 原稿、各資料の PDF、合冊 PDF、配布用 ZIP は Git の管理対象です。GitHub Actions の Simulation and guides でも生成し、成果物として保存します。
 
-GitHub Actions は sdk/tests を自動検出し、両機種の MuJoCo CPU 版 PPO、生成 C と参照出力の照合、隔離コンテナ内の双方向中継試験を実行します。Native の SIL は 2 プロセス間の往復を 50 Hz で 300 回測定し、CSV と JSON を保存します。p99 上限は NATIVE_MAX_P99_US（既定 1000 µs）、周期超過率の上限は NATIVE_MAX_MISS_RATE（既定 0.01）です。QEMU は AArch64 を対象とします。CI ホストの値は実機の遅延を保証しません。
+GitHub Actions のワークフロー `Simulation and guides` は、`native`（sil と qemu）、`training`、`guides` の 3 つのジョブを実行します。`training` は `python3 -m unittest discover -s sdk/tests` で `sdk/tests` の unittest を自動検出し、両機種の MuJoCo CPU 版 PPO を 2 反復だけ学習して、生成 C と参照出力を照合します。`native` の sil は、隔離コンテナ内の双方向中継試験、IPC グループの中継の共存、S1 の安全機能の試験と、Native の 2 プロセス間の往復を 50 Hz で 300 回測る周期試験を行い、CSV と JSON を保存します。p99 上限は NATIVE_MAX_P99_US（既定 1000 µs）、周期超過率の上限は NATIVE_MAX_MISS_RATE（既定 0.01）です。qemu は Yocto SDK でビルドした AArch64 の Native 試験を `qemu-aarch64-static` で動かします。CI ホストの値は実機の遅延を保証しません。ジョブの構成図、使うイメージ、CI で動かさない試験は [シミュレーション CI](../../../ci/README.md) にあります。
+
+## 以前の形式の学習パッケージのテンプレート
+
+`sdk/policy/` の `control.hpp`、`robot_policy.hpp`、`signal_control.hpp` は、io.yaml から生成する今のアプリでは使いません。使うのは、以前の形式の目標追従の学習パッケージを扱う [sdk/learn](../../../sdk/learn) と、そのテンプレート（S1 の [s1_lwrcl/main.cpp](../../../sdk/policy/s1_lwrcl/main.cpp)、Microduck の [duck.cpp](../../../sdk/policy/duck.cpp)）だけです。
+
+| ファイル | 中身 | 使う場所 |
+| --- | --- | --- |
+| `control.hpp` | 利用者が書く `control(model, state)`。`robot_policy.hpp` を読み込む | `sdk/learn init` がパッケージに写す。`s1_lwrcl/main.cpp` と `duck.cpp` が読み込む。KDE の Robot Control Center は、S1 のパッケージにこのファイルがあると編集画面で開く（[robot_control.py](../../../sdk/tools/robot_control.py)） |
+| `robot_policy.hpp` | `robot::Policy`、`observe`、速度の上限をかける `step` | `control.hpp` |
+| `signal_control.hpp` | 周期ごとに呼ぶ `on_signals(RobotSignals&)` のひな形 | `s1_lwrcl/main.cpp`、`duck.cpp` |
+
+`duck learn train` などの以前のコマンドは、今の形式のコマンド（`duck project new NAME --training`、`duck train NAME` など）を案内してから `sdk/learn` を実行します（[sdk/duck](../../../sdk/duck) の `LEARNING`）。`s1 io` も `sdk/learn` の `io` を使って信号の一覧を表示します。`s1_lwrcl/io.yaml` は、`signal_io.template` が以前の形式のひな形（`legacy=True`）を作るときに読みます。新しいアプリでは、これらのヘッダーではなく、io.yaml から生成する `node.hpp`、`app.hpp`、`policy.hpp` を使ってください（[17　共通の推論 API と LWRCL](Environment/17-policy-api.md)）。

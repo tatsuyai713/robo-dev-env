@@ -1,6 +1,6 @@
 # S1・Microduck の PPO 学習と SIM 検証
 
-両機種とも `project new --training --algorithm ppo` で目標追従プロジェクトを作成します。学習エンジンは `train --engine mujoco` または `train --engine isaac` で選びます。学習名は機種内で一意にし、アプリを自動生成する場合は英小文字で始まる英小文字・数字・ハイフン・アンダースコアの 45 文字以内にします。
+両機種とも `project new --training --algorithm ppo` で目標追従プロジェクトを作成します。学習エンジンは `train --engine mujoco` または `train --engine isaac` で選びます。`project new --training`、`train`、`workflow` の既定はどれも MuJoCo です。Isaac Lab は NVIDIA の使用条件に同意した場合だけ、`ACCEPT_EULA=Y` を付けて `--engine isaac` で選びます（付けないと `workflow` は何も作らずに止まります）。学習名は機種内で一意にし、アプリを自動生成する場合は英小文字で始まる英小文字・数字・ハイフン・アンダースコアの 45 文字以内にします。
 
 ## 共通 CLI と学習アルゴリズム
 
@@ -83,7 +83,7 @@ duck review walkwide
 
 | 段階 | S1 | Microduck |
 | --- | --- | --- |
-| PPO の既定 | Isaac、256 並列、50 反復 | Isaac、64 並列、50 反復 |
+| PPO の既定（作成時の `training.json`） | MuJoCo、32 並列、50 反復、seed 43、device auto | MuJoCo、64 並列、50 反復 |
 | 上位制御 | 50 ms ごとに機体座標の並進速度を計算 | 100 ms ごとに歩行の上位指令を計算 |
 | Isaac | DirectRLEnv の剛体にローラー方向の駆動力を適用 | InteractiveScene に関節付き機体を複製し、純正歩行モデルで駆動 |
 | MuJoCo | 並列の車体を CPU で積分 | CPU の並列物理環境で関節を駆動 |
@@ -92,6 +92,35 @@ duck review walkwide
 Isaac Sim 5.1、Isaac Lab 2.3.1、RSL-RL 3.0.1、TensorDict 0.8.3 の組み合わせを Isaac イメージで使います。S1 の MuJoCo イメージは PyTorch 2.9.1、RSL-RL 3.0.1、TensorDict 0.10.0 を使います。PPO は両機種とも 1 反復あたり 32 ステップ分の観測、行動、報酬を収集します。Isaac の GPU 学習は環境をまとめてテンソル演算し、物理状態を GPU 上で扱います。CPU 物理と GPU 推論を組み合わせる場合には装置間転送が発生します。
 
 S1 は位置、ヨー角、目標座標の 5 入力から機体座標の相対目標を計算し、actor の 2 出力を速度に変換します。目標近傍では速度をゼロにします。学習環境は `sdk/sim/learning/s1/ppo_env.py` と `ppo_mujoco.py`、共通の PPO 更新は `ppo_isaac.py` にあります。Isaac での C++ 再生は並進に PhysX、車輪と旋回に MuJoCo を使う構成です。実機の接触・滑りの再現精度は別途測定が必要です。
+
+### S1 の目標追従サンプルの中身
+
+`s1 project new NAME --training --algorithm ppo`（`--example ppo` も同じひな形）は、[sdk/policy/s1_app/examples/ppo](../../../sdk/policy/s1_app/examples/ppo/) の `model.py`、`task.py`、`reward.py`、`train.py` と、目標追従の `io.yaml`（[examples/goal/io.yaml](../../../sdk/policy/s1_app/examples/goal/io.yaml)）を写します（[s1-project](../../../sdk/tools/s1-project) の `create`）。`--algorithm sac` と `bc` も同じファイルを使い、`project.json` の `algorithm` で学習方式が変わります。
+
+```mermaid
+flowchart TD
+  T["task.py targets"] -->|"方位と距離"| E["環境 ppo_mujoco.py か ppo_env.py"]
+  E -->|"pose と target の 5 入力"| M["model.py Model"]
+  M -->|"速度 2 成分"| E
+  E -->|"前後の距離と到達"| R["reward.py reward"]
+  E -->|"距離"| K["task.py terminated"]
+  R --> L["rl_core.py RSL-RL の PPO"]
+  L -->|"重みの更新"| M
+  M --> O["model.onnx"]
+```
+
+| ファイル | 中身 |
+|---|---|
+| `model.py` | 入力は `pose` の x、y、yaw と `target` の x、y の 5 個。機体座標の目標方向を `max(距離, SCALE)` で割った 2 成分を特徴量にし、バイアスなしの全結合と tanh の層（`HIDDEN`）で 2 値を出し、各軸 `SPEED × tanh` の速度にします。目標まで `TOLERANCE` 以内なら速度 0。既定は `HIDDEN = (64,)`、`SPEED = 0.08` m/s、`TOLERANCE = 0.05` m、`SCALE = 0.20` m。学習の前後に SDK が `SPEED`（0 より大きく 0.1 以下）、`TOLERANCE`（0 より大きく 0.1 未満）、`SCALE`（0 より大きい）と特徴量・速度変換が SDK 側の計算と一致することを確かめます（[ppo_task.py](../../../sdk/sim/learning/s1/ppo_task.py) の `checked_actor`） |
+| `task.py` | `HORIZON = 120`（20 Hz で 6 秒）。`targets` は目標を今の位置から見た方位（一様）と距離 0.10〜0.10 + 0.20 × fraction m で返します。`START_FRACTION`（既定 1.0）と `set_progress` で距離の幅を学習の進行に合わせて広げられます。`terminated` は距離が `TOLERANCE` 以下で到達。時間切れは打ち切り（価値を引き継ぐ）として扱います |
+| `reward.py` | `(前の距離 − 今の距離) / (SPEED × dt) + 2 × 到達`。全速で近づくと 1 ステップ 1 点、到達で 2 点を加えます |
+| `train.py` | `ppo_isaac.train` を呼ぶだけです。PPO は行動 2、初期ノイズ 0.5、学習率 0.002（固定）、エントロピー係数 0.001、1 反復 32 ステップ、4 エポック、ミニバッチ 4、critic は 64 → 64（[ppo_isaac.py](../../../sdk/sim/learning/s1/ppo_isaac.py)、[rl_core.py](../../../sdk/sim/learning/rl_core.py)） |
+
+- `--model wide` は作成時に `model.py` の `HIDDEN = (64,)` を `(128, 64)` に書き換えます。`project.json` の `model` に選択が残ります。
+- MuJoCo の環境は dt 0.05 s で、到達した車体には今の位置から次の目標を出し、`HORIZON` で全車体をリセットします。Isaac の環境（DirectRLEnv、dt 0.05 s）は `training.json` の `randomize` で摩擦、質量、駆動力をばらつかせられます。
+- 学習後の評価は SDK の固定条件です。シード 20261214 の 64 通り（方位、距離 0.10〜0.30 m）を、16 秒以内に半径 0.05 m に入るかで数えます。`task.py` と `reward.py` を変えても評価条件は変わりません。
+- `s1 train` は `workspace/s1/results/training/NAME/` に `model.onnx`、`model.pt`、`reference.npz`、`metrics.jsonl`、`manifest.json` と、学習に使った 4 つの Python ファイルの写しを保存します。onnx2c で C に変換できないと結果を消し、`training.json` の `pass`（合格基準）を満たさないと `NAME.failed-日時` に名前を変えます（[workflow.py](../../../sdk/sim/learning/s1/workflow.py)）。
+- 反復数などの優先順位は、`training.json`、`s1 config` の `train.*`、コマンドのオプションの順に後のものが優先です。
 
 Microduck は `sdk/sim/learning/microduck/duck_ppo.py` が目標生成、報酬と更新を担当します。`isaac_bodies.py` が PhysX と歩行制御を接続します。目標追従の学習対象は上位指令です。歩行の関節制御には velstand を使います。
 

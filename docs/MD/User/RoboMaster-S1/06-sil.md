@@ -26,7 +26,7 @@ Lichtblick で `/sim/odom`、`/sim/rl/goal`、`/sim/rl/cmd_vel` と [診断](../
 
 ```bash
 s1 project deploy controller01 --sim
-s1 project start controller01 --sim
+s1 project start controller01 --supervised --seconds 30 --sim
 s1 project check controller01 --sim
 s1 project logs controller01 -n 30 --sim
 s1 live --sim
@@ -34,7 +34,29 @@ s1 record --sim --seconds 30 --live
 s1 project remove controller01 --sim
 ```
 
-`check` は配置済みのファイルを、配置時に記録した SHA-256 と照合します。`logs` はアプリの出力の末尾を表示します。`live` は Lichtblick を開き、`record` は MCAP を保存します。どちらも Ctrl+C で終わり、アプリと仮想機体は止まりません。`s1 sim` を `--live` 付きで実行中の場合は、常駐アプリではなくその試験が対象になります。
+`--supervised` は監視付きの起動です。端末の前面で動くので、`check` から先は別の端末で実行します。`--seconds 30` で 30 秒後に止まります。Ctrl+C でも止まります。
+
+**常駐の SIM では controller01 の車体は動きません。** controller01 の出力は `velocity`（`/rl/cmd_vel`）だけです。`s1 sim` の目標到達試験では、試験側のプログラムがこの出力を受け取って仮想機体を動かします。常駐の SIM には、このトピックを受け取って車輪を回すものがありません（実機も同じです）。そのため、ここで確かめられるのは、アプリが起動して目標点を受け取り、`/sim/rl/cmd_vel` に速度を出すところまでです。車体が動いて目標に近づく様子は、上の `s1 sim controller01 --live` で見ます。
+
+常駐の SIM や実機で車体を動かすには、出力を `cmd_vel`（`/cmd_vel`）にしたアプリを、監視付き（`--supervised`）で起動します。普通の `start --sim` で起動したアプリの速度指令は拒否され、車体は動きません（[02](02-project.md)）。
+
+`s1 sim` と違い、常駐の SIM では目標点を誰も配信しません。推論アプリは目標を受け取るまで速度を出しません。別の端末で目標点（odom 座標系、m）を配信し、出力を確かめます。
+
+```bash
+s1 topic list --sim
+ros2 topic pub --once /sim/rl/goal geometry_msgs/msg/Point "{x: 0.2, y: 0.1, z: 0.0}"
+s1 topic echo /sim/rl/cmd_vel --sim
+```
+
+`s1 topic list --sim` は SIM のトピック一覧です（`--sim` を付けないと実機の一覧になります）。`s1 topic echo` は Ctrl+C で終わります。`ros2 topic pub` が届かないときは、同じ端末で `export RMW_IMPLEMENTATION=rmw_zenoh_cpp` と `unset ROS_DOMAIN_ID` を実行してから、もう一度送ります（常駐の SIM と同じ設定）。
+
+**サービス**　アプリが `create_service` で作ったサービスは、`ros2 service list` で一覧し、`ros2 service call /sim/local/… 型` で呼べます（ROS 2 の rclcpp や rclpy のノードとの間でも、どちら向きでも呼べます）。
+
+`check` は配置済みのファイルを、配置時に記録した SHA-256 と照合します。`logs` はアプリの出力の末尾を表示します。`live` は Lichtblick を開き、`record` は MCAP を保存します。どちらも Ctrl+C で終わり、アプリと仮想機体は止まりません。
+
+`s1 live --sim` は、常駐の SIM のときも `s1 sim --live` と同じ S1 用の中継（カメラの型 `foxglove_msgs/msg/CompressedVideo` を知っている s1-foxglove）を起動し、右上のカメラの画面（`/sim/camera/image_color`、H.264、約 30 Hz）に SIM のカメラの映像を出します。中継の出力は `dev-env/artifacts/s1-lichtblick/shared-view.log` に保存します。カメラの画像は、見ている人（Lichtblick や記録）がいるときだけ作られます。開いた直後は、次のキーフレームが届くまで（最大 1 秒）黒いことがあります。`/sim/camera/image_raw`（nv12）は Lichtblick の画像パネルでは表示できない形式なので、カメラの画面には `image_color` を使います。
+
+**Lichtblick のウィンドウ**　S1 の画面は 1 つだけです。`s1 sim --live` は前の S1 の画面を閉じてから新しい画面を開き、`s1 live --sim` は開いている S1 の画面があればそれを前面に出して使います。`s1 sim --live` が終わっても画面は閉じません（最後の状態が残り、「接続が切れた」表示になります）。次の `s1 sim --live` で置き換わるか、ウィンドウの × で閉じます。`s1 sim` を `--live` 付きで実行中の場合は、常駐アプリではなくその試験が対象になります。Microduck の SIM も同じ `/sim` の名前空間を使うので、Microduck の SIM を動かしていると記録に Microduck のトピックが混ざります。記録する前に Microduck の SIM を終えてください（`s1 record --sim` と `s1 sim` は、Microduck の SIM を見つけると警告を表示します）。
 
 ## 実機向けにビルドする
 

@@ -24,7 +24,9 @@ def check():
     blocks = 0
     for path in files:
         text = path.read_text()
-        for match in re.finditer(r'\]\(([^)]+)\)', text):
+        # Code is not Markdown: a C++ lambda such as [this](const auto&) is not a link.
+        prose = re.sub(r'```[\s\S]*?```|`[^`\n]*`', '', text)
+        for match in re.finditer(r'\]\(([^)]+)\)', prose):
             target = match[1].split('#')[0]
             if target and ':' not in target and not target.startswith('/') and not (path.parent/target).exists():
                 errors.append(f'{path}: missing link {target}')

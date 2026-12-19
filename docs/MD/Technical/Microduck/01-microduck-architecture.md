@@ -60,7 +60,7 @@ Microduck の歩行は、純正 OS の `robotd`（機体のセンサーとサー
 
 ![図1　コンテナレジストリから実行まで](figures/duck-images.svg)
 
-- 既定のタグは `wrynose-2433980` です（`LWRCL_YOCTO_TAG` で変更）。取得したイメージの ID とダイジェストは `dev-env/artifacts/lwrcl-images.txt` に残ります。
+- 既定のタグは `wrynose-642286e` です（`LWRCL_YOCTO_TAG` で変更）。取得したイメージの ID とダイジェストは `dev-env/artifacts/lwrcl-images.txt` に残ります。
 - ARM64 の実行確認は QEMU（CPU は Cortex-A57）で行います。動的リンクと通信の初期化は PC で確かめられますが、実機のドライバー、センサーの応答時間、モーターの挙動は確かめられません。
 
 取得の仕組み、CMake での使い方、通信方式ごとの制約は [11　lwrcl の Yocto SDK](11-lwrcl-yocto.md) にあります。イメージを作り直して公開する手順は [16　LWRCL のイメージ](../Environment/16-lwrcl-images.md) にあります。
@@ -89,7 +89,7 @@ robotd が実際に指令を適用したかは、`microduck/cmd_vel_applied` と
 | 歩行モデルそのものの学習 | `duck stock train`（microduck_rl、GPU） | robotd の walk スロットに入れる ONNX を作る。構成は [08](08-microduck-robotd-workflow.md) |
 | アプリの SIM | `duck sim`（robotd SIM） | MuJoCo の body_server、`robotd --sim`、duck_bridge、自作アプリを同時に動かす |
 
-`duck sim` では、純正の指令調停、歩行ポリシー、duck_bridge の安全規則、生成した推論ノードを一緒に検証します。各学習環境の物理モデルと周期は [強化学習](../Environment/06-learning.md) にあります。
+`duck sim` では、純正の指令調停、歩行ポリシー、duck_bridge の安全規則、生成した推論ノードを一緒に検証します。`duck train` の中で動くコンテナ、結果の検査と公開の仕組みは [12](12-microduck-training.md)、`duck sim` のプロセス構成と SIM と機体の違いは [04](04-robotd.md#duck-sim-のプロセス構成) にあります。各学習環境の物理モデルと周期は [強化学習](../Environment/06-learning.md) にあります。
 
 ## 07　ライブ表示と MCAP 記録
 

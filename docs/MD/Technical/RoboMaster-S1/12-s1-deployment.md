@@ -64,6 +64,24 @@ dev-env/artifacts/bin/s1/zenoh-api19/<key>/  配布用の出力
 
 ビルド対象は `s1-zenoh`、ABI は `armeabi-v7a`、Android API は 19 です。ビルド処理は ELF の依存関係を再帰的に調べ、端末のシステムライブラリを除く必要な共有ライブラリを集めます。ランタイムのハッシュとリンク元との一致を確認し、配布用コピーから不要なシンボルを取り除きます。
 
+上の構成は既定の `--backend zenoh` の場合です。`--backend native` では [native-build](../../../../sdk/tools/native-build) が次の配布物を作ります。
+
+```text
+dev-env/artifacts/bin/native/s1/myapp/android/build.XXXXXXXX/   配布用の出力
+  bin/s1_app                                ARMv7（API 19）の実行ファイル。LWRCL Native でリンク
+  lib/onboard_relay                         機体内中継（io.yaml に relay を書いた場合だけ）
+  lib/…                                     アプリと中継が使う共有ライブラリ
+dev-env/artifacts/bin/onboard-relay/s1-zenoh/build.XXXXXXXX/   中継単体のビルド結果
+```
+
+- 中継は [relay/build](../../../../sdk/robot/relay/build) が `io.yaml` から生成し、`s1-zenoh` のターゲットでビルドします。アプリ本体は `android` ターゲット、`armeabi-v7a` で LWRCL Native を使ってビルドします。native-build は中継の `onboard_relay` と共有ライブラリをアプリの `lib/` に写します。同じ名前のライブラリの中身が違えば中止します。
+- 中継の契約値は、`io.yaml`、信号カタログ、`signal_io.py`、`app_io.py`、`relay/build` の各ファイルの SHA-256 をまとめた SHA-256 です。アプリにはコンパイル時の定義 `ROBOT_RELAY_CONTRACT` で、中継には `--contract` で同じ値を組み込みます。ビルド中にこれらのファイルが変わった場合は中止します。起動時にはアプリに組み込んだ起動監視（`supervise.cpp`）が値を照合します。
+- `runtime.ipc_group` を書き、`relay` を書いていないアプリは、中継と起動監視を含まない配布物になります。
+- `myapp` の位置のフォルダー名は機体の登録名です。ノードを持つプロジェクトのノードは `プロジェクト名-ノード名`（例 `dev-env/artifacts/bin/native/s1/duo01-plan/android/`）なので、別のプロジェクトにある同じ名前のノードとは混ざりません（[build-project](../../../../sdk/tools/build-project) の `ROBOT_NATIVE_NAME`）。
+- `build.XXXXXXXX` は、ビルドのたびに `mktemp` で作る新しいフォルダー（`XXXXXXXX` は 8 文字のランダムな名前）です。ビルドが成功すると、同じアプリとターゲットの古い `build.*` を消します。送信中の `deploy` が共有ロックを持つフォルダーは残り、次のビルドで消えます。失敗したビルドのフォルダーはその場で消します。
+
+ノードを持つプロジェクト（[01 の第 5 節](01-s1-architecture.md)）では、ノードごとに上のどちらかの配布物を 1 つ作り、機体に `プロジェクト名-ノード名` の登録名で 1 件ずつ登録します。機体の `work/projects/` 以下には、ノードの数だけ通常のアプリと同じフォルダができます。
+
 ## 03　PC から Launcher へ送るデータ
 
 ### 接続先と認証
@@ -144,7 +162,7 @@ PC は送信時に 8 KiB ずつ TLS に書き込みます。Launcher は復号�
 | 作業ディレクトリ、`HOME`、`TMPDIR` | `P`。相対パスで作成するファイルの基準 |
 | `LD_LIBRARY_PATH` | `P/current/lib`。Android の動的リンカーが同じ版の共有ライブラリを探索 |
 | `S1_NAMESPACE` | `/s1_<機体ID>`。ID 内のハイフンはアンダースコアに変換 |
-| `S1_PROJECT_NODE` | `myapp`。プロジェクト名から作るノード名 |
+| `S1_PROJECT_NODE` | `myapp`。登録名の `-` を `_` に置き換えた ROS 2 のノード名（[robot_units.py](../../../../sdk/tools/robot_units.py) の `launch_env`）。たとえば登録名 `P-vision` のノードは `P_vision` という名前で動きます |
 | `ZENOH_CONFIG_OVERRIDE` | 待受先、接続するピア、探索と共有メモリの設定 |
 | 標準入出力 | 入力は `/dev/null`、出力とエラーは `P/app.log` |
 
@@ -216,7 +234,7 @@ PC は観測用ポートを問い合わせ、記録の準備をしてから 一�
 標準の推論プロジェクトでは、PC で学習したモデルを ONNX へ書き出し、`onnx2c` で重みと演算を含む `model.c` に変換します。生成した C コードを C++ ノードと一緒に ARMv7 用にビルドします。機体が起動するのは、推論処理を組み込んだ実行ファイルです。
 
 ```mermaid
-flowchart LR
+flowchart TD
   subgraph PC["PC"]
     PT["PyTorch"] --> ON["ONNX から model.c を生成"]
     ON --> EX["ARMv7 用 s1_app"]

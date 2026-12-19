@@ -42,7 +42,8 @@ s1 sim mycontroller --live
 |---|---|---|---|
 | C++ アプリ | `s1 project new 名前` | io.yaml、app.hpp と node.hpp の USER CODE 区画 | main.cpp、signals.cmake |
 | 学習 | `s1 project new 名前 --training` | io.yaml、training.json、model.py・train.py の USER CODE 区画 | なし |
-| 学習済みモデルを使う C++ アプリ | `s1 project new 名前 --from 学習名` | app.hpp と node.hpp の USER CODE 区画（そのままでも動きます） | policy.hpp、main.cpp、signals.cmake、weights.hpp |
+| PPO の学習サンプル | `s1 project new 名前 --training --algorithm ppo` | 報酬は reward.py、課題（目標の置き方と終了条件）は task.py、training.json（model.py は大きさと速さの値だけ） | なし。train.py は変えない |
+| 学習済みモデルを使う C++ アプリ | `s1 project new 名前 --from 学習名` | app.hpp と node.hpp の USER CODE 区画（そのままでも動きます） | policy.hpp、main.cpp、signals.cmake、model.c、model.hpp（学習結果から生成） |
 
 どの種類も、次の順で進めます。
 
@@ -56,7 +57,7 @@ s1 sim 名前 または s1 train 名前
 
 学習済みモデルを使うアプリだけは、入出力が学習時の io.yaml で決まっているので、作成と同時にコードの生成まで終わります。
 
-**自動生成の部分と自分のコードの区別**　STM32CubeMX と同じ決まりです。生成されるファイルには、`// USER CODE BEGIN 区画名` と `// USER CODE END 区画名`（Python では `#`）で挟まれた区画があります。自分のコードはこの区画の中にだけ書きます。`s1 project generate` を実行すると、区画の中はそのまま残り、区画の外は io.yaml から作り直されます。区画の外に書いたものは消えます。`USER CODE` の行そのものは消さないでください。区画が見つからないファイルは、元の内容を `ファイル名.bak` に残して作り直されます。作成済みの名前で `s1 project new` をもう一度実行しても、失敗せず、同じように自動生成の部分だけが作り直されます。
+**自動生成の部分と自分のコードの区別**　STM32CubeMX と同じ決まりです。生成されるファイルには、`// USER CODE BEGIN 区画名` と `// USER CODE END 区画名`（Python では `#`）で挟まれた区画があります。自分のコードはこの区画の中にだけ書きます。`s1 project generate` を実行すると、区画の中はそのまま残り、区画の外は io.yaml から作り直されます。区画の外に書いたものは消えます。`USER CODE` の行そのものは消さないでください。区画が見つからないファイルは、元の内容を `ファイル名.bak` に残して作り直されます。作成済みの名前で `s1 project new` をもう一度実行しても、失敗せず、同じように自動生成の部分だけが作り直されます。ノードを持つプロジェクト（[複数のノードに分ける](#複数のノードに分ける)）では、各ノードの自動生成の部分が作り直されます。
 
 C++ のコードは、生成されるものも含めて rclcpp の API と C++ 標準ライブラリだけで書きます。S1 と SIM では rclcpp 互換の LWRCL でビルドし、同じソースを ROS 2 の rclcpp でもビルドできます。
 
@@ -72,7 +73,7 @@ VS Code の統合ターミナルに次の行を貼り付けて、Enter を押し
 s1 project new myapp
 ```
 
-`myapp` は自分で決めた名前です。すでに作成済みなら、`s1 project list` と `s1 project info myapp` で確認して再開します。作成済みの名前でもう一度実行すると、io.yaml と自分のコードを残して、自動生成の部分だけが作り直されます。この時点でできるのは次のファイルで、C++ のコードはまだありません。
+`myapp` は自分で決めた名前です。すでに作成済みなら、`s1 project list` と `s1 project info myapp` で確認して再開します。作成済みの名前でもう一度実行すると、io.yaml と自分のコードを残して、自動生成の部分だけが作り直されます。ノードを持つプロジェクトでは、ふだんは `s1 project generate 名前` を使います。この時点でできるのは次のファイルで、C++ のコードはまだありません。
 
 ```text
 /robo-dev-env/workspace/s1/app/myapp/
@@ -146,19 +147,79 @@ s1 sim myapp --seconds 20
 
 このコマンドは、アプリを PC 用にコンパイルし、一時配置して、仮想機体に接続します。アプリを 20 秒（`--seconds` で指定）動かしたところで `s1` コマンドが止め、記録を残します。動かす時間を決めるのは `s1` コマンドで、アプリのコードに時間の制限は入っていません。`/sim/user/hello` が何件記録されたかは、`workspace/s1/results/sessions/myapp/sim-日時/report.json` の `counts` で分かります。件数が 0 または項目がないときは、起動時間と入力 `/sim/sdk/raw` の受信も確認します。この試験で調べるのは、プロセスが正常に終了したかどうかと、シミュレーターと通信できたかどうかです。
 
+#### 端末の表示とログファイル
+
+端末に出るのは、ビルドの結果、`s1` コマンドの進み具合、アプリのログ、最後の結果（report.json の中身と `SIM OK report.json の場所`）だけです。SIM、記録、Lichtblick の中継の出力は端末に出さず、`sim.log` に保存します。SIM の起動や記録が失敗して `s1` コマンドが止まったときは、`sim.log` の最後の 30 行が端末に表示されます。すべてを端末に出したいときは `--verbose` を付けます（`s1 sim myapp --seconds 20 --verbose`。環境変数 `S1_VERBOSE=1` でも同じです）。
+
+ファイルは、実行ごとに次のフォルダーに残ります。
+
+```text
+/robo-dev-env/workspace/s1/results/sessions/myapp/
+├── sim.json                  最後に成功した実行の report.json の写し
+└── sim-日時/
+    ├── report.json           結果。counts はトピックごとの記録件数
+    ├── app.log               アプリの出力（終了時に端末にも表示）
+    ├── sim.log               SIM、記録、Lichtblick の中継の出力（--verbose のときはできない）
+    └── recording/            MCAP と metadata.yaml
+```
+
+ノードを持つプロジェクト（[複数のノードに分ける](#複数のノードに分ける)）では、`app.log` の代わりに、ノードごとの `プロジェクト名-ノード名.log` ができます。終了時には、ノードごとに `===== ノード 名前（登録名）のログ =====` で始まる区切りを付けて端末にも表示します。どれか 1 つのノードがエラーで終わると、その時点で全ノードを止めます。
+
+学習済みモデルを使うアプリで目標到達試験になる場合（[手順 7](#7推論アプリを-sim-に一時配置して走らせる)）は、フォルダー名が `sil-日時` になり、中身も違います。
+
 ### 実機用の実行ファイルを作る
 
 ```bash
 s1 project build myapp
 ```
 
-実機向けには Android NDK のコンテナで ARMv7（armeabi-v7a、API 19）用の実行ファイルとライブラリを用意します。ここまでの操作では、機体には何も書き込まれません。`s1 project build myapp --sim` は PC 用のコンパイルだけを行います。ソースファイルを増やしたときは、CMakeLists.txt の `add_executable(s1_app main.cpp)` の main.cpp の後ろにファイル名を書き足します。
+実機向けには Android NDK のコンテナで ARMv7（armeabi-v7a、API 19）用の実行ファイルとライブラリを用意します。ここまでの操作では、機体には何も書き込まれません。`s1 project build myapp --sim` は PC 用のコンパイルだけを行います。ソースファイル（.cpp）を増やしたときは、CMakeLists.txt の `add_executable(s1_app main.cpp ${ROBOT_MODEL_SOURCES})` の行の最後にファイル名を書き足します。ヘッダー（.hpp）だけなら書き足す必要はありません。
 
 ### CMakeLists.txt を確認する
 
 `s1 project generate` は自分で編集した CMakeLists.txt を保持します。1 行目の `# s1-app-template 2` はひな形の版を示すので残してください。ROS 2（colcon build）でジンバル（`GimbalCommand`）を使う場合は robomaster_msgs が必要です。
 
-モデルを呼ぶタイミングは [io.yaml の `model.trigger`](#モデルの入出力を決める) で指定します。
+モデルを呼ぶタイミングは [io.yaml の `model.trigger`](../../Technical/RoboMaster-S1/13-training.md#モデルの入出力を決める) で指定します。
+
+### 複数のノードに分ける
+
+1 つのプロジェクトを、複数のノード（それぞれ `main.cpp` を持つ別々のプログラム）に分けられます。ノードは、`s1 project new` で作った直後、`io.yaml` を編集する前に追加します。
+
+```bash
+s1 project new myproj
+s1 project node add myproj sensor
+s1 project generate myproj
+```
+
+2 行目の `sensor` はノード名です。ノードを増やすときは、2 行目を名前を変えて繰り返します。各ノードの `io.yaml`（`workspace/s1/app/myproj/ノード名/io.yaml`）で信号を選んでから、3 行目を実行します。ノードの間のトピックの作り方は [信号の選択の 6 章](../signals.md#6ノードの間で信号をやり取りする) にあります。
+
+ノード名は英小文字で始まる 1〜16 文字で、英小文字、数字、`_` を使えます。ノードを持つプロジェクトの名前は 32 文字までです。機体には、ノードごとに `プロジェクト名-ノード名` の名前で登録されます。`s1 project deploy myproj` と `s1 project start myproj` は、全ノードをまとめて扱います。
+
+ノードを持つプロジェクトでは、`io.yaml` を変えたら `s1 project generate プロジェクト名` で全ノードを生成し直します。`s1 project new プロジェクト名` をもう一度実行しても安全で、各ノードの自動生成の部分だけが作り直されます。2 つのノードを使う完成例は [10　認識と行動計画を 2 つのノードで動かす](10-ball-pair.md) にあります。
+
+### 通信方式（バックエンド）を選ぶ
+
+実機用のビルドと配布では、通信方式を `--backend zenoh` か `--backend native` で選びます。ソースは、どちらの方式でも同じです。
+
+```bash
+s1 project build myapp --backend zenoh
+```
+
+Zenoh は、アプリが機体の Zenoh で直接通信する方式で、どの信号でも使えます。この章の `myapp` は `raw` を使うので、Zenoh だけで動きます。
+
+Native は、機体の中の共有メモリで通信する方式です。機体の信号は、機体内の中継（`relay`）を通して届きます。中継できる入力は `pose`、`imu`、`joints`、`camera_yuy2` などに限られ、`raw` は中継できません。Native で使うアプリの `io.yaml` には、たとえば次のように中継を書きます（入力 `joints`、出力 `led_color` を選んだ場合）。
+
+```yaml
+relay:
+  zenoh_to_native: [joints]       # 機体 → アプリ
+  native_to_zenoh: [led_color]    # アプリ → 機体
+```
+
+```bash
+s1 project build NAME --backend native
+```
+
+`relay` に書いていない入力や、中継できない入力（`raw` など）を選ぶと、ビルドの前に理由を表示して止まります。`native_to_zenoh` に書いていない出力は、機体のほかのプログラムや PC に届かないので注意が表示されます。`--backend` を省略すると、`s1 config` の `lwrcl.backend`（初期値 `zenoh`）を使います。決まりの詳細は [信号の選択の 5 章](../signals.md#5s1-の通信方式を選びrelay-と-runtime-を書く) にあります。
 
 ## 3　アプリを登録して継続運転する
 
@@ -175,6 +236,10 @@ ros2 topic echo /sim/user/hello --once
 ```
 
 deploy は停止状態で登録します。start で起動すると `active disabled` になります。初回は MuJoCo の起動を待ちます。2 章のアプリなら `Hello from myapp!` が届きます。
+
+常駐の SIM は、実機と同じ決まりで動きます。車輪とジンバルの指令（`cmd_vel` など）は、監視付きの起動（`s1 project start myapp --supervised --sim`）の間だけ実行されます。監視付きの起動は端末の前面で動き、アプリが終わるか、Ctrl+C を押すか、端末を閉じると止まります。`--seconds 30` を付けると 30 秒で止まります。止まったあとも登録は残ります（停止状態）。普通の `start --sim` で起動したアプリが指令を送ると、応答（`sdk/ack`）に `resident app: motion needs s1 project start NAME --supervised` が返り、ほかのアプリの監視付きの起動中でも車体は動きません。車体を動かすアプリを SIM で試すときは、`s1 sim myapp`（時間を区切って動かし、記録する）か `--supervised --sim` を使います。
+
+ノードを持つプロジェクト（[複数のノードに分ける](#複数のノードに分ける)）も、同じコマンドで SIM に登録できます。`s1 sim プロジェクト名` は全ノードをまとめて動かします。
 
 ```bash
 s1 project new second
@@ -228,6 +293,30 @@ s1 sim reset
 一覧を確認し、削除する場合だけ `Yes` と入力します。Enter だけなら中止します。全常駐アプリと仮想機体が停止し、SIM の登録、配置した実行ファイル、専用ビルドキャッシュ、ログ、SIM の録画と試験結果が削除されます。プロジェクトのソース、学習済みモデル、実機の登録やベンチ試験の記録、Microduck は保持します。
 
 初期化後は `s1 project installed --sim` で登録が空になったことを確認できます。再開するときは、残っているソースから `s1 project deploy myapp --sim` で登録し直します。
+
+### プロジェクトを消す
+
+使わなくなったプロジェクトは `s1 project delete` で消します（Microduck の `duck project delete` と同じ動き方です）。消すものの一覧を表示し、`Yes` と入力したときだけ消します。Enter だけなら何も消しません。
+
+```bash
+s1 project delete myapp
+s1 project delete mytraining --results
+```
+
+| 指定 | 消すもの |
+|---|---|
+| アプリ（`myapp` など） | `workspace/s1/app/名前/`、SIM 用にビルドしたプログラム（`dev-env/artifacts/s1-sim/名前/host`、`deployed`）、機体用にビルドしたプログラム（`dev-env/artifacts/bin/s1/zenoh-api19/…`）、Native 用にビルドしたプログラム（`dev-env/artifacts/bin/native/s1/名前/`。ノードは `プロジェクト名-ノード名`）と、それらのビルドの途中のファイル（`dev-env/artifacts/cmake/…`）。ノードを持つプロジェクトは、全ノードの分を消します |
+| 学習用プロジェクト（`mytraining` など） | `workspace/s1/training/名前/`、学習結果 `workspace/s1/results/training/名前/`（`.failed-日時` を含む）と評価の記録 `workspace/s1/results/evaluation/名前/` |
+| `--results` を付けた学習用プロジェクト | 学習結果だけ。プロジェクトは残るので、同じ名前で `s1 train` をやり直せます |
+
+- SIM に常駐登録しているアプリは消せません。先に `s1 project remove 名前 --sim` で登録を消します。
+- 機体に配布したアプリは、先に `s1 project remove 名前` で機体から消します。S1 では、どの機体に配布したかの記録が PC にないので、`s1 project delete` はこれを確かめられません（確認の前に注意を表示します）。機体の電源を入れて `s1 project installed` で確かめてください。
+- `s1 train` の実行中の学習用プロジェクトは消せません。
+- SDK に入っているパッケージ（`smooth-01`）と、`s1 project new` で作っていないフォルダーは消せません。
+- SIM の記録と試験結果（`workspace/s1/results/sessions/名前/`、`dev-env/artifacts/s1-sim/名前/sil-…`）は残します。
+- 機体用のビルドの途中のファイルは、いま入っているビルド用イメージで作ったものだけを見つけられます。イメージを入れ替える前のものは残ることがあります（`dev-env/artifacts/cmake/` の下。消しても次のビルドで作り直されます）。
+- Native のビルドは、登録名ごとのフォルダー（`dev-env/artifacts/bin/native/s1/登録名/`。ノードは `プロジェクト名-ノード名`）に作り、成功するたびに前回のビルドのフォルダーを消して、最新の 1 つだけを残します。ノード名だけのフォルダー（`dev-env/artifacts/bin/native/s1/ノード名/`）と、1 本のアプリと同じ名前のノードがほかのプロジェクトにあるときのそのアプリのフォルダーは、ほかのプロジェクトのものかもしれないので、`s1 project delete` は消さずに場所と大きさを表示します。中身を確かめてから自分で消してください。
+- 学習結果から作った推論アプリは、学習結果を消してもそのまま動きます（モデルはアプリの中にあります）。
 
 ### 自作アプリを実機で一度だけ動かす
 
@@ -337,7 +426,7 @@ mycontroller は新しく作る C++ アプリの名前、`--from` の後の mytr
 
 ### 受信からモデル、送信までを追う
 
-1. **node.hpp** のクラス `App` が、io.yaml の信号を `create_subscription` で購読し、受信した最新のメッセージをメンバー（`pose`、`target`）に保存します。出力は `create_publisher` で作ったメンバー（`velocity`）です。`pose` を受信すると、そのコールバックが `App::control()` を呼びます。前に呼んでから 50 ms（io.yaml の `timers:` の `control: 50`）たっていない受信は間引きます。io.yaml の `timers:` に書いたタイマーは、`pose` が 75 ms（周期の 1.5 倍）より長く届かない間だけ `App::control()` を呼び、`timeout_ms` による停止を確実にします。S1 SIM で目標 (0.2, 0.15) m への走行を各 10 回記録し、直近の odom から速度指令までの MCAP 記録時刻の差を調べました。各回の中央値は受信時に呼ぶと 0.13〜0.26 ms、50 ms のタイマーだけで呼ぶと 3.05〜49.10 ms でした。受信が途切れている間は差が大きくなります。
+1. **node.hpp** のクラス `App` が、io.yaml の信号を `create_subscription` で購読し、受信した最新のメッセージをメンバー（`pose`、`target`）に保存します。出力は `create_publisher` で作ったメンバー（`velocity`）です。`pose` を受信すると、そのコールバックが `App::control()` を呼びます。前に呼んでから 50 ms（io.yaml の `timers:` の `control: 50`）たっていない受信は間引きます。io.yaml の `timers:` に書いたタイマーは、`pose` が 75 ms（周期の 1.5 倍）より長く届かない間だけ `App::control()` を呼び、`timeout_ms` による停止を確実にします。S1 SIM で目標 (0.2, 0.15) m への走行を各 10 回記録し、直近の odom から速度指令までの MCAP 記録時刻の差を調べました。各回の中央値は受信時に呼ぶと 0.13〜0.26 ms、50 ms のタイマーだけで呼ぶと 3.05〜49.10 ms でした。この測定は、試験が odom を 20 Hz で送る設定で行いました。試験は実機と同じ約 50 Hz で odom を送ります。50 Hz の設定では測っていません。受信時に呼ぶ場合の差は odom の周期によらず、タイマーだけで呼ぶ場合の差は 0〜50 ms（タイマーの周期）の範囲に入ります。受信が途切れている間は差が大きくなります。
 2. **app.hpp** の `App::control()` が `policy::step(*this)` を呼びます。
 3. **policy.hpp** の `step()` は、`observe()` で受信した値を `model.inputs` の順に配列 `x` へ入れ、`model::forward(x, y)` を呼び、`command()` で `y` をメッセージに入れて `publish()` で送ります。入力をまだ受信していない、`timeout_ms` より古い、値が数値でない、のどれかに当たるときは、モデルを呼ばずに 0 を送ります。
 4. **model.hpp** の `forward()` が、**model.c** の関数を呼んで計算します。model.c は、学習結果の model.onnx から onnx2c が生成した C のコードで、モデルの計算と重みが入っています。build のときに実行ファイルへ組み込まれるので、S1 に Python や追加のライブラリは要りません。
@@ -387,8 +476,8 @@ s1 sim mycontroller --live
 
 1. PC 用に CMake でコンパイルし、実行用のコピーを一時配置します。実機用の ARM バイナリとは別のビルドです。
 2. PC 内で ROS 2 通信、記録、MuJoCo と C++ アプリを起動します。試験の終了時に一時配置したファイルを撤去し、記録とビルド結果を残します。
-3. モデルが `pose` と `target` を入力、`velocity` を出力に使う場合（サンプルはこれに当たります）は、目標到達試験になります。試験側が目標点を配信し、アプリが出した `/sim/rl/cmd_vel` で仮想機体を動かします。仮想機体は、原点から前方 20 cm、左 10 cm の位置にある目標へ進みます（`--x`、`--y` で変えられます。目標は出発点から 5 cm より遠く 30 cm 以内で、S1 の目標追従の学習と試験の範囲です。範囲の外は、何も起動する前に「--x と --y の目標点は、出発点から 5 cm より遠く 30 cm 以内にしてください（指定は … cm）。… 例 --x 0.2 --y 0.1」と表示して止まります。Microduck の `duck sim` にはこの範囲はありません）。試験の途中では `/sim/odom` をわざと一時的に止め、指令がゼロに戻ることも検査しています。画面に表示せず記録だけを取る場合は、`--live` を外します。
-4. それ以外のモデルでは、アプリを 20 秒（`--seconds` で指定）動かして記録します。成否の判定はありません。
+3. モデルが `pose` と `target` を入力、`velocity` を出力に使う場合（サンプルはこれに当たります）は、目標到達試験になります。試験側が目標点を配信し、アプリが出した `/sim/rl/cmd_vel` で仮想機体を動かします。試験は実時間で進み、実機と同じように `/sim/odom` を約 50 Hz、カメラ画像を最大 30 Hz で送ります。仮想機体は、原点から前方 20 cm、左 10 cm の位置にある目標へ進みます（`--x`、`--y` で変えられます。目標は出発点から 5 cm より遠く 30 cm 以内で、S1 の目標追従の学習と試験の範囲です。範囲の外は、何も起動する前に「--x と --y の目標点は、出発点から 5 cm より遠く 30 cm 以内にしてください（指定は … cm）。… 例 --x 0.2 --y 0.1」と表示して止まります。Microduck の `duck sim` にはこの範囲はありません）。試験の途中では `/sim/odom` をわざと一時的に止め、指令がゼロに戻ることも検査しています。画面に表示せず記録だけを取る場合は、`--live` を外します。
+4. それ以外のモデルでは、アプリを 10 秒（`--seconds` で変更）動かして記録します。成否の判定はありません。
 5. ターミナルの最後に **SIM OK** と report.json の場所が表示されたら、VS Code のエクスプローラーで次のファイルを開きます。
 
 ```text

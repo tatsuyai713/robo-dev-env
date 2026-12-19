@@ -12,11 +12,13 @@
 
 方式名の A、B は [08](08-microduck-robotd-workflow.md) と [09](09-microduck-lwrcl-workflow.md) の節番号（A1〜A6、B1〜B6）に対応します。
 
+方式 B で使う `duck nodes` は、以前の SDK のコマンドとして残しているものです（[sdk/duck](../../../../sdk/duck) の `LEGACY`）。実行すると、今の形式である方式 C のコマンド（`duck project new APP --from TRAINING` と `duck sim APP`）を案内するメモを表示してから動きます。新しいアプリは方式 C で作り、方式 B は関節を直接制御する試験が必要な場合だけに使ってください。
+
 ## 方式ごとの構成と検証範囲
 
 | 項目 | C. アプリ（標準） | A. 歩行モデルの差し替え | B. 関節の直接制御 |
 |---|---|---|---|
-| 主なコマンド | `duck project`、`duck train`、`duck sim` | `duck stock` | `duck nodes` |
+| 主なコマンド | `duck project`、`duck train`、`duck sim` | `duck stock` | `duck nodes`（以前の SDK のコマンド） |
 | アプリと robotd の通信 | duck_bridge のトピックだけ（Zenoh） | robotctl で ONNX をスロットに入れる | robotd を止め、自作の bus がバスを所有 |
 | 記録 | `duck sim`、`duck record` の MCAP | robotd SIM の MCAP と判定 JSON | `duck_nodes record` の JSONL |
 | PC で試せる範囲 | robotd SIM、機体の代わりの環境（qemu の arm64） | 学習、ONNX の検査、robotd SIM、疑似機体への配布 | 関節 SIL、ONNX 推論、疑似 UART、ARM64 ビルド |

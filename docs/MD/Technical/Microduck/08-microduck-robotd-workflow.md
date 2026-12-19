@@ -56,7 +56,7 @@ uv run --project /robo-dev-env/dev-env/vendor/microduck_rl --locked train Mjlab-
   --agent.logger tensorboard --agent.save-interval 1
 ```
 
-`WANDB_MODE=offline` を設定し、記録は TensorBoard 形式にするので、W&B のアカウントは要りません（`--wandb` で W&B 形式も選べます）。Warp のカーネルは `dev-env/artifacts/microduck-training-cache/warp` に保存され、2 回目からはコンパイルを省きます。Warp が保存するのは PTX で、GPU 用の機械語への変換は CUDA ドライバーがプロセスの起動ごとに行います。その結果を `dev-env/artifacts/microduck-training-cache/cuda`（`CUDA_CACHE_PATH`、上限 1 GiB）に残すので、2 回目からは変換も省きます（`duck train` の MuJoCo の GPU で、起動から最初の 1 周期までが 7.6 秒から 2.8 秒になりました。キャッシュは約 60 MB です）。`--resume` は同じ名前の最新チェックポイントを `--agent.resume True --agent.load-run … --agent.load-checkpoint …` で読み込みます。`--device cpu` は `CUDA_VISIBLE_DEVICES=` と `--gpu-ids None` を渡します。この PC では 8 環境・1 反復で約 72 steps/s（1 反復 2.6 s）で、動作確認にしか使えない速さです。
+`WANDB_MODE=offline` を設定し、記録は TensorBoard 形式にするので、W&B のアカウントは要りません（`--wandb` で W&B 形式も選べます）。Warp のカーネルは `dev-env/artifacts/microduck-training-cache/warp` に保存され、2 回目からはコンパイルを省きます。Warp が保存するのは PTX で、GPU 用の機械語への変換は CUDA ドライバーがプロセスの起動ごとに行います。その結果を `dev-env/artifacts/microduck-training-cache/cuda`（`CUDA_CACHE_PATH`、上限 1 GiB）に残すので、2 回目からは変換も省きます（`duck train` の MuJoCo の GPU で測ると、起動から最初の 1 周期まではキャッシュなしで 7.6 秒、ありで 2.8 秒でした。キャッシュは約 60 MB です）。`--resume` は同じ名前の最新チェックポイントを `--agent.resume True --agent.load-run … --agent.load-checkpoint …` で読み込みます。`--device cpu` は `CUDA_VISIBLE_DEVICES=` と `--gpu-ids None` を渡します。この PC では 8 環境・1 反復で約 72 steps/s（1 反復 2.6 s）で、動作確認にしか使えない速さです。
 
 GPU で動いていることは、学習器自身の `[INFO] Training with: device=cuda:0` と Warp の `"cuda:0" : "NVIDIA RTX A2000 Laptop GPU"` の行で確かめます。どちらも manifest.json の `device_reported` と `gpu` に記録されます。GPU メモリは、学習コンテナのプロセスについて nvidia-smi が報告する値を 3 秒ごとに読んだ最大値です。
 
@@ -186,7 +186,7 @@ SSH の鍵、known_hosts、ポートは `duck status` などと同じく `MICROD
 
 robotctl は、robotd がファイルを開いて形を検査し、受け入れた後で設定を書き込みます。固定版の upstream（microduck 7ebe9ae2）では、機体ごとの設定は `/var/lib/robot/robotd.toml` に書かれ、`/etc/robot/robotd.toml` の上に重ねられます。`reset` は `sudo robotctl policy reset [SLOT]` で、その設定を取り除きます。
 
-機体を支持し、駆動を停止し、電源を切れる状態にしてから入れ替えます。入れた後は [SSH ソケット転送と robotd-live](04-robotd.md#実機の読み取り) で記録しながら、姿勢保持、静止、短い直進、停止を別々に試します。実機では真値が取れないので、床で測った距離を別に残します。
+機体を支持し、駆動を停止し、電源を切れる状態にしてから入れ替えます。入れた後は [SSH ソケット転送と robotd-live](04-robotd.md#実機の読み取りssh-転送) で記録しながら、姿勢保持、静止、短い直進、停止を別々に試します。実機では真値が取れないので、床で測った距離を別に残します。
 
 ### 疑似機体での確認
 

@@ -8,7 +8,7 @@ Lichtblick で、SIM と実機の ROS 2 トピックを同じ画面に表示し�
 
 ![S1 SIM のライブ画面。左に 3D モデルと四輪速度、右に映像、診断、IMU](s1-lichtblick.png)
 
-## 1. コンテナで試す
+## 1　コンテナで試す
 
 リポジトリ直下で、初回は `./dev-env/scripts/run-dev setup`、起動時は `./dev-env/scripts/run-dev gui` を実行します。KDE にログインして、デスクトップの **RoboMaster S1** フォルダを開きます。ROS 2 と Python の依存パッケージはコンテナに入っています。
 
@@ -39,7 +39,7 @@ s1 lichtblick prepare
 
 `prepare` は ROS 2 で使う S1 の Xacro を展開し、URDF、メッシュ、テクスチャ、メッセージ定義を `/robo-dev-env/dev-env/artifacts/s1-lichtblick` に用意します。通常はライブ表示の起動時に自動実行されます。
 
-## 同梱の MCAP を再生する
+### 同梱の MCAP を再生する
 
 [MCAP Navigator](https://127.0.0.1:8081/) で **samples → s1 → tour.mcap** を開きます。実機、ADB、SIM はどれも起動しなくて構いません。ほかの動きを見たいときは、[全 6 件の比較](../../../../samples/README.md) から選べます。LED が見えない場合は、3D パネルのトピック設定で `/sim/markers` を表示にします。
 
@@ -48,11 +48,12 @@ s1 lichtblick prepare
 - **Wheels** では、前進中の四輪と、横移動中の対角の車輪を見比べます。
 - **Gimbal** では、ジンバルの左右と上下の角度（rad）と角速度（rad/s）を確認できます。角速度は [角度の差から計算した値](06-s1-topics.md#ジンバルの角度) です。3D モデルの砲身も同じ角度で動きます。**Gimbal** タブがない場合は、以前に保存されたレイアウトを使っています。Lichtblick のレイアウト一覧で、名前に「RoboMaster S1」が入ったものを削除し、ページを再読み込みしてください。独自に変更した配置も消えるため、必要なら先に書き出します。
 - **Image** には `camera/image_color` の映像が出ます。同梱の 6 件は復号済みの画像、新しく生成した記録は実機と同じ H.264 で、どちらも同じパネルで表示できます。camera-sweep では、車輪が止まったままでも、画面上の壁の目印と床の位置が変わっていきます。
+- 同梱の 6 件は、今の SIM とは周期と名前空間が違う設定で記録したものです。映像は 640×360 で約 10 Hz（ファイルを小さくするため、生成時に `S1_SIM_CAMERA=640x360@10` を指定）、`/joint_states` は 100 Hz、`/odom` と `/imu` は 50 Hz です。今の SIM（`s1 demo`、`s1 sim`）は、`/joint_states`、`/odom`、`/imu` が 50 Hz、映像が 1280×720 の 30 Hz です。トピック名にも `/sim` が付いていません。今の周期で見比べたいときは、次の手順で生成し直すか、`s1 demo` の記録を使います。
 - **IMU** の加速度は m/s²、角速度は rad/s です。水平静止時の Z 軸には重力に相当する約 9.81 m/s² が現れます。
 
-### 自分で生成して確認する
+#### 自分で生成して確認する
 
-リポジトリ直下で実行します。生成には専用のローカル Zenoh ルーターと名前空間を使い、できたファイルで同名のサンプルを置き換えます。検査だけでよければ、最後のコマンドだけを実行します。
+ホスト PC の端末で、リポジトリ直下から実行します（KDE と開発コンテナでは `samples/` が読み取り専用なので、生成したファイルを書き込めません）。生成には専用のローカル Zenoh ルーターと名前空間を使い、できたファイルで同名のサンプルを置き換えます。検査だけでよければ、最後のコマンドだけを実行します。
 
 ```bash
 s1 ros2 samples tour
@@ -62,7 +63,7 @@ s1 ros2 check-samples
 
 検査では各記録を読み直して H.264 を全フレーム復号し、三つの映像トピックのデータが一致することを確かめます。復号済みの画像を含む以前の記録では、復号結果をその画像と比べます。記録には指令も含まれているので、見るときは Navigator を使い、実機につながった ROS グラフで全トピックを再送しないでください。
 
-## 2. 実機を使わずに確認する
+## 2　実機を使わずに確認する
 
 ```bash
 # 端末 A
@@ -81,7 +82,7 @@ s1 ros2 topic echo /sim/odom --once
 
 前進している間は四輪速度が正になり、3D モデルに対して床のグリッドが動いて見えます。端末 A で Ctrl+C を押すと、記録が確定し、SIM と専用ブリッジが終了します。`--seconds 60` のように時間を指定して終わらせることもできます。表示だけでよい場合は `--no-record` を付けます。
 
-## 3. Wi-Fi の実機を表示する
+## 3　Wi-Fi の実機を表示する
 
 [初回セットアップ](04-robomaster-s1.md) を済ませます。観測と試験に USB は不要です。別の Lichtblick セッションを終了し、KDE のターミナルで実行します。
 
@@ -97,10 +98,10 @@ s1 lichtblick real --seconds 60
 
 **Topics** で対象機の `/s1_シリアル番号/sdk/wheels` と `/s1_シリアル番号/imu` を選び、受信件数と値を確認します。四輪の速度は `velocity[0..3]` が左前、右前、左後、右後の順で、単位は rad/s です。ジンバルの角度は `/s1_シリアル番号/joint_states` の `gimbal_joint` と `blaster_joint`、または **Gimbal** タブで確認します。IMU、電池、指令の応答（`sdk/ack`）と TF も確認できます。車輪が静止している間も、時刻が更新されていれば受信中です。Image パネルの購読先は `/s1_シリアル番号/camera/image_color` です。車輪のデータは `s1_telemetry`、画像は `s1_camera` が配信します。Topics で型が `foxglove_msgs/msg/CompressedVideo` であることを確認してください。Lichtblick が H.264 を直接復号します。3D モデルのフレーム名にも同じ機体識別子を付けています。
 
-## 4. 実行と観測の関係
+## 4　実行と観測の関係
 
 ```mermaid
-flowchart LR
+flowchart TD
   subgraph S["S1 本体"]
     I["s1_camera"]
     T["s1_telemetry"] <-->|Zenoh| A["C++ アプリ"]
@@ -119,7 +120,7 @@ flowchart LR
 
 [実機の往復試験](../../User/RoboMaster-S1/09-shuttle.md) では、C++ アプリは機体内で車輪の回転量を読み、速度を決めます。PC は転送、実行管理、観測と記録を担当します。試験の終了処理が終わるまで Wi-Fi 接続を維持してください。SIM の場合は同じソースを PC 向けにビルドして仮想機体に接続します。
 
-## 5. 記録と問題の切り分け
+## 5　記録と問題の切り分け
 
 | 症状 | 確認すること |
 |---|---|
@@ -130,7 +131,7 @@ flowchart LR
 
 `s1 lichtblick real` の記録先は `/robo-dev-env/workspace/s1/results/recordings/s1-real-日時-PID/`、往復試験は `/robo-dev-env/workspace/s1/results/training/実験名/bench-日時/recording/` です。
 
-## fixedsized_msgs の表示
+## 6　fixedsized_msgs の表示
 
 Topics で対象を選び、下表のパネルに割り当てます。ROS 1 の `fixedsized_msgs/型名` と ROS 2 の `fixedsized_msgs/msg/型名` を認識します。機体の通常のテレメトリーがない場合は、各分類の先頭のトピックを自動で開きます。
 

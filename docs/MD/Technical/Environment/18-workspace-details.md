@@ -31,7 +31,7 @@ Microduck 開発環境と SDK の技術解説は、[PDF](../../../PDF/Technical/
 | シミュレーション | Microduck の公式モデル・ONNX ポリシー・BAM、Isaac Sim / PhysX |
 | GUI と記録 | KDE / Selkies、RViz、Lichtblick / MCAP Navigator、Foxglove WebSocket、ROS 2 MCAP |
 | 通信 | ROS 2 Jazzy、Zenoh、tatsuyai713 の lwrcl、MuJoCo と Isaac の関節状態の観測 |
-| 学習 | Microduck の mjlab GPU PPO、Isaac Lab の直立 PPO、両機種の [目標追従学習と SIM 評価](../Isaac-PPO.md) |
+| 学習 | Microduck の mjlab GPU PPO、Isaac Lab の直立 PPO、両機種の [S1・Microduck の PPO 学習と SIM 検証](../Isaac-PPO.md) |
 | ビルド | Ubuntu 24.04 開発環境、Android ARM64 用クロスビルド、固定版の依存ソース取得 |
 
 コンテナの境界、通信経路、成果物の配置は [開発システム構成](01-system.md) に書いてあります。

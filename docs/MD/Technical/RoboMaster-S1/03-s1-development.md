@@ -61,15 +61,19 @@ RoboMaster S1 用 CLI `s1` の全コマンドを、目的別に一覧にした�
 | `s1 project new NAME` | PC | C++ アプリのひな形（`io.yaml`、`CMakeLists.txt`、`README.md`、`project.json`）を `workspace/s1/app/NAME/` に作ります。ビルドターゲットは `s1_app` です |
 | `s1 project new NAME --training` | PC | 学習用プロジェクト（`io.yaml`、`training.json`、`README.md`）を `workspace/s1/training/NAME/` に作ります |
 | `s1 project new NAME --training --example goal` | PC | 目標点に向かうサンプル（交差エントロピー法）一式を入れて作ります |
-| `s1 project new NAME --training --algorithm {ppo,sac,bc} [--model {compact,wide}]` | PC | 目標追従の PPO、SAC、BC のサンプル（`task.py`、`reward.py` を含む）を入れて作ります。`training.json` は engine isaac、parallel 256、device gpu、iterations 50 です。`--model` は隠れ層 compact（64）か wide（128、64）。BC は `demonstrations.npz` が必要です |
+| `s1 project new NAME --training --algorithm {ppo,sac,bc} [--model {compact,wide}]`、`s1 project new NAME --training --example ppo` | PC | 目標追従の PPO、SAC、BC のサンプル（`model.py`、`task.py`、`reward.py`、`train.py` を含む）を入れて作ります。`--algorithm` を指定すると `--example ppo` と同じひな形を使います。`training.json` は engine mujoco、seed 43、parallel 32、device auto、iterations 50 です（Isaac で学習するときは `s1 train` に `--engine isaac` を付けます）。`--model` は隠れ層 compact（64）か wide（128、64）。BC は `demonstrations.npz` が必要です |
 | `s1 project new NAME --training --from smooth-01` | PC | 往復サンプル `smooth-01` を複製します |
 | `s1 project new NAME --from TRAINING [--io FILE]` | PC | 学習結果の `model.onnx` を C に変換し、学習時の PyTorch と出力が一致することを確かめてから推論アプリを作ります。変換の仕組みは [09](../../../../sdk/sim/learning/s1/README.md) |
 | `s1 project export TRAINING NAME [--io FILE]` | PC | `s1 project new NAME --from TRAINING` と同じです |
+| `s1 project node add NAME NODE` | PC | `s1 project new NAME` で作ったばかりのプロジェクトにノード（別のプログラム）を追加し、`workspace/s1/app/NAME/NODE/` に通常のアプリと同じ中身を作ります。ノードの `io.yaml` には `runtime: ipc_group: NAME` が入ります。`io.yaml` を編集済み・生成済みの 1 本のアプリには追加できません。ノード名は英小文字で始まる 16 文字以内（英小文字、数字、`_`）、プロジェクト名は 32 文字以内。仕組みは [01 の第 5 節](01-s1-architecture.md) |
+| `s1 project node list NAME` | PC | ノード、機体の登録名 `NAME-NODE`、フォルダの一覧を表示します |
+| `s1 project new NAME --example {ball-follow,ball-drive} --from TRAINING` | PC | ボール追従の学習結果 `workspace/s1/results/ball-follow/TRAINING/`（`vision.json`、`plan.json`、`visual.json` と、`sdk/training/ball-follow/run TRAINING` が確認に通ったときに書く `gate.json`）から、ノード `vision`（認識）と `plan`（行動計画）を持つプロジェクトを作ります。`gate.json` がない結果、版が古い結果、確認の後でファイルが変わった結果は受け付けません。`--backend` はここでは指定せず、`s1 project build` と `deploy` の `--backend` で決めます。`ball-drive` は車輪とジンバルを動かす版で、`s1 project start NAME --supervised` で 30 秒実行します。仕組みは [15](15-ball-pair.md) |
 | `s1 project generate NAME` | PC | `io.yaml` からコードを生成します。USER CODE 区画は残します。学習用では `model.py` と `train.py` を作ります |
 | `s1 project migrate NAME [--dry-run] [--replace]` | PC | 指定したアプリの `CMakeLists.txt` と生成コードを今のひな形に更新します。元のファイルは `.bak` に残ります |
 | `s1 project new NAME`（既存の名前） | PC | 同じ種類で作り直します。USER CODE 区画と `io.yaml` は残し、自動生成の部分だけを置き換えます |
 | `s1 project list [--training] [--app]` | PC | 組み込み、学習用、アプリのプロジェクトを一覧にします |
 | `s1 project info NAME` | PC | 場所、`project.json`、`io.yaml`、`training.json`、学習結果の `manifest.json` などを表示します |
+| `s1 project delete NAME [--results]` | PC | プロジェクトのフォルダー、学習結果、ビルドしたプログラムとビルドの途中のファイルを、一覧を表示して `Yes` の入力で消します（`duck project delete` と同じ）。SIM に常駐登録したアプリ（ノードを持つプロジェクトでは `NAME-NODE` のどれか）がある場合は、何も消さずに中止し、先に `s1 project remove NAME --sim` を実行するよう表示します。`--results` は学習結果だけを消します |
 | `s1 io` | PC | `io.yaml` で選べる信号の一覧（ひな形）を表示します |
 
 ## 学習と評価
@@ -79,8 +83,8 @@ RoboMaster S1 用 CLI `s1` の全コマンドを、目的別に一覧にした�
 | 書式 | 対象 | 何が起きるか |
 |---|---|---|
 | `s1 train NAME [--engine {planar,mujoco,isaac}] [--seed N] [--physics-generations N] [--iterations N] [--parallel N] [--device {auto,cpu,gpu}]` | PC | 学習して `workspace/s1/results/training/NAME/` に保存します。同じ名前の結果があれば中止します。既定は mujoco、seed 43、physics-generations 3、parallel 16、device auto です。`--iterations` は PPO、SAC、BC 用（既定 50）。`smooth-01` 型の往復パッケージはオプションを受け付けません |
-| `s1 evaluate NAME [--engine {mujoco,planar}] [--scenario {transfer,extended}] [--episodes N] [--seed N]` | PC | 保存した ONNX だけを使って目標追従を評価し、`workspace/s1/results/evaluation/NAME/` に保存します。既定は mujoco、transfer、64 回（PPO、SAC、BC の transfer では並列数が上限）、seed 20261214。episodes は 1〜256 です |
-| `s1 workflow NAME [--algorithm {ppo,sac,bc,cem}] [--model {compact,wide}] [--engine {isaac,mujoco}] [--parallel N] [--iterations N] [--device …] [--seed N] [--until {train,evaluate,export,sim}] [--resume] [--dry-run] [--min-success R] [--teacher TEACHER] [--live] [--x X --y Y]` | PC と SIM | 目標追従の学習、評価、推論アプリ `NAME-app` の生成、C++ SIM までを順に実行します。既定は ppo、`--until sim`。`--dry-run` は実行するコマンドだけを表示します |
+| `s1 evaluate NAME [--engine {mujoco,planar}] [--scenario {transfer,extended}] [--episodes N] [--seed N] [--json]` | PC | 保存した ONNX だけを使って目標追従を評価し、`workspace/s1/results/evaluation/NAME/` に保存します。端末には成功数と判定を日本語で要約し、`--json` で全数値を出します。既定は mujoco、transfer、64 回（PPO、SAC、BC の transfer では並列数が上限）、seed 20261214。episodes は 1〜256 です |
+| `s1 workflow NAME [--algorithm {ppo,sac,bc,cem}] [--model {compact,wide}] [--engine {isaac,mujoco}] [--parallel N] [--iterations N] [--device …] [--seed N] [--until {train,evaluate,export,sim}] [--resume] [--dry-run] [--min-success R] [--teacher TEACHER] [--live] [--x X --y Y]` | PC と SIM | 目標追従の学習、評価、推論アプリ `NAME-app` の生成、C++ SIM までを順に実行します。既定は ppo、学習エンジン mujoco（`--engine isaac` は `ACCEPT_EULA=Y` が必要）、`--until sim`。`--dry-run` は実行するコマンドだけを表示します |
 | `s1 demonstrate TEACHER STUDENT [--samples N] [--seed N]` | PC | 学習済みの教師 ONNX の入出力を、未学習の STUDENT の `demonstrations.npz` に保存します（BC 用。既定 4096 組） |
 | `s1 experiments [--engine …] [--algorithm …] [--json] [--html FILE]` | PC | 学習結果を一覧にします。`--html` は外部通信の要らない HTML を新規ファイルに書きます |
 | `s1 results [NAME] [--compare OTHER] [--compare-c] [--json]` | PC | 学習、独立評価、関連する SIM 記録を読み取って表示します |
@@ -93,9 +97,11 @@ RoboMaster S1 用 CLI `s1` の全コマンドを、目的別に一覧にした�
 
 | 書式 | 対象 | 何が起きるか |
 |---|---|---|
-| `s1 sim NAME [--engine {mujoco,isaac}] [--live] [--no-live] [--x X --y Y] [--seconds N]` | SIM | PC 用にビルドし、仮想機体と一緒に実行して MCAP に記録します。engine と live の既定は `s1 config` の `sim.engine`（mujoco）と `sim.live`（false）。`--x`、`--y` は推論アプリだけで使え、出発点から 5 cm より遠く 30 cm 以内（省略時 0.2、0.1）。目標の試験をしないアプリは `--seconds`（1〜3600、既定 10）で止めます |
+| `s1 sim NAME [--engine {mujoco,isaac}] [--live] [--no-live] [--x X --y Y] [--seconds N] [--verbose]` | SIM | PC 用にビルドし、仮想機体と一緒に実行して MCAP に記録します。engine と live の既定は `s1 config` の `sim.engine`（mujoco）と `sim.live`（false）。`--x`、`--y` は推論アプリだけで使え、出発点から 5 cm より遠く 30 cm 以内（省略時 0.2、0.1）。目標の試験をしないアプリは `--seconds`（1〜3600、既定 10）で止めます。ビルド先は `dev-env/artifacts/s1-sim/NAME/host` です。アプリは SIM が `/sim/connected` に true を出してから起動します。SIM の走行許可は常に有効です。端末にはアプリの出力と結果だけを出し、SIM、記録、Lichtblick の中継の出力は実行フォルダ `workspace/s1/results/sessions/NAME/sim-日時/` の `sim.log` に書きます。失敗したときは `sim.log` の最後の 30 行を表示します。`--verbose`（環境変数 `S1_VERBOSE=1`）を付けると、これらも端末に出し、`sim.log` は作りません。アプリの出力は同じフォルダの `app.log`、結果は `report.json` で、成功すると `SIM OK` と `report.json` の場所を表示します |
+| `s1 sim NAME`（ノードを持つプロジェクト） | SIM | 各ノードを `dev-env/artifacts/s1-sim/NAME-NODE/host` に別々にビルドし、SIM を 1 つだけ起動します。ノードを追加した順に ROS ノード名 `NAME_NODE` で起動し、最後のノードにだけ `S1_ONESHOT=1` を渡します（機体の `start --supervised` と同じ）。最後のノードが終わるか、`--seconds`（既定 10）が過ぎるか、どれかのノードが 0 以外の終了コードで終わると、逆の順に止めます（エラー終了したノードがあれば、`s1 sim` も失敗として終わります）。MCAP は 1 つ、ログはノードごとに `NAME-NODE.log` で、実行フォルダ `sim-日時/` に置き、終了時に画面にも表示します。`sim.log` と `--verbose` の扱いは上の行と同じです。`--x`、`--y` は使えません。仕組みは [01 の第 5 節](01-s1-architecture.md) |
+| `s1 sim NAME --world ball [--ball {static,circle,line}] [--ball-at X,Y] [--ball-color COLOR]` | SIM | 床にボールを 1 個置いた世界で実行します。`--ball` は動き方（既定 static）、`--ball-at` は位置か経路の中心（出発時の車体から見て X が前、Y が左の m。既定 0.8,0）、`--ball-color` は red、green、blue、yellow、magenta、cyan か R,G,B（既定 red）。これらは `--world ball` と一緒にだけ指定できます。正解の位置は SIM だけのトピック `sim/ball` です（[06 の第 4 節](06-s1-topics.md)） |
 | `s1 sim reset [--dry-run]` | SIM | SIM の常駐アプリ、SIM 用のビルド、SIM の記録を削除します。`Yes` の入力で実行します。ソース、学習結果、実機の登録と記録は残ります |
-| `s1 bench NAME --raised [--live] [--no-camera]` | 実機（Wi-Fi） | **車輪が回ります。** 機体用にビルドし、Wi-Fi で一時配置して機体内で実行し、PC で観測・記録します。PC は 0.1 秒ごとに走行許可を更新し、0.4 秒以上途切れると機体は走行をやめます。終了時に一時コピーを撤去します。`--raised` は四輪を浮かせて固定したことの確認で、省略できません。`--no-camera` は往復サンプルだけで使えます |
+| `s1 bench NAME --raised [--live] [--no-camera]` | 実機（Wi-Fi） | **車輪が回ります。** 機体用にビルドし、Wi-Fi で一時配置して機体内で実行し、PC で観測・記録します。PC は 0.1 秒ごとに走行許可を更新し、0.4 秒以上途切れると機体は走行をやめます。終了時に一時コピーを撤去します。機体での一時名と ROS のノード名は `once_` と 16 進 24 文字（実行ごとに変わる。[s1_once.py](../../../../sdk/tools/s1_once.py)）です。`--raised` は四輪を浮かせて固定したことの確認で、省略できません。`--no-camera` は往復サンプルだけで使えます |
 | `s1 verify NAME [--sim]` | 実機（Wi-Fi）または PC | 目標追従モデルの静止推論試験。速度指令は配信しません。`--sim` は PC 上で C++ の参照値試験だけを行います |
 | `s1 demo` | SIM | KDE で MuJoCo の SIM を起動し、Lichtblick の表示と MCAP の記録を行うデモです。引数はありません |
 
@@ -105,10 +111,12 @@ RoboMaster S1 用 CLI `s1` の全コマンドを、目的別に一覧にした�
 
 | 書式 | 何が起きるか |
 |---|---|
-| `s1 project build NAME [--sim] [--backend {zenoh,native}]` | ビルドだけを行います。`--sim` なしは Android API 19、ARMv7 用、`--sim` は PC 用です。`--backend` の既定は `s1 config` の `lwrcl.backend`（zenoh）。native は io.yaml の relay が必要です |
-| `s1 project deploy NAME [--sim] [--backend {zenoh,native}]` | ビルドして配布し、常駐登録します。新規・更新ともに停止状態で自動起動は無効です |
+| `s1 project build NAME [--sim] [--backend {zenoh,native}]` | ビルドだけを行います。`--sim` なしは Android API 19、ARMv7 用、`--sim` は PC 用です。`--backend` の既定は `s1 config` の `lwrcl.backend`（zenoh）。native には io.yaml の `relay`（中継する信号名）か、グループ内だけで通信する `runtime.ipc_group` のどちらかが必要で、どちらもなければ中止します。ノードを持つプロジェクトでは全ノードを順にビルドします |
+| `s1 project deploy NAME [--sim] [--backend {zenoh,native}]` | ビルドして配布し、常駐登録します。新規・更新ともに停止状態で自動起動は無効です。ノードを持つプロジェクトでは、ノードごとに 1 つの配布物を作り、`NAME-NODE` の名前で 1 件ずつ登録します |
+| `s1 project start NAME --supervised [--seconds N]` | 登録済みのファイルを SHA-256 で照合し、通信を監視しながら実行します。切断・終了・Ctrl+C・`--seconds` の時間切れで実行を止め、登録は残します。`all` とは併用できません。ノードを持つプロジェクトでは、最後のノード以外を通常どおり追加順に起動し、最後のノードを監視付きで実行し、その終了後にほかのノードを逆順に停止します |
+| `s1 project start NAME --supervised --sim` | SIM に常駐登録した停止中のアプリを、`S1_ONESHOT=1` で前面で実行し、終わるか、Ctrl+C、SIGTERM、SIGHUP（端末を閉じる）、`--seconds N`（1〜86400）の時間切れまで待ってから出力を表示します。共有の SIM はこのセッションの間だけ走行を許可します。`--supervised` なしで起動したアプリの車輪とジンバルの指令は、実機と同じく、ほかのセッションが許可を持っていても実行されず、`sdk/ack` に `{"applied":false,"error":"resident app: motion needs s1 project start NAME --supervised"}` が返ります（1 秒に 1 回まで。[01 の第 6 節](01-s1-architecture.md)）。ノードを持つプロジェクトの扱いは上の行と同じです |
 | `s1 project installed [--sim]` | 常駐登録したアプリ、PID、自動起動を一覧にします |
-| `s1 project {start,stop,restart,status,remove} NAME [--sim]` | 起動、停止、再起動、状態表示、登録と実行ファイルの削除 |
+| `s1 project {start,stop,restart,status,remove} NAME [--sim]` | 起動、停止、再起動、状態表示、登録と実行ファイルの削除。ノードを持つプロジェクトでは全ノードが対象で、`start`、`status` などは追加した順、`stop`、`remove`、`disable` は逆の順です。1 つだけ操作するときは登録名 `NAME-NODE` を指定します |
 | `s1 project {enable,disable} NAME [--now] [--sim]` | 次回起動時の自動起動を切り替えます。`--now` は今のプロセスにも反映します |
 | `s1 project check NAME [--sim]` | 配置したファイルを配布時の SHA-256 と照合します |
 | `s1 project logs NAME [-n N] [--sim]` | アプリの直近の出力を表示します（1〜500 行、既定 100） |
@@ -124,8 +132,9 @@ RoboMaster S1 用 CLI `s1` の全コマンドを、目的別に一覧にした�
 | `s1 live [ID] [--sim]` | 実機（Wi-Fi）または SIM | 動いているアプリを Lichtblick で表示します。Ctrl+C で終了し、アプリは止めません |
 | `s1 record [ID] [--sim] [--seconds N] [--live]` | 実機（Wi-Fi）または SIM | 動いているアプリを MCAP に保存します。秒数を省略すると Ctrl+C まで続けます |
 | `s1 topic {list,info,echo} ARGS`、`s1 node {list,info} ARGS` | 実機（Wi-Fi） | 登録済みの機体の Zenoh ピアに直接つないで、ROS 2 CLI を実行します |
+| `s1 topic {list,info,echo,hz} ARGS --sim`、`s1 node {list,info} ARGS --sim` | SIM | この PC の ROS 2 グラフ（SIM の名前空間 `/sim`）で ROS 2 CLI を実行します。SIM のトピックは `/sim/...` の名前です |
 | `s1 lichtblick {prepare,sim,view,record,test} [--seconds N] [--no-view] [--no-record]`、`s1 lichtblick real [ID] …` | SIM または実機 | S1 専用の ROS 2 グラフ、読み取り専用ブリッジ、記録をまとめて起動します。詳細は [05](05-s1-lichtblick.md) |
-| `s1 ros2 {build,sim,router,test,smoke,samples,check-samples,topic,node,ros2} …` | SIM | PC の ROS 2 パッケージのビルド、SIM ドライバーの起動、試験、サンプル生成。詳細は [08](../../../../sdk/robot/s1/ros2/README.md) |
+| `s1 ros2 {build,stale,sim,router,test,smoke,samples,check-samples,topic,node,ros2} …` | SIM | PC の ROS 2 パッケージのビルド、SIM ドライバーの起動、試験、サンプル生成。詳細は [08](../../../../sdk/robot/s1/ros2/README.md) |
 
 ## 設定（s1 config）
 
@@ -152,6 +161,7 @@ RoboMaster S1 用 CLI `s1` の全コマンドを、目的別に一覧にした�
 | `ACCEPT_EULA=Y` | Isaac Sim の使用条件への同意。Isaac を使うコマンドの先頭に付けます |
 | `S1_SIM_CAMERA` | SIM カメラの解像度とフレームレート（`WIDTHxHEIGHT@FPS`、既定 `1280x720@30`） |
 | `S1_SIM_LENS` | SIM カメラのレンズ（`pinhole` で歪みなし）。その端末の起動だけに効きます |
+| `S1_SIM_WORLD`、`S1_SIM_BALL`、`S1_SIM_BALL_AT`、`S1_SIM_BALL_SPAN`、`S1_SIM_BALL_SPEED`、`S1_SIM_BALL_COLOR` | SIM の世界（`arena` か `ball`）とボールの動き、位置、経路の大きさ、速さ、色。`s1 sim --world ball` などのオプションはこれらを設定します。値は [06 の第 4 節](06-s1-topics.md) |
 | `S1_ROS_WS` | ROS 2 パッケージのビルド先。既定は KDE で `dev-env/artifacts/s1-ros2-container-jazzy`、ホストで `dev-env/artifacts/s1-ros2-jazzy` |
 | `S1_ROS_PORT` | SIM 用 Zenoh ルーターのポート（既定 7448） |
 | `S1_APP_TRANSPORT` | 保守用。`usb` にすると配布と一時実行に USB ADB を使います（既定 `wifi`）。Wi-Fi で失敗しても USB へは自動で切り替わりません |
@@ -165,7 +175,8 @@ RoboMaster S1 用 CLI `s1` の全コマンドを、目的別に一覧にした�
 
 | 場所 | 中身 |
 |---|---|
-| `workspace/s1/app/NAME/` | C++ アプリと推論アプリのソース |
+| `workspace/s1/app/NAME/` | C++ アプリと推論アプリのソース。ノードを持つプロジェクトでは `NAME/NODE/` ごとに 1 本のアプリ |
+| `workspace/s1/results/ball-follow/TRAINING/` | ボール追従の学習結果（`visual.json`、`vision.json`、`plan.json` など）。確認（`sdk/training/ball-follow/run TRAINING`）に通ると `vision.onnx`、`plan.onnx` と `gate.json` ができます。`s1 project new NAME --example ball-follow --from TRAINING`（`ball-drive` も同じ）は、今の版の `gate.json` がある結果だけを読みます |
 | `workspace/s1/training/NAME/` | 学習用プロジェクトのソース |
 | `workspace/s1/results/training/NAME/` | 学習結果（`model.onnx`、`manifest.json` など）。往復サンプルでは `model.json` と試験ごとの `sim-日時/`、`bench-日時/` |
 | `workspace/s1/results/sessions/NAME/` | `s1 sim`、`s1 bench`、`s1 verify` の実行ごとのフォルダ（通常アプリは `sim-日時/`、`bench-日時/`、推論アプリの SIM は `sil-日時/`、`verify-日時/`）。中に `report.json` と `recording/` |
@@ -186,6 +197,7 @@ RoboMaster S1 用 CLI `s1` の全コマンドを、目的別に一覧にした�
 | `s1 policy build RUN`、`s1 policy sil RUN [--live] [--x X --y Y]` | 学習結果の C++ ビルドと、隔離した Zenoh ルーター上での SIL |
 | `s1 policy sim-build PROJECT`、`s1 policy sim-deploy PROJECT`、`s1 policy sim-run`、`s1 policy sim-test` | `s1 project build --sim`、`s1 project deploy --sim` などが内部で呼ぶ処理 |
 | `s1 ros2 router`、`s1 ros2 smoke`、`s1 ros2 samples [SCENE]`、`s1 ros2 check-samples` | SIM 用ルーターの単独起動、起動試験、同梱 MCAP の生成と検査（[08](../../../../sdk/robot/s1/ros2/README.md)） |
+| `s1 ros2 stale` | PC の ROS 2 パッケージ（`s1_ros2` と `s1_onboard`）のビルドが要るかを調べる。要るときは理由（初回なら `first`、変わったソースのパス）を 1 行出して終了コード 0、要らないときは何も出さず 1。`s1 sim` が起動前にこれでビルドの要否を端末に知らせる（[cli](../../../../sdk/robot/s1/ros2/cli)） |
 | `s1 lichtblick record`、`s1 lichtblick test` | 動作中の SIM の記録だけ、ブリッジの接続試験 |
 
 ### USB ADB の保守

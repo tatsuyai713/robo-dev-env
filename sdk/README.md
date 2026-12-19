@@ -14,7 +14,7 @@ SIM は標準で ROS Namespace `/sim` を使います。`io.yaml` には実機�
 
 [S1 の導入、C++ アプリの実行、純正状態への復旧](../docs/MD/Technical/RoboMaster-S1/04-robomaster-s1.md) ｜ [PDF](../docs/PDF/Technical/RoboMaster-S1/04-robomaster-s1.pdf)
 
-`s1 project` は LWRCL の Zenoh で機体内のプロジェクト同士を直接接続します。Wi-Fi でもピアを探索します。PC では `s1 topic list -t` で確認します。
+`s1 project` のアプリは `--backend zenoh`（既定。機体内と Wi-Fi のピアと直接通信）か `--backend native`（共有メモリ。機体の Zenoh の信号は io.yaml の `relay` で中継し、同じ `runtime.ipc_group` のアプリ同士は直接通信）で動きます。ソースと io.yaml はどちらでも同じです。1 つのプロジェクトに複数のノードを持たせるには `s1 project node add` を使います（[手順](../docs/MD/User/RoboMaster-S1/10-ball-pair.md)）。PC では `s1 topic list -t` で確認します。
 
 robotd の通信、サーボ、IMU、Zenoh 接続については、[図解と仕様](../docs/MD/Technical/Microduck/03-robotd-internals.md)（[PDF](../docs/PDF/Technical/Microduck/03-robotd-internals.pdf)）を見てください。
 
@@ -24,14 +24,14 @@ Microduck 開発環境と SDK の技術解説は、[PDF](../docs/PDF/Technical/M
 
 [Microduck のアプリ作成と SIM 実行](../docs/MD/User/Microduck/04-application.md) ｜ [Wi-Fi 配布と観測](../docs/MD/User/Microduck/06-deploy.md)
 
-- [Isaac Lab と PPO の学習・検証](../docs/MD/Technical/Isaac-PPO.md)
+- [S1・Microduck の PPO 学習と SIM 検証](../docs/MD/Technical/Isaac-PPO.md)
 - [実機向け C++ 制御、ROS 2、クロスツールチェーン](robot/README.md)
 - [MuJoCo・Isaac の SIL と強化学習](sim/README.md)
 - `CMakeLists.txt` はLWRCL 診断ノードのビルド入口です。
 
 ## C++ アプリの SIM 実行
 
-[両機種のクイックスタート](../docs/MD/User/quickstart.md) に沿って、コンテナで `duck project new myduck` または `s1 project new myapp` を実行します。編集後は `duck sim myduck` または `s1 sim myapp` で再ビルドから収録まで行えます。
+[両機種のクイックスタート](../docs/MD/User/quickstart.md) に沿って、コンテナで `duck project new myduck` または `s1 project new myapp` を実行します。io.yaml で信号を選んだら `duck project generate myduck` または `s1 project generate myapp` でコードを生成し、app.hpp を編集してから `duck sim myduck` または `s1 sim myapp` で再ビルドから収録まで行えます。
 
 ## S1 のプロジェクト作成
 
@@ -48,7 +48,10 @@ s1 sim mycontroller
 
 ## Microduck の目標追従
 
+MuJoCo での学習（`duck train`）は、学習イメージと学習用の Python 環境を使います。初回に一度 `duck stock setup` を実行して用意します（無いときは `duck train` が「先に duck stock setup を実行してください」と表示して止まります）。
+
 ```bash
+duck stock setup  # 初回のみ
 duck project new mygoal --training --example goal
 duck train mygoal --engine mujoco
 duck project new mygoalapp --from mygoal

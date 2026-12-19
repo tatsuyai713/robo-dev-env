@@ -11,8 +11,8 @@
 
 | GHCR イメージ | 用途 |
 |---|---|
-| `ghcr.io/tatsuyai713/lwrcl-yocto-sdk:wrynose-2433980` | linux/amd64 上で動く Yocto SDK、CMake、Ninja、Cortex-A57 用 sysroot |
-| `ghcr.io/tatsuyai713/lwrcl-yocto:wrynose-2433980` | linux/arm64 実行環境、lwrcl、RouDi |
+| `ghcr.io/tatsuyai713/lwrcl-yocto-sdk:wrynose-642286e` | linux/amd64 上で動く Yocto SDK、CMake、Ninja、Cortex-A57 用 sysroot |
+| `ghcr.io/tatsuyai713/lwrcl-yocto:wrynose-642286e` | linux/arm64 実行環境、lwrcl、RouDi |
 
 GHCR が `unauthorized` を返したら、表示されたタグとパッケージの読み取り権限を確認してください。非公開パッケージの場合は、読み取り権限のあるアカウントで `docker login ghcr.io` を実行してからセットアップを再実行します。
 
@@ -27,11 +27,11 @@ GHCR が `unauthorized` を返したら、表示されたタグとパッケー�
 ./dev-env/scripts/run-dev lwrcl-yocto cyclonedds status
 ```
 
-どちらのコマンドでも、`native`、`fastdds`、`zenoh` を指定できます。[CMakeLists.txt](../../../../samples/lwrcl/CMakeLists.txt) では、`find_package(RobotSDK CONFIG REQUIRED)` と `RobotSDK::lwrcl` を使います。出力先は `dev-env/artifacts/bin/lwrcl/<backend>/` です。KDE の Robot Control Center では、`lwrcl-arm64` の Start でアプリを、`lwrcl-sdk` の Start で全方式の検証を実行できます。
+どちらのコマンドでも、`native`、`fastdds`、`zenoh` を指定できます。[CMakeLists.txt](../../../../samples/lwrcl/CMakeLists.txt) では、`find_package(RobotSDK CONFIG REQUIRED)` と `RobotSDK::lwrcl`（`RobotSDK::rclcpp` の旧名で、同じターゲット）を使います。新しいアプリでは `RobotSDK::rclcpp` を使ってください。出力先は `dev-env/artifacts/bin/lwrcl/<backend>/` です。KDE の Robot Control Center では、`lwrcl-arm64` の Start でアプリを、`lwrcl-sdk` の Start で全方式の検証を実行できます。
 
 ARM64 コンテナの中では、QEMU の CPU を Cortex-A57 に設定します。ホストの binfmt 設定は変更しません。Cyclone DDS には 512 MiB の共有メモリを設定し、同じコンテナで RouDi の準備が終わってから起動します。QEMU には IP_MULTICAST_IF の制限があるため、この経路では Cyclone DDS のマルチキャストを無効にし、iceoryx PSMX を有効にしています。そのため、外部の参加者をマルチキャストで自動検出することはできません。
 
-test は 4 方式でビルドし、ARM64 で /microduck/status の publish 呼び出しが通ることを確かめます。Native では、同一プロセス内と別プロセス間の受信も検査します。ゼロコピーが成立しているかどうかまでは検査しません。なお、qemuarm64 の rootfs は、実機に書き込むファームウェアではありません。純正と独自構成の違いは、[Microduck 開発手順](06-microduck-app.md) にまとめてあります。
+test は 4 方式でビルドし、ARM64 で /microduck/status の publish 呼び出しが通ることを確かめます。Native では、同一プロセス内と別プロセス間の受信も検査します。ゼロコピーが成立しているかどうかまでは検査しません。なお、qemuarm64 の rootfs は、実機に書き込むファームウェアではありません。純正と独自構成の違いは、[制御方式の比較と選び方](05-microduck-control-workflows.md) にまとめてあります。
 
 ## Native を Linux、Yocto、Android で使う
 

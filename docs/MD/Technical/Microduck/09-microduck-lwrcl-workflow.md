@@ -1,6 +1,6 @@
 # 09　LWRCL を使った機体制御
 
-名前付きプロジェクトで LWRCL の標準 Zenoh を使う場合は [Yocto 機体内で複数の C++ アプリを動かす](../../User/Microduck/06-deploy.md) を参照してください。
+名前付きプロジェクトで LWRCL の標準 Zenoh を使う場合は [User 06　実機への配布と観測](../../User/Microduck/06-deploy.md) を参照してください。
 
 この手順では、機体内のセンサー読出しから関節目標の書込みまでを自分のコードで管理し、指令と計測を LWRCL Native でつなぎます。SDK の duck_nodes は、IMU と 15 軸の入出力、保持、ONNX 推論、記録をつなぐノード群です。B2 からは実機なしで試せます。実機への出力は支持台での試験用で、実機での検証は済んでいません。
 
@@ -37,6 +37,8 @@ LWRCL の Native は同一機体内の通信とコールバックを受け持ち
 
 ## B2. SDK の関節制御ノードを起動する
 
+`duck nodes` は以前の SDK のコマンドです（[sdk/duck](../../../../sdk/duck) の `LEGACY`）。既存の作業と関節の直接制御の試験のために残してあり、実行すると今の形式（`duck project new APP --from TRAINING` と `duck sim APP`）を案内するメモを表示してから動きます。速度指令で動かすアプリを新しく作る場合は、[io.yaml から作るアプリ](06-microduck-app.md) を使ってください。
+
 コマンドはリポジトリ直下で実行します。B1 の速度アプリは要りません。最初のコマンドは、Native ビルド、CTest、MuJoCo での推論と記録までを続けて実行します。
 
 ```bash
@@ -72,6 +74,8 @@ duck nodes build --target yocto
 
 保持試験は、Yocto の Native ランタイムがある同じ環境で、次の例のように実行します。ポートを指定しなければ、疑似関節を使います。hold は、最初に得た有効な関節角を保持します。hold と duck_policy は、どちらか一つだけを起動してください。
 
+`duck nodes build --target yocto` の成果物（`duck_nodes` と `duck_policy`）は、PC の `dev-env/artifacts/bin/lwrcl/native/` に置かれます。例の `~/.microduck/native/bin` は機体上のフォルダーで、自動では作られません。以前の SDK のコマンド `duck deploy duck_nodes USER@HOST --target yocto --transport native` を実行すると、このフォルダーが作られて `duck_nodes` が転送されます（[sdk/microduck](../../../../sdk/microduck)）。このコマンドは AArch64 の実行ファイルだけを受け付けるので、Python スクリプトの `duck_policy` と重みは手で同じフォルダーへ転送します。PC の Yocto コンテナ（`lwrcl-arm64`）で試す場合、成果物は `/apps/native/` に見えます。
+
 ```bash
 cd ~/.microduck/native/bin
 export LWRCL_IPC_DIR="$(mktemp -d)/duck"
@@ -89,16 +93,18 @@ Zenoh を使う場合は、ビルド時に `--backend zenoh` を追加します�
 
 ## B3. LWRCL の通信と記録項目
 
-bus は、JointState を /microduck/joint_states に、姿勢と角速度を Imu として /microduck/imu に送ります。加速度は取得していません。control 以下のトピックは、String に JSON を入れたものです。
+[nodes.cpp](../../../../sdk/robot/microduck/nodes/nodes.cpp) のトピック名は、先頭に `/` の付かない相対名です。ノードの名前空間は、機体と QEMU では `/`、SIL（`--sim`、`duck nodes sil` が付けます）では `/sim` です。そのため、完全名は機体では `/microduck/…`、SIL では `/sim/microduck/…` になります。下の表と本文は相対名で書きます。
+
+bus は、JointState を `microduck/joint_states` に、姿勢と角速度を Imu として `microduck/imu` に送ります。加速度は取得していません。control 以下のトピックは、String に JSON を入れたものです。
 
 | トピック | 送信 → 受信 | 保存・検証する項目 |
 |---|---|---|
 | `microduck/sdk/cmd_vel` | 行動 → 指令選択 | Twist の linear.x、linear.y、angular.z。受信側で時刻を付ける |
 | `microduck/sdk/state` | B1 のテンプレート専用 | 既存 JSON を保つ場合は joints と imu.gyro が必要 |
-| `/microduck/control/sample` | I/O → 推論・記録 | 起動 ID、連番、採取時刻、15 軸角度・速度、姿勢、角速度、電流、電圧、温度、ready |
-| `/microduck/control/goal` | 制御 → I/O | session、seq、t_ns、controller、15 軸の targets |
-| `/microduck/control/trace` | 推論 → 記録 | モデル SHA、観測、行動、推論時間、目標、速度指令 |
-| `/microduck/control/health` | 監視 → 記録 | モード、適用有無、累積書込み数、周期超過数、異常理由 |
+| `microduck/control/sample` | I/O → 推論・記録 | 起動 ID、連番、採取時刻、15 軸角度・速度、姿勢、角速度、電流、電圧、温度、ready |
+| `microduck/control/goal` | 制御 → I/O | session、seq、t_ns、controller、15 軸の targets |
+| `microduck/control/trace` | 推論 → 記録 | モデル SHA、観測、行動、推論時間、目標、速度指令 |
+| `microduck/control/health` | 監視 → 記録 | モード、適用有無、累積書込み数、周期超過数、異常理由 |
 
 同じ機体上のプロセスでは、UID、`ROS_DOMAIN_ID`、`LWRCL_IPC_DIR` をそろえます。IPC 用のディレクトリは他のユーザーと共有せず、すべてのプロセスから同じ実体が見えるようにしてください。別の Docker コンテナの `/tmp` は通常は分離されているので、パスの文字列が同じというだけでは接続できません。
 
@@ -141,7 +147,7 @@ Native のトピックは、既存の ROS 2 レコーダーからは直接見え
 
 ③ を実装するときは、次の点に注意してください。既存の `--backend mujoco` は、速度を受けて内部で ONNX を実行します。これに対して B2 の sil.py は、状態の採取、自作推論、関節目標、BAM と物理ステップ、次の状態、の順で同期します。既存の `Microduck.step()` は内部で推論するので、そのまま呼ぶと自作推論と競合します。純正の robotd SIL と物理モデルが違う場合は、同じ物理モデルの上で基準制御器も測り直します。
 
-⑤ では、依存するライブラリを自分でそろえる必要があります。Yocto の `RobotSDK::lwrcl` が提供するのは、Native の通信とメッセージ型です。独自の C++ 推論には、対象 ABI の ONNX Runtime か、選んだ推論ライブラリを別に組み込み、ヘッダー、リンク先、共有ライブラリ、モデルの転送先を決めます。SDK の `deploy` が扱うのは実行ファイル 1 本だけです。モデル、設定、ドライバー、別ノードは個別に配置し、SHA-256 を照合してください。QEMU での所要時間からは、実機で期限を守れるかどうかを判断できません。
+⑤ では、依存するライブラリを自分でそろえる必要があります。Yocto の `RobotSDK::rclcpp` が提供するのは、Native の通信とメッセージ型です。独自の C++ 推論には、対象 ABI の ONNX Runtime か、選んだ推論ライブラリを別に組み込み、ヘッダー、リンク先、共有ライブラリ、モデルの転送先を決めます。SDK の `deploy` が扱うのは実行ファイル 1 本だけです。モデル、設定、ドライバー、別ノードは個別に配置し、SHA-256 を照合してください。QEMU での所要時間からは、実機で期限を守れるかどうかを判断できません。
 
 ## B6. 機体への切替と復旧
 
@@ -162,7 +168,7 @@ wait "$rec"
 
 **関節への出力は試験台での試験に限ります。実機の歩行には使えません。** 出力が許可されるのは、Native の bus で有限の steps と `--bench` を指定した場合だけです。目標は、初期姿勢から ±0.10 rad、前回目標から ±0.025 rad に制限されます。指令が途絶えたとき、異常のとき、終了するときは、トルク解除を要求して読み戻します。ただし、通信断や強制終了のときは、解除を保証できません。転倒を防ぐ支持台と、独立した電源遮断手段、監視を用意してください。
 
-関節制御版は、モデル、校正、監視、記録が正常になるまでは読出し専用で起動し、出力の許可は独立させておきます。純正の起立と着座、転倒時の処理、拾い上げ検出、コントローラー連携、状態 RPC は、自動では引き継がれません。必要な機能は、個別に実装して試験してください。復旧するときは、まず独自系の駆動停止、プロセスの終了、バスの解放を確かめます。そのうえで、元が稼働中だった場合は、機体上で `sudo systemctl start robotd`、`systemctl status robotd`、`robotctl policy list` の順に実行して確かめます。[実機の購読](04-robotd.md#実機の読み取り)を再開できることも確かめてください。
+関節制御版は、モデル、校正、監視、記録が正常になるまでは読出し専用で起動し、出力の許可は独立させておきます。純正の起立と着座、転倒時の処理、拾い上げ検出、コントローラー連携、状態 RPC は、自動では引き継がれません。必要な機能は、個別に実装して試験してください。復旧するときは、まず独自系の駆動停止、プロセスの終了、バスの解放を確かめます。そのうえで、元が稼働中だった場合は、機体上で `sudo systemctl start robotd`、`systemctl status robotd`、`robotctl policy list` の順に実行して確かめます。[実機の購読](04-robotd.md#実機の読み取りssh-転送)を再開できることも確かめてください。
 
 ## 試験結果の残し方
 

@@ -152,6 +152,19 @@ io.yaml から作ったアプリ（[06](06-microduck-app.md)）は経路 A の d
 9. **再接続する。** robotd との接続が切れるか 3 秒データが来ないと、100 ms から 2 秒までの間隔で再接続します。ソケットがない間は 20 ms ごとに確認します。状態の配信は指令の処理を待ちません。
 10. **版の違いは警告だけ。** robotd の `api_version` が想定（78）と違うと警告を出して `status.api_mismatch` を true にし、転送は続けます。安全判定に使う項目がなければ 2 の規則で止まるためです。
 
+
+### キーボード操縦（`duck teleop`）と安全規則
+
+`duck teleop` は、PC のキーボードで歩行、頭、口を動かすコマンドです（[robot_teleop.py](../../../../sdk/tools/robot_teleop.py)、[teleop_core.py](../../../../sdk/tools/teleop_core.py)）。使い方は利用者向けの [01-drive の第 6 節](../../User/Microduck/01-drive.md#6キーボードで手動操縦する) にあります。duck_bridge の外から指令を送るだけで、上の規則はすべてそのまま働きます。
+
+- **指令。** `microduck/sdk/cmd_vel`（Twist）を 20 Hz の一定周期で送ります。頭（`microduck/cmd_head`）と口（`microduck/cmd_mouth`）は値が変わったときに 3 回送ります。速さは 4 段階（前進 0.20〜0.40 m/s、旋回 0.3〜1.0 rad/s）で、既定は前進 0.25 m/s です。
+- **押している間だけ動く。** キーのくり返し入力が 0.2 秒途切れたら 0 を送ります（最初の押下だけは 0.6 秒待ちます）。0 を送ることで規則 5 の再武装も満たします。
+- **終了。** q、Ctrl+C、SIGTERM、SIGHUP、端末を閉じたときは 0 を 3 回送って終わります。SIGKILL では、規則 3 の 300 ms の指令切れで duck_bridge が 0 を送ります。
+- **拒否。** 端末がないとき、SIM が動いていないとき、別の `duck teleop` が動いているとき、`microduck/cmd_vel` か `microduck/sdk/cmd_vel` にほかの配信元があるとき、S1 の SIM が `/sim` にあるときは動かしません。実機では、`status` の `bridge.commands` が `network`（`duck bridge deploy --remote-commands` で配置したとき）でなければ拒否します（第 8 節）。`motion_blocked` は日本語にして状態行に出します。
+- **持ち手の権利。** 規則 7 により、ほかのノードが `cmd_vel` を送っている間は teleop の指令は拒否されます。teleop は開始時に配信元を数えて、先に拒否します。
+
+SIM で測った値（`sdk/tests/teleop_sim/run.sh duck`）は、W を 5 秒押して約 0.70 m、最後のキー入力から約 0.4〜0.7 秒で停止、走行中の SIGKILL から約 0.5〜0.65 秒で停止です（歩行が止まるまでの惰性を含みます）。実機では未確認です。
+
 ## 08　指令の受け付け先と通信の保護
 
 ### 指令を受け付ける相手（信頼モデル）

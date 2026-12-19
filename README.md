@@ -1,8 +1,12 @@
 # robo-dev-env
 
-[初めての方へ](docs/MD/README.md) ｜ [操作手順](docs/MD/User/README.md) ｜ [技術仕様](docs/MD/Technical/README.md) ｜ [試験記録](docs/MD/Research/README.md)
+[初めての方へ](docs/MD/README.md) ｜ [操作手順](docs/MD/User/README.md) ｜ [技術仕様](docs/MD/Technical/README.md) ｜ [試験記録](docs/MD/Research/README.md) ｜ [English](README.en.md)
 
 Microduck と RoboMaster S1 向けの開発環境と SDK です。Docker で開発用デスクトップを起動し、シミュレーション、学習、C++ アプリのビルド、実機への配布を行えます。動作の観測には Lichtblick、記録には MCAP を使います。
+
+RoboMaster S1 を初めて使う方は、[ユーザーガイドの 2 つのコース](docs/MD/User/README.md#最初に選ぶコース) のどちらかから始めます。強化学習が初めての方には、コース A「テンプレートで作る基本の流れ」（[01](docs/MD/User/RoboMaster-S1/01-drive.md) → 02 → 03 または 04 → 05 → 06 → 07 → 08）を勧めます。コース B「画像でボールを追う応用」は [00](docs/MD/User/RoboMaster-S1/00-start.md) → [10](docs/MD/User/RoboMaster-S1/10-ball-pair.md) の順に進みます。
+
+Microduck を初めて使う方は、[Microduck のコース](docs/MD/User/README.md#microduck-のコース) のどちらかから始めます。強化学習が初めての方には、コース M1「目標点サンプルで学習の流れを通す」（[01 の 1〜3](docs/MD/User/Microduck/01-drive.md) → 02 → 04 → 05 の 1〜2 → 07 → PPO 実習）を勧めます。コース M2「学習なしで C++ アプリを書く」は [01 の 1〜3](docs/MD/User/Microduck/01-drive.md) → [初めての C++ アプリ](docs/MD/User/quickstart.md) → 05 の 4 → 07 の順に進みます。
 
 ## セットアップ
 
@@ -89,7 +93,7 @@ git submodule status
 |---|---|---|
 | [workspace/](docs/MD/Technical/Environment/20-workspace-data.md) | 自分のアプリ、学習設定、学習結果、記録、機体の登録情報 | **する。バックアップもここだけ** |
 | [docs/](docs/MD/README.md) | 文書。`MD` が原稿、`PDF` が 1 文書ごとの PDF、`Bundle` がまとめ版の PDF と ZIP | しない |
-| [samples/](samples/README.md) | 同梱のサンプルコードと記録 | しない（読み取り専用） |
+| [samples/](samples/README.md) | 同梱のサンプルコードと記録 | しない（KDE からは読み取り専用） |
 | [sdk/](sdk/README.md) | `s1`、`duck` のコマンドと、機体・シミュレーション用のライブラリ | 通常はしない |
 | [dev-env/](dev-env/README.md) | 開発環境のコンテナ、設定、スクリプト。`artifacts/` は作り直せるビルド結果とキャッシュ、`vendor/` は取得した外部ソース | 通常はしない |
 
@@ -108,12 +112,14 @@ s1 --help
 
 [作成・編集・SIM 実行の手順](docs/MD/User/quickstart.md) を開き、KDE または Dev Container のターミナルで、使う機種の行を実行します。作成は初回のみです。
 
-| 機種 | 新規作成 | 編集後のビルドと SIM 実行 |
-|---|---|---|
-| Microduck | `duck project new myduck` | `duck sim myduck` |
-| RoboMaster S1 | `s1 project new myapp` | `s1 sim myapp` |
+| 機種 | 新規作成 | io.yaml を編集した後のコード生成 | 編集後のビルドと SIM 実行 |
+|---|---|---|---|
+| Microduck | `duck project new myduck` | `duck project generate myduck` | `duck sim myduck` |
+| RoboMaster S1 | `s1 project new myapp` | `s1 project generate myapp` | `s1 sim myapp` |
 
-ビルドは `s1 project build myapp --sim` です。学習用は `s1 project new mytrain --training` で作成し、`s1 train mytrain` で学習します。コンテナの Bash では `s1` と `duck` の操作名や登録済みの名前を Tab で補完できます。[作成と補完の手順](docs/MD/User/quickstart.md)
+`project new` は io.yaml を作るだけです。io.yaml で信号を選んでから `project generate` を実行すると、app.hpp などのコードができます。生成前に `sim` を実行すると、「node.hpp がまだありません」と表示して止まります。
+
+ビルドは `s1 project build myapp --sim` です。学習用は `s1 project new mytrain --training --example goal` で作成し、`s1 train mytrain` で学習します（`--example` を付けずに作った場合は、io.yaml、model.py、train.py を書いてから学習します）。コンテナの Bash では `s1` と `duck` の操作名や登録済みの名前を Tab で補完できます。[作成と補完の手順](docs/MD/User/quickstart.md)
 
 ## デモ
 
@@ -130,6 +136,13 @@ s1 demo
 
 デモの終了時に MCAP が保存され、保存先が端末に表示されます。
 
+キーボードで手動操縦することもできます。端末だけで動き、押している間だけ動いて、Space で止まり、Q で終わります（[S1](docs/MD/User/RoboMaster-S1/01-drive.md#6キーボードで手動操縦する)、[Microduck](docs/MD/User/Microduck/01-drive.md#6キーボードで手動操縦する)）。`--live` を付けると SIM と Lichtblick も起動します。実機では `--sim` を外します（確認あり。実機では未確認）。
+
+```bash
+s1 teleop --sim --live
+duck teleop --sim --live
+```
+
 URL の再表示は `./dev-env/scripts/run-dev urls`、診断は `./dev-env/scripts/run-dev doctor`、停止は `./dev-env/scripts/run-dev stop` を使います。
 
 > **警告｜RoboMaster S1 が使用不能になるおそれがあります**
@@ -141,3 +154,4 @@ URL の再表示は `./dev-env/scripts/run-dev urls`、診断は `./dev-env/scri
 - [ユーザーガイド](docs/MD/User/README.md)・[S1 の C++ アプリと学習プロジェクト](docs/MD/User/RoboMaster-S1/02-project.md)
 - [技術資料](docs/MD/Technical/README.md)・[共通の推論 API](docs/MD/Technical/Environment/17-policy-api.md)
 - [試験・調査記録](docs/MD/Research/README.md)・[ライセンス一覧](docs/MD/LICENSES.md)
+- [ライセンス（Apache License 2.0）](LICENSE)・[開発に参加する](CONTRIBUTING.md)・[脆弱性の報告](SECURITY.md)

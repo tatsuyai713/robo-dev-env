@@ -14,7 +14,7 @@
 - 実機の名前空間は `/s1_機体ID`（ID のハイフンはアンダースコアに変換）、S1 の SIM は `/sim` です。以下の表は名前空間を除いた相対名で書きます。
 - `frame_id` にも名前空間が前に付きます。実機は `s1_機体ID/base_link`、SIM は `sim/base_link` です。共用するアプリでは名前を固定せず、受信したメッセージの `frame_id` を使ってください。
 - 機体のノードは LWRCL（rclcpp 互換 API の軽量 ROS 2 実装）で書かれ、Zenoh（ピア間で直接つながる通信方式）で PC の ROS 2（rmw_zenoh）と通信します。
-- `s1 topic` と `s1 node` は Wi-Fi 上の機体を確認するコマンドで、`list`、`info`、`echo` だけを受け付けます。指令は送れません。
+- `s1 topic` と `s1 node` は確認用のコマンドで、指令は送れません。`--sim` なしでは Wi-Fi 上の機体が対象で、`topic list|info|echo` と `node list|info` を受け付けます。`--sim` を付けると、この PC の ROS 2 グラフの SIM（`/sim/...`）が対象で、`topic list|info|echo|hz` と `node list|info` を受け付けます（[s1](../../../../sdk/s1) の `topic|node`）。見えるのは常駐の SIM（`s1 project start NAME --sim`）です。`s1 sim`（一時実行）はその実行専用の中継を使うので見えません。その記録（report.json の `counts` と MCAP）で確かめます。`--sim` では、`s1 sim` が作る S1 のメッセージ型（カメラの `foxglove_msgs`、`fixedsized_msgs` など）も読み込むので、`/sim/camera/image_color` と `/sim/camera/image_yuy2` にも `echo` と `hz` が使えます。同じ端末で `ros2 topic echo` などを直接使うときは、先に `source /robo-dev-env/dev-env/artifacts/s1-ros2-container-jazzy/install/local_setup.bash` を実行しないと、この 2 つは「The message type ... is invalid」になります。Zenoh の `Watchdog Confirmator` などの警告を出さないように、`export RUST_LOG=warn,zenoh::net::runtime::orchestrator=error,zenoh_shm::watchdog=error` も合わせます（`s1 topic|node --sim` は、`RUST_LOG` が未設定ならこの値を設定します）。`list --sim` は Microduck の項目（デスクトップに常駐する観測ノード `/sim/microduck_lwrcl_observer` と `/sim/microduck/...`）を表示せず、隠した件数を最後に表示します。`duck topic list --sim` は逆に S1 の項目を隠します。
 
 ```bash
 s1 topic list -t
@@ -31,6 +31,8 @@ s1 topic list -t
 | `camera/image_color` | foxglove_msgs/msg/CompressedVideo | s1_camera | 30 fps 設定 | 1280 × 720 の H.264。Annex B で 1 メッセージ 1 フレーム、各 IDR の前に SPS と PPS。`s1 calib on` の歪み補正はこの映像だけに適用 |
 | `camera/image_raw` | sensor_msgs/msg/Image | s1_camera | フレームごと | NV12、1280 × 720、step 1280、1 枚 1,382,400 バイト。歪み補正なし。機体内は Zenoh の共有メモリで渡す |
 | `camera/gal_gray` | sensor_msgs/msg/Image | s1_camera | フレームごと | 機体内中継専用の入力。GPU で縮小した 640 × 360 の mono8。共有メモリで受けたものだけを中継が使う |
+| `camera/gal_yuy2` | sensor_msgs/msg/Image | s1_camera | フレームごと | GPU で縮小した 640 × 360 の yuv422_yuy2、step 1280。PC と機体内中継向け |
+| `camera/image_yuy2` | fixedsized_msgs/msg/FixedImage360pYuy2 | s1_camera | フレームごと | `camera/gal_yuy2` と同じ画素を大きさの決まった型で。アプリの信号 `camera_yuy2`（第 5 節） |
 | `sdk/raw` | std_msgs/msg/String | s1_hw | 約 10 Hz | 温度、CPU、無線などの JSON |
 | `sdk/inputs` | std_msgs/msg/String | s1_hw | 約 10 Hz | キーとヘッドセットの状態の JSON。読めない場合は理由を含む |
 | `sdk/system` | std_msgs/msg/String | s1_hw | 約 1 Hz | CPU、メモリ、ネットワーク統計の JSON |
@@ -95,6 +97,7 @@ s1 topic list -t
 - 車輪とジンバルの結果は `sdk/ack` の `applied`、LED は `led_status` で返します。受信件数と応答件数が常に一致する保証はありません。
 - 推論アプリが配信する `rl/cmd_vel` と、車体が購読する `cmd_vel` は別のトピックです。`rl/cmd_vel` を出しても車輪は動きません。
 - 発射機構を動かす指令は実機のトピックにはありません。
+- SIM でも上の表の指令は実機と同じ `s1_onboard` のコードが処理するので、上限、停止条件、監視期限、走行許可がない場合の応答は同じです。`cmd_vel` と `local/follow_rates` は四輪の角速度に変換され、最大 `drive_wheel_rad_s`（49 rad/s、[mecanum.hpp](../../../../sdk/robot/s1/mecanum.hpp)）までバスに送られます。SIM のファームウェア役はこの範囲を受け付け、範囲外や形式違いのバス指令ではその駆動部を止めて警告をログに出します（SIM は終了しません。[bridge.py](../../../../sdk/robot/s1/ros2/s1_ros2/s1_ros2/bridge.py)）。SIM での走行許可は [01 の第 6 節](01-s1-architecture.md) を見てください。
 
 ### ジンバルを動かす
 
@@ -116,51 +119,102 @@ s1 ros2 topic pub -r 20 -t 40 /sim/cmd_gimbal robomaster_msgs/msg/GimbalCommand 
 
 ## 04　SIM と実機の違い
 
-SIM は、カメラを除き、実機の配信プログラム（`sdk/robot/s1/onboard`）を同じソースから PC 用にビルドして動かします。機体のバスの代わりに MuJoCo の値を渡すので、次のトピックは名前空間を除いた名前、型、QoS、周期、単位、JSON の項目、指令の上限と応答が同じです。`s1 ros2 test` は実機のソースからトピック、型、QoS を読み取り、SIM が一致しているかを検査します。
+SIM は、カメラを含め、実機の 4 つの配信プログラム（`sdk/robot/s1/onboard`）を同じソースから PC 用にビルドして動かします。機体のバスとカメラ HAL の代わりに MuJoCo の値と描画を渡すので、次のトピックは名前空間を除いた名前、型、QoS、周期、単位、JSON の項目、指令の上限と応答が同じです。`s1 ros2 test` は実機のソースからトピック、型、QoS を読み取り、SIM が一致しているかを検査します。実機と SIM の違いの一覧は [01 の第 9 節](01-s1-architecture.md) にあります。
+
+カメラのトピックは、SIM でも実機の `s1_camera` が配信します。描画は購読者がいるときだけで、`frame_id` は `sim/camera_optical_link`、時刻は描画した時刻（PC の時計）です。下の表は既定の `S1_SIM_CAMERA`（`1280x720@30`）のときの値です。
+
+| 相対名 | 型 | SIM の値 | 実機との違い |
+|---|---|---|---|
+| `camera/image_color` | foxglove_msgs/msg/CompressedVideo | H.264、Annex B、1 メッセージ 1 フレーム、各 IDR の前に SPS と PPS。1280 × 720、30 Hz、2.4 Mbit/s、Baseline、IDR は 30 フレームごと | 符号化は libx264 で、画質とデータ量は一致しない |
+| `camera/image_raw` | sensor_msgs/msg/Image | NV12、1280 × 720、1 枚 1,382,400 バイト | 実機は HAL の FIFO の読み取り完了時刻、SIM は描画時刻 |
+| `camera/gal_yuy2` | sensor_msgs/msg/Image | 640 × 360 の yuv422_yuy2 | 縮小方法が違う。実機の GPU（GC320）の縮小フィルターは非公開で、SIM は輝度を 2 × 2 画素の平均、色差を横に並んだ 2 個の平均で近似 |
+| `camera/gal_gray` | sensor_msgs/msg/Image | 640 × 360 の mono8。`camera/gal_yuy2` の輝度 | 同上 |
+| `camera/image_yuy2` | fixedsized_msgs/msg/FixedImage360pYuy2 | `camera/gal_yuy2` と同じ画素。Zenoh アプリの `camera_yuy2` に届く | 同上。IPC グループへの直接配信はない（SIM は Zenoh だけ） |
+
+`S1_SIM_CAMERA` を既定以外の大きさにすると `s1_camera` は動かず、SIM の Python が `camera/image_raw` と `camera/image_color` だけを配信します。このとき `camera/gal_yuy2`、`camera/gal_gray`、`camera/image_yuy2` はありません。
 
 | 相対名 | SIM の値 |
 |---|---|
-| `camera/image_color` | H.264、Annex B、1 メッセージ 1 フレーム、各 IDR の前に SPS と PPS。既定は 1280 × 720、30 Hz、2.4 Mbit/s、Baseline、IDR は 30 フレームごと |
-| `camera/image_raw` | NV12。既定は 1280 × 720、1 枚 1,382,400 バイト。購読中だけ配信。大きさは `width`、`height`、`step` から読み取る |
 | `sdk/wheels`、`joint_states`、`imu`、`odom`、`tf`、`battery`、`sdk/chassis_flags` | 50 Hz。MuJoCo の値を機体と同じ 151 バイトの通知に詰め、実機と同じ変換で配信。電池は簡易モデル |
 | `audio` | 約 100 Hz。四輪の回転数に応じたモーター音、`cmd_sound` の音、小さな雑音の合成 |
 | `sdk/raw`、`sdk/system` | CPU、メモリ、起動時間は PC の値。`wlan0` の通信量は PC の既定経路のインターフェースの値。温度（45 ℃）、無線の強さ、シリアル通信は固定値 |
 | `sdk/services` | Launcher 起動後を想定した固定値。`dji_camera`、`dji_vision`、`dji_hdvt_cls` が停止、ほかは動作中 |
 | `sdk/inputs` | キーは押されていない状態、ヘッドセットは未接続の状態 |
-| `sdk/ack` | 実機と同じ応答。SIM だけの指令の結果は `sim/ack` |
-| `cmd_vel`、`sdk/cmd_wheels`、`cmd_gimbal`、`leds/color` | 実機と同じ上限、停止条件、監視期限。走行は常に許可 |
+| `sdk/ack` | 実機と同じ `s1_onboard` の応答。SIM のバスは常に 0（受け付けた）を返すので、純正ファームウェアによる拒否は現れない。SIM だけの指令の結果は `sim/ack` |
+| `cmd_vel`、`local/follow_rates`、`sdk/cmd_wheels`、`cmd_gimbal`、`leds/color` | 実機と同じ上限、停止条件、監視期限（第 3 節）。走行許可は `s1 sim` では常にあり、共有の SIM では `s1 project start NAME --supervised --sim` の間だけ（[01 の第 6 節](01-s1-architecture.md)）。許可がなければ実機と同じく `bench session required`。常駐の起動（`start --sim`）のアプリの指令は許可があっても捨てる |
 
 | 対象 | 相対名 |
 |---|---|
-| 実機のみ | `camera/gal_gray`、`sdk/auth/imu`、`sdk/auth/odom`。このため第 5・6 節の Native 画像入力と `relay_auth` は SIM で使えません |
+| 実機のみ | `sdk/auth/imu`、`sdk/auth/odom`。このため `relay_auth` は SIM で使えません。SIM は常に Zenoh なので、第 5・6 節のうち Native アプリと機体内中継を使う入力（輝度画像など）も SIM では使えません |
 | SIM のみ（映像） | `camera/image_decoded`（BGR8。購読中だけ復号）、`camera/image_color/ffmpeg`、`camera/image_h264` |
-| SIM のみ（計測・表示） | `clock`、`tf_static`、`markers`、`connected`、`state`、`diagnostics`、`hit`、`sim/state`（シミュレーションの生値とカメラの設定。10 Hz の JSON）、`sim/ack`、`sdk/watchdog`、`sdk/wheel_speeds`、`sdk/encoders`、`sdk/buttons`、`sdk/chassis`、`sdk/contact`、`sdk/impulse`、`sdk/ir_hit`、`sdk/display` |
+| SIM のみ（計測・表示） | `clock`、`tf_static`、`markers`、`connected`、`state`、`diagnostics` のうち SIM ドライバー `robomaster_driver` が出す状態（監視、通信、ボタン、アプリとのつながり。アプリが自分で配信する `diagnostics` は実機にもある）、`hit`、`sim/state`（シミュレーションの生値とカメラの設定。10 Hz の JSON）、`sim/ack`、`sim/ball`（ボールのある世界だけ。下記）、`sdk/watchdog`、`sdk/wheel_speeds`、`sdk/encoders`、`sdk/buttons`、`sdk/chassis`、`sdk/contact`、`sdk/impulse`、`sdk/ir_hit`、`sdk/display` |
 | SIM のみ（指令） | `cmd_wheels`（WheelSpeeds、周速 m/s）、`leds/effect`、`cmd_sound`、`blaster_led`、`blaster/fire_ir`、`blaster/fire_gel` |
 
 - 画素を使う推論で SIM と実機の両方を使うなら、両方にある `camera/image_raw` を選ぶと前処理を共通にできます。
-- SIM の `camera/image_raw` には、選択中の機体のキャリブレーション結果（K、D）でレンズの歪みを付けます。広い画角で描画した画像を plumb_bob モデルで歪ませたものです。H.264 の映像は、その画像を実機用の補正（`rectify.hpp`）と同じ写像で戻してから符号化します。測定値がなければどちらも歪みなしです。校正の操作は [01　セットアップとデモ](../../User/RoboMaster-S1/01-drive.md) にあります。
-- `sim/state` の `camera` は `camera/image_raw` に付けたレンズの設定です。`d` は `camera/image_raw` の歪み係数で、補正済みの `camera/image_color` には当てはまりません。歪みを付けていないときは `null` です。
+- SIM のカメラには、選択中の機体のキャリブレーション結果（K、D）でレンズの歪みを付けます。広い画角で描画した画像を plumb_bob モデルで歪ませたものです。歪ませた画像は `camera/image_raw` だけでなく、そこから作る `camera/gal_yuy2`、`camera/gal_gray`、`camera/image_yuy2` にも使います。つまりアプリの信号 `camera_yuy2` も歪んだ画像です（[sim_camera.py](../../../../sdk/robot/s1/ros2/s1_ros2/s1_ros2/sim_camera.py) の `update`）。H.264 の映像（`camera/image_color` と SIM だけの H.264 トピック）は、その画像を実機用の補正（`rectify.hpp`）と同じ写像で戻してから符号化します。歪みを付けるのは `s1 config` の `sim.camera` が `robot`（既定）で、選択中の機体にその解像度の校正値があるときだけです。`sim.camera` を `pinhole` にするか、環境変数 `S1_SIM_LENS=pinhole` を付けるか、校正値がなければ、どれも歪みなしです。校正の操作は [01　セットアップとデモ](../../User/RoboMaster-S1/01-drive.md) にあります。
+- `sim/state` の `camera` は SIM のカメラに付けたレンズの設定です。`d` は `camera/image_raw` と YUY2・輝度の画像の歪み係数で、補正済みの `camera/image_color` には当てはまりません。歪みを付けていないときは `null` です。
 - 描画の負荷を下げるには、SIM を起動する端末で `S1_SIM_CAMERA` を `幅x高さ@fps` の形（例 `640x360@10`）で指定します。幅と高さは偶数で 16～1920 × 16～1080、フレームレートは 1～50 です。ライブの SIM は物理計算と別のスレッドで等間隔に描画し、`s1 sim` の自動試験は結果を再現できるよう 50 Hz の物理計算に合わせて画像を取り出します。
+
+### ボールのある世界と `sim/ball`
+
+SIM の世界は `arena`（既定。壁と色付きのパネル）と `ball`（床にボールを 1 個置く）から選べます（[scene.py](../../../../sdk/robot/s1/ros2/s1_ros2/s1_ros2/scene.py)）。`s1 sim NAME --world ball`、起動引数 `world:=ball`、環境変数 `S1_SIM_WORLD=ball` のどれでも指定できます。
+
+| 環境変数 | `s1 sim` のオプション | 値（既定） |
+|---|---|---|
+| `S1_SIM_BALL` | `--ball` | `static`（止まる）、`circle`（円を描く）、`line`（左右に往復）。既定 `static` |
+| `S1_SIM_BALL_AT` | `--ball-at X,Y` | ボールの位置、または経路の中心。odom 座標の m。既定 `0.8,0` |
+| `S1_SIM_BALL_SPAN` | なし | 円の半径、または往復の片側の長さ（m）。既定 `0.3` |
+| `S1_SIM_BALL_SPEED` | なし | 経路上の速さ（m/s）。既定 `0.15` |
+| `S1_SIM_BALL_COLOR` | `--ball-color` | `red`、`green`、`blue`、`yellow`、`magenta`、`cyan`、または `R,G,B`。既定 `red` |
+
+- `--ball`、`--ball-at`、`--ball-color` は `--world ball` と一緒にだけ指定できます。
+- ボールは車体と接触しません。位置は SIM の時刻だけで決まります。
+- SIM だけのトピック `sim/ball`（`geometry_msgs/msg/PointStamped`、frame `sim/odom`）が、SIM のセンサー通知と同じ周期（通常 50 Hz）でボールの正解の位置を出します。`s1 sim` はこれも MCAP に記録します（[s1-lichtblick](../../../../sdk/tools/s1-lichtblick) の記録対象）。
 
 SIM で再現していないことは、センサーの雑音・取付誤差・通信の遅れや欠落、温度・無線・純正サービス・キー操作の変化、実機のマイクの実際の音、H.264 エンコーダーの違い（実機は機体のハードウェア、SIM は libx264 で、画質とデータ量は一致しない）、ジンバルのモーター特性とファームウェアの制限です。物理モデルの詳細は [01 の第 9 節](01-s1-architecture.md) にあります。
 
-## 05　機体内の画像入力（Native）
+### 記録するトピック
 
-S1 の Native アプリ（`--backend native` でビルドし、機体内中継と一緒に配布するアプリ）は、H.264 に符号化する前のカラー画像と輝度画像を受け取れます。PC への画像転送はありません。カメラ内部の処理は [02　サービス構成と映像処理](02-s1-services.md)、配布物の構成は [12　Wi-Fi 配布と機体内実行](12-s1-deployment.md) にあります。
+MCAP に記録するトピックは、[s1-lichtblick](../../../../sdk/tools/s1-lichtblick) の `TOPICS` の一覧（以下「標準の一覧」。`camera/image_yuy2` は含まない）を基本に、コマンドごとに次のものを加えます（`recording_topics`、`recording_regex` と [observe.py](../../../../sdk/observation/observe.py) の `sim_recorder`）。
 
-| io.yaml の信号名 | Native のトピック | 形式 | 作り方 |
+| コマンド | 記録するもの |
+|---|---|
+| `s1 sim`（一時実行。`sessions/NAME/sim-日時/recording/`） | 標準の一覧、アプリの `io.yaml` で選んだ信号のトピック、`clock`、`sim/state`、`sim/ack`、`sim/ball`、さらに `/sim` の下の全トピック（`local/...` のノード間トピックや、アプリが自分で作ったトピックを含む）。`camera/` の下は一覧と信号にあるものだけで、Microduck の観測ノードのトピックは含まない。`--no-camera` では `camera/` の下を記録しない |
+| `s1 bench`（実機の一時実行） | 機体の名前空間の、標準の一覧と信号のトピック、PC に届く `名前空間/local/...` |
+| `s1 record`（実機） | 機体の名前空間の、標準の一覧と、PC に届く `名前空間/local/...`。Native のノード同士の `local/...` は機体の中だけで届くので記録されない。`camera/image_yuy2` も記録しない |
+| `s1 record --sim` | 標準の一覧、`camera/image_yuy2`、`clock`、`sim/state`、`sim/ack`（`/sim` の下）。常駐の SIM（`s1 project start NAME --sim`）が対象のときは `/sim/local/...` も記録する |
+
+## 05　機体内の画像入力
+
+S1 の機体用アプリは、H.264 に符号化する前のカラー画像を受け取れます。輝度画像（`camera_gray`、`camera_patches`、`camera_small`）を受け取れるのは Native アプリ（`--backend native` でビルドし、機体内中継と一緒に配布するアプリ）だけです。PC への画素の転送はありません。カメラ内部の処理は [02　サービス構成と映像処理](02-s1-services.md)、配布物の構成は [12　Wi-Fi 配布と機体内実行](12-s1-deployment.md) にあります。
+
+| io.yaml の信号名 | トピック | 形式 | 作り方 |
 |---|---|---|---|
-| `camera_yuy2` | `/camera/image_yuy2` | 640 × 360、yuv422_yuy2、step 1280、460,800 バイト | GPU 縮小後の `camera/gal_yuy2`。2 画素で Y0 U Y1 V |
+| `camera_yuy2` | `/camera/image_yuy2` | 640 × 360、yuv422_yuy2、step 1280、460,800 バイト | GPU で縮小したカラー画像。2 画素で Y0 U Y1 V。Native・Zenoh 共通 |
 | `camera_gray` | `/camera/image_gray` | 640 × 360、mono8、step 640、230,400 バイト | `camera/gal_gray` をそのまま |
 | `camera_patches` | `/camera/patches` | 320 × 30、mono8、step 320、9,600 バイト | 縮小画像を 40 列 × 30 行の区画に分け、各区画から 8 画素。区画 (i, j) の k 番目は縮小画像の (16i + k, 12j + 6)。添字は 0 始まり。明部検出専用の配置 |
 | `camera_small` | `/camera/image_small` | 160 × 90、mono8、step 160、14,400 バイト | 4 × 4 画素の区画ごとに中央 2 × 2 画素を平均 |
 
-`camera_yuy2` の型は `fixedsized_msgs/msg/FixedImage360pYuy2` です。機体内中継は Zenoh で受けた画素を LWRCL の `borrow_loaned_message()` が貸し出す領域へ 1 回コピーし、所有権を移して publish します。Native の送受信間では共有メモリ上の固定長データを参照し、CDR への変換と復元は行いません。アプリは `on_camera_yuy2_` で受信し、コールバックの終了後に画素への生ポインターを保持しないでください。
+### カラー画像 `camera_yuy2` の届き方
 
-使う条件は次のとおりです。
+`camera_yuy2` の型は、どちらの通信方式でも `fixedsized_msgs/msg/FixedImage360pYuy2`（大きさの決まったメッセージ）、トピックは `camera/image_yuy2` です。アプリのソースと `io.yaml` は方式によらず同じです。届け方は次の 3 通りです（[preview.hpp](../../../../sdk/robot/s1/onboard/preview.hpp) の `NativeCamera`）。
+
+| アプリ | 届け方 | `io.yaml` |
+|---|---|---|
+| Zenoh アプリ | `s1_camera` が Zenoh の共有メモリから領域を借りて書き、配信する。購読者がいる間だけ書く | `relay` は不要 |
+| IPC グループの Native アプリ | `s1_camera` が 500 ms ごとに `/tmp/s1-native-*` を探してグループに参加し、LWRCL Native の共有メモリに直接書く。購読者がいるグループにだけ書く | `relay.zenoh_to_native` に書かない（書くと拒否） |
+| グループ外の Native アプリ | 機体内中継が `camera/gal_yuy2`（`sensor_msgs/msg/Image`）を Zenoh の共有メモリで受け、検査してから Native へ渡す | `relay.zenoh_to_native: [camera_yuy2]` が必要（ないとビルドで拒否） |
+
+`s1_camera` はカメラのメモリから貸し出し領域へ 1 回コピーし、所有権を移して publish します。中継も同じく `borrow_loaned_message()` が貸し出す領域へ 1 回コピーします。Native の送受信間では共有メモリ上の固定長データを参照し、CDR への変換と復元は行いません。アプリは `on_camera_yuy2_` で受信し、コールバックの終了後に画素への生ポインターを保持しないでください。PC や中継のために、`s1_camera` は `camera/gal_yuy2`（`sensor_msgs/msg/Image`）も購読者がいる間は配信します。
+
+表の 3 通りとも、今のソースでは実機で動かしていません。`s1_camera` が Zenoh で `camera/image_yuy2` を配信する処理（1 行目）、IPC グループへの直接配信（2 行目、`NativeCamera`）、中継（3 行目。グループのクレームロックを含む）は、ソースを機種共通にまとめ直した後、実機で実行していません。IPC グループへの直接配信を実機で測った記録（[15](15-ball-pair.md)）は、それより前のソースでのものです。反映には `s1 setup` と機体の再起動が必要です。1・2 行目に自動試験はありません。
+
+### 輝度画像の使い方
+
+輝度画像を使う条件は次のとおりです。
 
 - `relay.zenoh_to_native` にその信号名を書き、`--backend native` でビルド・配布します。どちらかが欠けるとエラーになります。
-- 機体内中継は `camera/gal_gray` または `camera/gal_yuy2` を共有メモリで受け、信号ごとの画像形式と時刻を検査します。時刻が未来・重複・逆順のもの、200 ms より古いものは捨てます。
+- 機体内中継は `camera/gal_gray` または `camera/gal_yuy2` を共有メモリで受け、信号ごとの画像形式と時刻を検査します。時刻が未来・重複・逆順のもの、200 ms より古いものは捨てます。中継を通らない直接配信（上の表の 1 行目と 2 行目）では、この検査はかかりません。
 - 共有メモリで届いたことは送信元の認証になりません。画像に HMAC 署名はなく、`relay_auth` と同時には使えません。
 - 画像の時刻 `header.stamp` は、カメラの FIFO から 1 フレームを読み終えた時点です。露光から読み出し完了までの時間は含みません。
 
@@ -200,13 +254,12 @@ on_camera_small_ = [](const sensor_msgs::msg::Image& image) {
 
 ## 06　Native の一時追従アプリ
 
-[sdk/examples/s1-ball-follow](../../../../sdk/examples/s1-ball-follow/motion.yaml) の `motion.yaml` は、カメラ画像でボールを追う一時実行用の構成です。操作手順は [RoboMaster S1 開発ガイド](../../User/RoboMaster-S1/00-start.md) にあります。
+ボール追従の例題 [sdk/examples/s1-ball-follow](../../../../sdk/examples/s1-ball-follow/) の駆動版（`s1 project new P --example ball-drive`）を Native で配布したときの、計画ノードの指令の経路です。認識ノードは IPC グループの中でカメラ画像を直接受け取り、検出結果 `local/ball` を計画ノードに直接送ります（[15](15-ball-pair.md)）。操作手順は [RoboMaster S1 開発ガイド](../../User/RoboMaster-S1/00-start.md) の 07〜11 にあります。
 
 ```mermaid
-flowchart LR
-  C["camera/gal_yuy2"] --> R["機体内中継"]
-  J["joint_states"] --> R
-  R -->|"camera/image_yuy2・joint_states"| A["Native アプリ"]
+flowchart TD
+  J["joint_states"] --> R["機体内中継"]
+  R -->|"joint_states"| A["計画ノード（P-plan）"]
   A -->|"local/follow_rates"| R
   A -->|"leds/color"| R
   R -->|"ColorRGBA"| T
@@ -217,60 +270,48 @@ flowchart LR
 
 | 項目 | 仕様 |
 |---|---|
-| 入力 | `camera_yuy2` と `joints`（`/joint_states`）。中継は `joint_states` の要素数 6 と関節名、数値の有限性、時刻（200 ms 以内）を検査する。HMAC 署名は検証しない |
-| 点灯 | `led_color`（`/leds/color`、ColorRGBA）。RGB 各成分を 0～1 で送り、機体側が 8 ビットに丸めて全灯に適用する。通常は 100 ms 間隔で、点灯と消灯の切り替えは即時 |
+| 入力 | 計画ノードは `ball`（IPC グループの中で直接）と `joints`（`/joint_states`、中継）。中継は `joint_states` の要素数 6 と関節名、数値の有限性、時刻（200 ms 以内）を検査する。HMAC 署名は検証しない |
+| 点灯 | `led_color`（`/leds/color`、ColorRGBA）。RGB 各成分を 0～1 で送り、機体側が 8 ビットに丸めて全灯に適用する。計画ノードは検出結果が届くたびに送る |
 | 出力 | `follow_rates`（`/local/follow_rates`、geometry_msgs/msg/TwistStamped）。中継が `linear.x`・`linear.y` を `cmd_vel` の前後・左右速度、`angular.x` を車体の `angular.z`、`angular.z` と `angular.y` を `cmd_gimbal` の `yaw_speed` と `pitch_speed` に変換する |
-| 起動条件 | 中継は `S1_ONESHOT=1`（一時実行）のときだけ起動する。常駐登録では中継が起動せず、アプリも起動しない |
-| 追従速度 | 並進は合成 1.5 m/s、車体旋回・ジンバル左右・上下は各 90°/s まで。各軸の指令はモデルが直接出力する |
-| ゼロ指令にする条件 | 時刻の逆行・重複・未来、80 ms 超の遅延、非有限値、`linear.z` が 0 以外 |
+| 起動条件 | `relay.native_to_zenoh` に `follow_rates` を書いたアプリの中継は、`S1_ONESHOT=1`（一時実行）のときだけ起動する（[relay.cpp](../../../../sdk/robot/relay/relay.cpp) の `follow`）。常駐登録の起動では中継が `follow requires a temporary session` で終わり、アプリも起動しない |
+| Zenoh アプリの場合 | `follow_rates` は Zenoh アプリからも送れる。中継を通らず、`s1_telemetry` が `local/follow_rates` を直接購読し（[controls.hpp](../../../../sdk/robot/s1/onboard/controls.hpp)）、同じ変換で車輪とジンバルに渡す。下の走行許可が有効な間だけ動く。常駐登録で起動したアプリ（`S1_ONESHOT` なし）の `follow_rates`、`cmd_vel`、`sdk/cmd_wheels`、`cmd_gimbal` は、Launcher が付けた Zenoh ID の目印で見分けて捨てるので、別のセッション（`s1 bench`、ほかのアプリの `start --supervised`）が許可を持つ間も動かない（[01 の第 6 節](01-s1-architecture.md)、[motion_source.hpp](../../../../sdk/robot/s1/motion_source.hpp)）。PC の試験だけで、実機では未確認（反映には `s1 setup` と再起動が必要） |
+| 追従速度 | 並進は合成 1.5 m/s、車体旋回・ジンバル左右・上下は各 90°/s まで。各軸の指令はモデルが直接出力する。ジンバルは可動範囲の端の 1° 手前から外向きの成分を 0 にする（[gimbal_travel.hpp](../../../../sdk/robot/s1/gimbal_travel.hpp)） |
+| ゼロ指令にする条件 | 時刻の逆行・重複・未来、80 ms 超の遅延、非有限値、`linear.z` が 0 以外。中継と `s1_telemetry` は同じ検査 [follow_rates.hpp](../../../../sdk/robot/s1/follow_rates.hpp) を使う |
 | 指令の送り方 | `cmd_vel` は入力ごとに送る。`cmd_gimbal` のゼロは 3 回続けて送った後は省く |
 | 走行許可 | PC は走行試験中だけ `BENCH_KEEP` で許可を更新する。許可 400 ms、車輪 200 ms、ジンバル 300 ms の監視は第 3 節のとおり |
 
-### 画像入力と学習済みポリシー
+### 画像入力と学習済みモデル
 
-[visual.py](../../../../sdk/examples/s1-ball-follow/visual.py) は MuJoCo または Isaac Lab から車体の姿勢を取得し、動く球をカメラに投影します。[backgrounds.py](../../../../sdk/examples/s1-ball-follow/backgrounds.py) が各環境に独立したカラー背景を用意します。俯瞰動画の S1 メッシュは記録の再生に使います。
+[visual.py](../../../../sdk/training/ball-follow/visual.py) は MuJoCo または Isaac Lab から車体の姿勢を取得し、動く球をカメラに投影します。[backgrounds.py](../../../../sdk/training/ball-follow/backgrounds.py) が各環境に独立したカラー背景を用意します。俯瞰動画の S1 メッシュは記録の再生に使います。
 
-[ImageActor](../../../../sdk/examples/s1-ball-follow/image_actor.py) は、画像とジンバル左右角から車体・ジンバル・LED の指令を直接学ぶ E2E ポリシーです。
+モデルは [image_actor.py](../../../../sdk/training/ball-follow/image_actor.py) の 2 つで、既定の `sim.sh train` では 2 段階に分けて学習します（[15 の「学習から書き出しまで」](15-ball-pair.md#学習から書き出しまで)）。
 
 | 段階 | 仕様 |
 |---|---|
-| 入力 | `yuy2` は uint8 [N, 360, 1280]。1 枚 460,800 バイト。`pan` は float32 [N]。実機では `joint_states.position[4]` のラジアン値 |
-| 画像処理 | 8 × 8 画素ごとに平均化し、正規化した幅 80、高さ 45 の YUV 画像を生成 |
-| 畳み込み | 1 × 1 で 12 チャンネル、3 × 3 で 12 チャンネル、1 × 1 で 1 チャンネル。最初の 2 層は ReLU。さらに 12 チャンネルの特徴に膨張率 2、3 の 3 × 3 畳み込みを順に適用し、各 8 チャンネルから 1 × 1 で得たスコアを加算 |
-| 注意機構 | sigmoid の 2 乗を重みにして特徴 12、YUV 3、位置とその 2 乗の 4 成分を集約。重み総和の対数変換と左右角を加えて 21 成分 |
-| 全結合層 | 64、48 ユニットの ReLU 層から 12 値を出力。左右を反転した特徴にも同じ重みを使い、方向の符号をそろえて平均する |
-| `policy` | ジンバル左右・上下、前後、RGB、左右移動、車体旋回の 8 値、球の存在スコア、ログ用の正規化した中心 x、y と直径 |
-| `commands` | 前後・左右（m/s）、車体旋回・ジンバル左右・上下（rad/s）、RGB（0～1）の順。存在スコアが 0 以下のときは全成分が 0 |
+| 認識の入力 | `yuy2` は uint8 [N, 360, 1280]。1 枚 460,800 バイト |
+| 画像処理 | 8 × 4 バイト（8 × 8 画素）ごとに平均化し、正規化した幅 80、高さ 45 の YUV 画像を生成（モデルの中） |
+| 畳み込み | 1 × 1 で 12 チャンネル、3 × 3 で 12 チャンネル、1 × 1 で 1 チャンネル。最初の 2 層は ReLU。さらに 12 チャンネルの特徴に膨張率 2、3 の 3 × 3 畳み込みを順に適用し、1 × 1 で得たスコアを加算 |
+| 注意機構 | sigmoid の 2 乗を重みにして特徴 12、YUV 3、位置とその 2 乗、重み総和の対数の 20 成分を集約。中心、直径、色はこの 20 成分から計算し、球の有無は 20 → 32 → 1 の全結合層（左右反転した入力と平均）で判定 |
+| 認識の出力（`vision.onnx`） | `action`（0 = 球が 1 個見えている、1 = 見えていない）、中心 x、y（画素）、直径（画素）、色 r、g、b（0〜1） |
+| 計画の入力（`plan.onnx`） | 認識の出力 7 値とジンバルの左右、上下の角度（rad）。中心は画像中心からのずれ、直径は止まる大きさとの比の対数に正規化（モデルの中） |
+| 計画のネットワーク | 9 → 64 → 48 → 7 の全結合層（ReLU）。左右反転した入力と平均し、左右の球に対して旋回とジンバル左右の符号だけが反転する |
+| 計画の出力 | 前後（m/s、最大 1.5）、車体旋回、ジンバル左右、上下（rad/s、最大 90°/s）、LED の赤・緑・青（0〜1）。動きの 4 値には、モデルの中で「見えている」（`action` が 0）を掛ける。LED は見えていなければ消えるように学習する |
 
-学習では合成マスクを使った注意機構の初期学習、模範指令による行動模倣、動く球の追従報酬を使う PPO を順に行います。PPO は平均化した画像を再利用し、学習可能な層を再計算します。位置・直径の予測値はログ表示専用です。
+既定の `train`（`train-vision` と `train-plan`）では、まず合成マスクと背景・床の模様を描いた画像で認識のモデルだけを教師あり学習します（物理シミュレーターと PPO は使いません）。次に認識のモデルを固定し、模範指令で計画のモデルを合わせてから、動く球の追従報酬を使う PPO で学習します。PPO は平均化した画像を再利用します。
 
 ### 変換と機体内実行
 
-[export.py](../../../../sdk/examples/s1-ball-follow/export.py) は `visual.json` から ONNX と C++ 用の重みを生成し、PyTorch・ONNX Runtime・C++ の生出力と実際の指令値を照合します。[follow.hpp](../../../../sdk/examples/s1-ball-follow/follow.hpp) では同じ畳み込みと全結合層を実行し、ネットワークの出力を tanh と単位変換で指令にします。並進は合成速度で正規化します。関節の可動端、通信異常、非常停止の監視は制御側で行います。
+[export.py](../../../../sdk/training/ball-follow/export.py) は 2 つのモデルを ONNX に書き出し、onnx2c で C にして、PyTorch・ONNX Runtime・C の出力を照合します（[15 の「書き出し前の確認」](15-ball-pair.md#書き出し前の確認)）。プロジェクトでは、各ノードの `model.c` が `io.yaml` の `model:` の仕組みで呼ばれます。関節の可動端、通信異常、非常停止の監視は機体側で行います。
 
-[motion.hpp](../../../../sdk/examples/s1-ball-follow/motion.hpp) は画像コールバック内で推論し、20 ms 周期の制御処理に判断結果を渡します。50 Hz は制御の設定値です。画像の到着頻度と実際の制御周波数は個別に測定します。
-
-### 性能ログ
-
-[timing.hpp](../../../../sdk/examples/s1-ball-follow/timing.hpp) の `perf` 行に制御周波数、処理した新規画像の周波数、アプリの CPU 使用率（1 コアで 100%）が出ます。中継とカメラ処理の CPU は含みません。時間の統計は項目ごとに直近最大 2,048 件の中央値、95 パーセンタイル、最大値、件数です。接尾辞 `_us` はマイクロ秒を表します。
-
-| 項目 | 計測区間 |
-|---|---|
-| period | 制御処理の開始間隔 |
-| fifo_to_callback | FIFO 読み取り完了から画像コールバック開始まで |
-| detect_policy | 画像から指令候補を計算する時間 |
-| fifo_to_policy | fifo_to_callback と detect_policy の合計 |
-| fifo_to_control | FIFO 読み取り完了から制御側で画像を扱うまで |
-| detect_policy_guard | 推論と制御判断の処理時間。タイマー待機を除く |
-| fifo_to_decision | FIFO 読み取り完了から判断まで。露光やモーター応答を除く |
+認識ノードは画像が届くたび（`model.trigger: camera_yuy2`）、計画ノードは検出結果が届くたび（`model.trigger: ball`）にモデルを実行します。各ノードは 30 回に 1 回、`vision seen=…`、`plan seen=…` の行をログに出します。PC（Core i7-14700K）で、認識のモデルの C（`-O3`）は 1 枚あたり約 4.7 ms でした。機体（ARMv7、`-O3 -mfpu=neon`）での時間は測っていません。
 
 ### 背景の生成と検証
 
 試行ごとに背景専用の乱数生成器を初期化し、色と輝度勾配のある壁に最大 8 個の物体を重ねます。矩形・楕円・三角形の中心、寸法、角度、色と彩度を変えます。画像平面上で固定される背景なので、カメラの移動による視差はありません。球の投影マスクを正解とし、背景の色は正解に影響しません。YUY2 の画素対で片方だけ球に含まれるときは、球と背景の色差を等しく混ぜます。
 
-PPO の各反復で各環境の背景を更新します。畳み込み層の初期学習と行動模倣でも背景を合成します。[refine.py](../../../../sdk/examples/s1-ball-follow/refine.py) は PPO の重みを初期値として、背景 24 枚と対応する球あり 24 枚の組で 3,200 回更新し、指令出力層を模範指令で調整します。最後に無地に近い背景や明るい青系の球を含む例で出力層を 1,800 回更新します。追加学習で物理シミュレーターを起動する必要はありません。
+PPO の各反復で各環境の背景を更新します。認識のモデルの学習と模範指令での合わせ込みでも背景を合成します。
 
-[background_test.py](../../../../sdk/examples/s1-ball-follow/background_test.py) は両エンジンのモデルを同一の CPU 生成画像で評価します。乱数シードは 985103 から 985126 まで、各 12 組です。球の中心の正解は投影マスクの重心です。別途、`play` は球のない背景での判定を `background_only` に、動く球の評価を `idle` と `policy` に記録します。
+[background_test.py](../../../../sdk/training/ball-follow/background_test.py) は両エンジンのモデルを同一の CPU 生成画像で評価します。乱数シードは 985103 から 985126 まで、各 12 組です。球の中心の正解は投影マスクの重心です。別途、`play` は球のない背景での判定を `background_only` に、動く球の評価を `idle` と `policy` に記録します。
 
 PC に中継ノードは置きません。入力は署名されていないため、信頼できる隔離ネットワークで使ってください。
 

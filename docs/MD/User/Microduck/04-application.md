@@ -2,7 +2,7 @@
 
 コマンドはホスト PC の端末かブラウザの KDE の端末で、リポジトリ直下から実行します。
 
-[02](02-mujoco.md) または [03](03-isaac.md) で学習したモデルを、LWRCL の C++ ノード（アプリ）にします。アプリが使うのは duck_bridge のトピックだけです。robotd のソケットや関節を直接触らないので、同じソースを PC 用（x86_64、SIM）と機体用（aarch64）にビルドでき、SIM で試したものがそのまま機体で動きます。
+[02](02-mujoco.md) または [03](03-isaac.md) で学習したモデルを、LWRCL の C++ ノード（アプリ）にします。アプリが使うのは duck_bridge のトピックだけです。robotd のソケットや関節を直接触らないので、同じソースを PC 用（x86_64、SIM）と機体用（aarch64）にビルドできます。SIM で試したものを、そのまま機体で動かせる設計です（今の版は実機ではまだ確かめていません）。
 
 ```text
 アプリ（LWRCL のノード）
@@ -17,7 +17,7 @@ robotd
 
 ## 1　アプリを作る
 
-以下は 02 の学習名 `mygoal` を使います。03 で `physxapp` を作成済みの場合は、2 から先の `mygoalapp` を `physxapp` に読み替えてください。
+以下は 02 の学習名 `mygoal` を使います。03 の Isaac で学習した場合は、`mygoal` を `physxgoal` に読み替えてください。[02 の 7 章](02-mujoco.md#7学習名のまま-sim-で確かめるverifyevaluateplayreview) のコマンド（`duck build 学習名 --sim`、`duck evaluate 学習名` など）で自動生成したアプリ `学習名-app`（`mygoal-app`、`physxgoal-app`）を使う場合は、2 から先の `mygoalapp` をその名前に読み替えます。
 
 ```bash
 duck project new mygoalapp --from mygoal
@@ -31,7 +31,7 @@ SIM: duck sim mygoalapp --x 1.0 --y 0.5
 機体: duck project deploy mygoalapp USER@HOST
 ```
 
-`duck project export mygoal mygoalapp` も同じ処理です（`s1 project export` と同じ）。作成時に別の io.yaml を使うには `--io ファイル` を付けます（`model:` は学習時と同じにします）。作成済みの名前でもう一度実行すると、io.yaml と USER CODE の区画を残して、モデルと自動生成の部分だけが作り直されます。
+`duck project export mygoal mygoalapp` も同じ処理です。作成時に別の io.yaml を使うには `--io ファイル` を付けます（`model:` は学習時と同じにします）。作成済みの名前でもう一度実行すると、io.yaml と USER CODE の区画を残して、モデルと自動生成の部分だけが作り直されます。
 
 学習結果の manifest.json に記録した SHA-256 と、model.onnx、reference.npz を照合してから変換します。学習後に書き換えられた結果からは作れません。変換した C のコードは、学習時に保存した入力で PyTorch と同じ出力になるかどうかを検査します。
 
@@ -51,7 +51,7 @@ workspace/microduck/app/mygoalapp/
 └── project.json         種類と、元の学習名の記録
 ```
 
-`policy.hpp` は、io.yaml の `timeout_ms` より古い入力しかないとき、推論をやめて速度 0（停止）を 1 回送り、送信をやめます。`timeout_ms` に書かなかった入力は、`default` の時間（学習のひな形は `timeout_ms: {default: 500}`）で、`default` もなければ 500 ms で同じように止まります。Microduck には、古い入力のまま推論を続ける設定はありません（S1 のひな形は `default: 200`。理由は [S1 の 02](../RoboMaster-S1/02-project.md) の「モデルの入出力を決める」）。`app.hpp` の区画では、モデルの出力を送る前に書き換えられます。たとえば頭を動かさないなら、区画の中で頭の値を 0 にします。
+`policy.hpp` は、io.yaml の `timeout_ms` より古い入力しかないとき、推論をやめて速度 0（停止）を 1 回送り、送信をやめます。`timeout_ms` に書かなかった入力は、`default` の時間（学習のひな形は `timeout_ms: {default: 500}`）で、`default` もなければ 500 ms で同じように止まります。Microduck には、古い入力のまま推論を続ける設定はありません。`app.hpp` の区画では、モデルの出力を送る前に書き換えられます。たとえば頭を動かさないなら、区画の中で頭の値を 0 にします。
 
 ## 2　ビルドする
 
@@ -60,9 +60,9 @@ duck project build mygoalapp --sim
 duck project build mygoalapp
 ```
 
-1 行目は PC の SIM 用（x86_64、`simapp_mygoalapp`）、2 行目は機体用（aarch64、LWRCL の Zenoh、`app_mygoalapp`）です。`s1 project build` と同じく、オプションなしが機体用です。どちらも同じソースからビルドします。`duck sim` と `duck project deploy --sim` は SIM 用のビルドを自分で行います。PC 用では、続けて C のモデルの自己試験（`--self-test`）を ctest で実行し、`100% tests passed` と表示されれば成功です。機体に配るときも、実行の前に同じ自己試験を行います。
+1 行目は PC の SIM 用（x86_64、`simapp_mygoalapp`）、2 行目は機体用（aarch64、LWRCL の Zenoh、`app_mygoalapp`）です。オプションなしが機体用です。どちらも同じソースからビルドします。`duck sim` と `duck project deploy --sim` は SIM 用のビルドを自分で行います。PC 用では、続けて C のモデルの自己試験（`--self-test`）を ctest で実行し、`100% tests passed` と表示されれば成功です（`duck sim` が自分で行うビルドでは、この表示はログファイルに入り、端末には「ビルドしました」だけが出ます。3 章）。機体に配るときも、実行の前に同じ自己試験を行います。
 
-アプリのノードは、`odom` を受信したときにモデルを呼びます。odom は 50 Hz で届くので、io.yaml の `timers:` の周期（100 ms、学習の DT と同じ）より短い間隔の受信は間引き、5 回に 1 回呼びます。odom が周期の 1.5 倍（150 ms）より長く届かない間は、タイマーが呼びます（`timeout_ms` による停止はそのままです）。io.yaml の `model:` に `trigger: timer` と書くと、タイマーだけで呼びます。robotd SIM で同じアプリを 10 回ずつ動かすと、指令を送った時点の odom の古さ（中央値）は、タイマーだけの 7.4〜11.3 ms に対して 0.09〜0.47 ms になりました。ただし robotd は届いた指令を次の 20 ms の周期で読むので、odom の元になった周期から指令が歩行に使われるまでは、どちらも 1 周期（中央値 19.8 ms）で変わりません。
+アプリのノードは、`odom` を受信したときにモデルを呼びます。odom は 50 Hz で届くので、io.yaml の `timers:` の周期（100 ms、学習の DT と同じ）より短い間隔の受信は間引き、5 回に 1 回呼びます。odom が周期の 1.5 倍（150 ms）より長く届かない間は、タイマーが呼びます（`timeout_ms` による停止はそのままです）。io.yaml の `model:` に `trigger: timer` と書くと、タイマーだけで呼びます。odom を受信したときに呼ぶと、指令を送る時点の odom がタイマーだけのときより新しくなります。robotd SIM で測った値は [技術資料の「推論の呼び出し」](../../Technical/Microduck/06-microduck-app.md#推論の呼び出し) にあります（1 台の PC で測った目安です）。
 
 ## 3　SIM で動かす
 
@@ -70,11 +70,15 @@ duck project build mygoalapp
 duck sim mygoalapp --x 1.0 --y 0.5 --seconds 45 --live
 ```
 
-robotd SIM、duck_bridge、アプリを起動し、MCAP に記録します。`--live` は KDE の中で Lichtblick を開き、動いているところを見せます。`--no-live` で開かずに記録だけを残せます。
+robotd SIM、duck_bridge、アプリを起動し、MCAP に記録します。`--live` は KDE のデスクトップ（ブラウザで開いた [KDE](https://127.0.0.1:6443/)）の中で Lichtblick を開き、動いているところを見せます。KDE を開いていないと画面は出ませんが、記録は続きます。`--no-live` で開かずに記録だけを残せます。Lichtblick の画面がすでに開いているときは、新しく開かずにその画面を使います（画面は 1 つだけ。SIM を起動し直すと自動でつながり直します）。記録は終わった後に [MCAP Navigator](https://127.0.0.1:8081/) で再生できます（[07](07-review.md)）。
+
+**S1 の SIM と同時に動かさないでください。** S1 と Microduck の SIM は、どちらも `/sim` の名前空間を使います。同時に動かすと、記録や Lichtblick に相手のトピック（`/sim/diagnostics` の中の `robomaster_driver` など）が混ざります。`duck sim` は S1 の SIM が動いているのを見つけると警告を表示します（見つけられない場合もあるので、先に S1 の SIM を終えてから実行してください）。
+
+アプリのノード名は `app_アプリ名`（例 `/sim/app_mygoalapp`）です。アプリ名のハイフン `-` は下線 `_` に変わります（`physxgoal-app` なら `app_physxgoal_app`）。アプリのログの行の `[sim.app_mygoalapp]` がこの名前です（名前空間とノード名を `.` でつないだもの。ROS 2 の rclcpp でも同じ形です）。機体では名前空間だけが `/duck_機体ID` に変わり、ノード名は同じになる設計です（実機ではまだ確かめていません）。
 
 | 指定 | 内容 |
 |---|---|
-| `--x`、`--y` | 目標点 m。io.yaml で `target`（`/microduck/goal`）を選んだアプリだけで使えます。ダックが立ち上がってから、10 Hz で `/microduck/goal` に配信します。距離に上限はありません（S1 の `s1 sim` は出発点から 5 cm より遠く 30 cm 以内だけを受け付けます） |
+| `--x`、`--y` | 目標点 m。io.yaml で `target`（`/microduck/goal`）を選んだアプリだけで使えます。ダックが立ち上がってから、10 Hz で `/microduck/goal` に配信します。距離に上限はありません |
 | `--seconds` | 実行時間。目標ありは 60 秒、なしは 10 秒が既定です |
 | `--until-reached [HOLD]` | 目標から 0.25 m 以内に HOLD 秒（省略すると 3 秒）続けていたら、`--seconds` を待たずに終えます。判定は真値で行い、`.goal.json` に `ended_early` が入ります。`--x`、`--y` が必要です |
 
@@ -114,27 +118,62 @@ GOAL REPORT .../robotd-sil-20261217-081459-188595.goal.json {"final_distance": 0
 
 モデルは odom の x と y を学習時の倍率の中間値 1.05 で割ってから、目標までの距離を求めます。robotd SIM では odom が実際の移動より約 1.1 倍長く読むため、特に遠い目標で手前に止まる傾向があります。
 
-判定の 0.25 m は、02 の学習の成功の判定（train.py の `SUCCESS`）と同じ値です。終了時に 0.25 m 以内にいないか、転んだときは、`GOAL REPORT` の `"success"` が `false` になり、`duck sim` は「目標の試験は不合格です」と表示して終了コード 1 で終わります。
+判定の 0.25 m は、02 の学習の成功の判定（train.py の `SUCCESS`）と同じ値です。終了時に 0.25 m 以内にいないか、転んだときは、`GOAL REPORT` の `"success"` が `false` になり、`duck sim` は「目標の試験は不合格です」と表示して終了コード 1 で終わります。学習中の判定や `duck evaluate` の判定との違いは [02 の 6 章](02-mujoco.md#6成功の判定コマンドごとの違い) の表にあります。
+
+### 端末に出る表示とログファイル
+
+`duck sim` は、ふだんは次のものだけを端末に出します。
+
+- ビルドの開始と完了（「ビルド: simapp_アプリ名」「ビルドしました」）。自分のコードのコンパイラの警告（`warning:`）とエラーは、その場で出ます
+- `duck sim` の日本語の説明の行（実行時間、ノード名、画面を開くかどうか）
+- アプリのログ（`[sim.app_アプリ名]` の行。`RCLCPP_INFO` などで出したもの）と、アプリが標準出力に書いた行
+- エラー（`ERROR` の行、`Traceback`、日本語の「失敗」「不合格」の表示）と、目標の試験の `GOAL REPORT`
+- 最後の結果の行。うまく終わると `SIM OK  duck sim アプリ名: 終わりました。記録（MCAP）: …mcap` と、全部の出力を保存したファイルの場所を出します
+
+```text
+ビルド、SIM、記録の細かい出力は /robo-dev-env/workspace/microduck/results/sessions/myapp/sim-20261219-094131-266368.log に保存します（端末に全部出すには --verbose）
+ビルド: simapp_myapp（SIM 用 x86_64）
+ビルドしました（1 秒）
+duck sim myapp: robotd SIM + duck_bridge + simapp_myapp（10 秒）
+…
+[INFO] [2026-12-19 09:41:35.745] [sim.app_myapp]: 動いています
+…
+SIM OK  duck sim myapp: 終わりました。記録（MCAP）: /robo-dev-env/workspace/microduck/results/recordings/robotd-sil-…/robotd-sil-…_0.mcap
+全部の出力: /robo-dev-env/workspace/microduck/results/sessions/myapp/sim-20261219-094131-266368.log
+```
+
+ビルドの細かい行（CMake、ctest）、robotd、MuJoCo、記録（rosbag2）、通信ライブラリ（Zenoh）、docker compose の行と、duck_bridge のいつもの行は、`workspace/microduck/results/sessions/アプリ名/sim-日時.log` にだけ書きます。最初の行にこのファイルの場所が出ます。全部を端末に出すには `--verbose` を付けます（`duck sim myapp --verbose`）。
+
+**失敗したときは、隠さずに表示します。** 終了コードが 0 でないときは、ログファイルの最後の 30 行を端末に出し、「duck sim アプリ名: 失敗しました（終了コード N）」とログファイルの場所を表示します。ビルドに失敗したときは、ビルドの出力を全部出し、最後に「ビルドに失敗しました: workspace/microduck/app/アプリ名/app.hpp の N 行目…」と、直す場所を表示します。SIM が最後まで動いても記録（MCAP）ができなかったときは、成功とはみなさず、「終わりましたが、記録（MCAP）ができませんでした」とログファイルの場所を表示して終了コード 1 で終わります。
+
+### ログファイルにある英語のメッセージ
+
+ログファイル（と `--verbose` の端末）には、robotd や通信ライブラリの英語のメッセージがたくさんあります。次のものは SIM ではふつうに出るもので、直す必要はありません。
+
+| メッセージ（一部） | 出る理由 |
+|---|---|
+| `intents went stale — the velocity command is zeroed` | アプリが速度指令（io.yaml の `velocity`）を送っていない間（速度を使わないアプリ、起動直後、立ち上がりの途中、試験の終わり、入力が古くて推論を止めたとき）に、robotd が安全のために速度を 0 にした知らせです。1 秒に 1 回出ます。端末には、最初の 1 回の代わりに日本語の「メモ: robotd の「intents went stale …」は…」を 1 回だけ出します |
+| `pickup_detector.onnx does not exist` | 持ち上げ検出のモデルは SIM にはありません。SIM では持ち上げ検出を使わないので影響はありません |
+| `scheduling priority`、`thread priority`（Zenoh の共有メモリの見張り） | PC では root でないため、通信ライブラリがスレッドの優先度を上げられなかった知らせです。PC の SIM では影響はありません |
+| `Scouting delay elapsed before start conditions are met`（Zenoh） | 通信ライブラリが、ほかの参加者を探す待ち時間を過ぎた知らせです。SIM ではふつうに出ます |
+| `Subscribed to topic '/sim/…'`、`Recording...`（rosbag2） | 記録を始めた知らせです |
+| `Container robot-dev-… Running`、`Created` | SIM のコンテナを起動した知らせです |
+
+次の英語の行は端末にも出ます。
+
+| メッセージ（一部） | 意味とすること |
+|---|---|
+| `[duck_bridge] rejected microduck/cmd_vel: motion blocked (see status.motion_blocked)` | duck_bridge が動作指令を止めている間（転倒、持ち上げ、無効化など。理由の一覧は生成した node.hpp の `bridge_blocked()` の説明）に届いた速度指令を捨てた知らせです。理由は `/sim/microduck/status` の `motion_blocked`（アプリでは `bridge_blocked()`）で分かります。止める理由がなくなれば、指令はまた通ります |
+| `[duck_bridge] watchdog: no cmd_vel for 300 ms, sent zero velocity` | 速度指令が 300 ms 届かなかったので、duck_bridge が安全のために速度 0 を送った知らせです。アプリが速度指令を送るのをやめたとき（試験の終わり、入力が古くて推論を止めたとき）に出ます |
+| `Microduck アプリ: 見張り: 10 秒間 spin が進まないので…`（日本語） | アプリの `rclcpp::spin` が 10 秒止まったので、アプリが終了コード 70 で終わった知らせです。コールバックの中で長く待つ処理（`sleep` や重い計算）がないか確かめます |
+
+### ログの時刻
+
+ログファイルの名前（`sim-日時.log`）、記録のフォルダーの名前（`robotd-sil-日時`）、アプリのログの行の時刻は、どれも PC の時刻（日本なら日本時間）です。`duck evaluate` と `duck play` の検証記録の名前には、時差（例 `+0900`）も付きます。robotd と通信ライブラリ（Zenoh）の英語の行の時刻（`2026-12-19T00:38:35Z` のように末尾が `Z`）だけは協定世界時（UTC）です。
 
 ## 4　SIM に常駐させる
 
-```bash
-duck project deploy mygoalapp --sim
-duck project start mygoalapp --sim
-duck project status mygoalapp --sim
-```
-
-SIM 用にビルドして、仮想機体の常駐アプリとして登録します。管理の各コマンドは [05](05-sil.md) と同じです。常駐させたアプリに目標を送るには、KDE の端末で次のコマンドを実行し、 `/sim/microduck/goal`（`geometry_msgs/msg/Point`、odom 座標 m）に配信します。
-
-```bash
-ros2 topic pub -r 10 /sim/microduck/goal geometry_msgs/msg/Point "{x: 1.0, y: 0.5, z: 0.0}"
-```
-
-Ctrl+C で配信を止めると、最後の目標を受け取ってから 500 ms 以上たった時点で、サンプルは次の推論の代わりに停止指令を 1 回送ります。アプリ自体は起動したままです。アプリを停止するには次のコマンドを実行します。
-
-```bash
-duck project stop mygoalapp --sim
-```
+アプリを仮想機体に常駐させ、目標を配信して動かす手順（`duck project deploy mygoalapp --sim`、`start`、目標の配信、`stop`、`remove`）は、[05 の 2 章](05-sil.md#2常駐アプリとして-sim-で動かす) にまとめてあります。
 
 ---
 

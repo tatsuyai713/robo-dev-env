@@ -82,8 +82,8 @@ dev-env/scripts/workspace build lichtblick
 | PyTorch、RSL-RL、TensorDict（s1-sim） | torch 2.9.1（既定は CPU 版）、rsl-rl-lib 3.0.1、tensordict 0.10.0 | `s1 train` |
 | Isaac Sim、[Isaac Lab](https://github.com/isaac-sim/IsaacLab)、RSL-RL、TensorDict（isaac） | Isaac Sim 5.1.0、Isaac Lab 2.3.1、rsl-rl-lib 3.0.1、tensordict 0.8.3 | isaac |
 | CUDA（microduck-train） | `nvidia/cuda:12.9.1-runtime-ubuntu24.04` | microduck-train |
-| [KDE Selkies Webtop](https://github.com/tatsuyai713/kde-selkies-webtop-devcontainer) | 上流 `webtop-kde-base-amd64-u24.04:1.2.0`、共通層 `robot-kde-base:1.0.1` | desktop、browser。[Webtop の構成](../../../../dev-env/containers/webtop/README.md) |
-| LWRCL の Android イメージ | `armv7-api19-r23c-arm64-api31-r28c-93bdaaa-shm1`（[lwrcl-android.rev](../../../../dev-env/config/lwrcl-android.rev) から生成） | [04　クロスコンパイル](04-cross.md) |
-| LWRCL の Yocto イメージ | `wrynose-2433980` | [lwrcl の Yocto SDK と実行環境](../Microduck/11-lwrcl-yocto.md) |
+| [KDE Selkies Webtop](https://github.com/tatsuyai713/kde-selkies-webtop-devcontainer) | 上流 `webtop-kde-base-amd64-u24.04:1.2.0`、共通層 `robot-kde-base:1.0.2` | desktop、browser。[Webtop の構成](../../../../dev-env/containers/webtop/README.md) |
+| LWRCL の Android イメージ | `armv7-api19-r23c-arm64-api31-r28c-642286e-shm1`（[lwrcl-android.rev](../../../../dev-env/config/lwrcl-android.rev) から生成） | [04　クロスコンパイル](04-cross.md) |
+| LWRCL の Yocto イメージ | `wrynose-642286e` | [lwrcl の Yocto SDK と実行環境](../Microduck/11-lwrcl-yocto.md) |
 
 第三者のソフトウェアと資産のライセンスは [ライセンス一覧](../../LICENSES.md) にまとめています。

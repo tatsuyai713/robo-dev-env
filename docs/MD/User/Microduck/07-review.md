@@ -22,6 +22,8 @@ MCAP Navigator が開いたら、左側の SELECTED に出ているファイル�
 | 純正 OS の実機 | `recordings/robotd-hardware-日時` |
 | `duck record`、`duck record --sim` | `recordings/microduck-observe-日時` |
 
+`duck sim` と `duck record --sim` は、PC の `/sim` の名前空間の全部のトピックを記録します。アプリが自分で作ったトピック（`/sim/local/…` など）も入ります（S1 の SIM のカメラ画像だけは入れません）。記録の名前の日時は PC の時刻です。S1 の SIM も同じ `/sim` を使うので、S1 の SIM を同時に動かしていると、記録に `/sim/diagnostics` の中の `robomaster_driver` など S1 のトピックが混ざります。記録する前に S1 の SIM を終えてください（`duck sim` と `duck record --sim` は、S1 の SIM を見つけると警告を表示します）。
+
 ### 記録に入る duck_bridge のトピック
 
 | トピック（microduck/ 以下） | 何を見るか |

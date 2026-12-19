@@ -2,7 +2,7 @@
 
 実機や学習済みモデルを使わずに、受信したデータをきっかけにメッセージを送るアプリを作ります。S1 は文字列、Microduck は口の開き具合を記録します。機種を一つ選び、最後まで同じ列をたどってください。
 
-[開発環境を起動](../../../dev-env/README.md) した後、KDE の Robot Development Terminal または [接続済みの VS Code](../../../dev-env/VSCode-WSL.md) で実行します。まず `pwd` が `/robo-dev-env` であることを確認します。
+[開発環境を起動](../../../dev-env/README.md) した後、KDE の Robot Development Terminal または [接続済みの VS Code](../../../dev-env/VSCode-WSL.md) で実行します。コマンドは、リポジトリの最上位 `/robo-dev-env` で実行します。VS Code の統合ターミナルは最初からここにいます。KDE の Robot Development Terminal は `/robo-dev-env/dev-env` から始まるので、先に `cd /robo-dev-env` を実行します。`pwd` で `/robo-dev-env` と表示されれば準備完了です。
 
 ## 1　初回だけプロジェクトを作る
 
@@ -78,7 +78,7 @@ io.yaml を編集せずに `s1 sim myapp` や `duck sim myduck` を実行する�
 映像やグラフも見るときは `--live` を付けます。例は `s1 sim myapp --seconds 20 --live` です。KDE の **Run in SIM** でも保存済みのソースをビルドし、Lichtblick を開きます。過去の記録は **MCAP Navigator** で再生できます。
 
 - Microduck の記録は `workspace/microduck/results/recordings/robotd-sil-日時/` にあります。アプリごとに `simapp_プロジェクト名` という実行ファイルを作ります。
-- S1 の記録は `workspace/s1/results/sessions/myapp/sim-日時/recording/` にあります。ひとつ上の `report.json` の `counts` でトピック別の件数を確認できます。
+- S1 の記録は `workspace/s1/results/sessions/myapp/sim-日時/recording/` にあります。ひとつ上の `report.json` の `counts` でトピック別の件数を確認できます。同じフォルダーに、アプリの出力 `app.log` と、SIM・記録・Lichtblick の中継の出力 `sim.log` も残ります。端末には、ビルドと進み具合の行、アプリのログ、結果が出ます。SIM の出力も端末に出すには `--verbose` を付けます（[S1 の 02 の「端末の表示とログファイル」](RoboMaster-S1/02-project.md#端末の表示とログファイル)）。
 
 ## 4　結果を確認して次に進む
 
@@ -90,6 +90,8 @@ MCAP は時刻付きの通信記録です。[S1 の再生手順](RoboMaster-S1/0
 | 名前が重複する | `project list` で既存のプロジェクトを確認し、新規作成には未使用の名前を使う |
 | 生成できない | [信号の選び方](signals.md) で字下げとトピック名を確認する |
 | SIM が使用中 | 自分で起動した SIM を元の端末で Ctrl+C で終了し、記録の完了を待つ |
-| SIM OK でも出力がない | 初回は起動に時間がかかります。S1 は `--seconds 30` で再実行し、 [診断画面](diagnostics.md) で入力の更新とノードの接続を確認する |
+| SIM OK でも出力がない | 初回は起動に時間がかかります。S1 は `--seconds 30` で再実行し、`sim-日時/` の `app.log` と `sim.log` を見る。[診断画面](diagnostics.md) で入力の更新も確認する |
+
+C++ を書く前に機体の動きをつかみたいときは、キーボードで SIM を手動操縦できます。`s1 teleop --sim --live` か `duck teleop --sim --live` を実行し、W で前進、A と D で旋回、Space で停止、Q で終了します（[S1](RoboMaster-S1/01-drive.md#6キーボードで手動操縦する)、[Microduck](Microduck/01-drive.md#6キーボードで手動操縦する)）。自分のアプリを動かしている間は使えません（同じ速度の指令を送るため）。
 
 [次の実習　PPO で目標追従を学習する](ppo.md) ｜ [機種別の手順](README.md)

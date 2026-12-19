@@ -21,7 +21,7 @@ L1860 は API 19 なので legacy 版を使います。この機体には liband
 ## 通信経路
 
 ```mermaid
-flowchart LR
+flowchart TD
   subgraph PC["開発 PC · Docker"]
     C["CMake + RobotSDK::s1"] --> N["NDK r28c"]
     N -->|ELF| A["s1-adb"]

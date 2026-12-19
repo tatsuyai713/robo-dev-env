@@ -11,13 +11,13 @@
 
 ## Isaac Sim 5.1.0 / Isaac Lab 2.3.1
 
-機種別の学習・SIM 評価は [Isaac と強化学習](../Isaac-PPO.md) にまとめています。S1 の目標追従 PPO は RSL-RL、Microduck の目標追従は純正の歩行推論と PPO または交差エントロピー法を使います。
+機種別の学習・SIM 評価は [S1・Microduck の PPO 学習と SIM 検証](../Isaac-PPO.md) にまとめています。S1 の目標追従 PPO は RSL-RL、Microduck の目標追従は純正の歩行推論と PPO または交差エントロピー法を使います。
 
 ### Microduck の関節制御と直立 PPO
 
 Microduck の USD 変換、ライブ観測、直立 PPO については、[Microduck の Isaac Sim 手順](../Microduck/10-microduck.md#isaac-sim--isaac-lab)を見てください。
 
-実行には、NVIDIA GPU、対応するドライバー、NVIDIA Container Toolkit と、Asset 配信への通信が必要です。始める前に、Isaac Sim の [要件](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/requirements.html) と [ライセンス](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-omniverse-license-agreement/) を読んでおいてください。イメージは upstream の [Isaac Lab Dockerfile](https://github.com/isaac-sim/IsaacLab/blob/v2.3.1/docker/Dockerfile.base) をベースにしていて、Isaac Lab 本体を明示的にインストールし、ビルドの途中で AppLauncher を読み込めるかを検証します。
+実行には、NVIDIA GPU、対応するドライバー、NVIDIA Container Toolkit と、Asset 配信への通信が必要です。この節のコマンドは `dev-env` フォルダで実行します（`cd dev-env`。KDE の端末では `/robo-dev-env/dev-env`）。始める前に、Isaac Sim の [要件](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/requirements.html) と [ライセンス](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-omniverse-license-agreement/) を読んでおいてください。イメージは upstream の [Isaac Lab Dockerfile](https://github.com/isaac-sim/IsaacLab/blob/v2.3.1/docker/Dockerfile.base) をベースにしていて、Isaac Lab 本体を明示的にインストールし、ビルドの途中で AppLauncher を読み込めるかを検証します。
 
 ```bash
 ./scripts/isaac build
@@ -60,7 +60,7 @@ S1 の学習コンテナが異常終了したとき、途中の出力があれ�
 `train.device`（`sdk/tools/robot_config.py` の `OPTIONS` が既定値の唯一の定義です）は `auto`、`cpu`、`gpu` のどれかです。選んだ装置と理由は、`s1 train` が「計算に使う装置: …（…）」と表示し、`manifest.json` の `device`（実際に使った装置）と `requested_device`（指定）に記録します。
 
 - `gpu` を指定しても、PyTorch から CUDA を使えない環境では、表示を出して CPU に切り替えます。Isaac の Kit（PhysX）も、`isaac_train.kit_device` が同じ判定で装置を決めてから起動します。
-- `auto` は、エンジンと並列数から、計算に使う装置を選びます（`s1_learning.choose_device`）。しきい値は `sdk/tools/robot_config.py` の `S1_AUTO_GPU` だけに書きます。NVIDIA RTX A2000 Laptop GPU（8 GB）と Intel Core i7-14700K（28 スレッド）で、planar の 1 ステップ（入力、モデル、出力、物理）は、numpy の値のまま CPU と GPU が 8192 台で並び（CPU 1.96 ms、GPU 1.91 ms）、16384 台で GPU が 1.6 倍、65536 台で 2.2 倍、1048576 台で 3 倍速くなりました（`tensors=True` なら 6 倍と 10 倍）。そのため planar は 16384 台から GPU を選びます。Isaac は上限の 4096 台まで CPU のほうが速く（60 秒と 64 秒）、MuJoCo の物理は CPU で計算するので、どちらも CPU を選びます。PyTorch が CPU 版で GPU のほうが速い並列数のときは、CPU で計算したうえで CUDA 版の入れ方を表示します。数値は [04 の測った時間](../../User/RoboMaster-S1/04-isaac.md#測った時間) にあります。
+- `auto` は、エンジンと並列数から、計算に使う装置を選びます（`s1_learning.choose_device`）。しきい値は `sdk/tools/robot_config.py` の `S1_AUTO_GPU` だけに書きます。NVIDIA RTX A2000 Laptop GPU（8 GB）と Intel Core i7-14700K（28 スレッド）で、planar の 1 ステップ（入力、モデル、出力、物理）は、numpy の値のまま CPU と GPU が 8192 台で並び（CPU 1.96 ms、GPU 1.91 ms）、16384 台で GPU が 1.6 倍、65536 台で 2.2 倍、1048576 台で 3 倍速くなりました（`tensors=True` なら 6 倍と 10 倍）。そのため planar は 16384 台から GPU を選びます。Isaac は上限の 4096 台まで CPU のほうが速いとして（この比較の測定値は文書に残っていません。未確認）、MuJoCo の物理は CPU で計算するので、どちらも CPU を選びます。PyTorch が CPU 版で GPU のほうが速い並列数のときは、CPU で計算したうえで CUDA 版の入れ方を表示します。
 - s1-sim イメージの PyTorch は、既定では CPU 版です。`S1_SIM_TORCH=cu128` を付けて `./scripts/workspace build s1-sim` を実行すると CUDA 12.8 版になります。コンテナへの GPU の受け渡しは、`./scripts/workspace` が NVIDIA GPU（`/dev/nvidiactl`、または WSL2 の `/dev/dxg` と `/usr/lib/wsl/lib/libcuda.so.1`）を見つけたときに行います。CUDA 版のイメージは約 14.8 GB で、CPU 版（約 4.7 GB）より約 10 GB 大きくなります。
 
 `run.envs(engine, count, tensors=True)` は、観測と報酬を `run.torch_device` 上の PyTorch のテンソルで返します（既定の `tensors=False` は numpy の配列で、以前と同じ結果になります）。テンソルのまま計算すると GPU との転送が減ります。この車体とモデルの大きさでは、数千台までは速くなりませんが、planar の 65536 台では 1 ステップが numpy の値の GPU 7.0 ms に対して 2.7 ms、1048576 台では 135 ms に対して 41 ms でした。
@@ -78,6 +78,44 @@ training.json の `randomize`、または `train.py` の中の `run.randomize(..
 - 壁（±1.75 m）を越えた車体は、制御周期ごとに壁の位置へ戻して速度と指令を 0 にし、触れた壁ごとに 1 回だけ `contact` を返します。
 - `dt` は PhysX の 1 ステップ（0.05 秒）の倍数でなければなりません。端数は丸めずにエラーにします。
 - 車体は 5 m 間隔の正方形の格子に並べます。
+
+### 学習結果から機体のアプリまで（目標追従とボール追従）
+
+S1 には、学習結果をアプリにする経路が 2 つあります。一つは `s1 train` で学習する小さなモデル（目標追従の MLP など）で、ONNX を onnx2c で C のコードに変換し、1 本のアプリに組み込みます。もう一つはカメラ画像でボールを追う CNN で、`sdk/training/ball-follow` のスクリプトで学習し、認識（vision）と計画（plan）の 2 つのノードを持つ 1 つのプロジェクトにします。MLP（多層パーセプトロン）は全結合層だけのニューラルネットワーク、CNN（畳み込みニューラルネットワーク）は画像を畳み込み層で処理するニューラルネットワークです。
+
+```mermaid
+flowchart TB
+  subgraph Goal["目標追従（1 本のアプリ）"]
+    G1["s1 project new NAME --training [--example goal]"] --> G2["s1 train NAME --engine planar|mujoco|isaac"]
+    G2 --> G3["workspace/s1/results/training/NAME/model.onnx"]
+    G3 --> G4["s1 project new APP --from NAME"]
+    G4 -->|"onnx2c"| G5["APP/model.c と policy.hpp"]
+    G5 --> G6["s1 project build / deploy APP"]
+  end
+  subgraph Ball["ボール追従（vision と plan の 2 ノード）"]
+    B0["sim.sh train NAME --engine mujoco|isaac（B1 と B2 を続けて）"] -.-> B1
+    B1["sim.sh train-vision NAME --engine mujoco|isaac"] -->|"vision.json"| B2["sim.sh train-plan NAME --engine mujoco|isaac"]
+    B2 -->|"plan.json と visual.json"| B3["workspace/s1/results/ball-follow/NAME/"]
+    B3 --> B4["run（export.py）"]
+    B4 -->|"確認に通ったとき"| B8["vision.onnx、plan.onnx、gate.json"]
+    B8 --> B5["s1 project new P --example ball-follow|ball-drive --from NAME"]
+    B5 -->|"onnx2c"| B6["P/vision と P/plan に model.c と policy.hpp"]
+    B6 --> B7["s1 project deploy P --backend native|zenoh"]
+  end
+```
+
+**目標追従の経路。** `s1 train` が利用者の `train.py` で学習し、学習したモデルを `model.onnx` に書き出します。`s1 project new APP --from 学習名` を実行すると、onnx2c（ONNX を依存のない C のコードに変換するツール）が `model.onnx` から `model.c` を作り、`policy.hpp` が io.yaml の入出力とモデルをつなぎます（[app_io.py](../../../../sdk/policy/app_io.py)）。装置の選び方は上の「計算に使う装置」のとおりです。
+
+**ボール追従の経路。** 学習は [sim.sh](../../../../sdk/training/ball-follow/sim.sh) から [visual.py](../../../../sdk/training/ball-follow/visual.py) を呼びます。カメラ、ジンバル、ボールの寸法（焦点距離 320 px、カメラの位置と向き、ジンバルの可動範囲、半径 5 cm の床のボール、学習する距離と止まる距離）は [optics.py](../../../../sdk/training/ball-follow/optics.py) の 1 か所にあり、学習のどの段階もこの値を使います。SIM のカメラも同じ値です。使った値は `vision.json` と `visual.json` の `optics` に記録されます。
+
+`bash sdk/training/ball-follow/sim.sh train 学習名 --engine mujoco|isaac`（User ガイド 00 の 04、05）は、次の 1 と 2 を同じシードで続けて行い、同じファイルを書きます。既定は並列 12（MuJoCo）／36（Isaac）、PPO 48 反復、シード 43 で、同じコマンドは同じ重みになります（Isaac は同じ PC と GPU で確認）。
+
+1. `bash sdk/training/ball-follow/sim.sh train-vision 学習名 --engine mujoco|isaac` が、認識のモデル（CNN と注意機構。ボールが見えているか、中心、直径、色を出す）の重みを `vision.json` に書きます。確かめ用の床のボールの画像で計画ノードの床の確認に通る割合が 90 % に届かなければ、シードを変えて最大 3 候補を学習し、最良のものを残します。
+2. `sim.sh train-plan 学習名 --engine mujoco|isaac` が、認識のモデルを固定したまま計画のモデル（検出 7 値とジンバル角 2 つ → 前後、旋回、ジンバル左右・上下、LED の赤・緑・青）を PPO で学習し、`plan.json` と、両方をまとめた `visual.json` を書きます。動きの出力は、計画ノードがボールを見て指令を送った手順だけから学びます（見えていない手順の動きは車体に届かず、その優位度は雑音なので）。以前の版はこれを分けておらず、MuJoCo の既定の学習が止まる大きさで後ろ向きの指令を出して確認に通りませんでした。今もシードによっては通りません（[15 の学習から書き出しまで](../RoboMaster-S1/15-ball-pair.md#学習から書き出しまで)）。`plan.json` には `vision.json` の SHA-256 が入り、学習中に認識のモデルが変わると止まります。
+3. `bash sdk/training/ball-follow/run 学習名` は [export.py](../../../../sdk/training/ball-follow/export.py) を呼び、2 つのモデルを ONNX に書き出し、プロジェクトを作るときと同じ onnx2c で C にして、PyTorch、ONNX Runtime、C の出力の一致と、C での画像からの判断（検出、床の確認、計画、LED）を確かめます。全部に通った場合だけ、`vision.onnx`、`plan.onnx` と `gate.json` を結果のフォルダーに書きます。通らなければ、学習の設定と次に試すコマンド（[advice.py](../../../../sdk/training/ball-follow/advice.py)）を表示して書き出しを中止し、終了コード 1 で終わります。`run 学習名 --check` は同じ確認を書き出しなしで行います（`sim.sh play` が最後に使います）。
+4. `s1 project new P --example ball-follow|ball-drive --from 学習名` は [ball_pair.py](../../../../sdk/tools/ball_pair.py) を使い、プロジェクト `P` を作ってノード `vision` と `plan` を加え、例題 [sdk/examples/s1-ball-follow](../../../../sdk/examples/s1-ball-follow) のソースを写し、確認に通った ONNX を onnx2c で各ノードの `model.c` と `model.hpp` にし、`model.json` と `pair_model.hpp`（`vision.json` の `optics` から取ったカメラの寸法 `PAIR_FOCAL_PX` など。ball-drive では `PAIR_DRIVE`）を書きます。`gate.json` がない、または記録した SHA-256 が今のファイルと合わないと止まります。ソースと io.yaml はバックエンドによらず同じで、バックエンドは `s1 project build` と `deploy` の `--backend native|zenoh` で選びます。Native の IPC グループへの画像の直接配信、中継の排他、Zenoh の `camera/image_yuy2` と `follow_rates` の経路は、今のソースでは実機で動かしていません（SIM では動きます。[15　画像認識と行動計画](../RoboMaster-S1/15-ball-pair.md)）。
+
+**GPU を使うのはどこか。** `visual.py` は、`--engine isaac` のときだけ `cuda:0`（GPU）で計算し、`--engine mujoco` では CPU で計算します。`--engine isaac` は isaac コンテナで動くので、NVIDIA GPU と `ACCEPT_EULA=Y` が必要です。`run` の確認は CPU で計算します。目標追従の `s1 train` の装置は `train.device` で決まります。
 
 ## Microduck の学習（`duck train`）
 
@@ -116,7 +154,7 @@ surrogate は、これらを点の位置と向きのモデルに当てはめた�
 
 ### 計算に使う装置と速さ
 
-PyTorch から CUDA を使えるとき、`train.device` が `auto` なら、`mujoco` は並列数 128 以上、`surrogate` は 8192 以上で GPU を選びます（`duck_learning.choose_device`）。`auto` で GPU を選んだ学習でも、NumPy 配列を使う `surrogate` は 8192 匹未満なら CPU で動きます。`tensors=True` で作る環境と、`device: gpu` を明示して GPU が使える場合は、この切り替えを行いません（`Run.envs_device`）。
+PyTorch から CUDA を使えるとき、`train.device` が `auto` なら、`isaac` は常に GPU、`mujoco` は並列数 128 以上、`surrogate` は 8192 以上で GPU を選びます（`duck_learning.choose_device`、しきい値は `AUTO_MUJOCO_GPU` と `AUTO_SURROGATE_GPU`）。CUDA を使えないときは、`auto` でも `gpu` でも CPU になります。ここで決まるのは SIM（`run.envs()`）の装置と `run.device`、`run.torch_device` だけで、モデルをどこに置くかは train.py が決めます。`--example goal` のサンプルの train.py は、`auto` で GPU が選ばれても、小さなモデルを `Model()` のまま CPU に置きます（入力と出力が numpy なので、そのほうが速いため）。`auto` で GPU を選んだ学習でも、NumPy 配列を使う `surrogate` は 8192 匹未満なら CPU で動きます。`tensors=True` で作る環境と、`device: gpu` を明示して GPU が使える場合は、この切り替えを行いません（`Run.envs_device`）。
 
 並列数は目安です。CPU や GPU、学習するモデルによって速い装置は変わります。`duck train 学習名 --device cpu` または `--device gpu` で指定できます。
 
@@ -153,9 +191,9 @@ mujoco の GPU は、最初の周期までに約 7.6 秒（64 匹、カーネル
 
 | 学習 | 学習時間 | env-steps/s | 成功率（64 試行） | 転倒 | 乱れありの成功率 |
 |---|---|---|---|---|---|
-| mujoco（auto）、seed 43、1、2 を各 1 回 | 228.3〜239.2 s | surrogate 318 万〜357 万（CPU）、MuJoCo 3.58 万〜3.73 万（GPU） | 0.922〜1.000 | 0 | 0.906〜0.969 |
+| mujoco（auto）、seed 43、1、2 を各 1 回 | 226.7〜334.2 s | surrogate 271 万〜358 万（CPU）、MuJoCo 2.59 万〜3.71 万（GPU） | 0.922〜1.000（59〜64 / 64） | 0 | 0.922〜0.969（59〜62 / 64） |
 
-評価は MuJoCo で、全方位の 64 個の目標（半分は 0.6〜1.8 m 先、半分は 0.35〜0.9 m 先）に対して行いました。[seed ごとの成績](../../User/Microduck/02-mujoco.md#この-pc-で測った値)と [robotd SIM での到達試験](../../User/Microduck/04-application.md#robotd-sim-で測った値)は利用者向けの手順にあります。学習中、surrogate の 25 世代に 21.6〜25.1 s、MuJoCo の 4 世代に 181.6〜192.0 s かかりました。サンプルの train.py は、候補の計算を `torch.func.vmap` で 1 回にまとめ、小さなモデルを CPU に置いています。
+評価は MuJoCo で、全方位の 64 個の目標（半分は 0.6〜1.8 m 先、半分は 0.35〜0.9 m 先）に対して行いました。上の表は [学習の試験記録](../../Research/learning.md) の「Microduck の目標点サンプル（CEM）」にある seed ごとの値（最新の測定）の範囲です。[seed ごとの成績](../../Research/learning.md)と [robotd SIM での到達試験](../../User/Microduck/04-application.md#robotd-sim-で測った値)は利用者向けの手順にあります。世代ごとの時間は、以前の測定（学習時間 228.3〜239.2 s のとき）で、surrogate の 25 世代に 21.6〜25.1 s、MuJoCo の 4 世代に 181.6〜192.0 s でした。最新の測定の世代ごとの時間は記録していません。サンプルの train.py は、候補の計算を `torch.func.vmap` で 1 回にまとめ、小さなモデルを CPU に置いています。
 
 ### ばらつき（randomization）
 

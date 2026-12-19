@@ -6,15 +6,15 @@
 
 ## PPO の学習と再生
 
-[Isaac Lab での学習、再生、評価と実機用ビルド](../ppo.md) に、`s1 project new navigation --training --algorithm ppo` から始める手順があります。PPO のプロジェクトの初期設定は GPU、256 並列、50 回更新です。
+[Isaac Lab での学習、再生、評価と実機用ビルド](../ppo.md) に、`s1 project new navigation --training --algorithm ppo` から始める手順があります。PPO のプロジェクトの初期設定（training.json）は MuJoCo、装置 auto、32 並列、50 反復で、Isaac の使用条件に同意しなくても学習できます。Isaac Lab で学習するときは `ACCEPT_EULA=Y s1 train 名前 --engine isaac` のように `--engine isaac` を付けます。
 
 ## 目標点サンプルの CEM 学習
 
-[02](02-project.md) の推論アプリを仮想機体で試すだけなら、既定の MuJoCo のままで進められます。この章では別の実験名を付けて Isaac Sim で学習します。Isaac の起動には NVIDIA GPU が必要です。車体の物理計算（PhysX）と train.py のモデルの計算を行う装置は、初期設定（`device: auto`）では、シミュレーターと並列数から速いほうが選ばれます。Isaac の `auto` は CPU を選びます。目標点の例題では、並列数 4096 で CPU と GPU がほぼ同じ速さでした（「GPU と CPU を選ぶ」）。Linux でも WSL2 でも GPU を使えます。複数の車体を 1 つのシーンに置いて同時に進めるので、並列数（`--parallel`）を増やして学習できます。
+[02](02-project.md) の推論アプリを仮想機体で試すだけなら、既定の MuJoCo のままで進められます。この章では別の実験名を付けて Isaac Sim で学習します。Isaac の起動には NVIDIA GPU が必要です。車体の物理計算（PhysX）と train.py のモデルの計算を行う装置は、初期設定（`device: auto`）では、シミュレーターと並列数から速いほうが選ばれます。Isaac の `auto` は CPU を選びます。目標点の例題では、並列数 4096 で CPU と GPU がほぼ同じ速さで、CPU のほうがわずかに速かったためです。学習の始めに `計算に使う装置: cpu（device: auto。…）` と理由が表示されます。GPU で計算するときは `--device gpu` を付けます（例 `ACCEPT_EULA=Y s1 train 名前 --engine isaac --device gpu`）。Linux でも WSL2 でも GPU を使えます。複数の車体を 1 つのシーンに置いて同時に進めるので、並列数（`--parallel`）を増やして学習できます。
 
-ホスト PC の端末でリポジトリ直下を開き、`export PATH="$PWD/sdk:$PATH"` を実行してから進めます。開発コンテナの端末（VS Code のターミナル）からも、同じコマンドをそのまま実行できます（その場合 `export` は要りません）。
+ほかの章と同じく、`s1` のコマンドは KDE の端末か、VS Code の統合ターミナル（開発コンテナ）で実行します。開発コンテナでは `s1` が最初から使えるので、`export PATH` は要りません。
 
-Isaac のイメージは、[01 のセットアップ](01-drive.md) で作成済みです。03 の MuJoCo で学習を終えている場合は、この章を飛ばして [05](05-application.md) に進めます。
+Isaac のイメージは、[01 のセットアップ](01-drive.md) で作成済みです。`--without-isaac` を付けてセットアップした場合は、下の `./dev-env/scripts/isaac build` で作ります。03 の MuJoCo で学習を終えている場合は、この章を飛ばして [05](05-application.md) に進めます。
 
 この章には NVIDIA GPU、対応ドライバー、NVIDIA Container Toolkit が必要です。PC の端末で `nvidia-smi` を実行し、GPU 名が表示されるかどうかを見てください。次のコマンドは、イメージを作り直す場合にだけ実行します。
 
@@ -56,7 +56,7 @@ cat "$dir/manifest.json"
 tail -n 3 "$dir/metrics.jsonl"
 ```
 
-学習そのものは、初期設定（`device: auto` で CPU、並列数 16）で約 14 秒です（下の「測った時間」）。これに Isaac の起動（約 7 秒）とコンテナの起動が加わります。GPU（`device: gpu`）で測ったときは、起動を含めた全体が 86 秒でした。起動の途中に Isaac Sim の `[Warning]` の行がいくつか表示されますが、最後に次の 2 行が出ていれば成功です。
+学習そのものは、初期設定（`device: auto` で CPU、並列数 16）で約 14 秒です。これに Isaac の起動（約 7 秒）とコンテナの起動が加わります。GPU（`device: gpu`、`--device gpu`）では、テスト環境の PC で起動を含めた全体が約 30 秒（29.8 秒）でした。別の回の測定では 86 秒かかったこともあり、時間は PC と、Isaac の初回の準備（シェーダーなどのキャッシュ）が済んでいるかで変わります。起動の途中に Isaac Sim の `[Warning]` の行がいくつか表示されますが、最後に次の 2 行が出ていれば成功です。
 
 ```text
 model.onnx を保存しました。onnx2c で C に変換でき、PyTorch の出力と一致します（最大差 ...）

@@ -18,7 +18,7 @@ duck config reset
 
 | キー | 初期値 | 用途 |
 |---|---|---|
-| lwrcl.backend | zenoh | 機体の build と deploy で使用する通信方式。zenoh は直接通信、native は io.yaml の relay に基づく機体内中継。コマンドの --backend が優先。詳細は [共通 CLI](../Technical/Robot-SDK.md) を参照 |
+| lwrcl.backend | zenoh | 機体の build と deploy で使用する通信方式。zenoh はアプリが機体の Zenoh で直接通信、native は機体内の共有メモリで通信（io.yaml に relay による中継か runtime の ipc_group、またはその両方を書く）。コマンドの --backend が優先。詳細は [共通 CLI](../Technical/Robot-SDK.md) を参照 |
 | sim.engine | mujoco | 名前を指定した SIM に mujoco または isaac を使う。Microduck の io.yaml から作ったアプリ（`duck project new 名前` と `--from`）は duck_bridge が robotd につながるので robotd SIM（MuJoCo）だけで動きます。isaac を保存していると、`duck sim` はその旨を表示して MuJoCo で動かします。`--engine isaac` はエラーになります |
 | sim.live | false | true で Lichtblick を開く。false でも MCAP は保存 |
 | sim.camera | robot | S1 の SIM カメラ。robot は選択中の機体の [レンズの測定値](RoboMaster-S1/01-drive.md) で歪ませる。pinhole は歪みなし |

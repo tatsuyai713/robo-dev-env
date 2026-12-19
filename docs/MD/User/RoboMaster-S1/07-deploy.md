@@ -136,6 +136,7 @@ s1 project logs controller01 -n 30
 | 次回の自動起動も無効にして停止 | `s1 project disable controller01 --now` |
 | 自動起動を有効にして起動 | `s1 project enable controller01 --now` |
 | 停止して機体内の登録と実行ファイルを削除 | `s1 project remove controller01` |
+| 車輪やジンバルがすぐ止まらないとき（ソフトウェアの非常停止） | `s1 estop stop`（解除は原因を確かめてから `s1 estop reset`。状態は `s1 estop status`） |
 
 削除後は `s1 project installed` で確認します。PC 上のソースと学習結果は残ります。[09 の往復試験](09-shuttle.md) は一度だけの実行なので、このような常駐登録は残りません。
 

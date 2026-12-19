@@ -4,7 +4,7 @@
 >
 > 操作ミス、書き込み中の電源断、不具合により、機体が起動せず復旧できない場合があります。実機への SDK 導入、設定変更、操作はご自身の責任で行い、作業前に復旧手順を確認してください。PC 上のシミュレーションも利用できます。
 
-この章では、[02](02-project.md) と同じようにホストの VS Code から desktop に接続し、統合ターミナルを開いて作業します。第 1～3 節の `s1` は、どのフォルダからでも実行できます。第 4 節の、コマンドで再生と比較を行う部分だけは、PC 本体の端末を使います。
+この章では、[02](02-project.md) と同じようにホストの VS Code から desktop に接続し、統合ターミナルを開いて作業します。第 1～3 節の `s1` は、どのフォルダからでも実行できます。第 4 節の、コマンドで再生と比較を行う部分は、`cd /robo-dev-env` してから同じ端末で実行します（`--open` のウィンドウは KDE の画面に開きます。[08](08-review.md#端末で記録を再生する)）。
 
 この試験では、車体の向きを保ったまま、前進 1.5 m、速度指令ゼロ、後退 1.5 m、速度指令ゼロの順に試します。旋回の指令はゼロです。学習した速度モデルを使う C++ アプリは、SIM では PC 用、実機では Android ARMv7 用に同じソースからビルドします。各環境に一時配置し、実行が終わると今回のアプリを撤去します。
 
@@ -58,23 +58,24 @@ KDE で、実機の 3D モデルとカメラ映像を確認し、四輪の速度
 
 実験フォルダの `sim-日時/` と `bench-日時/` に、結果の `report.json` と記録の `recording/` が残ります。ブラウザで再生するには、MCAP Navigator で **Refresh → bags → workspace → s1 → results → training → smooth-01 → 試験日時 → recording** を開き、`recording_0.mcap` を選んで ▶ を押します。
 
-次のコマンドで SIM の記録を開きます。`sdk` と `dev-env` が並ぶリポジトリ直下で実行してください。最後に完了した SIM の記録を A、実機の記録を B に指定し、`replay` で実機の記録を開いたうえで、`compare` で両者を比べます。
+次のコマンドで SIM の記録を開きます。先に `cd /robo-dev-env` でリポジトリのフォルダに移ってください（ホスト PC の端末ならリポジトリ直下で、`/robo-dev-env/sdk/observe` を `./sdk/observe` に置き換えます）。最後に完了した SIM の記録を A、実機の記録を B に指定し、`replay` で実機の記録を開いたうえで、`compare` で両者を比べます。
 
 ```bash
+cd /robo-dev-env
 D=workspace/s1/results/training/smooth-01
 bag_path() {
   python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["session"])' "$D/$1.json"
 }
 A="$D/$(bag_path sim)/recording"
-./sdk/observe replay "$A" --open
+/robo-dev-env/sdk/observe replay "$A" --open
 ```
 
 第 3 節まで実行し、実機の記録もある場合に限り、同じ端末で次を実行します。`sim.json` と `bench.json` は各モードの直近の成功記録を指すので、比較したい試験の日時か確認してください。
 
 ```bash
 B="$D/$(bag_path bench)/recording"
-./sdk/observe replay "$B" --open
-./sdk/observe compare "$A" "$B"
+/robo-dev-env/sdk/observe replay "$B" --open
+/robo-dev-env/sdk/observe compare "$A" "$B"
 ```
 
 - legs の distance_m は、四輪の回転角の平均に半径 0.05 m を掛けて求めた距離です。空転試験では、床の上を移動した距離や滑りは測れません。

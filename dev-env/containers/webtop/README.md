@@ -9,7 +9,7 @@
 | 層 | 内容 | 置き場所 |
 |---|---|---|
 | 上流 Webtop | `ghcr.io/tatsuyai713/webtop-kde-base-amd64-u24.04:1.2.0` | GHCR から取得 |
-| Robot KDE 共通層 | [files/robot-kde.base.dockerfile](files/robot-kde.base.dockerfile)。日本語入力、USB、ROS 2、Zenoh、LWRCL、Android NDK、シミュレーション環境を追加。ラベル `io.robot-dev.desktop.role=base` | ローカルの `robot-dev-desktop-base:local`、または GHCR の `ghcr.io/tatsuyai713/robot-kde-base:1.0.1` |
+| Robot KDE 共通層 | [files/robot-kde.base.dockerfile](files/robot-kde.base.dockerfile)。日本語入力、USB、ROS 2、Zenoh、LWRCL、Android NDK、シミュレーション環境を追加。ラベル `io.robot-dev.desktop.role=base` | ローカルの `robot-dev-desktop-base:local`、または GHCR の `ghcr.io/tatsuyai713/robot-kde-base:1.0.2` |
 | ユーザー層 | [files/linuxserver-kde.user.dockerfile](files/linuxserver-kde.user.dockerfile)。ユーザー名、UID・GID、ホーム、表示言語、Web ログインの認証情報、手元の SDK とランチャー（`/usr/local/bin/s1`、`robot`、`duck`）を追加 | ローカル限定の `robot-dev-desktop:kde` |
 
 ユーザー層には Web ログイン用の PBKDF2-HMAC-SHA256 ハッシュとセッション鍵が入るので、公開しないでください。共通層のビルドには、作業ツリーから依存リストと ROS の起動スクリプトだけを渡します。
@@ -20,7 +20,7 @@
 
 1. `ROBOT_DESKTOP_BASE_IMAGE` が指定されていれば、そのイメージ。取得できなければ止まります
 2. ローカルの `robot-dev-desktop-base:local`
-3. ローカルまたは GHCR の `ghcr.io/tatsuyai713/robot-kde-base:1.0.1`
+3. ローカルまたは GHCR の `ghcr.io/tatsuyai713/robot-kde-base:1.0.2`
 4. どれも無ければ `build-desktop-base` でローカルに構築
 
 GHCR のパッケージが非公開の場合は、先に `docker login ghcr.io` を実行します。タグを更新するときは、新しいタグを `ROBOT_DESKTOP_BASE_IMAGE` に指定して setup をやり直します。
@@ -37,7 +37,7 @@ GHCR のパッケージが非公開の場合は、先に `docker login ghcr.io` 
 
 ```bash
 docker login ghcr.io
-./dev-env/scripts/build-desktop-base --push ghcr.io/OWNER/robot-kde-base:1.0.1
+./dev-env/scripts/build-desktop-base --push ghcr.io/OWNER/robot-kde-base:1.0.2
 ```
 
 Webtop 自体を変更する場合は、[上流のビルド手順](https://github.com/tatsuyai713/kde-selkies-webtop-devcontainer/blob/9f4b9cfbb3f69eed1f201d4bc2aa0d517be3e301/README_ja.md) でベースイメージを作り、そのタグを指定して共通層とユーザー層を順に作り直します。

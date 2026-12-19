@@ -2,7 +2,9 @@
 
 ## 機体で一度だけ試す
 
-[01 の SSH 接続確認](01-drive.md) を済ませ、PC と機体を信頼できる Wi-Fi につなぎます。USB は使いません。ここでは、[05 の 4 章](05-sil.md) で作ったモデルを使わないアプリ `myduck`（`duck project new myduck`）を例にします。学習済みモデルのアプリ（[04](04-application.md)）も同じ手順で、詳しくは後半の「学習済みモデルのアプリを機体で動かす」と [09](09-robot.md) にあります。機体の glibc は 2.38 以上が必要です。純正 Debian 13 と Yocto で同じ手順です。
+[01 の SSH 接続確認](01-drive.md) を済ませ、PC と機体を信頼できる Wi-Fi につなぎます。USB は使いません。ここでは、[05 の 4 章](05-sil.md) で作ったモデルを使わないアプリ `myduck`（`duck project new myduck`）を例にします。学習済みモデルのアプリ（[04](04-application.md)）も同じ手順で、詳しくは後半の「学習済みモデルのアプリを機体で動かす」と [09](09-robot.md) にあります。機体の glibc は 2.38 以上が必要です。
+
+**実機での確認について**　機体への配布と起動の手順を試したのは、PC の上に作った機体の代わりの環境（qemu で動かす arm64 の Debian 13 と、PC の robotd SIM）だけです。実機の Microduck ではまだ動かしていません。機体の工場出荷時の OS は Yocto で作ったイメージで（[Technical 02](../../Technical/Microduck/02-microduck-internals.md#os-とボード)）、そのイメージでこの手順が通るかも確かめていません。この章の手順と表示は、その代わりの環境で確かめたものです。実機では、機体を持ち上げられる状態で、低い速度から試してください。
 
 **自作の処理によっては機体が歩きます。** 転倒しないよう周囲を空け、持ち上げられる状態にして、他の操作を止めます。
 
@@ -17,7 +19,7 @@ duck record --seconds 30 --live
 duck project remove myduck
 ```
 
-`select` で接続先を保存し、`id` で確認します。`deploy` はアプリを機体用（aarch64）にビルドし、機体に duck_bridge がなければインストールし（古ければ更新し）、アプリを転送して SHA-256 と自己試験（`--self-test`）を確かめてから、duck_bridge と一緒に停止状態で登録します。アプリは `start` で起動します。`record` は機体の `/duck_` で始まる配信を MCAP に保存し、`--live` で PC の Lichtblick も開きます。試し終わったら `remove` でアプリを止め、登録と実行ファイルを機体から削除します（duck_bridge は残ります）。
+`select` で接続先を保存し、`id` で確認します。`deploy` はアプリを機体用（aarch64）にビルドし、機体に duck_bridge がなければインストールし（古ければ更新し）、アプリを転送して SHA-256 と自己試験（`--self-test`）を確かめてから、duck_bridge と一緒に停止状態で登録します。duck_bridge をインストールまたは更新したときは、duck_bridge が一度止まるので、その機体で動いていたほかの常駐アプリも止まります（次の項目）。アプリは `start` で起動します。`record` は機体の `/duck_` で始まる配信を MCAP に保存し、`--live` で PC の Lichtblick も開きます。試し終わったら `remove` でアプリを止め、登録と実行ファイルを機体から削除します（duck_bridge は残ります）。
 
 SSH で機体に接続できないときは、ビルドの前に約 5 秒で「user@robot-host に SSH で接続できません（ssh のエラー）。… duck setup user@robot-host で接続を確かめてください」と表示して、終了コード 255 で止まります。`duck setup user@robot-host` で接続と robotd のソケットを確かめてください。`USER@HOST` を付けるほかの `duck` コマンドも同じです。
 
@@ -25,7 +27,7 @@ SSH で機体に接続できないときは、ビルドの前に約 5 秒で「u
 
 ## 常駐アプリの起動管理
 
-同じ機体で `systemctl --user` が使えることを確認します。ログインせず機体起動時から自動起動させるには、対象のユーザーで linger が有効であることも必要です。
+同じ機体で `systemctl --user` が使えることを確認します。ログインせず機体起動時から自動起動させるには、対象のユーザーで linger が有効であることも必要です。linger は、そのユーザーがログインしていなくても、ユーザーの systemd のサービスを動かし続ける設定です（`sudo loginctl enable-linger ユーザー名` で有効にします）。
 
 ```bash
 duck project deploy myduck
@@ -35,7 +37,9 @@ duck project status myduck
 duck project logs myduck --lines 30
 ```
 
-`deploy` は常駐用にビルドして機体に転送します。新規・更新ともに停止状態で、自動起動は無効です。別名のプロジェクトも同じ方法で登録できます。`project list` は PC 側のソース一覧、`project installed` は実行先の登録一覧です。転送を検査するには `duck project check myduck` を使います。
+`deploy` は常駐用にビルドして機体に転送します。新規・更新ともに停止状態で、自動起動は無効です。
+
+**duck_bridge を更新すると、その機体の常駐アプリがすべて止まります。** `duck project deploy` が機体の duck_bridge を入れ替えるとき（PC の duck_bridge と違うとき、`--remote-commands` の有無を変えたとき）と `duck bridge deploy` では、duck_bridge を止めて自動起動を無効にしてから入れ替えます。アプリは duck_bridge と一緒に止まり（`PartOf=`）、入れ替えた後も自動では起動しません。deploy の途中に「duck_bridge を更新します」と出たら、使うアプリを `duck project start 名前` で起動し直してください。`duck bridge start` を使うと、自動起動が有効なアプリも一緒に起動します。別名のプロジェクトも同じ方法で登録できます。`project list` は PC 側のソース一覧、`project installed` は実行先の登録一覧です。転送を検査するには `duck project check myduck` を使います。配置したファイルの SHA-256 を照合し、続けて機体の上でアプリの自己試験（`--self-test`）を実行します。
 
 | 目的 | 端末で実行 |
 |---|---|
@@ -48,7 +52,7 @@ duck project logs myduck --lines 30
 
 ### duck_bridge で純正 robotd を ROS 2 につなぐ
 
-自作アプリがなくても、duck_bridge を機体に常駐させれば、純正 robotd の状態を表示・記録でき、ROS 2 ノードから歩かせることもできます。純正 Debian 13 と Yocto の両方で同じプログラムが動きます。
+自作アプリがなくても、duck_bridge を機体に常駐させれば、純正 robotd の状態を表示・記録でき、ROS 2 ノードから歩かせることもできます。duck_bridge は実行に要るライブラリと一緒に配るので、OS のイメージが違っても同じプログラムを使う作りです。ただし、動かしたのは章の冒頭に書いた代わりの環境だけです。
 
 ```bash
 duck bridge deploy user@robot-host
@@ -151,10 +155,12 @@ MCAP は機体ごとに別のフォルダに保存されます。接続先は、
 | 1 回だけ実行して記録 | `duck sim 名前 --live` | `duck project deploy 名前` → `duck project start 名前` → `duck record` → `duck project remove 名前` |
 | 常駐登録 | `duck project deploy 名前 --sim` | `duck project deploy 名前` |
 | 状態 | `duck project status 名前 --sim` | `duck project status 名前` |
-| 照合 | `duck project check 名前 --sim` | `duck project check 名前` |
+| 照合 | `duck project check 名前 --sim`（SHA-256 だけ） | `duck project check 名前`（SHA-256 と、機体の上での自己試験 `--self-test`） |
 | ログ | `duck project logs 名前 --sim` | `duck project logs 名前` |
 | 表示 | `duck live --sim` | `duck live` |
-| 記録 | `duck record --sim` | `duck record` |
+| 記録 | `duck record --sim`（S1 の SIM は先に終える） | `duck record` |
+| トピックを見る | `duck topic list --sim`、`duck topic echo トピック --sim` | `duck topic list`、`duck topic echo トピック` |
+| プロジェクトを消す | `duck project remove 名前 --sim` の後に `duck project delete 名前` | `duck project remove 名前` の後に `duck project delete 名前` |
 | ROS 2 ブリッジ | `duck bridge status --sim` | `duck bridge deploy`、`duck bridge status` |
 
 ### 機体とアプリを分けて診断する
@@ -203,7 +209,7 @@ ros2 topic list -t --no-daemon --spin-time 2
 
 ## 学習済みモデルのアプリを機体で動かす
 
-[04](04-application.md) で作った推論アプリ（`duck project new mygoalapp --from mygoal`）は、SIM と同じソースを機体用（aarch64）にビルドし、duck_bridge と一緒に常駐させます。アプリが使うのは duck_bridge のトピックだけなので、純正 Debian 13 と Yocto で同じ手順です。
+[04](04-application.md) で作った推論アプリ（`duck project new mygoalapp --from mygoal`）は、SIM と同じソースを機体用（aarch64）にビルドし、duck_bridge と一緒に常駐させます。アプリが使うのは duck_bridge のトピックだけです。この配布も、章の冒頭に書いた代わりの環境でだけ試しています。
 
 ```bash
 duck project deploy mygoalapp user@robot-host

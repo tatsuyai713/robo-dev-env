@@ -26,7 +26,7 @@
 |---|---|---|
 | RoboMaster の機体記述（URDF、メッシュ、テクスチャ画像） | `sdk/robot/s1/ros2/robomaster_description/` | MIT、Jérôme Guzzi。[同梱 LICENSE](../../sdk/robot/s1/ros2/robomaster_description/LICENSE)、[変更点と出典](../../sdk/robot/s1/ros2/robomaster_description/NOTICE.md) |
 | RoboMaster の ROS 2 メッセージ（9 件） | `sdk/robot/s1/ros2/robomaster_msgs/` | MIT、Jérôme Guzzi。[同梱 LICENSE](../../sdk/robot/s1/ros2/robomaster_msgs/LICENSE)、[変更点と出典](../../sdk/robot/s1/ros2/robomaster_msgs/NOTICE.md) |
-| Webtop コンテナの Dockerfile と設定 | `dev-env/containers/webtop/` | [GNU GPL v3](../../dev-env/containers/webtop/LICENSE)。ベースイメージ `ghcr.io/tatsuyai713/robot-kde-base:1.0.1` の構成と各ライブラリの出典は [Webtop リポジトリ](https://github.com/tatsuyai713/kde-selkies-webtop-devcontainer) を参照 |
+| Webtop コンテナの Dockerfile と設定 | `dev-env/containers/webtop/` | [GNU GPL v3](../../dev-env/containers/webtop/LICENSE)。ベースイメージ `ghcr.io/tatsuyai713/robot-kde-base:1.0.2` の構成と各ライブラリの出典は [Webtop リポジトリ](https://github.com/tatsuyai713/kde-selkies-webtop-devcontainer) を参照 |
 | Chrome の seccomp 設定 | `dev-env/config/chrome-seccomp.json` | [Apache-2.0](../../dev-env/config/chrome-seccomp.LICENSE) |
 | PDF 生成用の Mermaid（バンドル版 11.12.2） | `dev-env/scripts/pdf/mermaid.js` | [Mermaid 本体](https://github.com/mermaid-js/mermaid) は MIT。バンドル内の依存は各提供元の条件を参照 |
 | KDE のアイコン、壁紙、サンプル画像 | 下の一覧 | [同梱画像の一覧](#同梱画像の一覧) |
@@ -50,19 +50,19 @@
 
 ### LWRCL と機体内通信
 
-LWRCL は、このリポジトリで使う軽量の ROS 2 互換通信ライブラリです。S1 と Microduck の C++ アプリ、SIL、機体内中継で使います。[Git サブモジュール](../../.gitmodules)（`dev-env/vendor/lwrcl`）と [Android SDK の固定版](../../dev-env/config/lwrcl-android.rev) は同じコミットです。Yocto SDK の既定タグは [wrynose-2433980](../../dev-env/scripts/setup-lwrcl-yocto)、Android SDK のイメージは [android-sdk](../../dev-env/scripts/android-sdk) が決めます。
+LWRCL は、このリポジトリで使う軽量の ROS 2 互換通信ライブラリです。S1 と Microduck の C++ アプリ、SIL、機体内中継で使います。下の表の版は [Git サブモジュール](../../.gitmodules)（`dev-env/vendor/lwrcl`）のコミット `642286eb` です。[Android SDK の固定版](../../dev-env/config/lwrcl-android.rev) も同じ `642286e` です（[16　LWRCL のイメージを作って公開する](Technical/Environment/16-lwrcl-images.md) の「今の状態」）。Yocto SDK の既定タグは [wrynose-642286e](../../dev-env/scripts/setup-lwrcl-yocto)、Android SDK のイメージ（タグ `armv7-api19-r23c-arm64-api31-r28c-642286e-shm1`）は [android-sdk](../../dev-env/scripts/android-sdk) が決めます。
 
 | 対象 | 版・コミット | ライセンスと適用範囲 |
 |---|---|---|
-| [LWRCL](https://github.com/tatsuyai713/lwrcl/blob/24339807c2d74dff50d5b5fb55dcc654a77e4bdf/LICENSE) | `24339807` | Apache-2.0。Native のプロセス間通信と Zenoh バックエンド |
+| [LWRCL](https://github.com/tatsuyai713/lwrcl/blob/642286eba17a9d9310715f8fe812fe9427e79f99/LICENSE) | `642286eb` | Apache-2.0。Native のプロセス間通信と Zenoh バックエンド |
 | [yaml-cpp](https://github.com/jbeder/yaml-cpp/blob/80ea0028c7ba35e6a267e1778eab78a3ee82e8b9/LICENSE) | `80ea0028` | MIT。LWRCL の設定読み込み（LWRCL のサブモジュール） |
-| [ros-data-types-cyclonedds](https://github.com/tatsuyai713/ros-data-types-cyclonedds/blob/cb650180afb5f60fa3c9eccb75ec392f3e906eb3/LICENSE) | `cb650180` | Apache-2.0。ROS メッセージの型定義（LWRCL のサブモジュール） |
+| [ros-data-types-cyclonedds](https://github.com/tatsuyai713/ros-data-types-cyclonedds/blob/4d8d4f5f72fdf7750024ca70efaacbc4814dec09/LICENSE) | `4d8d4f5f` | Apache-2.0。ROS メッセージの型定義（LWRCL のサブモジュール） |
 | [Cyclone DDS](https://github.com/eclipse-cyclonedds/cyclonedds/blob/11.1.0/LICENSE)・[Cyclone DDS C++](https://github.com/eclipse-cyclonedds/cyclonedds-cxx/blob/11.1.0/LICENSE) | 11.1.0 | EPL-2.0 または EDL-1.0。IDL 生成・CDR 処理 |
 | [Zenoh C](https://github.com/eclipse-zenoh/zenoh-c/blob/b8df2bb0bca17c14cf2a7b4813199af9f92f101a/LICENSE) | `b8df2bb0` | Apache-2.0 または EPL-2.0 |
 | [Zenoh C++](https://github.com/eclipse-zenoh/zenoh-cpp/blob/1e343e61b92a73af3bc247c178214bcc1042c34c/LICENSE) | `1e343e61` | Apache-2.0 または EPL-2.0 |
 | [eclipse-zenoh](https://pypi.org/project/eclipse-zenoh/1.10.2/) | 1.10.2 | Apache-2.0 または EPL-2.0。S1 の Python 通信ツール |
 
-Zenoh と Cyclone DDS の版は、LWRCL の [Linux 用スクリプト](https://github.com/tatsuyai713/lwrcl/blob/24339807c2d74dff50d5b5fb55dcc654a77e4bdf/scripts/install_zenoh.sh)、[Cyclone DDS 用スクリプト](https://github.com/tatsuyai713/lwrcl/blob/24339807c2d74dff50d5b5fb55dcc654a77e4bdf/scripts/install_cyclonedds.sh)、[Android 用スクリプト](https://github.com/tatsuyai713/lwrcl/blob/24339807c2d74dff50d5b5fb55dcc654a77e4bdf/scripts/install_zenoh_android.sh) の既定値です。ビルド済みイメージの収録物は、イメージの版に依存します。
+Zenoh と Cyclone DDS の版は、LWRCL の [Linux 用スクリプト](https://github.com/tatsuyai713/lwrcl/blob/642286eba17a9d9310715f8fe812fe9427e79f99/scripts/install_zenoh.sh)、[Cyclone DDS 用スクリプト](https://github.com/tatsuyai713/lwrcl/blob/642286eba17a9d9310715f8fe812fe9427e79f99/scripts/install_cyclonedds.sh)、[Android 用スクリプト](https://github.com/tatsuyai713/lwrcl/blob/642286eba17a9d9310715f8fe812fe9427e79f99/scripts/install_zenoh_android.sh) の既定値です。ビルド済みイメージの収録物は、イメージの版に依存します。
 
 ### ROS 2 と S1 の通信・映像
 
@@ -93,7 +93,7 @@ Zenoh と Cyclone DDS の版は、LWRCL の [Linux 用スクリプト](https://g
 |---|---|---|
 | PyQt5 | Ubuntu 24.04 の 5.15.10 | 収録パッケージの主要コードは GPL-3.0。KDE の操作画面 |
 | Pillow | 環境依存 | MIT-CMU。S1 の写真取得と PDF の画像検査 |
-| [lichtblick](https://github.com/tatsuyai713/lichtblick-mcap-navigator/tree/de538ca68decd2dea6c408a046d3cbb9883aa9f3) | `de538ca6`（サブモジュール） | MPL-2.0（BMW AG、Foxglove） |
+| [lichtblick](https://github.com/tatsuyai713/lichtblick-mcap-navigator/tree/2b13fe23ac2c1e96f809409634aead387d501c51) | `2b13fe23`（サブモジュール） | MPL-2.0（BMW AG、Foxglove） |
 | [mcap-navigator](https://github.com/tatsuyai713/mcap-navigator/tree/1dc6ce2631fc4256b93c4f0d8eea6354def3b716) | `1dc6ce26`（サブモジュール） | 全体は明示なし。[mcap-portal](https://github.com/tatsuyai713/mcap-navigator/blob/1dc6ce2631fc4256b93c4f0d8eea6354def3b716/packages/mcap-portal/package.json) は MPL-2.0。mcap-file-server の [server.ts](https://github.com/tatsuyai713/mcap-navigator/blob/1dc6ce2631fc4256b93c4f0d8eea6354def3b716/packages/mcap-file-server/src/server.ts)、[cloud.ts](https://github.com/tatsuyai713/mcap-navigator/blob/1dc6ce2631fc4256b93c4f0d8eea6354def3b716/packages/mcap-file-server/src/cloud.ts)、[server.test.ts](https://github.com/tatsuyai713/mcap-navigator/blob/1dc6ce2631fc4256b93c4f0d8eea6354def3b716/packages/mcap-file-server/test/server.test.ts) は SPDX で MPL-2.0。[index.ts](https://github.com/tatsuyai713/mcap-navigator/blob/1dc6ce2631fc4256b93c4f0d8eea6354def3b716/packages/mcap-file-server/src/index.ts) と package.json は個別表記なし |
 | [Microduck（robotd、robotctl）](https://github.com/pollen-robotics/microduck/tree/7ebe9ae24e0d6847e776a194e0cbf151ce570cd4) | `7ebe9ae2` | Apache-2.0。Rust の依存クレートは Cargo.lock に従い、各クレートの条件が適用 |
 | [microduck_rl（機体モデル・純正学習）](https://github.com/pollen-robotics/microduck_rl/tree/5cb94acc14fdaeca0e0e2b20e076b18761db0aaf) | `5cb94acc` | Apache-2.0（下の行の 3D モデルを除く） |
@@ -155,9 +155,9 @@ Zenoh と Cyclone DDS の版は、LWRCL の [Linux 用スクリプト](https://g
 | Ubuntu、Debian のベースイメージ | `ubuntu:24.04`、`debian:trixie-slim` | Gateway、S1 の ADB、セットアップ、`duck stock fake-robot` などの模擬機体 |
 | NVIDIA CUDA のベースイメージ | `nvidia/cuda:12.9.1-runtime-ubuntu24.04` | Microduck 純正の学習 |
 | Node.js のベースイメージ | `node:24-bookworm` | Lichtblick コンテナ |
-| Webtop のベースイメージ（KDE、Selkies、s6-overlay を含む） | `ghcr.io/tatsuyai713/robot-kde-base:1.0.1` | デスクトップ、CI |
+| Webtop のベースイメージ（KDE、Selkies、s6-overlay を含む） | `ghcr.io/tatsuyai713/robot-kde-base:1.0.2` | デスクトップ、CI |
 | Android NDK | r28c、r23c | S1 と Android 向けのビルド |
-| LWRCL の SDK イメージ | `ghcr.io/tatsuyai713/lwrcl-android-sdk`、`ghcr.io/tatsuyai713/lwrcl-yocto-sdk:wrynose-2433980` | S1 の ARMv7 版 LWRCL、Microduck の Yocto 向けビルド |
+| LWRCL の SDK イメージ | `ghcr.io/tatsuyai713/lwrcl-android-sdk:armv7-api19-r23c-arm64-api31-r28c-642286e-shm1`、`ghcr.io/tatsuyai713/lwrcl-yocto-sdk:wrynose-642286e` | S1 の ARMv7 版 LWRCL、Microduck の Yocto 向けビルド |
 | Rust ツールチェーン | `rust:1.92-bookworm`、rustup の 1.95.0 | Zenoh C のビルド、robotd のビルド |
 | uv | 0.8.22 | Microduck 純正の学習環境 |
 | apt パッケージ | nginx、adb、rclone、qemu-user-static など | Gateway、S1 の ADB、Lichtblick、エミュレーション |

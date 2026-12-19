@@ -6,7 +6,8 @@ if __name__ == '__main__' and sys.argv[1:2] in (['--help'], ['-h']):
 from check import files,Path,re
 # Project README templates are checked but are not standalone guides.
 templates = {Path('sdk/policy/s1_app'), Path('sdk/policy/duck_app')}
-files = [p for p in files if p.parent not in templates]
+# The READMEs inside an example belong to its source folders: checked, read there, not printed.
+files = [p for p in files if p.parent not in templates and Path('sdk/examples') not in p.parents]
 import os,html,sys,fitz,shutil,urllib.parse
 from playwright.sync_api import sync_playwright
 from markdown_it import MarkdownIt

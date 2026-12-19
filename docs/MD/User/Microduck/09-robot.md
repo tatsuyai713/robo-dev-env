@@ -4,7 +4,7 @@
 
 **機体が歩きます。** 周囲を空け、持ち上げられる状態で試してください。アプリが送る速度の適用値は robotd が決めます。目標点を遠くに置けば、そこまで歩き続けます。
 
-[01 の SSH 接続確認](01-drive.md) と、[06](06-deploy.md) の duck_bridge の項目（`/run/robotd.sock` の権限と linger）を先に済ませてください。機体の glibc は 2.38 以上が必要です。
+[01 の SSH 接続確認](01-drive.md) と、[06](06-deploy.md) の duck_bridge の項目（`/run/robotd.sock` の権限と linger）を先に済ませてください。機体の glibc は 2.38 以上が必要です。この章の配布の手順と測った値は、PC の上に作った機体の代わりの環境（qemu の arm64 Debian 13）と偽の robotd で確かめたもので、実機の Microduck ではまだ試していません（[06 の注意](06-deploy.md#機体で一度だけ試す)）。
 
 ## 1　配る
 
@@ -24,9 +24,9 @@ duck project start mygoalapp
 1. アプリを機体用にビルドし、実行に要るライブラリと一緒にまとめる。
 2. 機体の duck_bridge と PC の duck_bridge の SHA-256 を比べる。機体になければインストールし、違えば更新する。同じなら `duck_bridge は最新です` と表示する。
 3. アプリを転送して SHA-256 を照合し、機体の上で C のモデルの自己試験（`--self-test`）を行う。失敗したときは、前のアプリをそのまま残す。
-4. systemd のユーザーサービス `microduck-node-mygoalapp.service` として登録し、起動する。
+4. systemd のユーザーサービス `microduck-node-mygoalapp.service` として停止状態で登録する（起動は `duck project start`）。
 
-アプリのサービスは `After=`、`Wants=`、`PartOf=` で `microduck-bridge.service` の後に並びます。duck_bridge が先に起動し、duck_bridge を止めるとアプリも止まります。アプリは robotd のソケットを開きません。使うのは duck_bridge のトピックだけです。アプリが固まって 10 秒進まなくなると自分で終わり、systemd が 2 秒後に起動し直します。新しい版が起動しなかったときは、前の版に戻します。
+アプリのサービスは `After=`、`Wants=`、`PartOf=` で `microduck-bridge.service` の後に並びます。duck_bridge が先に起動し、duck_bridge を止めるとアプリも止まります。アプリは robotd のソケットを開きません。使うのは duck_bridge のトピックだけです。アプリが固まって 10 秒進まなくなると自分で終わり、systemd が 2 秒後に起動し直します。前の版が残るのは、3 の自己試験までに失敗したときだけです。自己試験に合格すると新しい版に入れ替えて前の版を消すので、そのあと新しい版が起動しなくても前の版には戻りません。そのときは `duck project logs mygoalapp` で原因を調べ、直した版を配り直します。
 
 ## 2　管理する
 
@@ -35,7 +35,7 @@ duck project start mygoalapp
 | 状態とログ | `duck project status mygoalapp`、`duck project logs mygoalapp --lines 30` |
 | 停止・起動・再起動 | `duck project stop mygoalapp`、`duck project start mygoalapp`、`duck project restart mygoalapp` |
 | 自動起動の無効化・有効化 | `duck project disable mygoalapp`、`duck project enable mygoalapp`（`--now` で今すぐ） |
-| 転送したファイルの照合 | `duck project check mygoalapp` |
+| 転送したファイルの照合と自己試験 | `duck project check mygoalapp`（配置したファイルの SHA-256 を照合し、続けて機体の上でアプリの自己試験 `--self-test` を実行） |
 | 撤去 | `duck project remove mygoalapp` |
 
 **止めたときの機体の動き**　アプリは終了するときに速度 0 を送ります（偽の robotd を使った試験で、SIGTERM から 1 ms）。アプリが強制終了されて速度 0 を送れなかったときも、duck_bridge が 300 ms 後に速度 0 を送り、robotd が歩行を止めます。
@@ -71,27 +71,16 @@ ros2 topic pub -r 10 /duck_0123456789ab/microduck/goal geometry_msgs/msg/Point "
 
 Ctrl+C で目標の配信を止めます。機体が停止したことを確認してください。記録と表示は [06](06-deploy.md) の `duck record`、`duck live` を使います。
 
-## 4　機体の代わりの環境で確かめたこと
+## 4　うまくいかないときは
 
-実機の代わりに、PC の上に次の環境を作って、配布から停止までを確かめました（`python3 sdk/tools/duck_standin.py up`、目標の配信と記録は `python3 sdk/tools/duck_standin.py goal X Y 秒`）。
-
-| 部分 | 中身 |
-|---|---|
-| 機体のボード | arm64 の Debian 13 と systemd を qemu で動かすコンテナ。ユーザー `microduck` に linger、SSH は鍵だけ |
-| robotd | x86_64 の robotd と、その機体シミュレーター（MuJoCo）。ソケット `/run/robotd.sock` をボードと共有 |
-| ネットワーク | 3 つのコンテナが 1 つのネットワークを共有し、PC から SSH と Zenoh でつなぐ |
-
-| 確かめたこと | 結果 |
-|---|---|
-| `duck project deploy goalapp microduck@ボード` | duck_bridge のない機体に duck_bridge を自動でインストールし、アプリを登録した。両方のサービスが active、enabled で、アプリは duck_bridge の後に並んだ |
-| 機体の上の自己試験 | 16 組の入力で最大差 1.2e-07、0.13 秒で合格 |
-| 目標 (1.6, −0.4) m を PC から配信、60 秒 | 真値で (0.79, 0.40) から (1.69, −0.45) まで歩き、目標まで 0.108 m で止まった。0.25 m 以内に入ったのは配信開始の約 10 秒後。胴体の高さは最低 0.113 m で転倒なし。`/duck_機体ID/` 以下を MCAP に記録 |
-| 別の回に、目標 (1.0, 0.5) m を 45 秒 | (0.00, 0.00) から (0.79, 0.39) まで歩き、目標まで 0.238 m で止まった。0.25 m 以内に入ったのは配信開始の約 8 秒後で、転倒なし。robotd SIM で同じアプリを動かしたとき（0.226 m）とほぼ同じ位置 |
-| 目標 (1.0, 0.5) m を 40 秒 | odom で目標から 1.24 m の位置から歩き、最初の指令の 6.6 秒後に 0.25 m 以内に入り、0.14 m で止まった。転倒なし |
-| ボードと同じネットワークの別のコンテナ（PC の代わり）から `cmd_vel` と `cmd_enable` を配信 | 既定では robotd に 1 件も届かず、状態（status、odom）は受け取れた。`--remote-commands` で配り直すと届いた。どちらの設定でも、ボードの上のアプリは歩かせることができた |
-| duck_bridge の自己診断を 100 回 | 止まった回数 0 |
-
-この環境で確かめていないことは次のとおりです。実機のボード、実機の robotd とその udev とグループの設定、実機の IMU とモータ、Wi-Fi での遅れ。代わりの環境は qemu で arm64 を動かすので、systemd の一部のサンドボックスと、補助グループを持つユーザーの D-Bus 接続を外してあります。持ち上げと転倒は、この環境の機体シミュレーターでは起こせないので、偽の robotd で確かめました。
+| 起きること | 原因 | すること |
+|---|---|---|
+| `deploy` の途中で「self-test failed」と出て止まる | 機体で動かした C のモデルの自己試験が、学習時の出力と合わなかった | PC で `duck project build アプリ名 --sim` を実行し、`100% tests passed` になるか確かめる。合わなければ `duck project new アプリ名 --from 学習名` で作り直してから配り直す |
+| `deploy` は成功したのに、目標を送っても歩かない | 目標のトピック名の機体 ID が違う、または duck_bridge が指令を止めている（持ち上げ、転倒、脱力） | `duck topic list -t` で `/duck_機体ID/microduck/goal` の ID を確かめる。`duck topic echo /duck_機体ID/microduck/status --once` で `picked_up`、`fallen` などを見て、原因を取り除く |
+| PC から `cmd_vel` を送っても機体が反応しない | duck_bridge は、既定では機体の上のプロセスからの指令だけを受け付ける（ネットワーク上の PC からの指令は、認証がないので受け付けない） | 指令は機体の上のアプリから送る。PC からの指令がどうしても必要なときだけ、`duck project deploy アプリ名 --remote-commands` で配り直す |
+| `duck project logs` に何も出ない | アプリがまだ何も出力していないか、起動していない | `duck project status アプリ名` で active かどうかを確かめ、止まっていれば `duck project start アプリ名` |
+| 目標の手前で止まる | オドメトリの読みと実際の移動に差がある（robotd SIM では約 1.1 倍長く読む。実機の差は機体ごとに違う） | `duck record` で記録し、[07](07-review.md) の手順で odom と実際の位置を比べる。差が大きければ、training.json の `randomize` の `odometry_scale` を合わせて学習し直す |
+| 止めたい | — | `duck project stop アプリ名`。登録ごと消すときは `duck project remove アプリ名` |
 
 ---
 
