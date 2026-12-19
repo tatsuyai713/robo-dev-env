@@ -37,6 +37,38 @@ def save(path, data):
     tmp.replace(path)
 
 
+def duck_demo(scripts, verbose):
+    """duck demo: the same compact output as duck sim (duck_sim_output): the SIM's own lines go to a log file,
+    the terminal gets Japanese lines, warnings, errors and the recording's path."""
+    from datetime import datetime
+    sys.path.insert(0, str(sdk/'tools'))
+    import cli_guard
+    import duck_sim_output
+    log = work/'microduck/results/sessions/demo'/f'demo-{datetime.now():%Y%m%d-%H%M%S-%f}.log'
+    print('duck demo: robotd SIM（MuJoCo）で、純正の歩行ポリシーのダックを 0.2 m/s で 16 秒歩かせ、MCAP に記録します'
+          '（アプリは使いません。最初の 7 秒は立ち上がりと静止）', flush=True)
+    if not verbose:
+        print(f'SIM と記録の細かい出力は {log} に保存します（端末に全部出すには duck demo --verbose）', flush=True)
+    output = duck_sim_output.SimOutput(log, verbose)
+    name = os.environ.get('ROBOTD_SESSION') or 'robot-dev-robotd-session'
+    interrupt = lambda: sp.run(['docker', 'kill', '--signal', 'INT', name], capture_output=True, timeout=20)
+    try:
+        status = cli_guard.child([scripts/'run-dev', 'robotd', '--vx', '0.2', '--steps', '800'],
+                                 interrupt=interrupt, output=output)
+    finally:
+        output.close()
+    if status:
+        if status != 130 and not verbose:
+            tail = output.tail()
+            print(f'--- {log} の最後の {len(tail)} 行\n' + '\n'.join(tail) + '\n---', file=sys.stderr)
+        sys.exit(f'duck demo: ' + ('中断しました。' if status == 130 else f'失敗しました（終了コード {status}）。')
+                 + (f'記録（MCAP）: {output.mcap}。' if output.mcap else '') + f'全部の出力: {log}')
+    if not output.mcap:
+        sys.exit(f'duck demo: 終わりましたが、記録（MCAP）ができませんでした。全部の出力 {log} で原因を確かめてください')
+    print(f'SIM OK  duck demo: 終わりました。記録（MCAP）: {output.mcap}', flush=True)
+    print('再生は MCAP Navigator（https://127.0.0.1:8081/）で行います' + ('' if verbose else f'。全部の出力: {log}'), flush=True)
+
+
 def main():
     robot = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] in ('microduck', 's1') else None
     parser = argparse.ArgumentParser(prog={'microduck': 'duck learn', 's1': 's1 learn'}.get(robot, 'learn'), description=__doc__,
@@ -52,6 +84,7 @@ def main():
     parser.add_argument('--router',help='Microduck Yocto の Zenoh の接続先')
     parser.add_argument('--drive', action='store_true',help='実機の Microduck を動かすときに必要')
     parser.add_argument('--io', type=Path, help='新しい学習にコピーする信号の選択 YAML')
+    parser.add_argument('--verbose', action='store_true', help='demo: SIM の細かい出力も端末に出す（既定はログファイルだけ）')
     a=parser.parse_args()
     sys.path.insert(0, str(templates))
     if a.mode == 'io':
@@ -76,7 +109,7 @@ def main():
     if a.mode=='demo':
         if a.run: parser.error('demo には名前を指定しません')
         scripts=dev/'scripts'
-        if a.robot=='microduck': call(scripts/'run-dev','robotd','--vx','0.2','--steps','800')
+        if a.robot=='microduck': return duck_demo(scripts, a.verbose)
         else: call(scripts/'s1-desktop','demo')
         return
     if not a.run or not re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.-]{0,63}',a.run):

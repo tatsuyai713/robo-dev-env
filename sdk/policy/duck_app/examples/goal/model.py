@@ -33,7 +33,7 @@ import torch
 # そこで前進の出力は「0（止まる）」か「WAKE 以上」のどちらかにして、向きは歩きながら変えます。
 HIDDEN = 8
 WAKE = 0.20   # 歩くときの前進速度指令の下限 m/s（不感帯の少し上）
-SPAN = 0.20   # 下限に足せる幅。指令は WAKE〜WAKE+SPAN（0.4 は duck_bridge の上限）
+SPAN = 0.20   # 下限に足せる幅。指令は WAKE〜WAKE+SPAN（0.4 は robotd を使わない学習用 SIM の前進の上限。duck_bridge は速度を制限しません）
 TURN = 1.0    # 旋回の速度指令の上限 rad/s
 HEAD = 0.6    # 頭のヨーの上限 rad
 STOP = 0.05   # 目標からこの距離 m（odom）以内で止まる。学習で 0〜0.15 m 足します（stop）。odom が長めに読むぶん、

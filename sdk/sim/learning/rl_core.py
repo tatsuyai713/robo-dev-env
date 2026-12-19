@@ -1,4 +1,6 @@
 """Vector training boundary shared by both robots. No simulator imports."""
+import contextlib
+import io
 import math
 from pathlib import Path
 import random
@@ -31,6 +33,14 @@ def transition(env, action):
     return data, reward, terminal, truncated, info
 
 
+def describe_actor(actor, inputs, actions):
+    """The PPO log line for the model that is trained and exported (the project's model.py)."""
+    weights = sum(p.numel() for p in actor.parameters() if p.requires_grad)
+    return (f'学習するモデル: model.py の {type(actor).__name__}（入力 {inputs}、出力 {actions}、学習する重み {weights} 個）。'
+            'このモデルを学習して model.onnx に書き出します。'
+            '価値関数（critic、隠れ層 64→64）は PPO が学習中だけ使う補助のネットワークで、書き出しません')
+
+
 def curriculum(run, iteration):
     """Advance the project schedule once per rollout, before new goals are sampled."""
     task = getattr(run, 'task', None)
@@ -49,11 +59,15 @@ def learn_ppo(run, env: TrainingEnv, actor, *, actions, hidden, noise, steps=32,
 
     curriculum(run, 0)
     obs = batch(env.reset()[0])
-    policy = ActorCritic(obs, {'policy': ['policy'], 'critic': ['policy']}, num_actions=actions,
-                         actor_hidden_dims=[hidden], critic_hidden_dims=[64, 64], activation='tanh',
-                         init_noise_std=noise, noise_std_type='log')
+    # RSL-RL prints its own placeholder actor ("Actor MLP: ...") while it is built. That network is
+    # replaced by the project's model.py on the next line, so its printout would describe a model that
+    # is never trained or exported. Keep it out of the log and describe the model that is used.
+    with contextlib.redirect_stdout(io.StringIO()):
+        policy = ActorCritic(obs, {'policy': ['policy'], 'critic': ['policy']}, num_actions=actions,
+                             actor_hidden_dims=[hidden], critic_hidden_dims=[64, 64], activation='tanh',
+                             init_noise_std=noise, noise_std_type='log')
     policy.actor = actor
-    print('PPO actor', actor, flush=True)
+    print(describe_actor(actor, obs['policy'].shape[-1], actions), flush=True)
     learner = PPO(policy, device=env.device, num_learning_epochs=4, num_mini_batches=4, **options)
     learner.init_storage('rl', env.num_envs, steps, obs, [actions])
     for iteration in range(run.iterations):

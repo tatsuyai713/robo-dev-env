@@ -47,7 +47,7 @@ class ProjectIOTest(unittest.TestCase):
             self.assertEqual(topics['velocity'], prefix+'cmd_vel')
             model = json.loads((dest/'model.json').read_text())
             self.assertEqual(model['postprocessing']['topic'], topics['velocity'])
-            self.assertIn('RobotSDK::lwrcl', (dest/'CMakeLists.txt').read_text())
+            self.assertIn('RobotSDK::rclcpp', (dest/'CMakeLists.txt').read_text())
             self.assertIn('create_subscription<Odometry>', (dest/'main.cpp').read_text())
             self.assertIn('robot_io::velocity_relative', (dest/'main.cpp').read_text())
             self.assertEqual(list(dest.glob('*.cpp')), [dest/'main.cpp'])
@@ -67,12 +67,21 @@ class ProjectIOTest(unittest.TestCase):
             if robot == 's1':
                 self.io.write_text(signals.template(robot, legacy=True))
                 self.assertEqual(project_io.bindings(self.io), project_io.bindings(project_io.DEFAULT))
-            self.io.write_text(text.replace('\n  # ', '\n  '))
+            every = text.replace('\n  # ', '\n  ')
+            sent = len(catalog['outputs'])
+            if robot == 's1':
+                # ball is in both lists: a node either sends it or receives it.
+                head, tail = every.rsplit('\noutputs:', 1)
+                every = head + '\noutputs:' + tail.replace('\n  ball:', '\n  # ball:', 1)
+                sent -= 1
+                # These camera signals reach an app through the on-robot relay only.
+                every += '\nrelay:\n  zenoh_to_native: [camera_gray, camera_patches, camera_small]\n'
+            self.io.write_text(every)
             selected = signals.read(self.io, robot)[1]
             self.assertEqual(set(selected), set(catalog['inputs']) | set(catalog['outputs']))
             files, adapters = signals.render(selected)
             self.assertEqual(files['signals.hpp'].count('create_subscription<'), len(catalog['inputs']))
-            self.assertEqual(files['signals.hpp'].count('create_publisher<'), len(catalog['outputs']))
+            self.assertEqual(files['signals.hpp'].count('create_publisher<'), sent)
             if robot == 's1':
                 self.assertEqual(adapters['state'][1], '/state')
 

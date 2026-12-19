@@ -18,7 +18,7 @@
 
 ## 自動生成の部分と、自分で書く部分
 
-STM32CubeMX と同じ決まりです。生成されるファイルには、次の 2 行で挟まれた区画があります。
+生成されるファイルは、自動生成の部分と自分で書く部分に分かれています。自分で書く部分は、次の 2 行で挟まれた区画です。
 
 ```cpp
 // USER CODE BEGIN 区画名
@@ -111,7 +111,7 @@ timers:
 | `bridge_blocked()` | duck_bridge が動作の指令を止めている理由。止めていなければ空 |
 | `now()`、`get_logger()` など | `rclcpp::Node` のメンバー |
 
-各信号の型とトピック名は `node.hpp` のコメントにあります。値を次の周期まで覚えておくには、区画 `members` に変数を書くか、`control()` の中の `static` 変数を使います。
+各信号の型とトピック名は `node.hpp` のコメントにあります。値を次の周期まで覚えておくには、`node.hpp` の区画 `members` に変数を書きます（例 `double last_error = 0;`）。
 
 ## コードの決まり（rclcpp 準拠）
 
@@ -120,6 +120,7 @@ timers:
 - 使ってよいもの: `rclcpp::Node` のメンバー（`create_subscription`、`create_publisher`、`create_wall_timer`、`now()`、`get_logger()`）、`RCLCPP_INFO` などのログ、ROS 2 標準のメッセージ型、C++17 の標準ライブラリ。
 - 使わないもの: この SDK 独自のヘッダーやヘルパー（`sdk/` 以下の `.hpp`）、LWRCL だけにある API、Zenoh の API の直接呼び出し、robotd のソケット。
 - 生成されるコード（`node.hpp`、`main.cpp`）もこの決まりに従っています。
+- サービス（`create_service`、`create_client`）は、ROS 2 の `ros2 service call` や rclcpp・rclpy のノードとの間でも使えます。
 
 ## コマンド
 

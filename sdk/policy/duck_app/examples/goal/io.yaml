@@ -6,6 +6,8 @@ robot: microduck
 # left_hip_yaw left_hip_roll left_hip_pitch left_knee left_ankle
 # neck_pitch head_pitch head_yaw head_roll mouth
 # right_hip_yaw right_hip_roll right_hip_pitch right_knee right_ankle
+# 似た名前の信号: 歩かせる指令は outputs の velocity（sdk_velocity は以前の SDK との互換用）。
+# duck_bridge の状態は inputs の robot_status（/microduck/status）。status は PC の観測ノード用で、アプリには不要です。
 
 inputs:
   # diagnostics: /diagnostics  # diagnostic_msgs/msg/DiagnosticArray  パッケージ診断・接続数・Watchdog
@@ -16,7 +18,7 @@ inputs:
   # clock: /microduck/clock  # rosgraph_msgs/msg/Clock  時刻
   # tf: /tf  # tf2_msgs/msg/TFMessage  リンク座標変換
   # model: /microduck/model  # visualization_msgs/msg/MarkerArray  表示用メッシュ
-  # status: /microduck/lwrcl_status  # std_msgs/msg/String  LWRCL 観測状態
+  # status: /microduck/lwrcl_status  # std_msgs/msg/String  開発用。PC の LWRCL 観測ノードの受信数（SIM だけ）。duck_bridge の状態は robot_status
   # sdk_state: /microduck/sdk/state  # std_msgs/msg/String  SDK 状態 JSON
   # policy: /microduck/sdk/policy  # std_msgs/msg/String  目標距離・速度・到達判定 JSON
   # sample: /microduck/control/sample  # std_msgs/msg/String  関節制御ノードの観測 JSON
@@ -27,12 +29,12 @@ inputs:
   # joint_targets: /microduck/joint_targets  # sensor_msgs/msg/JointState  robotd の目標関節角 (duck_bridge)。Isaac 直接実行の記録は Float64MultiArray
   odom: /microduck/odom  # nav_msgs/msg/Odometry  robotd のオドメトリ (duck_bridge)
   # applied: /microduck/cmd_vel_applied  # geometry_msgs/msg/Twist  robotd が実際に適用した速度 (move.applied)
-  # robot_status: /microduck/status  # std_msgs/msg/String  duck_bridge の状態 JSON。mode・policy・fallen・picked_up・limited_by
+  # robot_status: /microduck/status  # std_msgs/msg/String  duck_bridge の状態 JSON。mode・policy・fallen・picked_up・limited_by（アプリはこれを自動で購読済み）
   target: /microduck/goal  # geometry_msgs/msg/Point  目標点 m。odom 座標系。配信元は自分で用意 (duck sim は自動で配信)
 
 outputs:
-  # sdk_velocity: /microduck/sdk/cmd_vel  # geometry_msgs/msg/Twist  SDK・SIM 共通の速度指令
-  velocity: /microduck/cmd_vel  # geometry_msgs/msg/Twist  duck_bridge 経由の速度指令。robotd の安全層を通る
+  # sdk_velocity: /microduck/sdk/cmd_vel  # geometry_msgs/msg/Twist  以前の SDK の速度指令（互換用）。新しいアプリは velocity を使う
+  velocity: /microduck/cmd_vel  # geometry_msgs/msg/Twist  歩かせる速度指令（ふつうはこれ）。duck_bridge と robotd の安全層を通る
   head: /microduck/cmd_head  # std_msgs/msg/Float64MultiArray  頭の目標 4 値 (duck_bridge)
   mouth: /microduck/cmd_mouth  # std_msgs/msg/Float32  口の開き 0..1 (duck_bridge)
   # skill: /microduck/cmd_skill  # std_msgs/msg/String  robotd のスキル名 (duck_bridge)

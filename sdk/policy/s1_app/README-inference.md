@@ -92,12 +92,23 @@ timers:
 | `信号名_age_ms()`（入力） | 最後に受信してからの時間 ms。未受信なら無限大 |
 | `信号名->publish(msg)`（出力） | 送信。呼んだときだけ届く |
 | `policy::observe(*this, x)` | 入力を `model.inputs` の順に `x` へ。揃わなければ `false` |
-| `model::forward(x, y)` | 学習済みモデル。`x` は `policy::inputs` 個、`y` は `policy::outputs` 個の `float` |
+| `model::forward(x, y)` | 学習済みモデル。`x` は `policy::inputs` 個の `model::Input`（ふつうは `float`）、`y` は `policy::outputs` 個の `float` |
 | `policy::command(y)` | `y` を出力メッセージに入れる。戻り値のメンバーは出力の信号名 |
 | `policy::publish(*this, command)` | 出力を送る |
 | `policy::step(*this)` | 上の 4 つをまとめて実行。入力が揃わない、または出力が数値でないときは 0 を送る |
 
 `x` と `y` の並びは `policy.hpp` のコメントと `model.json` の `io` にあります。
+
+## 画像を丸ごと入力にするモデル
+
+`io.yaml` の `model.inputs` に `camera_yuy2.data.*` のように `.*` で終わるフィールドを書くと、その配列全体（カメラ画像ならバイト列そのまま）がモデルの入力になります。この形の入力は、`model.inputs` の 1 行だけにします。縮小や色の変換は ONNX のモデルの中に入れます。
+
+- `model::Input` はモデルの入力の型です（onnx2c が ONNX から読み取る。画像のバイト列なら `uint8_t`）。`policy::inputs` は配列の要素数（640×360 YUY2 なら 460800）です。
+- 大きいので、`x` はスタックではなく静的な領域に置きます（`static model::Input x[policy::inputs];`）。
+- `policy::observe` は、入力の時刻が `timeout_ms` より古いとき、要素数が違うときに `false` を返します。
+- `io.yaml` の `model.trigger: 信号名` を書くと、その信号が届くたびに `timers:` の最初の関数を呼びます（周期より早くは呼ばない）。タイマーは、入力が届かない間の見張りになります。
+
+完成例は `sdk/examples/s1-ball-follow` の `vision`（カメラ画像 → ボールの検出 7 値）です。
 
 ## コードの決まり（rclcpp 準拠）
 

@@ -154,12 +154,31 @@ def main():
     parser.add_argument('--seed', type=int, default=SEED)
     parser.add_argument('--scenario', choices=('transfer', 'extended'), default='transfer')
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--json', action='store_true', help='要約の代わりに結果の JSON を出力（s1 workflow が使用）')
     args = parser.parse_args()
     try:
         output, report = evaluate(args.result, args.engine, args.episodes, args.seed, args.output, args.scenario)
     except (ValueError, KeyError, OSError) as error:
         parser.error(str(error))
-    print(json.dumps(dict(output=str(output), **report), indent=2))
+    print(json.dumps(dict(output=str(output), **report), indent=2) if args.json else summary(output, report))
+
+
+def summary(output, report):
+    """Plain-language reading of the report; the full numbers stay in summary.json."""
+    lines = [f'評価（{report["engine"]}、各条件 {report["episodes_per_condition"]} 回、'
+             f'目標から {report["success_radius_m"]*100:.0f} cm 以内で成功、{report["timeout_s"]:g} 秒で打ち切り）']
+    for label, title in (('nominal', '標準の条件'), ('stress', '摩擦・重さ・駆動力・遅れ・観測の雑音を変えた条件')):
+        m = report[label]
+        reach = '—' if m['mean_time_to_goal_s'] is None else f'{m["mean_time_to_goal_s"]:.1f} 秒'
+        lines.append(f'  {title}: 成功 {m["successes"]}/{report["episodes_per_condition"]}'
+                     f'（成功率 {m["success_rate"]*100:.0f}%）、壁に接触 {m["contacts"]}、時間切れ {m["timeouts"]}、'
+                     f'到達までの平均 {reach}、最後の目標までの距離の平均 {m["mean_terminal_distance_m"]*100:.1f} cm')
+    worst = min(report['nominal']['success_rate'], report['stress']['success_rate'])
+    lines.append('  判定: ' + ('両方の条件で全回成功しました。アプリを作って SIM で動かせます。' if worst == 1 else
+                              '成功率 90% 以上です。アプリを作って SIM で確かめられます。' if worst >= .9 else
+                              '成功率が 90% 未満です。報酬や反復数を見直して、新しい名前で学習し直すことを勧めます。'))
+    lines.append(f'  詳しい数値と軌跡: {output}/summary.json、trajectory.npz')
+    return '\n'.join(lines)
 
 
 if __name__ == '__main__':

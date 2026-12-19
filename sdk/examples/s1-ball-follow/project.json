@@ -1,0 +1,10 @@
+{
+  "type": "app",
+  "version": 2,
+  "middleware": "lwrcl",
+  "runtime": "zenoh-peer",
+  "nodes": [
+    "vision",
+    "plan"
+  ]
+}

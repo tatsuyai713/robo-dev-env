@@ -1,11 +1,11 @@
 // 自動生成。このファイルに自分で書く場所はありません。duck project generate のたびに作り直されます。
 // 自分のコードは app.hpp と node.hpp の「USER CODE BEGIN」から「USER CODE END」までの間に書きます。
-// LWRCL（rclcpp 互換の API）のノードを 1 つ作って回すだけの、ふつうの ROS 2 の main です。
+// rclcpp のノードを 1 つ作って rclcpp::spin() で回す main です。ふつうの ROS 2 の main に加えて、
+// 止まったノードを終わらせる見張り、SIGINT/SIGTERM の処理、終了時の速度 0（推論アプリ）、--self-test があります。
 // このノードは duck_bridge のトピックだけを使います。robotd のソケットは開きません（安全の判断は robotd と duck_bridge）。
 #include "app.hpp"  // タイマーから呼ばれる自分の処理。App クラスは node.hpp（io.yaml から生成）
 #include <atomic>
 #include <chrono>
-#include <csignal>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -21,27 +21,22 @@ namespace {
 // 見張り: ノードが止まったまま「動作中」に見えないようにします。spin が 10 秒（起動時は 15 秒）進まないと、
 // 終了コード 70 で終わり、機体のユニット（Restart=on-failure）が起動し直します。
 // 起動中の SIGINT/SIGTERM もここで処理します（起動中はまだ何も送っていないので、すぐ終わって安全です）。
+// SIGINT/SIGTERM は rclcpp が受け取り、rclcpp::ok() が false になります（ROS 2 と同じです）。
 std::atomic<long long> beat_ns{0};
-std::atomic<int> stop_signal{0};
 std::atomic<bool> running{false};
-void (*lwrcl_handler)(int) = nullptr;
 long long mono_ns() {
     timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return ts.tv_sec * 1000000000LL + ts.tv_nsec;
-}
-extern "C" void on_stop(int sig) {
-    stop_signal = sig;
-    if (lwrcl_handler && lwrcl_handler != SIG_DFL && lwrcl_handler != SIG_IGN) lwrcl_handler(sig);
 }
 void start_watchdog() {
     beat_ns = mono_ns() + 5000000000LL;
     std::thread([] {
         for (;;) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
-            if (stop_signal && !running) std::_Exit(0);
+            if (!running && !rclcpp::ok()) std::_Exit(0);  // 起動中に止められた
             if (mono_ns() - beat_ns > 10000000000LL) {
-                static const char line[] = "Microduck app: watchdog: no progress for 10 s, exiting for a restart\n";
+                static const char line[] = "Microduck アプリ: 見張り: 10 秒間 spin が進まないので、起動し直すために終了します（終了コード 70）\n";
                 (void)!::write(2, line, sizeof line - 1);
                 std::_Exit(70);
             }
@@ -60,12 +55,8 @@ int main(int argc, char** argv) try {
         return 0;
 #endif
     }
+    rclcpp::init(argc, argv);  // SIGINT/SIGTERM のハンドラーも入ります
     start_watchdog();
-    rclcpp::init(argc, argv);
-    for (int sig : {SIGINT, SIGTERM}) {
-        auto previous = std::signal(sig, on_stop);  // LWRCL のハンドラーも呼びます
-        if (previous != SIG_ERR) lwrcl_handler = previous;
-    }
     // ノード名と名前空間は、起動する側（duck コマンドや機体のユニット）が環境変数で渡します。
     // 名前空間は、SIM では /sim、実機では /duck_機体 ID です。このコードは動作環境を区別しません。
     const char* name = std::getenv("DUCK_PROJECT_NODE");
@@ -81,6 +72,6 @@ int main(int argc, char** argv) try {
     rclcpp::shutdown();
     return 0;
 } catch (const std::exception& error) {
-    std::cerr << "Microduck app: " << error.what() << '\n';
+    std::cerr << "Microduck アプリ: 例外で終了します: " << error.what() << '\n';
     return 1;
 }

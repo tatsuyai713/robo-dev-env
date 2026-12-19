@@ -41,10 +41,28 @@ MODEL_HELP = '''
 #       head.data.2                        出力: 頭のヨー rad（cmd_head の 4 値のうち 3 番目。ほかは 0 を送る）
 #       mouth.data                         出力: 口の開き 0〜1
 # 学習用 SIM が値を作る入力は odom、pose、imu、joints、applied です。target などほかの入力は train.py から envs.set() で与えます。
-# 学習用 SIM を動かせる出力は velocity、head、mouth です（どれも duck_bridge 経由。robotd の安全機能はそのまま働きます）。
+# 学習用 SIM を動かせる出力は velocity、head、mouth です（アプリでは duck_bridge 経由。学習用 SIM はその経路を中で再現します）。
 '''
 
 TRAIN_HELP = """学習の方法を書くファイル。課題、報酬、重みの探し方をここで決めます。
+
+用語
+  観測      モデルの入力 x。x = envs.observe() で読みます（io.yaml の model.inputs の順）
+  行動      モデルの出力 y。envs.act(y) でダックに送ります（io.yaml の model.outputs の順）
+  方策      観測から行動を決める規則。ここでは model.py の Model（学習で重みを決める）のこと
+  報酬      1 ステップごとの「よさ」の点数。reward() に自分で書きます。合計が大きい重みほど良いモデルです
+  試行（エピソード）  ダックを開始位置に立たせ（envs.reset）、時間切れか転ぶまで歩かせる 1 回分
+  CEM       交差エントロピー法。このひな形の search()。重みを少しずつ変えた候補を同時に試し、報酬の合計が
+            上位の候補を残すことを繰り返します（勾配は使いません）
+  PPO       強化学習の手法の 1 つ。試行を繰り返し、報酬の合計が増える向きに重みを少しずつ直します。
+            目標点へ歩くサンプルを duck project new NAME --training --algorithm ppo で作れます
+  合格基準  training.json の pass。evaluate() が返す値の下限と上限で、満たさないと duck train がエラーで終わります
+最初に書く場所（上から順に）
+  1. 区画 definitions の tasks()   試行の条件（開始位置、目標点など）を作る
+  2. 区画 definitions の reward()  報酬を書く（TODO の行。書くまで duck train は止まります）
+  3. 目標点などを入力に使うときは、episodes() の envs.set('target', ...) の行のコメントを外す
+  4. 区画 evaluate  成功率などの成績を返す（任意。training.json の pass で合否を決めるときは必要）
+  完成した例は duck project new NAME --training --example goal で作るサンプルの train.py にあります。
 
 duck train NAME が train(run) を呼びます。train(run) は学習した Model（model.py）を返します。
 SDK はそれを model.onnx に書き出して保存します。
@@ -61,7 +79,8 @@ envs の使い方。値はどれも、ダックごとに 1 行の配列です（
   envs.reset(x, y, yaw)   立った姿勢で試行を始める位置 m と向き rad。数値 1 個か、長さ envs.count の配列
   envs.set('target', x=..., y=...)  学習用 SIM が作らない入力（odom、pose、imu、joints、applied 以外）を与える
   envs.observe()          モデルの入力 x。形 (envs.count, 入力数)（numpy の float32。io.yaml の model.inputs の順）
-  envs.act(y)             モデルの出力 y（形 (envs.count, 出力数)）を duck_bridge 経由で送る（0.3 秒以上送らないと止まる）
+  envs.act(y)             モデルの出力 y（形 (envs.count, 出力数)）を送る。学習用 SIM は robotd と duck_bridge のプロセスを使わず、
+                          その指令の処理（0.3 秒以上送らないと止まる見張り、robotd のなめらかにする処理）を中で再現します
   envs.step(dt)           全部のダックを dt 秒進める（robotd の 20 ms 周期の整数倍）
   envs.stop()             停止（速度 0）
   envs.x、envs.y、envs.yaw  真の位置 m と向き rad。報酬に使えます
@@ -122,11 +141,46 @@ def check_training(selected, model):
         raise ValueError('モデルの出力に velocity（microduck/cmd_vel）がありません。歩かせる出力を 1 つは入れてください')
 
 
+PPO_TRAIN_HELP = """学習の方法を書くファイル（PPO、SAC または BC で、目標点へ歩くことを学習するプロジェクト）。
+
+このプロジェクトでは、学習の手順（試行の繰り返しと重みの更新）は SDK の duck_ppo が受け持ちます。
+自分で書くのは次のファイルです。
+  task.py    課題。目標点の出し方 goals()、成功と終了の判定 outcome()、試行の長さ STEPS
+  reward.py  報酬 reward()。1 ステップ（0.1 秒）ごとの「よさ」の点数
+  model.py   モデル（方策）。入力 x と出力 y の並びは io.yaml の model.inputs と model.outputs
+  training.json  設定。engine（mujoco か isaac）、parallel（同時に動かすダックの数）、iterations（反復の回数）
+用語
+  観測      モデルの入力 x（io.yaml の model.inputs の順）。目標点 target は task.py の goals() が与えます
+  行動      モデルの出力 y（io.yaml の model.outputs の順）。学習用 SIM のダックに送ります
+  方策      観測から行動を決める規則。ここでは model.py の Model のこと
+  報酬      1 ステップごとの「よさ」の点数。合計が大きい重みほど良いモデルです
+  試行（エピソード）  ダックを開始位置に立たせ、task.py の STEPS ステップ歩かせる 1 回分
+  PPO       強化学習の手法の 1 つ。試行を繰り返し、報酬の合計が増える向きに重みを少しずつ直します
+  SAC       強化学習の手法の 1 つ（PPO とは重みの直し方が違います）
+  BC        教師データ demonstrations.npz の入出力をまねる学習（報酬は使いません）
+  反復      試行を全部のダックで 1 回ずつ行い、重みを 1 回直すまでの 1 回分（training.json の iterations）
+duck train NAME が train(run) を呼びます。train(run) は duck_ppo.train(run) で学習した Model を返し、
+SDK はそれを model.onnx に書き出して保存します。
+evaluate(model, run) は duck_ppo.evaluate で、学習の後に SDK の決まった課題（元のひな形の task.py と
+reward.py）で成功率などを測ります。戻り値は manifest.json の evaluation に記録されます。
+ふつうはこのファイルを変えません。課題は task.py、報酬は reward.py を直します。
+"""
+
+
 def generate_training(folder):
     """Create or refresh model.py and train.py from io.yaml, keeping user regions."""
     selected, model = require_model(folder/'io.yaml')
     check_training(selected, model)
-    files = app_io.model_starters(model, CLI, TRAIN_HELP, TRAIN_BODY, TEMPLATE, robot_word='ダック')
+    help_text = TRAIN_HELP
+    try:
+        spec = json.loads((folder/'project.json').read_text())
+    except (OSError, ValueError):
+        spec = {}
+    # A PPO / SAC / BC project (duck project new --training --algorithm ...): duck_ppo learns, task.py and
+    # reward.py hold the task and the reward. project.json is written after the first generation, task.py before.
+    if spec.get('example') == 'ppo' or (not spec and (folder/'task.py').is_file()):
+        help_text = PPO_TRAIN_HELP
+    files = app_io.model_starters(model, CLI, help_text, TRAIN_BODY, TEMPLATE, robot_word='ダック')
     return app_io.write_generated(folder, files, False, CLI)
 
 

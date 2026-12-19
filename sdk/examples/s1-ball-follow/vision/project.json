@@ -1,0 +1,9 @@
+{
+  "type": "app",
+  "version": 2,
+  "target": "s1_app",
+  "middleware": "lwrcl",
+  "runtime": "zenoh-peer",
+  "project": "duo01",
+  "node": "vision"
+}

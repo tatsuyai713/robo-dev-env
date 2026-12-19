@@ -22,7 +22,9 @@ add_executable(${DUCK_NAME} main.cpp ${ROBOT_MODEL_SOURCES})
 find_package(RobotSDK CONFIG QUIET)
 if(RobotSDK_FOUND)
   # SIM（x86_64）と機体（aarch64、Yocto SDK）。rclcpp 互換の LWRCL をリンクします。
-  target_link_libraries(${DUCK_NAME} PRIVATE RobotSDK::lwrcl ${ROBOT_SIGNAL_LIBS})
+  # ソースが #include するメッセージパッケージも自動でリンクします。止めるには set(ROBOT_MESSAGE_SCAN OFF)
+  # を書き、使うパッケージを下の行に並べます。
+  target_link_libraries(${DUCK_NAME} PRIVATE RobotSDK::rclcpp ${ROBOT_SIGNAL_LIBS})
 else()
   # ROS 2（colcon build または cmake）。本物の rclcpp をリンクします。
   find_package(rclcpp REQUIRED)

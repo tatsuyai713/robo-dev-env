@@ -95,9 +95,10 @@ timers:
 | `信号名`（入力） | 受信した最新のメッセージ（`SharedPtr`）。まだ届いていなければ `nullptr` |
 | `信号名_age_ms()`（入力） | 最後に受信してからの時間 ms。未受信なら無限大 |
 | `信号名->publish(msg)`（出力） | 送信。呼んだときだけ届く |
+| `on_信号名_`（入力） | 受信したときに呼ぶ処理（任意）。どの入力でも、`node.hpp` の区画 `init` に `on_信号名_ = [this](const auto& msg) { … };` と書いて登録する |
 | `now()`、`get_logger()` など | `rclcpp::Node` のメンバー |
 
-各信号の型とトピック名は `node.hpp` のコメントにあります。値を次の周期まで覚えておくには、`control()` の中の `static` 変数を使います。
+各信号の型とトピック名は `node.hpp` のコメントにあります。値を次の周期まで覚えておくには、`node.hpp` の区画 `members`（`USER CODE BEGIN members` から `USER CODE END members` までの間）にメンバー変数を書きます（例 `int count_ = 0;`）。`app.hpp` の関数からは、その名前でそのまま使えます。
 
 ## コードの決まり（rclcpp 準拠）
 
@@ -105,6 +106,7 @@ timers:
 
 - 使ってよいもの: `rclcpp::Node` のメンバー（`create_subscription`、`create_publisher`、`create_wall_timer`、`now()`、`get_logger()`）、`RCLCPP_INFO` などのログ、ROS 2 標準のメッセージ型、C++17 の標準ライブラリ。
 - 使わないもの: この SDK 独自のヘッダーやヘルパー（`sdk/` 以下の `.hpp`）、LWRCL だけにある API、Zenoh の API の直接呼び出し。
+- サービス（`create_service`、`create_client`）は、ROS 2 の `ros2 service call` や rclcpp・rclpy のノードとの間でも使えます。
 - 生成されるコード（`node.hpp`、`main.cpp`、`policy.hpp`）もこの決まりに従っています。
 
 ## コマンド
@@ -124,6 +126,6 @@ s1 project deploy NAME --sim  # SIM に常駐登録。--sim を外すと実機
 - 生成されるファイル（`node.hpp`、`app.hpp`、`main.cpp`、`signals.cmake`）では、USER CODE の区画の外を編集しない（次の生成で作り直される）。
 - タイマーの関数は、その周期より短い時間で戻る。待ち合わせや無限ループを書かない。
 - トピック名は相対名で、名前空間が前に付く（SIM は `/sim`、実機は `/s1_シリアル番号`）。コードにトピック名を直接書かず、`io.yaml` の信号を使う。
-- 車体を動かす出力は `cmd_vel`（m/s、rad/s）か `wheel_rates`（rad/s、±4 以内）。送信が 300 ms 途切れると機体は止まるので、動かし続けるには毎周期送る。実機では、四輪を浮かせて `s1 bench NAME --raised` で先に試す。
-- `robomaster_msgs`（`GimbalCommand` を除く）などの一部の型は、SIM では JSON 文字列（`std_msgs::msg::String`）で届く。型は `node.hpp` のコメントで確認する。この変換が動くのは `s1 sim` の実行中だけで、`s1 project deploy --sim` の常駐では届かない。
+- 車体を動かす出力は `cmd_vel`（m/s、rad/s）か `wheel_rates`（rad/s、±4 以内）。送信が途切れると機体は止まる（実機の `cmd_vel` は約 200 ms 後）ので、動かし続けるには毎周期送る。実機では、四輪を浮かせて `s1 bench NAME --raised` で先に試す。
+- `robomaster_msgs`（`GimbalCommand` を除く）、`foxglove_msgs`、`ffmpeg_image_transport_msgs` の型の信号（io.yaml の一覧で「SIM 専用」と書いたもの）は、SIM 専用です。SIM がその値を JSON 文字列（`std_msgs::msg::String`）にして中継するので、アプリには JSON 文字列で届きます。実機にはこの中継がないため、実機では届かず、送っても機体には届きません。この中継が動くのは `s1 sim` の実行中だけで、`s1 project deploy --sim` の常駐でも届かない。型は `node.hpp` のコメントで確認する。
 - `s1 sim NAME` と `s1 bench NAME --raised` は、アプリを決まった時間だけ動かして終了させる。時間を決めて止めるのは `s1` コマンドの側で、アプリのコードに時間の制限は入っていない。アプリは止められるまで動き続ける。常駐させるには `s1 project deploy NAME` を使う。

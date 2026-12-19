@@ -36,16 +36,29 @@ def template(robot, legacy=False):
         lines += ['# robotd の関節順。実際の配列は配信元の name も確認してください。',
                   '# left_hip_yaw left_hip_roll left_hip_pitch left_knee left_ankle',
                   '# neck_pitch head_pitch head_yaw head_roll mouth',
-                  '# right_hip_yaw right_hip_roll right_hip_pitch right_knee right_ankle']
+                  '# right_hip_yaw right_hip_roll right_hip_pitch right_knee right_ankle',
+                  '# 似た名前の信号: 歩かせる指令は outputs の velocity（sdk_velocity は以前の SDK との互換用）。',
+                  '# duck_bridge の状態は inputs の robot_status（/microduck/status）。status は PC の観測ノード用で、アプリには不要です。']
     for group, entries in CATALOG[robot].items():
         lines += ['', group + ':']
         for key, value in base.get(group, {}).items():
             fields = ', '.join(value['fields'])
             lines.append(f"  # {key}: {{topic: {value['topic']}, type: {value['type']}, fields: [{fields}]}}  # 必須")
-        for key, (topic, kind, note) in entries.items():
-            if key not in base.get(group, {}):
-                lines.append(f'  # {key}: {topic}  # {kind}  {note}')
+        rest = [key for key in entries if key not in base.get(group, {})]
+        advanced = [key for key in rest if key in ADVANCED]
+        if advanced:
+            rest = [key for key in rest if key not in ADVANCED] + [None] + advanced
+        for key in rest:
+            if key is None:
+                lines.append('# ---- 上級・内部用（SDK のサンプルやノード同士の通信で使います。最初は選ばなくてかまいません）')
+                continue
+            topic, kind, note = entries[key]
+            lines.append(f'  # {key}: {topic}  # {kind}  {note}')
     return '\n'.join(lines)+'\n'
+
+
+# Catalog signals listed last in the io.yaml template, under their own heading: internal to SDK examples.
+ADVANCED = ('camera_patches', 'ball', 'follow_rates', 'hello')
 
 
 class Signals(dict):
@@ -55,6 +68,7 @@ class Signals(dict):
         super().__init__()
         self.qos = {}
         self.ingress = set()
+        self.runtime = {}
 
 
 def read_qos(path, spec, selected):
@@ -95,7 +109,7 @@ def relay_routes(path, spec, selected, robot):
             if direction == 'zenoh_to_native':
                 # Zenoh peers do not authenticate commands. Restrict inbound traffic to
                 # timestamped observations with a known schema and a canonical topic.
-                checked = {'s1': {'pose': 'odometry', 'imu': 'imu', 'camera_yuy2': 'gal_yuy2', 'camera_gray': 'gal_gray', 'camera_patches': 'gal_gray', 'camera_small': 'gal_gray', 'joints': 'joints', 'pair_features': 'features'},
+                checked = {'s1': {'pose': 'odometry', 'imu': 'imu', 'camera_yuy2': 'gal_yuy2', 'camera_gray': 'gal_gray', 'camera_patches': 'gal_gray', 'camera_small': 'gal_gray', 'joints': 'joints', 'ball': 'ball'},
                            'microduck': {'odom': 'odometry', 'pose': 'pose', 'imu': 'imu'}}[robot]
                 if group != 'inputs' or name not in checked or topic != CATALOG[robot]['inputs'][name][0]:
                     raise ValueError(f'{path}: zenoh_to_native は標準トピックの {", ".join(checked)} のみです。'
@@ -105,6 +119,17 @@ def relay_routes(path, spec, selected, robot):
             port['qos'] = selected.qos.get(name, 'rclcpp::QoS(1)')
             routes[topic] = (direction, port)
     return routes
+
+
+def read_runtime(path, spec, robot):
+    """Optional S1 setting: ipc_group, the Native domain shared with the other apps of the group."""
+    if robot != 's1' or not isinstance(spec, dict) or set(spec) != {'ipc_group'}:
+        raise ValueError(f'{path}: runtime には S1 の ipc_group を指定してください')
+    group = spec['ipc_group']
+    if not isinstance(group, str) or not re.fullmatch('[a-z][a-z0-9_-]{0,31}', group):
+        raise ValueError(f'{path}: runtime.ipc_group は英小文字で始まる 32 文字以内の名前'
+                         '（英小文字、数字、_、-）です')
+    return {'ipc_group': group}
 
 
 def read(path, robot, extra=False, relay_out=None):
@@ -133,28 +158,53 @@ def read(path, robot, extra=False, relay_out=None):
                 topic = ports.pop(key)
                 if not valid_topic(topic):
                     raise ValueError(f'{path}: {key} のトピック名が正しくありません（/name の形で、/sim は付けません）')
+                if key in selected:
+                    # ball is in both lists of the catalog; one node either sends or receives it.
+                    raise ValueError(f'{path}: {key} を inputs と outputs の両方で選んでいます。1 つのノードでは'
+                                     'どちらか片方だけにしてください（送るノードは outputs、受け取るノードは inputs）')
                 selected[key] = (group, topic, kind)
     if len({v[1] for v in selected.values()}) != len(selected):
         raise ValueError(f'{path}: 同じトピックを 2 つの信号に使っています')
     if 'qos' in data:
         read_qos(path, data.pop('qos'), selected)
     if 'relay_auth' in data and ('relay' not in data or robot != 's1' or data['relay_auth'] != 'hmac-sha256'):
-        raise ValueError(f'{path}: relay_auth requires an S1 relay and hmac-sha256')
-    if 'relay' in data:
+        raise ValueError(f'{path}: relay_auth は S1 の relay: と一緒に、relay_auth: hmac-sha256 の形でだけ書けます。'
+                         'relay: を書くか、relay_auth の行を消してください')
+    relayed = 'relay' in data
+    if relayed:
         routes = relay_routes(path, data.pop('relay'), selected, robot)
         if data.pop('relay_auth', None):
             inputs = [port for direction, port in routes.values() if direction == 'zenoh_to_native']
             if not inputs:
-                raise ValueError(f'{path}: relay_auth requires zenoh_to_native inputs')
-            for port in inputs:
+                raise ValueError(f'{path}: relay_auth には relay.zenoh_to_native の入力が必要です。'
+                                 'zenoh_to_native に pose か imu を書くか、relay_auth の行を消してください')
+            for topic, (direction, port) in routes.items():
+                if direction != 'zenoh_to_native':
+                    continue
                 if port.get('sensor') not in ('imu', 'odometry'):
-                    raise ValueError(f'{path}: This input has no HMAC signature')
+                    name = next(key for key, value in selected.items() if value[1] == topic)
+                    raise ValueError(f'{path}: relay_auth の署名（HMAC）が付くのは pose と imu だけです。'
+                                     f'relay.zenoh_to_native から {name} を外すか、relay_auth の行を消してください')
                 port['auth'] = True
         if relay_out is not None:
             relay_out.update(routes)
+    if 'runtime' in data:
+        selected.runtime = read_runtime(path, data.pop('runtime'), robot)
+    grouped = bool(selected.runtime)
     for name in ('camera_yuy2', 'camera_gray', 'camera_patches', 'camera_small'):
-        if robot == 's1' and name in selected and name not in selected.ingress:
-            raise ValueError(f'{path}: {name} requires relay.zenoh_to_native')
+        if robot != 's1' or name not in selected:
+            continue
+        if name == 'camera_yuy2':
+            # The colour frame is one signal on every backend: s1_camera publishes it on Zenoh and
+            # lends it to each Native IPC group. Only a Native app outside a group needs the relay
+            # (tools/robot_config.py native_command checks that at build time).
+            if grouped and name in selected.ingress:
+                # A relay would deliver the frame a second time.
+                raise ValueError(f'{path}: runtime.ipc_group のアプリには camera_yuy2 が直接届きます。'
+                                 'relay.zenoh_to_native から外してください')
+        elif name not in selected.ingress:
+            raise ValueError(f'{path}: {name} は機体内の中継（relay）を通して届く信号です。io.yaml に'
+                             f'  relay: {{zenoh_to_native: [{name}]}}  を書いてください')
     if robot == 'microduck' and not extra and data != {'inputs': {}, 'outputs': {}}:
         raise ValueError(f'{path}: Microduck にない信号か設定があります（duck io で一覧を確認してください）')
     return data, selected
@@ -175,6 +225,20 @@ def endpoint(name, direction, topic, kind):
     # Absolute ROS names bypass the node namespace. YAML stores logical SDK paths.
     return dict(type=f'{package}::msg::{message}', topic=topic.lstrip('/'),
                 include=f'{package}/msg/{snake}.hpp', library=None if native else package, adapter=adapter)
+
+
+def sim_only(selected):
+    """Selected signals that work only in SIM, sorted.
+
+    endpoint() rewrites their types to std_msgs/String on s1/io/NAME. Only the SIM bridges those
+    topics (sim/learning/s1/adapters.py); nothing on the robot does, so a real-robot build must refuse them."""
+    return sorted(name for name, value in selected.items() if endpoint(name, *value)['adapter'])
+
+
+def sim_only_message(names, cli='s1'):
+    """The error for a real-robot build that selects sim_only(selected) signals."""
+    return (f'{"、".join(names)} は SIM 専用の信号です（実機にはこのメッセージ型をアプリへ届ける中継がありません）。'
+            f'実機で動かすには io.yaml でこの行を「# 」でコメントに戻し、{cli} project generate を実行してください。')
 
 
 def render(selected):

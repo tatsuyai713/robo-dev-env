@@ -419,13 +419,21 @@ class Envs:
             for i, field in outputs:
                 if field.signal == self.drive:
                     rates[:, field.index] = y[:, i]
-            self.bodies.wheels(rates)
+            try:
+                self.bodies.wheels(rates)
+            except ValueError as error:
+                import batch
+                raise batch.for_output(error, self.drive) from None
         elif self.drive:
             command = o.zeros((self.count, 3))
             for i, field in outputs:
                 if field.signal == self.drive:
                     command[:, 'vx vy wz'.split().index(TWIST['.'.join(field.path)])] = y[:, i]
-            self.bodies.drive(command)
+            try:
+                self.bodies.drive(command)
+            except ValueError as error:
+                import batch
+                raise batch.for_output(error, self.drive) from None  # names velocity or cmd_vel, not both
         if any(field.signal == 'gimbal' for _, field in outputs):
             rate = o.zeros((self.count, 2))
             for i, field in outputs:
@@ -498,7 +506,8 @@ def choose_device(requested, engine, parallel, cuda, cuda_build=True):
     return 'cpu', (f'device: auto。{engine} で並列数 {parallel} では、測った範囲で CPU のほうが速いので CPU'
                    + (f'（GPU が速くなるのは {limit} 台から）' if limit else
                       '（MuJoCo の物理は CPU で計算します）' if engine == 'mujoco' else
-                      f'（上限の {PARALLEL[engine]} 台まで CPU のほうが速い）'))
+                      f'（上限の {PARALLEL[engine]} 台まで CPU のほうが速いと測定済み。'
+                      f'GPU で計算するには --device gpu を付けます）'))
 
 
 ISAAC_SCENE = 64  # chassis of the Isaac scene at least, so that evaluate() can use 64 with a smaller parallel

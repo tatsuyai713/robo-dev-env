@@ -6,9 +6,17 @@
 
 場所: `FOLDER`
 
-## PPO のモデル
+## 用語
 
-`duck project new NAME --training --algorithm ppo --model wide` で 2 隠れ層のモデルを作成します。隠れ層の幅は compact が 8、wide は 128 → 128 です。指定を省くと compact になります。モデルを比較するときは別々の学習名で作成します。`project.json` の `model` は作成時の選択です。実際の層構成は `model.py`、学習結果のパラメーター数は `duck review NAME` で確認できます。
+| 用語 | 意味 |
+|---|---|
+| 観測 | モデルの入力 `x`。`envs.observe()` で読む（`io.yaml` の `model.inputs` の順） |
+| 行動 | モデルの出力 `y`。`envs.act(y)` でダックに送る（`model.outputs` の順） |
+| 方策 | 観測から行動を決める規則。ここでは `model.py` の `Model` のこと。学習で重みが決まる |
+| 報酬 | 1 ステップごとの「よさ」の点数。`train.py` の `reward()` に自分で書く。合計が大きい重みほど良い |
+| 試行（エピソード） | ダックを開始位置に立たせ（`envs.reset`）、時間切れか転ぶまで歩かせる 1 回分 |
+| CEM（交差エントロピー法） | このひな形の学習方法（`search()`）。重みを少しずつ変えた候補を同時に試し、報酬の合計が上位の候補を残すことを繰り返す。勾配は使わない |
+| PPO | 強化学習の手法の 1 つ。このプロジェクトでは使わない。目標点へ歩く PPO のプロジェクトは `duck project new 名前 --training --algorithm ppo` で別に作る |
 
 ## 手順
 
@@ -19,17 +27,19 @@
 4. `duck train NAME` で学習する。結果は `workspace/microduck/results/training/NAME/` に入る。学習したモデルは `model.onnx` として保存される。
 5. `duck project new APP --from NAME`（または `duck project export NAME APP`）で、学習したモデルを組み込んだ C++ アプリを作る。このとき `model.onnx` が C のコード（`model.c`）に自動で変換される。`duck sim APP --x 1.0 --y 0.5 --live` で robotd SIM の上で動かす（`--x`、`--y` は入力に `target` を使うモデルだけ）。
 
-`--example goal` を付けて作った場合は、動くサンプル一式が入っているので、手順 4 から始められます。
+### train.py で最初に書く場所（上から順に）
 
-## PPO で目標追従を学習する
+1. 区画 `definitions` の `tasks()`。試行の条件（開始位置 `x`、`y`、`yaw`。目標点を使うなら `goal_x`、`goal_y` も）を、長さ `count` の配列の dict で返す。関数の説明に、目標点を足す例がある。
+2. 区画 `definitions` の `reward()`。1 ステップの報酬を書く。書くまでは `duck train` が「train.py の reward() に報酬を書いてください」で止まる。関数の説明に、前へ歩く例と目標点に近づく例がある。
+3. 目標点をモデルの入力にするとき: `io.yaml` の `inputs` で `target` の行の `# ` を外し、`model.inputs` に `target.x, target.y` を足して `duck project generate NAME` を実行する。続けて、`episodes()` の中の `# envs.set('target', ...)` の行の先頭の `# ` を外す（学習用 SIM は目標点を作らないので、ここで与える）。
+4. 区画 `evaluate`（任意）。成功率などを dict で返す。`training.json` の `pass` で合否を決めるときは必要。
+5. `model.py` の区画 `layers` と `compute` にモデルを書く（例は区画のコメントにある）。
 
-`--training --algorithm ppo` のプロジェクトは goal と同じモデルを使います。`duck train NAME --engine mujoco --parallel 64 --iterations 4` で動作を確かめられます。初回は専用の RSL-RL 3.0.1 wheel を取得し、SHA-256 を照合してから学習プロセスで読み込みます。Isaac Lab は docs/MD/User/Microduck/03-isaac.md の準備と利用条件を確認し、同意した場合に `ACCEPT_EULA=Y duck train NAME --engine isaac --parallel 64 --iterations 4` で実行します。同じ名前で学習結果を上書きできないため、比較には別の学習名を使ってください。
-
-`training.json` の `iterations` で反復回数を指定します。1 反復は 100 ms 間隔で 32 回、開始から 3.2 秒後に転倒せず目標まで 0.25 m 以内なら成功です。停止判定のしきい値は固定し、純正の関節制御モデルを使います。課題と報酬は `sdk/sim/learning/microduck/duck_ppo.py` にあります。
+完成した例を見たいときは、別の名前で `duck project new 名前 --training --example goal` を作り、その `train.py` と `model.py` を読む。
 
 ## 自動生成の部分と、自分で書く部分
 
-STM32CubeMX と同じ決まりです。生成されるファイルには、次の 2 行で挟まれた区画があります。
+生成されるファイルは、自動生成の部分と自分で書く部分に分かれています。自分で書く部分は、次の 2 行で挟まれた区画です。
 
 ```python
 # USER CODE BEGIN 区画名
@@ -74,7 +84,7 @@ inputs:
 outputs:
   velocity: /microduck/cmd_vel
 timers:
-  control: 100                # train.py の DT（0.1 s）と同じ周期でモデルを呼ぶ
+  control: 100                # モデルを呼ぶ間隔。train.py の DT（0.1 s）と同じにする
 model:
   inputs: [odom.pose.pose.position.x, odom.pose.pose.position.y, odom.pose.pose.orientation.yaw, target.x, target.y]
   outputs: [velocity.linear.x, velocity.angular.z]
@@ -85,7 +95,7 @@ model:
 - `model.inputs` と `model.outputs` は「信号名.ROS メッセージのフィールド」。ここに書いた順が、`Model.forward()` の `x` と戻り値の並びになる。
 - 配列は最後に `.番号` を付ける（例 `head.data.2` は頭のヨー、`joints.position.7` は頭のヨーの関節角。番号は 0 から）。四元数 `orientation` の後ろに `.yaw` と書くと、SDK がヨー角 rad を計算して渡す（入力だけ）。
 - `timeout_ms` は、アプリで入力が古いときに推論をやめる時間 ms。ひな形は `{default: 500}` で、どの入力も 500 ms より古いか未受信なら推論せず、速度 0 を 1 回送って送信をやめる。信号ごとにも書ける（例 `{default: 500, odom: 300}`）。書かなくても 500 ms で止まる。500 ms は 10 Hz の目標の 5 周期、50 Hz の odom の 25 回ぶんで、生きている入力が届かなくなることはなく、止まった入力には 1 秒以内に気づく。
-- `timers` の最初の行の周期でアプリがモデルを呼ぶ。train.py の `DT` と同じにする。学習には使わない。
+- `timers` の最初の行の周期が、アプリがモデルを呼ぶ間隔。train.py の `DT` と同じにする。学習には使わない。呼ぶきっかけは、既定では `model.inputs` にある最初の `odom` か `pose` の受信（周期より短い間隔では呼ばないよう間引く）。その入力が周期の 1.5 倍より長く届かない間はタイマーが周期ごとに呼ぶ。タイマーだけで呼ぶには `model:` に `trigger: timer` を書く。
 
 ## model.py の書き方
 
@@ -124,7 +134,7 @@ model:
 | `envs.reset(x, y, yaw)` | 立った姿勢で試行を始める位置 m と向き rad。数値 1 個か、長さ `envs.count` の配列 |
 | `envs.set('target', x=..., y=...)` | 学習用 SIM が作らない入力を与える。数値 1 個か、長さ `envs.count` の配列 |
 | `envs.observe()` | モデルの入力 `x`。形 `(envs.count, 入力数)`（numpy の float32。列は `model.inputs` の順） |
-| `envs.act(y)` | モデルの出力 `y`（形 `(envs.count, 出力数)`。列は `model.outputs` の順）を robotd を使わない学習 SIM の設定で送る（0.3 秒以上送らないと止まる） |
+| `envs.act(y)` | モデルの出力 `y`（形 `(envs.count, 出力数)`。列は `model.outputs` の順）を送る。学習用 SIM は robotd と duck_bridge のプロセスを使わず、その指令の処理（0.3 秒以上送らないと止まる見張りなど）を中で再現する |
 | `envs.step(dt)` | 全部のダックを `dt` 秒進める（robotd の 20 ms 周期の整数倍） |
 | `envs.stop()` | 停止（速度 0） |
 | `envs.x`、`envs.y`、`envs.yaw` | 真の位置 m と向き rad（長さ `envs.count` の配列）。報酬の計算に使える |
@@ -162,8 +172,8 @@ model:
 - 学習用 SIM が値を作る入力は `odom`、`pose`、`imu`、`joints`、`applied`。ほかの入力（目標点 `target` など）をモデルに使うときは、毎試行 `envs.set()` で値を与える。`ground_truth` は SIM の評価用で、機体にはないのでモデルの入力に使えない。
 - 学習用 SIM を動かせる出力は `velocity`（`linear.x`、`linear.y`、`angular.z`）、`head`（`data.0`〜`data.3`。首のピッチ、頭のピッチ、ヨー、ロール rad）、`mouth`（`data`。0 閉〜1 開）。`velocity` は必ず 1 つは使う。速度は robotd を使わない SIM では前後 ±0.4 m/s、左右 ±0.3 m/s、旋回 ±1.0 rad/s に制限される（超えても学習は止まらない）。
 - `engine` は `mujoco`、`surrogate`、`isaac`。surrogate だけで学習したモデルも、必ず MuJoCo か robotd SIM（`duck sim`）で確かめる。
-- `duck train` は専用のコンテナ（`robot-dev-microduck:cuda12.9`）で動く。そこで使えるのは PyTorch、numpy、Python 標準ライブラリ。イメージがないときは「学習イメージ … がありません。先に duck stock setup を実行してください」、Docker そのものに接続できないときは「Docker デーモンに接続できません（…）」と表示される。
-- 同じ名前では学習し直せない（結果を上書きしない）。やり直すときは新しい名前でプロジェクトを作り、ファイルをコピーする。学習が途中で失敗した場合（ONNX への書き出しの失敗を含む）は、結果が残らないので、直してから同じ名前でもう一度実行できる。
+- `duck train` は専用のコンテナ（`robot-dev-microduck:cuda12.9`）で動く。そこで使えるのは PyTorch、numpy、Python 標準ライブラリ。このイメージは `./dev-env/scripts/run-dev setup` では作られないので、最初の MuJoCo・surrogate の学習の前に一度 `duck stock setup` を実行する（イメージと学習用の Python 環境を作る）。ないときは「学習イメージ … がありません。先に duck stock setup を実行してください」、Docker そのものに接続できないときは「Docker デーモンに接続できません（…）」と表示される。
+- 同じ名前では、学習結果を上書きしない。同じ名前で学習し直すときは、先に `duck project delete NAME --results` で学習結果を消す（確認あり）。結果を残して比べたいときは、新しい名前でプロジェクトを作ってファイルをコピーする。学習が途中で失敗した場合（ONNX への書き出しの失敗を含む）は、結果が残らないので、直してから同じ名前でもう一度実行できる。
 - train.py や model.py の誤りで止まったときは、自分のコードの Traceback のあとに「train.py の N 行目（自分のコード）でエラーになりました: …」と表示される。直してから、もう一度 `duck train NAME` を実行する。Ctrl+C で止めると「中断しました」と表示し、学習のコンテナも止まる。
 - `io.yaml` の `model` を変えたら、`duck project generate NAME` を実行する。入出力の変数の行は作り直されるが、区画の中の自分のコードは書き換えられないので、区画 `compute` を新しい変数に合わせて自分で直す。
 

@@ -411,6 +411,20 @@ class Run:
         # Per engine: duck ticks advanced by envs.step (env-steps of 20 ms), ticks spent settling after
         # envs.reset, the seconds inside envs.step, and the devices and duck counts used. For the manifest.
         self.stats = {}
+        self._started = self._last_output = time.monotonic()
+
+    # A physics engine can run for minutes between two run.log() lines (the goal example's MuJoCo phase).
+    HEARTBEAT_S = 30.0
+
+    def heartbeat(self, engine):
+        """Print a progress line when nothing was printed for HEARTBEAT_S seconds."""
+        now = time.monotonic()
+        if now - self._last_output < self.HEARTBEAT_S:
+            return
+        self._last_output = now
+        stat = self.stats.get(engine, {})
+        print(f'…学習中: {engine} でダックを歩かせています（開始から {now - self._started:.0f} 秒、'
+              f'{engine} の累計 {stat.get("steps", 0):,} 歩。止まってはいません）', flush=True)
 
     @property
     def steps(self):
@@ -482,6 +496,7 @@ class Run:
         text = json.dumps(row)
         print(text, file=self._metrics, flush=True)
         print(text, flush=True)
+        self._last_output = time.monotonic()
 
     def _stat(self, bodies):
         stat = self.stats.setdefault(bodies.engine, dict(steps=0, settle_steps=0, step_seconds=0., devices=[], counts=[]))
@@ -524,6 +539,7 @@ class _Counting:
     def tick(self):
         self._b.tick()
         self._run._stat(self._b)['steps'] += self._b.count
+        self._run.heartbeat(self._b.engine)
 
     def place(self, *args, **kwargs):
         state = self._b.place(*args, **kwargs)

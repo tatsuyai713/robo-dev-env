@@ -8,7 +8,7 @@
 
 ## 自動生成の部分と、自分で書く部分
 
-STM32CubeMX と同じ決まりです。生成されるファイルには、次の 2 行で挟まれた区画があります。
+生成されるファイルは、自動生成の部分と自分で書く部分に分かれています。自分で書く部分は、次の 2 行で挟まれた区画です。
 
 ```cpp
 // USER CODE BEGIN 区画名
@@ -117,6 +117,7 @@ timers:
 
 - 使ってよいもの: `rclcpp::Node` のメンバー（`create_subscription`、`create_publisher`、`create_wall_timer`、`now()`、`get_logger()`）、`RCLCPP_INFO` などのログ、ROS 2 標準のメッセージ型、C++17 の標準ライブラリ。
 - 使わないもの: この SDK 独自のヘッダーやヘルパー（`sdk/` 以下の `.hpp`）、LWRCL だけにある API、Zenoh の API の直接呼び出し、robotd のソケット。
+- サービス（`create_service`、`create_client`）は、ROS 2 の `ros2 service call` や rclcpp・rclpy のノードとの間でも使えます。
 - 生成されるコード（`node.hpp`、`main.cpp`、`policy.hpp`）もこの決まりに従っています。`model.c` と `model.hpp` は通信をしない計算だけのコードで、C と C++ の標準ライブラリだけを使います。
 
 ## 手順

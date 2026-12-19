@@ -40,7 +40,7 @@ def evaluate(env, model):
         if (step + 1) % 10 == 0 and bool(reached.all()):
             break
     if not torch.isfinite(terminal).all():
-        raise ValueError('Non-finite Isaac evaluation distance')
+        raise ValueError('Isaac での評価で、目標までの距離が数値になりませんでした（シミュレーションが発散しています）。設定を変えて、別の名前でもう一度学習してください')
     return dict(engine='isaac', episodes=n, successes=int(reached.sum()), mean_distance=float(terminal.mean()),
                 mean_seconds=float(times.mean()), seed=SEED, dt_s=env.step_dt, timeout_s=DURATION,
                 success_radius_m=RADIUS, scenario="transfer")
@@ -52,7 +52,7 @@ def train(run):
     elif run.engine == 'mujoco':
         from ppo_mujoco import GoalEnv
     else:
-        raise ValueError('PPO/SAC/BC require --engine isaac or mujoco')
+        raise ValueError('PPO、SAC、BC の学習には isaac か mujoco のシミュレーターが必要です。training.json の engine を isaac か mujoco にするか、s1 train NAME --engine mujoco で実行してください')
     if run.device == 'cpu':
         torch.set_num_threads(1)
     torch.manual_seed(run.seed)

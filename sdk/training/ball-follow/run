@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# The export gate of a ball-follow result (export.py: the example's C++ with the trained weights, against
+# PyTorch and ONNX, on rendered and drawn images).
+#   run TRAINING            the checks; when all pass: vision.onnx, plan.onnx and the receipt gate.json
+#   run TRAINING --check    the same checks, writing nothing (sim.sh play uses it)
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../.." && pwd)
+if [[ $root == / ]]; then root=/robo-dev-env; fi
+cd "$root"
+[[ ($# == 1 || ($# == 2 && ${2:-} == --check)) && $1 =~ ^[a-z][a-z0-9_-]*$ ]] || { echo "usage: $0 TRAINING [--check]" >&2; exit 2; }
+source_dir="workspace/s1/results/ball-follow/$1"
+check_only=$(( $# == 2 ))
+[[ -s $source_dir/vision.json && -s $source_dir/plan.json ]] || {
+    echo "学習結果がありません: $source_dir/vision.json と plan.json（学習名を確かめてください。以前の SDK の学習結果は使えません）" >&2; exit 2; }
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+# The receipt (gate.json) says this result passed every check. s1 project new --example ball-follow|ball-drive
+# uses only results with a receipt of the current gate version whose sha256 match the result files, this gate's
+# sources and the example's sources (sdk/tools/ball_pair.py receipt and state): after any edit, run this again.
+(( check_only )) || rm -f "$source_dir/gate.json"
+if ! python3 "$here/export.py" "$source_dir" "$tmp"; then
+    python3 "$here/advice.py" "$source_dir"
+    echo "この学習結果は書き出しません（vision.onnx、plan.onnx、gate.json は作りません）。"
+    exit 1
+fi
+if (( check_only )); then
+    echo "確認に通りました（--check: 何も書き出していません）。"
+    exit 0
+fi
+cp "$tmp/vision.onnx" "$tmp/plan.onnx" "$tmp/gate.json" "$source_dir/"
+echo "確認に通りました。$source_dir/vision.onnx、plan.onnx と、確認に通った記録 $source_dir/gate.json を書き出しました。"
+echo "次のコマンド: s1 project new プロジェクト名 --example ball-follow --from $1（駆動版は --example ball-drive）"

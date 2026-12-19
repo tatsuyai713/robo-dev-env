@@ -23,6 +23,7 @@ The state is a dict of arrays of length count: x, y, yaw (odom frame), vx, vy, w
 import contextlib
 import math
 import os
+import re
 import pickle
 import subprocess
 import sys
@@ -203,13 +204,30 @@ def wheel_error(rates, count):
         return ValueError(f'車輪の指令は、形 ({count}, 4) で渡してください: 形 {rates.shape}')
     if not np.isfinite(rates).all():
         return ValueError('モデルの出力（車輪の指令）に NaN か無限大が入っています。model.py の計算と train.py を確認してください')
-    return ValueError(
-        f'S1 の車輪は ±4 rad/s までです（指令の最大 {np.abs(rates).max():.2f} rad/s）。'
-        '出力 wheel_rates なら各車輪を ±4 rad/s 以内に、出力 velocity なら '
-        '|linear.x| + |linear.y| + 0.2×|angular.z| ≤ 0.2 にしてください'
-        '（単独なら linear.x と linear.y は ±0.2 m/s、angular.z は ±1.0 rad/s）。'
-        'model.py で出力を範囲に収めてください（例: torch.tanh(…) * 0.2）')
+    return ValueError(limit_text(float(np.abs(rates).max())))
 
+
+LIMIT = 'S1 の車輪は ±4 rad/s までです'
+
+
+def limit_text(peak, output=None):
+    """The wheel-limit message, naming the model's drive output when it is known (s1_learning: for_output)."""
+    twist = ('|linear.x| + |linear.y| + 0.2×|angular.z| ≤ 0.2 にしてください'
+             '（単独なら linear.x と linear.y は ±0.2 m/s、angular.z は ±1.0 rad/s）。')
+    if output == 'wheel_rates':
+        body, example = '出力 wheel_rates の各車輪を ±4 rad/s 以内にしてください。', 'torch.tanh(…) * 4'
+    elif output:
+        body, example = f'出力 {output} は ' + twist, 'torch.tanh(…) * 0.2'
+    else:
+        body, example = '出力 wheel_rates なら各車輪を ±4 rad/s 以内に、出力 velocity か cmd_vel なら ' + twist, 'torch.tanh(…) * 0.2'
+    return f'{LIMIT}（指令の最大 {peak:.2f} rad/s）。{body}model.py で出力を範囲に収めてください（例: {example}）'
+
+
+def for_output(error, output):
+    """The same wheel-limit error, naming the drive output (velocity, cmd_vel or wheel_rates). The bodies raise it
+    without knowing the output, also from worker processes (only the text crosses), so the text is rebuilt."""
+    match = re.match(re.escape(LIMIT) + r'（指令の最大 ([0-9.]+) rad/s）', str(error))
+    return ValueError(limit_text(float(match[1]), output)) if match and output else error
 
 
 def _state(rows):

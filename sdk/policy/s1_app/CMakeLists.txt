@@ -1,4 +1,4 @@
-# s1-app-template 2  このひな形の版です。s1 project migrate が更新に使うので、この行は消さないでください。
+# s1-app-template 3  このひな形の版です。s1 project migrate が更新に使うので、この行は消さないでください。
 cmake_minimum_required(VERSION 3.22)
 project(s1_app LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
@@ -17,7 +17,7 @@ add_executable(s1_app main.cpp ${ROBOT_MODEL_SOURCES})
 find_package(RobotSDK CONFIG QUIET)
 if(RobotSDK_FOUND)
   # S1 実機と SIM（s1 project build）。rclcpp 互換の LWRCL をリンクします。
-  target_link_libraries(s1_app PRIVATE RobotSDK::lwrcl ${ROBOT_SIGNAL_LIBS})
+  target_link_libraries(s1_app PRIVATE RobotSDK::rclcpp ${ROBOT_SIGNAL_LIBS})
 else()
   # ROS 2（colcon build または cmake）。本物の rclcpp をリンクします。
   find_package(rclcpp REQUIRED)

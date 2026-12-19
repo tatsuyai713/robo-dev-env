@@ -18,7 +18,17 @@ from urllib.parse import quote, urlencode
 import webbrowser
 
 SDK = Path(__file__).resolve().parents[1]
-KDE = SDK == Path('/sdk')
+
+
+def _desktop():
+    """True in the KDE desktop container, also when called as /robo-dev-env/sdk/observe (the same folder as /sdk)."""
+    try:
+        return SDK == Path('/sdk') or (Path('/.dockerenv').exists() and Path('/sdk').samefile(SDK))
+    except OSError:
+        return False
+
+
+KDE = _desktop()
 DEV = Path('/robo-dev-env/dev-env') if KDE else SDK.parent / 'dev-env'
 WS = DEV / 'scripts/workspace'
 ART = DEV / 'artifacts'
@@ -184,7 +194,8 @@ def follow(seconds, check, running=lambda: True):
 
 def saved(path):
     print('保存完了',path)
-    print('./sdk/observe replay',path)
+    # Runnable from any directory (in KDE the repository is /robo-dev-env).
+    print('再生の URL を表示する:', Path('/robo-dev-env/sdk/observe') if KDE else SDK/'observe', 'replay', path)
 
 
 def s1_sim_container():
@@ -221,21 +232,47 @@ def sim_session(robot):
     return 'shared' if held(ART/'.microduck.lock') else None
 
 
+def other_sim_warning(robot):
+    """A Japanese warning when the other robot's SIM runs, else None. Both SIMs publish under /sim.
+
+    Only a warning: detection can miss a SIM (for example processes in another container), and it never
+    stops anything. Any error while looking is treated as "not running"."""
+    other = 'microduck' if robot == 's1' else 's1'
+    try:
+        running = sim_session(other) is not None or (other == 's1' and held(ART/'.s1-sim.lock'))
+    except Exception:
+        return None
+    if not running:
+        return None
+    mine, theirs = ('S1', 'Microduck') if robot == 's1' else ('Microduck', 'S1')
+    stop = ('duck sim を Ctrl+C で止め、常駐 SIM は duck project stop NAME --sim で止めます' if other == 'microduck'
+            else 's1 sim を Ctrl+C で止め、常駐 SIM は s1 project stop NAME --sim で止めます')
+    return (f'警告: {theirs} の SIM が動いています。S1 と Microduck の SIM はどちらも /sim の名前空間を使うので、'
+            f'同時に動かすと {mine} の記録や Lichtblick に {theirs} のトピック（例 /sim/diagnostics の中身）が混ざります。'
+            f'先に {theirs} の SIM を終えてから実行してください（{stop}）。このまま続けます。')
+
+
 def sim_recorder(robot, path, graph):
     if robot == 'microduck':
-        return recorder(path,['dev',*BAG,'--output',inside(path),'--topics','/sim/clock',*DUCK,*('/sim'+t for t in DUCK)],
+        # Every topic under /sim (as duck sim: robotd_session.recording_regex), so the topics an app creates itself
+        # (/sim/local/... and others) are recorded too. The S1 SIM's camera images stay out.
+        return recorder(path,['dev',*BAG,'--output',inside(path),'--topics','/sim/clock',*DUCK,*('/sim'+t for t in DUCK),
+                              '--regex','^/sim/(?!camera/)'],
                         name=path.name,env=['ROS_DOMAIN_ID='+domain(robot)])
     lb = runpy.run_path(str(SDK/'tools/s1-lichtblick'))
-    topics = list(dict.fromkeys(lb['TOPICS'] + ['/sim/clock', '/sim/sim/state', '/sim/sim/ack'] + list(map(lb['sim_topic'], lb['TOPICS']))))
+    # s1 record --sim also keeps the 640x360 YUY2 image (about 14 MB/s; s1 sim records it only for apps that use it)
+    # and the inter-node topics /sim/local/... (--regex below).
+    listed = lb['TOPICS'] + ['/camera/image_yuy2']
+    topics = list(dict.fromkeys(listed + ['/sim/clock', '/sim/sim/state', '/sim/sim/ack'] + list(map(lb['sim_topic'], listed))))
     if graph == 'isolated':
         return recorder(path,['s1-sim','record',path.name,*topics],name=path.name,env=['ROS_DOMAIN_ID='+domain(robot)])
     # The development image has no S1 message types. Use the same overlay as the bridge.
-    if not (ART/'s1-lichtblick/messages/share').is_dir():
+    if not (ART/'s1-lichtblick/messages/share/fixedsized_msgs').is_dir():  # also an overlay from before image_yuy2
         sp.run([WS,'run','--rm','--no-deps','--pull','never','-T','s1-sim','prepare'],check=True)
     return recorder(path,['dev','bash','-ec',
         's1=/robo-dev-env/dev-env/artifacts/s1-lichtblick/messages; export AMENT_PREFIX_PATH="$s1:$AMENT_PREFIX_PATH" '
         'LD_LIBRARY_PATH="$s1/lib:${LD_LIBRARY_PATH:-}"; exec "$@"','record',
-        *BAG,'--output',inside(path),'--topics',*topics],name=path.name,env=['ROS_DOMAIN_ID=0'])
+        *BAG,'--output',inside(path),'--topics',*topics,'--regex','^/sim/local/'],name=path.name,env=['ROS_DOMAIN_ID=0'])
 
 
 def record(robot, seconds):
@@ -259,8 +296,9 @@ def sim_view(robot, graph):
     view = dict(robotd=robot == 'microduck',path='/live')
     print(live_url(endpoint(8080),robot,**view),flush=True)
     if desktop:
-        sp.run([WS,'exec','-T','-d','browser','/usr/bin/google-chrome',
-                '--app='+live_url('gateway:8080',robot,**view)],check=True)
+        # One window for the desktop graph: an open one is reused (it reconnects by itself), see tools/lichtblick-window.
+        sp.run([WS,'exec','-T','-d','browser','python3','/sdk/tools/lichtblick-window','/live',
+                live_url('gateway:8080',robot,**view)],check=True)
 
 
 def attach_sim(robot, path, show, stack):
@@ -269,9 +307,39 @@ def attach_sim(robot, path, show, stack):
         cli = 's1' if robot == 's1' else 'duck'
         raise RuntimeError(f'実行中の SIM がありません。{cli} project deploy NAME --sim または {cli} sim NAME で起動してください。')
     check = stack.enter_context(sim_recorder(robot,path,graph)) if path else lambda: None
-    if show:
+    if show and robot == 's1' and graph == 'shared':
+        s1_shared_view(stack)
+    elif show:
         sim_view(robot,graph)
     return check, lambda: sim_session(robot) is not None
+
+
+def s1_shared_view(stack):
+    """s1 live --sim for the managed S1 SIM (s1 project start NAME --sim), which runs on the desktop graph.
+
+    The desktop's Foxglove bridge (/live) has no S1 message types, so it cannot advertise the camera
+    (/sim/camera/image_color is foxglove_msgs/CompressedVideo) and the Image panel stayed black. Run the
+    S1 bridge (s1-foxglove, with the S1 message overlay) on the desktop graph for this view instead, and show it
+    in the S1 window (/s1-live) like s1 sim --live."""
+    lb = runpy.run_path(str(SDK/'tools/s1-lichtblick'))
+    stack.enter_context(lb['session_lock']())
+    log = ART/'s1-lichtblick/shared-view.log'  # the bridge's own output, as s1 sim keeps it in sim.log
+    log.write_text('')
+    print(f'S1 の中継（s1-foxglove）の出力は {log} に保存します。',flush=True)
+    for key, value in (('S1_NAMESPACE', '/sim'), ('S1_SESSION_LOG', str(log)),
+                       ('ZENOH_CONFIG_OVERRIDE', 'mode="client";connect/endpoints=["tcp/router:7447"];connect/timeout_ms=5000')):
+        if key in os.environ:
+            stack.callback(os.environ.__setitem__, key, os.environ[key])
+        else:
+            stack.callback(os.environ.pop, key, None)
+        os.environ[key] = value
+    lb['build']()
+    desktop = output(WS,'ps','-q','desktop')
+    sp.run([WS,'up','-d','--no-recreate','--no-build','--pull','never','--wait','gateway','lichtblick',
+            *(['browser'] if desktop else [])],check=True)
+    stack.enter_context(lb['bridge'](lb['free_port'](), False))
+    if desktop:
+        sp.run([SDK/'s1','lichtblick','view'],check=True)
 
 
 def attach_s1(uid, path, show, stack):
@@ -340,6 +408,9 @@ def attach(robot, argv, resolve):
     try:
         with ExitStack() as stack:
             if args.sim:
+                warning = other_sim_warning(robot)
+                if warning:
+                    print(warning, file=sys.stderr, flush=True)
                 check, running = attach_sim(robot,path,show,stack)
             else:
                 check, running = (attach_s1 if robot == 's1' else attach_duck)(resolve(args.target),path,show,stack)
@@ -455,7 +526,8 @@ def session(args):
                 raise RuntimeError(f'アプリ終了コード {app.returncode}')
     if not has_recording(path):
         raise RuntimeError('MCAP にデータがありません。アプリの ROS_DOMAIN_ID と使用トピックを確認してください。')
-    print('./sdk/observe replay',path)
+    # Runnable from any directory (in KDE the repository is /robo-dev-env).
+    print('再生の URL を表示する:', Path('/robo-dev-env/sdk/observe') if KDE else SDK/'observe', 'replay', path)
 
 
 def main():

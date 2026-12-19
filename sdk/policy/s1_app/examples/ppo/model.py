@@ -1,9 +1,11 @@
 import torch
 # USER CODE BEGIN definitions
-HIDDEN = (64,)
-SPEED = .08
-TOLERANCE = .05
-SCALE = .20
+# 目標点へ向かう課題のサンプル。変えてよいのはこの 4 つの値だけです。区画 layers と compute は変えないでください
+# （学習中も SDK が同じ計算をするため、変えると s1 train が「特徴量・速度変換が一致しません」で止まります）。
+HIDDEN = (64,)    # 隠れ層の大きさ。例 (128, 64) で 2 層
+SPEED = .08       # 各軸の速度の上限 m/s（0 より大きく 0.1 以下）
+TOLERANCE = .05   # 目標からこの距離 m 以内なら止まる（0 より大きく 0.1 未満）
+SCALE = .20       # 目標までの距離をこの値 m 以上で割って正規化する（0 より大きい）
 # USER CODE END definitions
 
 

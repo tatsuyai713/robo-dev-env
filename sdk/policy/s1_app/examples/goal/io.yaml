@@ -10,11 +10,11 @@ inputs:
   # battery: /battery  # sensor_msgs/msg/BatteryState  電圧・残量
   # joints: /joint_states  # sensor_msgs/msg/JointState  車輪 4 軸と gimbal_joint・blaster_joint の位置・速度
   # connected: /connected  # std_msgs/msg/Bool  接続状態
-  # state: /state  # robomaster_msgs/msg/ChassisStatus  車体状態
-  # chassis: /sdk/chassis  # robomaster_msgs/msg/ChassisStatus  SDK 車体状態
+  # state: /state  # robomaster_msgs/msg/ChassisStatus  車体状態。SIM 専用（アプリには JSON 文字列で届く）
+  # chassis: /sdk/chassis  # robomaster_msgs/msg/ChassisStatus  SDK 車体状態。SIM 専用（アプリには JSON 文字列で届く）
   # flags: /sdk/chassis_flags  # std_msgs/msg/UInt32  車体フラグ
   # wheels: /sdk/wheels  # sensor_msgs/msg/JointState  車輪の位置・速度
-  # speeds: /sdk/wheel_speeds  # robomaster_msgs/msg/WheelSpeeds  各輪の速度
+  # speeds: /sdk/wheel_speeds  # robomaster_msgs/msg/WheelSpeeds  各輪の速度。SIM 専用（アプリには JSON 文字列で届く）
   # buttons: /sdk/buttons  # sensor_msgs/msg/Joy  ボタン・軸
   # encoders: /sdk/encoders  # std_msgs/msg/String  エンコーダー
   # contact: /sdk/contact  # std_msgs/msg/String  接触
@@ -32,26 +32,35 @@ inputs:
   # tf_static: /tf_static  # tf2_msgs/msg/TFMessage  静的座標変換
   # markers: /markers  # visualization_msgs/msg/MarkerArray  SIM 表示
   # distance: /rl/distance  # std_msgs/msg/Float32  SIM 目標距離 m
-  # camera: /camera/image_color  # foxglove_msgs/msg/CompressedVideo  H.264 映像。SIM・実機共通
+  # camera: /camera/image_color  # foxglove_msgs/msg/CompressedVideo  H.264 映像。SIM 専用（アプリには JSON 文字列で届く。実機の画素は camera_yuy2 を使う）
   # camera_raw: /camera/image_raw  # sensor_msgs/msg/Image  NV12 原画像。SIM・実機共通。画素を使う推論向け
+  # camera_yuy2: /camera/image_yuy2  # fixedsized_msgs/msg/FixedImage360pYuy2  カラー画像 640×360 YUY2（step 1280）。大きさの決まったメッセージで、共有メモリから受け取る。Native・Zenoh 共通（今の版の受け取り方は実機で未確認）
+  # camera_gray: /camera/image_gray  # sensor_msgs/msg/Image  S1 Native 専用。エンコード前の輝度画像 640×360 mono8
+  # camera_small: /camera/image_small  # sensor_msgs/msg/Image  S1 Native 検出器用の縮小画像 160×90 mono8
   # camera_decoded: /camera/image_decoded  # sensor_msgs/msg/Image  復号済み BGR8 画像。SIM 専用
-  # video: /camera/image_color/ffmpeg  # ffmpeg_image_transport_msgs/msg/FFMPEGPacket  圧縮映像。SIM 専用
-  # h264: /camera/image_h264  # robomaster_msgs/msg/H264Packet  H.264 データ。SIM 専用
-  # audio: /camera/audio_raw  # robomaster_msgs/msg/AudioData  音声サンプル
+  # video: /camera/image_color/ffmpeg  # ffmpeg_image_transport_msgs/msg/FFMPEGPacket  圧縮映像。SIM 専用（アプリには JSON 文字列で届く）
+  # h264: /camera/image_h264  # robomaster_msgs/msg/H264Packet  H.264 データ。SIM 専用（アプリには JSON 文字列で届く）
+  # audio: /camera/audio_raw  # robomaster_msgs/msg/AudioData  音声サンプル。SIM 専用（アプリには JSON 文字列で届く。実機のマイクは mic）
   # bright_region: /vision/bright_region  # geometry_msgs/msg/PointStamped  明領域の中心
   # confidence: /vision/confidence  # std_msgs/msg/Float32  信頼度
   # inference_us: /vision/inference_us  # std_msgs/msg/UInt32  推論時間 μs
   # frame_index: /vision/frame_index  # std_msgs/msg/UInt32  フレーム番号
+# ---- 上級・内部用（SDK のサンプルやノード同士の通信で使います。最初は選ばなくてかまいません）
+  # camera_patches: /camera/patches  # sensor_msgs/msg/Image  S1 Native 明部検出用の輝度サンプル 320×30 mono8
+  # ball: /local/ball  # visualization_msgs/msg/ImageMarker  S1 ボール追従の例題の検出結果。action 0 で見えている（1 で見えていない）、position.x と position.y が画像 640×360 での中心 px、scale が直径 px、fill_color がボールの色、header.stamp が画像の時刻。ノード間の信号で、受け取るノードはここ（inputs）だけ、送るノードは outputs だけで選ぶ
 
 outputs:
   velocity: /rl/cmd_vel  # geometry_msgs/msg/Twist  モデルの速度出力。試験側が受け取る。車輪は直接動かない
   # cmd_vel: /cmd_vel  # geometry_msgs/msg/Twist  車体速度
   # wheel_rates: /sdk/cmd_wheels  # std_msgs/msg/Float64MultiArray  左前・右前・左後・右後の角速度 rad/s。±4 以内。SIM・実機共通
-  # cmd_wheels: /cmd_wheels  # robomaster_msgs/msg/WheelSpeeds  車輪の周速 m/s。SIM 専用
+  # cmd_wheels: /cmd_wheels  # robomaster_msgs/msg/WheelSpeeds  車輪の周速 m/s。SIM 専用（JSON 文字列で送る。実機では wheel_rates を使う）
   # gimbal: /cmd_gimbal  # robomaster_msgs/msg/GimbalCommand  ジンバル角速度 rad/s。yaw は左・pitch は下が正。SIM・実機共通
   # led_color: /leds/color  # std_msgs/msg/ColorRGBA  表示色
-  # led_effect: /leds/effect  # robomaster_msgs/msg/LEDEffect  表示パターン
-  # sound: /cmd_sound  # robomaster_msgs/msg/SpeakerCommand  サウンド
+  # led_effect: /leds/effect  # robomaster_msgs/msg/LEDEffect  表示パターン。SIM 専用（JSON 文字列で送る）
+  # sound: /cmd_sound  # robomaster_msgs/msg/SpeakerCommand  サウンド。SIM 専用（JSON 文字列で送る）
+# ---- 上級・内部用（SDK のサンプルやノード同士の通信で使います。最初は選ばなくてかまいません）
+  # follow_rates: /local/follow_rates  # geometry_msgs/msg/TwistStamped  時刻付きの車体速度（linear.x、linear.y、旋回 angular.x）とジンバル角速度（左右 angular.z、上下 angular.y）。機体側は 80 ms より古い指令、時刻が前回より新しくない指令、有限でない値、linear.z が 0 でない指令を捨てて停止し、大きすぎる値は 1.5 m/s・90°/s までに抑える。SIM・実機共通（今の版の機体側の処理は実機で未確認）
+  # ball: /local/ball  # visualization_msgs/msg/ImageMarker  S1 ボール追従の例題の検出結果。action 0 で見えている（1 で見えていない）、position.x と position.y が画像 640×360 での中心 px、scale が直径 px、fill_color がボールの色、header.stamp が画像の時刻。ノード間の信号で、送るノードはここ（outputs）だけ、受け取るノードは inputs だけで選ぶ
   # hello: /user/hello  # std_msgs/msg/String  SDK サンプルの文字列
 
 # タイマー。「関数名: 周期 ms」で書きます。アプリのノード（node.hpp）がその周期で関数を呼びます。
@@ -70,10 +79,20 @@ timers:
 #       target.x                       /rl/goal の x
 #       velocity.linear.x              /rl/cmd_vel の前後速度
 #       wheel_rates.data.0             配列は最後に .番号（0 から）
-# 学習用 SIM が値を作る入力は pose と imu です。ほかの入力は train.py から env.set() で与えます。
-# 学習用 SIM を動かせる出力は velocity、cmd_vel、wheel_rates です。
+# 学習用 SIM が値を作る入力は pose、imu と joints（ジンバルの 4 と 5）です。ほかの入力は train.py から env.set() で与えます。
+#       joints.position.4              /joint_states のジンバルのヨー角 rad（5 はピッチ角）
+# 学習用 SIM を動かせる出力は velocity、cmd_vel、wheel_rates（車体。どれか 1 つ）、gimbal、led_color です。
 model:
   inputs: [pose.pose.pose.position.x, pose.pose.pose.position.y, pose.pose.pose.orientation.yaw, target.x, target.y]
   outputs: [velocity.linear.x, velocity.linear.y]
   timeout_ms: {pose: 200}  # これより古い入力では推論せず、出力 0 を送る
   # trigger: timer  # モデルを呼ぶきっかけ。既定は最初の odom か pose の受信。timer はタイマーだけで呼ぶ
+
+# ---- 必要なときだけ書く設定。使うときは、ファイルの最後に次の形で書きます（例の行は「名前:」の下に空白 2 個）
+# qos:      受信と送信の QoS。既定は depth 1、reliable
+#   imu: {depth: 4, reliability: best_effort}  # depth 1〜32、reliability は reliable か best_effort
+# relay:    --backend native でビルドしたアプリと機体の間の中継。Zenoh では読まれません
+#   zenoh_to_native: [pose, imu]   # 機体 → アプリ。pose、imu、joints、camera_*、ball の標準トピックだけ
+#   native_to_zenoh: [cmd_vel]     # アプリ → 機体
+# runtime:  同じグループの Native アプリと IPC 領域を共有する（s1 project node add が書きます）
+#   ipc_group: myproject           # 英小文字で始まる 32 文字以内

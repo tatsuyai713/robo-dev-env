@@ -1,4 +1,5 @@
-DT = 0.25        # モデルを呼ぶ間隔 s
+DT = 0.25        # モデルを呼ぶ間隔 s。推論アプリでモデルを呼ぶ周期（io.yaml の timers の最初の行。例 control: 250 なら
+                 # 0.25）と同じにすると、学習と実機の動きがそろいます
 DURATION = 10.0  # 1 試行の最長時間 s
 torch.set_num_threads(1)  # 小さなモデルは 1 スレッドのほうが速い
 
@@ -10,7 +11,12 @@ def tasks(rng, count):
 
 
 def reward(envs, conditions):
-    """1 ステップの報酬。車体ごとの値（長さ envs.count の配列）を返します。TODO 自分の課題に合わせる"""
+    """1 ステップの報酬（その時点の「よさ」の点数）。車体ごとの値（長さ envs.count の配列）を返します。
+    試行（エピソード）の間の報酬の合計が大きいモデルほど良いモデルとして残ります。TODO 自分の課題に合わせる"""
+    # 例: 点 (0, 0) に近いほど高い点数（距離 m に -1 を掛けて、1 ステップの時間 DT を掛ける）。
+    #     使うときは下の raise の行を消して、次の 2 行の「# 」を外します。
+    # distance = np.hypot(envs.x, envs.y)
+    # return -distance*DT
     raise NotImplementedError('train.py の reward() に報酬を書いてください')
 
 

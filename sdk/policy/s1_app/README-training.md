@@ -4,10 +4,6 @@
 
 場所: `FOLDER`
 
-## PPO のモデル
-
-`s1 project new NAME --training --algorithm ppo --model wide` で 2 隠れ層のモデルを作成します。隠れ層の幅は compact が 64、wide は 128 → 64 です。指定を省くと compact になります。モデルを比較するときは別々の学習名で作成します。`project.json` の `model` は作成時の選択です。実際の層構成は `model.py`、学習結果のパラメーター数は `s1 review NAME` で確認できます。
-
 ## 手順
 
 1. `io.yaml` を編集する。使う信号の行の `# ` を外し、`model.inputs` と `model.outputs` にモデルの入出力を書く。
@@ -17,9 +13,7 @@
 4. `s1 train NAME` で学習する。結果は `workspace/s1/results/training/NAME/` に入る。学習したモデルは `model.onnx` として保存される。
 5. `s1 project new APP --from NAME` で、学習したモデルを組み込んだ C++ アプリを作る。このとき `model.onnx` が C のコード（`model.c`）に自動で変換される。`s1 sim APP --live` で SIM 上で動かす。
 
-`--example goal` を付けて作った場合は、動くサンプル一式が入っているので、手順 4 から始められます。
-
-`--algorithm ppo` で作った場合は `s1 train NAME --engine mujoco --device cpu --parallel 32` で学習できます。NVIDIA の使用条件に同意する場合に `ACCEPT_EULA=Y s1 train NAME --engine isaac --iterations 50` を実行します。報酬の定義は `sdk/sim/learning/s1/ppo_env.py` にあります。学習後は `s1 evaluate NAME --engine mujoco` で評価できます。詳しくは `docs/MD/Technical/Isaac-PPO.md` を参照してください。
+完成したサンプルから始めるときは、`s1 project new 名前 --training --example goal`（交差エントロピー法）か `s1 project new 名前 --training --algorithm ppo`（PPO）で作ります。どちらも、ファイルごとの役割と報酬を書く場所を、そのフォルダの README.md に書いてあります。
 
 ## 自動生成の部分と、自分で書く部分
 
@@ -161,9 +155,9 @@ class Model(torch.nn.Module):                   # 自動生成
 4. してほしくないこと（振動、大きな指令など）は、主目的より 1 桁小さい係数の減点から足す。大きすぎると、動かない重みが選ばれる。
 5. 接触などで試行を打ち切るときは、打ち切りが得にならないよう、残り時間ぶんより大きい減点を入れる（毎ステップの報酬が負だと、早く終わるほど合計が高くなるため）。
 6. `tasks()` の条件の範囲を、使う場面を覆う広さにする。範囲の外の動きは保証されない。
-7. 学習後は、`metrics.jsonl` の `best_score` が上がっているか、`manifest.json` の `evaluation` の成功数、`s1 sim` での実際の動きを見る。報酬は上がるのに成功数が増えないときは、報酬が目的とずれている。`--seed` を変えても結果が揃うか確かめる。
+7. 学習後は、`metrics.jsonl` に記録した成績（ひな形の `search()` なら `best_validation`）が上がっているか、`manifest.json` の `evaluation` の成功数、`s1 sim` での実際の動きを見る。報酬は上がるのに成功数が増えないときは、報酬が目的とずれている。`--seed` を変えても結果が揃うか確かめる。
 
-入出力の設定から学習、アプリでの実行までを通した例と、報酬の例は、`docs/MD/User/RoboMaster-S1/02-project.md` の手順 4 にある。
+入出力の設定から学習、アプリでの実行までを通した例は `docs/MD/User/RoboMaster-S1/02-project.md` の手順 4〜7、報酬を自分で書く例（停止課題 mystop）は `docs/MD/Technical/RoboMaster-S1/13-training.md` にある。
 
 ## 制約
 
@@ -171,7 +165,7 @@ class Model(torch.nn.Module):                   # 自動生成
 - 車体を動かせる出力は `velocity`、`cmd_vel`（どちらも `linear.x`、`linear.y`、`angular.z`）と `wheel_rates`（`data.0`〜`data.3`、左前・右前・左後・右後の rad/s）。車体を動かす出力は、このうち 1 つの信号にまとめる。
 - 車体のほかに、`gimbal`（`yaw_speed`、`pitch_speed`。rad/s、ヨーは左、ピッチは下が正）と `led_color`（`r`、`g`、`b`。0〜1）を出力に使える。ジンバルは実機と同じく、合成した速さは 180 度/s まで、ヨーは ±250 度、ピッチは上 35 度から下 20 度までで止まり、指令が 0.3 秒届かないと止まる。LED は、0〜1 の外の値を含む指令を無視する。ジンバルと LED を使うモデルは `run.envs()` で学習する（`run.env()` は対応していない）。
 - 部屋は 4 m 四方で、機体の中心が動けるのは各軸 ±1.75 m。座標は前が +x、左が +y、反時計回りが正。
-- `engine` が `isaac` のときも、同じ `train.py` がそのまま動く。車体は重力のない剛体 1 個の簡略モデルで、前後・左右の速度、旋回（`angular.z`）、`wheel_rates` を使える。壁との接触は `sim.contact` で分かるが、車体は壁で止まらない。実行には NVIDIA GPU と使用条件への同意（`ACCEPT_EULA=Y s1 train NAME --engine isaac`）が要る。
+- `engine` が `isaac` のときも、同じ `train.py` がそのまま動く。車体は重力のない剛体 1 個の簡略モデルで、前後・左右の速度、旋回（`angular.z`）、`wheel_rates` を使える。壁との接触は `sim.contact` で分かる。車体の中心が ±1.75 m を越えると、壁の位置に戻されて止まり、指令が消える（平面、MuJoCo と同じ部屋）。実行には NVIDIA GPU と使用条件への同意（`ACCEPT_EULA=Y s1 train NAME --engine isaac`）が要る。
 - `s1 train`（MuJoCo）は専用のコンテナで動く。そこで使えるのは PyTorch、numpy、Python 標準ライブラリ。
 - 同じ名前では学習し直せない（結果を上書きしない）。やり直すときは新しい名前でプロジェクトを作り、ファイルをコピーする。学習が途中で失敗した場合（ONNX への書き出しや C への変換の失敗を含む）は、結果が残らないので、直してから同じ名前でもう一度実行できる。
 - `io.yaml` の `model` を変えたら、`s1 project generate NAME` を実行する。入出力の変数の行は作り直されるが、区画の中の自分のコードは書き換えられないので、区画 `compute` を新しい変数に合わせて自分で直す。

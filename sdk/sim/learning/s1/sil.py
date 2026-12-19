@@ -18,6 +18,14 @@ from s1_ros2.model import description
 from ament_index_python.packages import get_package_share_directory
 
 
+# One SIM step per 20 ms of wall time: odom, imu, joint_states and the clock at 50 Hz and the camera at up to
+# 30 Hz, as on the robot (s1_telemetry, about 50 Hz) and in the other SIM modes (s1 sim of other apps,
+# s1 project start --sim, s1 demo). The test budget and the stop check below are in seconds, not steps.
+DT = .02
+STEPS = round(18/DT)          # 18 s of SIM time to reach the goal and stop
+STOPPED = round(.15/DT)       # zero commands at the goal for 150 ms
+
+
 class World:
     def __init__(self, node, goal, limit=SPEED):
         self.node = node
@@ -46,7 +54,7 @@ class World:
     def step(self, publish_odom):
         vx, vy = self.last or (0., 0.)
         self.sim.apply('drive', vx=vx, vy=vy, wz=0.)
-        self.node.sim_step(time.monotonic(), dt=.05, publish_odom=publish_odom)
+        self.node.sim_step(time.monotonic(), dt=DT, publish_odom=publish_odom)
         if self.sim.contact:
             raise RuntimeError('Simulation wall contact')
         self.target.publish(self.goal)
@@ -60,7 +68,7 @@ def launch_policy(args):
     if args.temporary:
         sys.path.insert(0, str(Path(__file__).resolve().parents[3]/'tools'))
         import s1_once
-        with s1_once.launch(args.binary, None) as app:
+        with s1_once.launch(args.binary, None, node=args.node) as app:
             try:
                 yield app
             finally:
@@ -89,7 +97,7 @@ def run(node, args, report, app):
         stopped = 0
         pause = None
         tick = start
-        for _ in range(360):
+        for _ in range(STEPS):
             if (status := app.poll()) is not None:
                 raise RuntimeError(f'Policy exited early with status {status}')
             # Inject a real odometry dropout during motion. Keep advancing the
@@ -97,13 +105,13 @@ def run(node, args, report, app):
             distance = world.step(pause is None or report['stale_odom_zero'])
             if pause is None or report['stale_odom_zero']:
                 last_pose = world.sim.elapsed
-            # The robot's odometry comes at 20 Hz whatever the app does: one 50 ms step per 50 ms of wall time,
-            # with the last command that arrived meanwhile. An app may answer each odom at once (model.trigger,
-            # decimated to its period) or on its own timer; both see the odometry as on the robot.
-            tick += .05
+            # The robot's odometry comes at about 50 Hz whatever the app does: one 20 ms step per 20 ms of wall
+            # time, with the last command that arrived meanwhile. An app may answer each odom at once (model.trigger,
+            # decimated to its period, e.g. every 50 ms) or on its own timer; both see the odometry as on the robot.
+            tick += DT
             while (left := tick - time.monotonic()) > 0:
                 rclpy.spin_once(node, timeout_sec=left)
-            tick = max(tick, time.monotonic() - .05)  # a late step does not make the next ones come in a burst
+            tick = max(tick, time.monotonic() - DT)  # a late step does not make the next ones come in a burst
             if world.received == 0:
                 if time.monotonic()-start < 2:
                     continue
@@ -125,7 +133,7 @@ def run(node, args, report, app):
                 continue
             elif distance <= TOLERANCE and zero:
                 stopped += 1
-                if stopped >= 3:
+                if stopped >= STOPPED:
                     report.update(success=True, reached=True, seconds=round(time.monotonic()-start, 3))
                     return
             else:
@@ -168,6 +176,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path)
     parser.add_argument('--temporary', action='store_true')
+    parser.add_argument('--node', help='ROS node name of the temporary app (S1_PROJECT_NODE)')
     parser.add_argument('--adapters', type=json.loads, default={})
     parser.add_argument('--remap', action='append', default=[])
     parser.add_argument('--report', type=Path, required=True)
@@ -189,7 +198,7 @@ def main():
         rclpy.init(args=ros_args)
         root = Path(get_package_share_directory('robomaster_description'))
         node = Driver(sil_model=description(root/'urdf/robomaster_s1.urdf.xacro'), ros_args=ros_args)
-        node.timer.cancel()  # lockstep with the 20 Hz compiled policy
+        node.timer.cancel()  # run() steps the SIM itself, 50 Hz in real time (DT)
         try:
             for adapter in args.adapters.values():
                 attach_adapter(node, *adapter)

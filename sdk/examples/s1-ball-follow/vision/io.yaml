@@ -1,0 +1,35 @@
+# 認識ノード（vision）の入出力。s1 project generate がこのファイルから node.hpp と policy.hpp を作ります。
+robot: s1
+
+inputs:
+  # カメラ画像 640×360 YUY2。カメラ（s1_camera）が共有メモリに書いた画像を受け取る
+  camera_yuy2: /camera/image_yuy2
+
+outputs:
+  # ボールの検出結果（見えているか、中心、直径、色）。計画ノード（plan）が受け取る
+  ball: /local/ball
+
+# detect() は camera_yuy2 を受信したときに呼ばれます（model.trigger）。camera_yuy2 が届かない間は 33 ms ごと
+timers:
+  detect: 33
+
+# 学習済みモデル（model.c）の入力と出力。並びはモデルの入力 x と出力 y の順です
+model:
+  inputs:
+    - camera_yuy2.data.*
+  outputs:
+    - ball.action
+    - ball.position.x
+    - ball.position.y
+    - ball.scale
+    - ball.fill_color.r
+    - ball.fill_color.g
+    - ball.fill_color.b
+  # これより古い入力では推論しません（何も送らない）
+  timeout_ms: {camera_yuy2: 200}
+  trigger: camera_yuy2
+
+# 同じプロジェクトのノードは同じグループにします（s1 project node add が書く）。
+# --backend native では、2 つのノードの間の検出結果と、カメラ画像が、中継を通らずに直接届きます。
+runtime:
+  ipc_group: duo01

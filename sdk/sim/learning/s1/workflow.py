@@ -33,6 +33,7 @@ PY = [sys.executable, '-B']
 LB = runpy.run_path(str(SDK / 'tools/s1-lichtblick'))
 sys.path.insert(0, str(SDK/'tools'))
 import robot_config  # noqa: E402  the defaults of s1 train and s1 config live there
+import cli_guard  # noqa: E402  the one-line ending of a failed build
 DEVICE_DEFAULT, DEVICES = robot_config.OPTIONS['s1']['train.device'][:2]
 
 
@@ -138,7 +139,12 @@ def stage(run):
 
 def build_sil(project, run, target):
     install = Path('/artifacts')/run.relative_to(ART)/'host'
-    call(SDK/'build', project, '--target', 'sil', '--', f'-DCMAKE_INSTALL_PREFIX={install}')
+    try:
+        call(SDK/'build', project, '--target', 'sil', '--', f'-DCMAKE_INSTALL_PREFIX={install}')
+    except sp.CalledProcessError as error:
+        if error.returncode in (130, -signal.SIGINT):
+            raise KeyboardInterrupt from None
+        raise SystemExit(cli_guard.build_failed(run.name, 'SIM 用', error.returncode)) from None
     return run/'host'/target
 
 
@@ -162,7 +168,7 @@ def graph(folder, live, mode, remap=None, extra=()):
         time.sleep(1)
         yield stack
         if any(p.poll() is not None for p in workers):
-            raise RuntimeError('Router or MCAP recorder exited early')
+            raise RuntimeError('ROS 2 の中継（router）か記録（MCAP）が途中で終わりました。上のログで原因を確かめてから、もう一度実行してください')
     info = yaml.safe_load((bag/'metadata.yaml').read_text())['rosbag2_bagfile_information']
     counts = {v['topic_metadata']['name']:v['message_count'] for v in info['topics_with_message_count']}
     save(folder/'topics.json',counts)
@@ -177,7 +183,7 @@ def graph(folder, live, mode, remap=None, extra=()):
         topic = remap.get(topic, topic)
         topic = LB['sim_topic'](topic)
         if not counts.get(topic):
-            raise RuntimeError(f'No recorded data for {topic}')
+            raise RuntimeError(f'{topic} が 1 件も記録されませんでした。上のログで SIM とアプリが動いていたかを確かめてから、もう一度実行してください')
     print('MCAP', next(bag.glob('*.mcap')))
 
 
@@ -187,8 +193,25 @@ def session(args, run, binary, receipt, *, temporary=False):
     report = out/'report.json'
     goal, remap = goal_session.sil_options(args, receipt, report)
     if temporary:
-        goal.append('--temporary')
+        # The app's ROS node name as on the robot and in the resident SIM: the app's name, '-' replaced by '_'.
+        goal += ['--temporary', '--node', (getattr(args, 'name', None) or args.run).replace('-', '_')]
     print('Session',out,flush=True)
+    with ExitStack() as outer:
+        if temporary:
+            # s1 sim APP of an inference app: as for the other io.yaml apps, the SIM, recorder and Lichtblick relay
+            # write to out/sim.log (s1 sim --verbose keeps them on the terminal); the app's own log is still shown.
+            from s1_session import quiet
+            import s1_once
+            s1_once.hold_once(outer)  # a note when the resident SIM runs too (both use /sim)
+            quiet(outer, out)
+        result = _sil_session(args, out, binary, goal, remap, receipt)
+    result.update(receipt, session=out.name)
+    save(report,result)
+    return result
+
+
+def _sil_session(args, out, binary, goal, remap, receipt):
+    report = out/'report.json'
     with graph(out,args.live,'sil',remap,receipt.get('signal_topics', ())) as stack:
         stack.enter_context(LB['child']([S1,'ros2','sim','router:=false','external_sim_driver:=true']))
         env = os.environ.copy()
@@ -199,23 +222,41 @@ def session(args, run, binary, receipt, *, temporary=False):
         time.sleep(.35)
     result = read(report)
     if not result['success']:
-        raise RuntimeError(f'SIL failed: {report}')
-    result.update(receipt, session=out.name)
-    save(report,result)
+        raise RuntimeError(f'SIM での動作確認（SIL）が不合格でした。結果は {report} にあります')
     return result
 
 
+def sim_project(args):
+    """The app folder of a SIM build: workspace/s1/app/NAME, or --project for a node registered as PROJECT-NODE."""
+    apps = WORK/'s1/app'
+    if not getattr(args, 'project', None):
+        project = apps/args.run
+        if not (project/'project.json').is_file():
+            raise ValueError(f'{args.run} というアプリはありません（s1 project list）')
+        if 'nodes' in read(project/'project.json'):
+            raise ValueError(f'{args.run} はノードを持つプロジェクトです。s1 project {args.mode[4:]} {args.run} --sim を使ってください'
+                             '（ノードごとに PROJECT-NODE の名前で SIM に登録します）')
+        return project, args.run
+    project = Path(args.project).resolve()
+    if project.parent.parent != apps.resolve() or not (project/'project.json').is_file():
+        raise ValueError(f'--project はプロジェクトのノードのフォルダー（{apps}/PROJECT/NODE）を指定してください')
+    spec = read(project/'project.json')
+    if f"{spec.get('project')}-{spec.get('node')}" != args.run or project.parent.name != spec.get('project'):
+        raise ValueError(f'{project} はノード {args.run} のフォルダーではありません')
+    return project, spec['project']
+
+
 def project_sim(args):
-    project = WORK/'s1/app'/args.run
+    project, owner = sim_project(args)  # owner: the name to give s1 project deploy (the project of a node)
     run = ART/'s1-sim'/args.run
     run.mkdir(parents=True, exist_ok=True)
     deployed = run/'deployed'
     spec = read(project/'project.json')
     target = spec['target']
     if target in ('run', 'deployment.json') or not re.fullmatch('[a-zA-Z0-9_][a-zA-Z0-9_.-]*', target):
-        raise ValueError('Invalid target')
+        raise ValueError('project.json の target が正しくありません。s1 project new NAME で作り直してください')
     if spec.get('middleware') != 'lwrcl':
-        raise ValueError('Regenerate the app with s1 project new NAME [--from TRAINING]')
+        raise ValueError('以前の形式のアプリです。s1 project new NAME（推論アプリは --from 学習名 も付ける）で作り直してください')
     generated = spec.get('version') == 2
     info = None
     if generated:
@@ -239,10 +280,10 @@ def project_sim(args):
         elif inference:
             model = read(project/'model.json')['weights']
             if digest(project/'weights.hpp') != model['header_sha256'] or (project/'model.sha256').read_text().strip() != model['sha256']:
-                raise ValueError('Weights differ from exported model')
+                raise ValueError('weights.hpp が書き出したモデルと違います。s1 project new NAME --from 学習名 で作り直してください')
             receipt['policy_sha256'] = model['sha256']
             if target != 's1_policy':
-                raise ValueError('Expected s1_policy target')
+                raise ValueError('project.json の target が s1_policy ではありません。s1 project new NAME --from 学習名 で作り直してください')
             project_io.verify(project)
             receipt.update(project_io.session_options(project/'io.yaml'))
         built = build_sil(project, run, target)
@@ -261,13 +302,13 @@ def project_sim(args):
         if args.mode == 'sim-deploy':
             return s1_sim_units.operation('deploy', args.run, binary=binary)
     if not (deployed/'deployment.json').is_file():
-        raise ValueError(f'Run s1 project deploy {args.run} --sim first')
+        raise ValueError(f'SIM にまだ配布されていません。先に s1 project deploy {owner} --sim を実行してください')
     receipt = read(deployed/'deployment.json')
     if digest(binary) != receipt['binary_sha256']:
-        raise ValueError('Invalid SIM binary, deploy --sim again')
+        raise ValueError(f'SIM に配布したプログラムが変わっています。s1 project deploy {owner} --sim で配布し直してください')
     launcher = deployed/'run'
     if digest(launcher) != receipt.get('launcher_sha256'):
-        raise ValueError('Invalid SIM launcher, deploy --sim again')
+        raise ValueError(f'SIM に配布した起動スクリプトが変わっています。s1 project deploy {owner} --sim で配布し直してください')
     if not inference:
         out = run/datetime.now().strftime('app-%Y%m%d-%H%M%S-%f')
         out.mkdir()
@@ -299,7 +340,8 @@ def execute(args):
     run = RESULTS/'training'/args.run
     if args.mode in ('train','run'):
         if run.exists():
-            raise FileExistsError(f'Experiment already exists: {run}')
+            raise FileExistsError(f'学習結果 {run} がすでにあります。学習し直すなら s1 project delete {args.run} --results で'
+                                  '学習結果だけを消してから（確認があります）もう一度実行するか、別の名前で学習してください')
         options = ['--seed', str(args.seed), '--physics-generations', str(args.physics_generations)]
         entry = '/sdk/sim/learning/s1/train.py'
         source = WORK/'s1/training'/args.run
@@ -323,7 +365,7 @@ def execute(args):
                 else:
                     call(*PY, HERE/'s1_learning.py', source, '--output', run, *options)
                 if s1_learning.load(run)['engine'] != args.engine:
-                    raise RuntimeError('Training engine mismatch')
+                    raise RuntimeError('学習結果のシミュレーター（engine）が指定と違います。別の名前でもう一度学習してください')
             except (Exception, KeyboardInterrupt) as error:
                 # SIGKILL bypasses the trainer's exception handler. The experiment
                 # was absent under the name lock before launch. Keep partial data
@@ -357,7 +399,7 @@ def execute(args):
                              f'train.py や training.json を直して、もう一度 s1 train {args.run} を実行してください。')
                 print('評価は training.json の pass（合格基準）を満たしています。')
             if args.mode != 'train':
-                raise ValueError('Use s1 project new APP --from ' + args.run)
+                raise ValueError(f'学習が終わりました。アプリにするには s1 project new APP --from {args.run} を実行してください（APP は新しい名前）')
             print(f'学習結果: {run}\n次の手順: s1 project new APP --from {args.run}  （APP は新しい名前）')
             return
         if os.environ.get('S1_TRAIN_PROJECT') == args.run:
@@ -374,7 +416,7 @@ def execute(args):
             call(*PY,HERE/'train.py','train','--output',run,*options)
         train.load(run)
         if read(run/'manifest.json')['engine'] != args.engine:
-            raise RuntimeError('Training engine mismatch')
+            raise RuntimeError('学習結果のシミュレーター（engine）が指定と違います。別の名前でもう一度学習してください')
         if args.mode == 'train':
             return
     project = stage(run)
@@ -385,14 +427,14 @@ def execute(args):
     score = train.evaluate(train.load(run),128,123)
     save(run/'evaluation.json',score)
     if score['successes'] != score['episodes'] or score['contacts']:
-        raise RuntimeError('Held-out evaluation failed; inspect evaluation.json')
+        raise RuntimeError(f'学習に使わなかった条件での評価が不合格でした。{run}/evaluation.json で結果を確かめてください')
     binary = build_sil(project, run, 's1_policy')
     wrapper = shutil.copy2(project/'run', binary.parent/'run')
     options = project_io.session_options(project/'io.yaml')
     options['policy_sha256'] = digest(run/'policy.npy')
     proof = session(args,run,wrapper,options)
     if not proof['stale_odom_zero'] or not proof['reached']:
-        raise RuntimeError('LWRCL SIL checks failed')
+        raise RuntimeError('SIM での動作確認（目標への到達と、位置が届かないときの停止）が不合格でした。sil.json と上のログを確かめてください')
     proof.update(inputs=sources(project), host_sha256=digest(binary))
     save(run/'sil.json',proof)
 
@@ -403,6 +445,8 @@ def main():
     for mode in ['sim-build','sim-deploy','sim-run','sim-test','train','build','sil','run']:
         child = modes.add_parser(mode)
         child.add_argument('run',help='experiment name in workspace/s1/results/training')
+        if mode.startswith('sim-'):
+            child.add_argument('--project', type=Path, help='the folder of a node registered as RUN (PROJECT-NODE)')
         if mode in ('train','run'):
             child.add_argument('--seed',type=int,default=42)
             child.add_argument('--engine', choices=('planar','mujoco','isaac'), default='planar',
@@ -422,11 +466,11 @@ def main():
             child.add_argument('--y',type=float,default=.1)
     args=parser.parse_args()
     if args.mode in ('train','run') and (args.seed < 0 or args.physics_generations < 1):
-        parser.error('seed must be nonnegative and physics-generations must be positive')
+        parser.error('--seed は 0 以上、--physics-generations は 1 以上で指定してください')
     if args.run == 'all' or not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}',args.run):
-        parser.error('invalid experiment name')
+        parser.error('学習名は英数字で始まる 80 文字以内の英数字、_、.、- で指定してください（all は使えません）')
     if hasattr(args,'x') and not .05 < math.hypot(args.x,args.y) <= .30:
-        parser.error('choose a relative goal between 5 cm (exclusive) and 30 cm')
+        parser.error('目標点は、今の位置から 5 cm より遠く 30 cm 以内（--x と --y、単位 m）で指定してください')
     if args.mode.startswith('sim-'):
         # One build or test per app at a time. Different apps, and trainings, run side by side.
         folder = ART/'s1-sim'
@@ -448,5 +492,9 @@ if __name__=='__main__':
     except KeyboardInterrupt:
         print('\n中断しました', file=sys.stderr)
         sys.exit(130)
+    except sp.CalledProcessError as exc:
+        # A child that failed has printed its own error. One Japanese line instead of Python's repr of the command.
+        name = Path(str(exc.cmd[0] if isinstance(exc.cmd, (list, tuple)) else exc.cmd).split()[0]).name
+        sys.exit(f'途中のコマンド（{name}）が失敗しました（終了コード {exc.returncode}）。原因は上の出力にあります')
     except (OSError,ValueError,KeyError,RuntimeError,sp.SubprocessError) as exc:
         sys.exit(str(exc))

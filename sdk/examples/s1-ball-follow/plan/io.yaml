@@ -1,0 +1,54 @@
+# 計画ノード（plan）の入出力。s1 project generate がこのファイルから node.hpp と policy.hpp を作ります。
+robot: s1
+
+inputs:
+  # ジンバルの角度。position[4] が左右、[5] が上下
+  joints: /joint_states
+  # 認識ノード（vision）から届くボールの検出結果
+  ball: /local/ball
+
+outputs:
+  # 予測版（ball-follow）は計画をログに出すだけで、この 2 つは送りません（plan.hpp の PAIR_DRIVE）
+  # LED の色
+  led_color: /leds/color
+  # 車体の速度とジンバルの角速度（時刻付き）。機体側が古さと範囲を確かめてから動かす
+  follow_rates: /local/follow_rates
+
+# plan() は ball を受信したときに呼ばれます（model.trigger）。ball が届かない間は 33 ms ごと
+timers:
+  plan: 33
+
+# 学習済みモデル（model.c）の入力と出力。並びはモデルの入力 x と出力 y の順です
+model:
+  inputs:
+    - ball.action
+    - ball.position.x
+    - ball.position.y
+    - ball.scale
+    - ball.fill_color.r
+    - ball.fill_color.g
+    - ball.fill_color.b
+    - joints.position.4
+    - joints.position.5
+  outputs:
+    - follow_rates.twist.linear.x
+    - follow_rates.twist.angular.x
+    - follow_rates.twist.angular.z
+    - follow_rates.twist.angular.y
+    - led_color.r
+    - led_color.g
+    - led_color.b
+  # これより古い入力では推論しません（何も送らない）
+  timeout_ms: {ball: 200, joints: 200}
+  trigger: ball
+
+# --backend native でビルドしたときだけ使う設定です（Zenoh では読まれません）。
+# Native のノードが機体の信号を使うときは、機体内中継（relay）を通します。
+relay:
+  # 機体 → このノード
+  zenoh_to_native: [joints]
+
+# 同じプロジェクトのノードは同じグループにします（s1 project node add が書く）。
+# --backend native では、2 つのノードの間の検出結果と、カメラ画像が、中継を通らずに直接届きます。
+runtime:
+  ipc_group: duo01

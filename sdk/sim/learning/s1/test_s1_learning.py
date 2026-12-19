@@ -11,7 +11,7 @@ import s1_learning
 from s1_learning import app_io
 
 GOAL = app_io.TEMPLATE/'examples/goal'
-GUIDE = Path(__file__).resolve().parents[4]/'docs/MD/User/RoboMaster-S1/02-project.md'
+GUIDE = Path(__file__).resolve().parents[4]/'docs/MD/Technical/RoboMaster-S1/13-training.md'
 
 
 class FakeIsaac:
@@ -275,9 +275,11 @@ class LearningTest(unittest.TestCase):
         # control() runs on each pose (model.trigger), decimated to 20 ms; the 20 ms timer is the watchdog
         self.assertIn('std::chrono::milliseconds(20), [this] { control_on_timer_(); }', node)
         self.assertIn('static constexpr int64_t control_period_ns_ = 20000000LL;', node)
-        self.assertIn('pose_ns_ = now().nanoseconds(); control_on_input_(); }', node)
+        self.assertIn('pose_ns_ = now().nanoseconds(); control_on_input_(); if (on_pose_) on_pose_(*msg); }', node)
         self.assertIn('std::chrono::milliseconds(500), [this] { report(); }', node)
-        self.assertIn('inline void App::report() {\n    // USER CODE BEGIN report\n    // USER CODE END report', (app/'app.hpp').read_text())
+        region = re.search(r'inline void App::report\(\) \{\n    // USER CODE BEGIN report\n(.*?)    // USER CODE END report',
+                           (app/'app.hpp').read_text(), re.S).group(1)
+        self.assertTrue(all(line.strip().startswith('//') for line in region.splitlines()))  # a commented starter only
         io.write_text(io.read_text().replace('  control: 20\n  report: 500\n', ''))
         with self.assertRaises(ValueError):  # an inference app needs a timer for the model
             app_io.generate_app(app)
@@ -351,9 +353,14 @@ class LearningTest(unittest.TestCase):
             self.skipTest('ROS 2 Jazzy or cmake is not installed: the ROS 2 build of the app is not checked')
         if 'set(ROBOT_ROS2_PACKAGES robomaster_msgs)' in (app/'signals.cmake').read_text():
             # robomaster_msgs is not part of ROS 2: use the workspace this repository builds for it
-            overlay = Path(__file__).resolve().parents[4]/'dev-env/artifacts/s1-ros2-jazzy/install/local_setup.bash'
-            if not overlay.is_file():
-                self.skipTest(f'{overlay} is missing: the ROS 2 build of the app with robomaster_msgs is not checked')
+            # s1 ros2 build makes s1-ros2-jazzy on the host and s1-ros2-container-jazzy in the desktop container.
+            artifacts = Path(__file__).resolve().parents[4]/'dev-env/artifacts'
+            overlay = next((artifacts/name/'install/local_setup.bash' for name in ('s1-ros2-jazzy', 's1-ros2-container-jazzy')
+                            if (artifacts/name/'install/robomaster_msgs/share/robomaster_msgs/local_setup.bash').is_file()),
+                           None)
+            if overlay is None:
+                self.skipTest(f'no built ROS 2 workspace with robomaster_msgs under {artifacts} (s1 ros2 build): '
+                              'the ROS 2 build of the app is not checked')
             setup = f'{setup} && source {overlay}'
         shutil.copyfile(app_io.TEMPLATE/'CMakeLists.txt', app/'CMakeLists.txt')
         build = self.root/'ros2'
@@ -364,7 +371,9 @@ class LearningTest(unittest.TestCase):
 
     def test_no_sdk_api_in_generated_code(self):
         text = app_io.io_template(False).replace('\n  # ', '\n  ')
-        self.io.write_text(text)
+        head, tail = text.rsplit('\noutputs:', 1)  # ball: a node either sends it or receives it
+        text = head + '\noutputs:' + tail.replace('\n  ball:', '\n  # ball:', 1)
+        self.io.write_text(text + '\nrelay:\n  zenoh_to_native: [camera_gray, camera_patches, camera_small]\n')
         app_io.generate_app(self.project)
         for name in ('node.hpp', 'main.cpp', 'app.hpp'):
             source = (self.project/name).read_text()
@@ -386,7 +395,8 @@ class LearningTest(unittest.TestCase):
         self.assertIn('    void slow();  // 1000 ms ごと', node)
         app = self.project/'app.hpp'
         mine = '    // USER CODE BEGIN slow\n    count_++;\n    // USER CODE END slow\n'
-        app.write_text(app.read_text().replace('    // USER CODE BEGIN slow\n    // USER CODE END slow\n', mine))
+        app.write_text(re.sub(r'    // USER CODE BEGIN slow\n.*?    // USER CODE END slow\n', lambda _: mine,
+                              app.read_text(), flags=re.S))
         self.io.write_text(self.io.read_text().replace('  control: 20\n', '  control: 100\n').replace('  fast: 2.5\n', ''))
         app_io.generate_app(self.project)  # a new period and one timer less: user code of the others stays
         self.assertIn(mine, app.read_text())
@@ -680,7 +690,7 @@ class LearningTest(unittest.TestCase):
         except ImportError:
             self.skipTest('torch is not installed')
         guide = GUIDE.read_text()
-        guide = guide[guide.index('## 4　'):guide.index('## 5　')]
+        guide = guide[guide.index('### モデルの入出力を決める'):guide.index('## Isaac Lab と平面環境の比較')]
         code = lambda language: re.findall(rf'```{language}\n(.*?)```', guide, re.S)
         shutil.rmtree(self.project)
         self.project.mkdir()
