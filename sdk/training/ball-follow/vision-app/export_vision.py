@@ -1,4 +1,4 @@
-"""認識の重みを読み込み、前処理を含めて SIM の C++ から呼べる形式に固定する。"""
+"""認識の重みを読み込み、前処理を含めて 共通の C++ から呼べる形式に固定する。"""
 import argparse
 from pathlib import Path
 import sys
@@ -19,11 +19,8 @@ def export(source, output):
     zero = torch.zeros_like(x)
     frames = visual.camera(x, torch.tensor([.15, -.2, 2.]), zero + visual.BALL_RADIUS - visual.PAN_HEIGHT,
                            zero, zero, torch.eye(3) * 230.)
-    with torch.no_grad():
-        graph = torch.jit.freeze(torch.jit.trace(model, frames[:1]))
-        for frame in frames.split(1):
-            torch.testing.assert_close(graph(frame), model(frame), atol=1e-4, rtol=1e-4)
-        graph.save(str(output))
+    from portable import generate
+    generate(output, model.eval(), frames)
 
 
 if __name__ == '__main__':
@@ -31,6 +28,6 @@ if __name__ == '__main__':
     parser.add_argument('source', type=Path)
     parser.add_argument('output', type=Path)
     args = parser.parse_args()
-    if args.output.exists():
-        parser.error('出力ファイルは既に存在します')
+    if not args.output.is_dir() or any(args.output.iterdir()):
+        parser.error('空の出力フォルダーを指定してください')
     export(args.source, args.output)

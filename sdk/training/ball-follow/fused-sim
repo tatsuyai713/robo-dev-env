@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# 認識と計画を 1 つの TorchScript にまとめ、PC の SIM 専用 APP を作成します。
+# 認識と計画を 1 つのモデルにまとめ、SIM と実機で共用する APP を作成します。
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-cd "$here/../../.."
+root=$(cd "$here/../../.." && pwd)
+if [[ $root == / ]]; then root=/robo-dev-env; fi
+cd "$root"
 if [[ $# != 2 || ! $1 =~ ^[a-z][a-z0-9_-]*$ || ! $2 =~ ^[a-z][a-z0-9_-]*$ ]]; then
     echo "usage: $0 TRAINING NEW_APP" >&2
     exit 2
@@ -13,12 +15,12 @@ if [[ ! -s $source_dir/vision.json || -e $app ]]; then
     echo "vision.json のある学習名と未使用のアプリ名を指定してください。" >&2
     exit 2
 fi
-# 画像から行動までの推論には CPU 版の LibTorch を使います。VISION 単体版と共有します。
-cache=$("$here/torch-setup")
-# 先に入出力と C++ のひな形を作り、学習と変換結果の照合が済んでからビルドします。
+# 同じ重み、同じ C++ の推論コードを両ターゲットでビルドする。
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+python3 -B "$here/fused.py" "$source_dir" "$tmp"
 s1 project new "$2"
-cp "$here"/fused-app/{io.yaml,infer.cpp,app.hpp} "$app/"
-sed "s@TORCH_DIR@${cache##*/}@g;s@APP_NAME@$2@g" "$here/fused-app/torch.cmake.in" >>"$app/CMakeLists.txt"
+cp "$here"/fused-app/{io.yaml,app.hpp} "$tmp"/{infer.cpp,weights.hpp} "$app/"
+echo 'target_sources(s1_app PRIVATE infer.cpp)' >>"$app/CMakeLists.txt"
 s1 project generate "$2"
-python3 "$here/fused.py" "$source_dir" "$app/action.pt"
 s1 project build "$2" --sim

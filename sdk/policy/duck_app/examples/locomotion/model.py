@@ -122,9 +122,12 @@ class Policy(nn.Module):
         x = np.column_stack((gyro, gravity, joints-START_ANGLES, velocities, self.previous,
                              self.intent, np.zeros((len(quat), 10)), np.full(len(quat), control.MOUTH_CLOSED)))
         obs = torch.as_tensor(x, dtype=torch.float32)
-        if isinstance(self.actor, RhythmActor):
-            phase = 2*np.pi*self.tick/float(self.actor.period)
-            ramp = min(1., max(0., (self.tick-8)/12))
+        if hasattr(self.actor, 'period'):
+            elapsed = self.tick - getattr(self.actor, 'delay', 0)
+            phase = 2*np.pi*elapsed/float(self.actor.period)
+            ramp = min(1., max(0., (elapsed-8)/12))
+            if hasattr(self.actor, 'delay'):
+                obs[:, 56] = self.tick
             obs[:, 54] = ramp*np.sin(phase)
             obs[:, 55] = ramp*np.cos(phase)
             self.tick += 1
@@ -177,8 +180,10 @@ class Policy(nn.Module):
         props = dict(layout='mouth-v1', mouth='policy', action_scale='1',
                                     joint_names=','.join(control.JOINTS),
                                     default_joint_pos=','.join(map(str, control.HOME)))
-        if isinstance(self.actor, RhythmActor):
+        if hasattr(self.actor, 'period'):
             props.update(layout='rhythm-v1', period_ticks=str(int(self.actor.period)))
+        if hasattr(self.actor, 'delay'):
+            props.update(layout='timed-v1', delay_ticks=str(self.actor.delay))
         onnx.helper.set_model_props(net, props)
         onnx.checker.check_model(net)
         onnx.save(net, path)

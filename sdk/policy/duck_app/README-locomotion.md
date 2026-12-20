@@ -15,3 +15,5 @@ duck sim NAME --stage walk --seconds 8 --speed .10
 
 walk は最終段階の名前です。manifest.json の evaluation.walking、alternating_forward_m、max_cross_track_m を確認してください。
 Isaac の実行と実機用推論コードとの照合は docs/MD/User/Microduck/13-locomotion.md を参照してください。実機への書き込みは行いません。
+
+座位からの起立、立位からの歩行、起立から歩行までの各モデルを自分で作る手順は docs/MD/User/Microduck/14-motion.md にあります。

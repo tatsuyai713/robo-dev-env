@@ -6,6 +6,9 @@ import sys
 import mujoco
 import numpy as np
 
+from .nodes.policy import Policy
+from .robotd import JOINTS
+
 
 class Microduck:
     period = 0.02
@@ -19,6 +22,8 @@ class Microduck:
             str(scene), motor, 0.005, 0.1, upstream["BAM_VIN_MIN"],
             per_joint_motors=upstream["BAM_PER_JOINT_MOTORS"],
         )
+        # 上流のライブラリは物理モデルとセンサー、モーターの遅延にだけ使う。
+        self.actor = Policy(checkpoint)
         self.policy = upstream["PolicyInference"](
             self.model, self.data, walking_onnx_path=str(checkpoint),
             bam_ctrl=self.motor, use_projected_gravity=True, new_cmd_obs=True,
@@ -27,6 +32,10 @@ class Microduck:
         self.set_twist(twist)
         self.body = self.model.body("trunk_base").id
         self.actuator_names = [self.model.actuator(i).name for i in range(self.model.nu)]
+        self.order = [JOINTS.index(name) for name in self.actuator_names]
+        self.canonical = np.argsort(self.order)
+        self.home = np.zeros(len(JOINTS), dtype=np.float32)
+        self.home[self.actor.idx] = self.policy.default_pose
         joints = self.model.actuator_trnid[:, 0]
         self.position_indices = self.model.jnt_qposadr[joints]
         self.velocity_indices = self.model.jnt_dofadr[joints]
@@ -52,14 +61,14 @@ class Microduck:
             self.twist = command
 
     def step(self, controller=None):
-        obs = self.policy.get_observations() if controller else None
-        action = self.policy.infer()
-        if controller:
-            action = controller(obs, action)
-            self.policy.last_action = action.copy()
-        if not np.isfinite(action).all():
-            raise RuntimeError("Microduck policy produced a non-finite action")
-        self.policy.apply_action(action)
+        # SDK の実機用ノードと同じ順序で観測を渡し、返された絶対角をそのまま使う。
+        sample = dict(names=JOINTS, home=self.home, command=self.twist,
+                      joints=self.data.qpos[self.position_indices][self.canonical].astype(np.float32),
+                      velocities=self.data.qvel[self.velocity_indices][self.canonical],
+                      imu=dict(quat=self.data.xquat[self.body], gyro=self.policy.get_base_ang_vel(),
+                               gravity=self.policy.get_projected_gravity()))
+        result = self.actor.step(sample, controller)
+        self.policy.bam_delay.command = np.asarray(result['targets'])[self.order]
         for _ in range(round(self.period / self.model.opt.timestep)):
             self.policy.bam_delay.apply(self.motor)
             self.motor.update()
@@ -67,4 +76,4 @@ class Microduck:
         mujoco.mj_forward(self.model, self.data)
         if not np.isfinite(self.data.qpos).all():
             raise RuntimeError("Microduck simulation state is non-finite")
-        return action
+        return np.asarray(result["action"], dtype=np.float32)

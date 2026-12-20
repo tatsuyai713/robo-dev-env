@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 学習済みの認識モデルだけで画像を処理する SIM 専用 APP を作る。
+# 学習済みの認識モデルだけで画像を処理する SIM と実機で共用する APP を作る。
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../../.." && pwd)
@@ -15,14 +15,12 @@ if [[ ! -s $source_dir/vision.json || -e $app ]]; then
     echo "vision.json のある学習名と未使用のアプリ名を指定してください。" >&2
     exit 2
 fi
-# 重みと光学設定を検証した後にプロジェクトを作る。学習結果のファイルには書き込まない。
+# 同じ重み、同じ C++ の推論コードを両ターゲットでビルドする。
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-python3 -B "$here/vision-app/export_vision.py" "$source_dir" "$tmp/vision.pt"
-cache=$("$here/torch-setup")
+python3 -B "$here/vision-app/export_vision.py" "$source_dir" "$tmp"
 s1 project new "$2"
-cp "$here"/vision-app/{io.yaml,infer.cpp,app.hpp} "$tmp/vision.pt" "$app/"
-sed "s@TORCH_DIR@$cache@g;s@APP_NAME@$2@g" "$here/vision-app/torch.cmake.in" >>"$app/CMakeLists.txt"
+cp "$here"/vision-app/{io.yaml,app.hpp} "$tmp"/{infer.cpp,weights.hpp} "$app/"
+echo 'target_sources(s1_app PRIVATE infer.cpp)' >>"$app/CMakeLists.txt"
 s1 project generate "$2"
 s1 project build "$2" --sim
-echo "認識を確認するには s1 sim $2 --engine mujoco --world ball --no-live を実行してください。"

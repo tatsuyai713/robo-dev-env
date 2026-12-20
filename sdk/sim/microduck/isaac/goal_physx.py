@@ -1,16 +1,11 @@
 """PhysX Microduck gait adapter. Import only after launching the Isaac app."""
 import numpy as np
 import torch
-from onnx.reference import ReferenceEvaluator
+from robot.microduck.nodes.policy import Policy
+from robot.microduck.robotd import JOINTS
 
 import isaaclab.sim as sim_utils
 from asset import asset_config, spawn_microduck
-
-# The frozen velstand network uses actuator order; the USD may enumerate
-# joints in a different traversal order. Explicitly exclude the mouth.
-JOINTS = ("left_hip_yaw left_hip_roll left_hip_pitch left_knee left_ankle "
-          "neck_pitch head_pitch head_yaw head_roll "
-          "right_hip_yaw right_hip_roll right_hip_pitch right_knee right_ankle").split()
 
 
 class IsaacWalk:
@@ -30,22 +25,21 @@ class IsaacWalk:
             velocity_limit_sim=18., friction=.0048)
         self.r = spawn_microduck(cfg)
         self.sim.reset()
-        if set(self.r.joint_names) != set(JOINTS + ["mouth"]):
+        if set(self.r.joint_names) != set(JOINTS):
             raise ValueError(f"Unexpected USD joints: {self.r.joint_names}")
         self.joints = [self.r.joint_names.index(name) for name in JOINTS]
         self.rest = self.r.data.default_joint_pos.clone()
         self.rest[:, self.r.joint_names.index("mouth")] = -.08726646
-        self.policy = ReferenceEvaluator(str(model))
-        self.obs = np.zeros((1, 61), dtype=np.float32)
-        if self.policy.input_names != ["obs"] or self.policy.output_names != ["actions"]:
-            raise ValueError("Expected the Microduck velstand ONNX graph")
+        self.policy = Policy(model)
+        self.home = self.rest[0, self.joints].cpu().numpy().copy()
+        self.home[9] = 0.
 
     def state(self):
         data = self.r.data
         return self.pose(data.root_link_pos_w[0].tolist(), data.root_link_quat_w[0].tolist())
 
     def reset(self):
-        self.obs.fill(0.)
+        self.policy.reset()
         self.rng = np.random.default_rng(42)
         self.history = [self.rest] * 7
         self.r.reset()
@@ -63,22 +57,20 @@ class IsaacWalk:
 
     def step(self, velocity):
         data = self.r.data
-        self.obs[0, :34] = torch.cat((
-            data.root_ang_vel_b[0], data.projected_gravity_b[0],
-            (data.joint_pos - self.rest)[0, self.joints], data.joint_vel[0, self.joints],
-        )).cpu().numpy()
-        # 34:48 contains the previous action. The 13 command slots are body
-        # twist, head offsets and pose offsets. Training uses zero yaw.
-        # Keep Python and exported float32 C++ inference on the same
-        # millimetre-per-second command grid before contact integration.
-        self.obs[0, 48:50] = np.round(np.asarray(velocity[:2], dtype=np.float64), 3)
-        self.obs[0, 50] = velocity[2] if len(velocity) > 2 else 0.
-        action = self.policy.run(None, {"obs": self.obs})[0]
-        if action.shape != (1, 14) or not np.isfinite(action).all():
-            raise ValueError("Invalid walking policy output")
-        self.obs[:, 34:48] = action
+        # USD の走査順から実機の関節順に変換する。推論と関節目標の生成は実機と共通。
+        command = np.zeros(3)
+        command[:2] = np.round(np.asarray(velocity[:2], dtype=np.float64), 3)
+        if len(velocity) > 2:
+            command[2] = velocity[2]
+        sample = dict(names=JOINTS, home=self.home, command=command,
+                      joints=data.joint_pos[0, self.joints].cpu().numpy(),
+                      velocities=data.joint_vel[0, self.joints].cpu().numpy(),
+                      imu=dict(gyro=data.root_ang_vel_b[0].cpu().numpy(),
+                               gravity=data.projected_gravity_b[0].cpu().numpy(),
+                               quat=data.root_link_quat_w[0].cpu().numpy()))
+        result = self.policy.step(sample)
         target = self.rest.clone()
-        target[:, self.joints] += torch.as_tensor(action, device=target.device)
+        target[:, self.joints] = torch.as_tensor(result['targets'], device=target.device, dtype=target.dtype)
         lo, hi = data.soft_joint_pos_limits.unbind(-1)
         target = target.clamp(lo, hi)
         # Match the 15–30 ms actuator delay used by the frozen gait policy.

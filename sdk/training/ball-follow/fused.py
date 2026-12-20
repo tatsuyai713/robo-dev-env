@@ -1,4 +1,4 @@
-"""VISION＋PLAN の一体型。PC の SIM で使う TorchScript モデルを 1 個作ります。
+"""VISION＋PLAN の一体型。実機と SIM で共用する C++ モデルを 1 個作ります。
 
 入力はカメラ画像とジンバル角です。認識の重みを読み、行動出力層を模範指令で学習します。
 分離型の plan.json や PPO の報酬関数は使いません。学習の目標は demonstration と plan_loss です。"""
@@ -158,23 +158,16 @@ def train(source, output):
     net.eval()
     with torch.no_grad():
         frame, j, _ = batch(24, 1000)
-        # 推論だけを 1 本の計算グラフに保存します。1 枚で変換し、別のバッチサイズでも
-        # 元の計算と一致すること、全件停止のモデルになっていないことを確認します。
-        graph = torch.jit.freeze(torch.jit.trace(net, (frame[:1], j[:1])))
-        out = graph(frame, j)
-        torch.testing.assert_close(out, net(frame, j), atol=1e-4, rtol=1e-4)
-        print(
-            'max_diff', float((out - net(frame, j)).abs().max()), 'active', int((out[:, 4:].sum(1) > 0).sum())
-        )
-        assert (out[:, 4:].sum(1) > 0).sum() > 12
-        graph.save(str(output))
+        from portable import generate
+        assert (net(frame, j)[:, 4:].sum(1) > 0).sum() > 12
+        generate(output, net, frame, j)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path, help='vision.json がある学習結果のディレクトリ')
-    parser.add_argument('output', type=Path, help='新しく作る action.pt のパス')
+    parser.add_argument('output', type=Path, help='空の出力フォルダー')
     args = parser.parse_args()
-    if args.output.exists():
-        parser.error('出力先にファイルが存在します')
+    if not args.output.is_dir() or any(args.output.iterdir()):
+        parser.error('空の出力フォルダーを指定してください')
     train(args.source, args.output)

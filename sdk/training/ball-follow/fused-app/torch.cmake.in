@@ -1,7 +1,0 @@
-# Desktop SIM only. Load a single frozen image-to-action graph.
-set(T /artifacts/TORCH_DIR)
-target_sources(s1_app PRIVATE infer.cpp)
-target_include_directories(s1_app PRIVATE ${T}/include ${T}/include/torch/csrc/api/include)
-target_link_libraries(s1_app PRIVATE ${T}/lib/libtorch.so ${T}/lib/libtorch_cpu.so ${T}/lib/libc10.so)
-target_compile_definitions(s1_app PRIVATE POLICY_PATH="/robo-dev-env/workspace/s1/app/APP_NAME/action.pt")
-set_target_properties(s1_app PROPERTIES INSTALL_RPATH "/robo-dev-env/dev-env/artifacts/TORCH_DIR/lib")

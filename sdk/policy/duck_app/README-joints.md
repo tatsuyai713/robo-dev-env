@@ -16,4 +16,4 @@ duck review NAME --json
 
 walk は最終段階です。歩行に成功したかは walking、姿勢は standing、目標速度に対する誤差は speed_rmse_m_s で確認します。学習記録は progress.jsonl、関節指令は trajectory.csv の末尾 15 列、撮影画像は camera.npz にあります。
 
-SIM 用です。joint_policy.onnx は補正角を出力し、速度指令用の APP とは入出力が異なります。詳細は docs/MD/User/Microduck/10-direct-joints.md、11-worlds.md、12-joint-transfer.md にあります。
+関節 PPO の SIM 再生と実機側の指令照合には共通の Policy.step を使います。実機への書き込みは行いません。joint_policy.onnx は補正角を出力し、速度指令用の APP とは入出力が異なります。詳細は docs/MD/User/Microduck/10-direct-joints.md、11-worlds.md、12-joint-transfer.md にあります。

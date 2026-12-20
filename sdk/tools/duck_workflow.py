@@ -169,7 +169,7 @@ def main(argv):
                 print(json.dumps(read(project.RESULTS/args.name/'manifest.json'), ensure_ascii=False))
                 return
             return project.info(args.name)
-        p.error(f'関節学習は SIM 専用です。duck sim {args.name} --stage walk で試験してください')
+        p.error(f'関節モデルは速度指令 APP 用のワークフローに対応していません。duck sim {args.name} --stage walk で試験してください')
     if len(args.name) > 45:
         p.error('学習名は 45 文字以内です（-app を追加します）')
     if action == 'verify' and not args.sim:

@@ -15,22 +15,11 @@ import control
 CONTROL_HZ = round(1 / control.TICK)
 
 
-class HeadingHold:
-    """直進試験用の外側の制御ループ。方策の重みや関節出力には触れない。"""
-    def __init__(self, policy):
-        self.policy = policy
-        self.start = None
-
-    def step(self, quat, gyro, joints, velocities):
-        # IMU の四元数から初期方位との差を求め、±π の境界で旋回方向が反転しないようにする。
-        w, x, y, z = quat.T
-        yaw = np.arctan2(2*(w*z+x*y), 1-2*(y*y+z*z))
-        if self.start is None:
-            self.start = yaw
-            self.policy.intent = self.policy.intent.copy()
-        error = np.arctan2(np.sin(self.start-yaw), np.cos(self.start-yaw))
-        self.policy.intent[:, 2] = np.clip(4*error, -.3, .3)
-        return self.policy.step(quat, gyro, joints, velocities)
+def initial_angles(model):
+    # 物理シーンの初期姿勢と、推論時の関節角の基準 HOME は独立に設定する。
+    if hasattr(model, 'INITIAL_ANGLES'):
+        return model.INITIAL_ANGLES
+    return model.START_ANGLES if hasattr(model, 'START_ANGLES') else model.SIT
 
 
 def joint_targets(model, weights, ticks):
@@ -59,7 +48,7 @@ class Mujoco:
         ix = self.ix = physics.Indices(m)
         d = mj.MjData(m)
         d.qpos[ix.trunk+2] = getattr(model, 'START_HEIGHT', .06)
-        d.qpos[ix.qpos] = model.START_ANGLES if hasattr(model, 'START_ANGLES') else model.SIT
+        d.qpos[ix.qpos] = initial_angles(model)
         state = mj.mjtState.mjSTATE_FULLPHYSICS
         self.start = np.empty(mj.mj_stateSize(m, state))
         mj.mj_getState(m, d, self.start, state)
@@ -147,7 +136,7 @@ class Isaac:
         root[:, 3:] = 0
         root[:, 3] = 1
         cmd = r.data.default_joint_pos.clone()
-        cmd[:, self.joints] = torch.as_tensor(self.model.START_ANGLES if hasattr(self.model, 'START_ANGLES') else self.model.SIT, device=cmd.device, dtype=cmd.dtype)
+        cmd[:, self.joints] = torch.as_tensor(initial_angles(self.model), device=cmd.device, dtype=cmd.dtype)
         r.reset()
         r.write_root_state_to_sim(root)
         r.write_joint_state_to_sim(cmd, torch.zeros_like(cmd))
@@ -188,6 +177,16 @@ class Isaac:
             feet[:, tick] = (r.data.body_link_pos_w[:n, self.feet] - origins[:n, None]).cpu().numpy()
         self.commands = targets
         return body, feet
+
+
+def velocity(body, window=10):
+    # ヨー角が ±π を横切るときも、旋回速度が不連続にならないようにする。
+    x, y, _, w, i, j, k = body.transpose(2, 0, 1)
+    yaw = np.unwrap(np.arctan2(2*(w*k+i*j), 1-2*(j*j+k*k)), axis=1)
+    pose = np.stack((x, y, yaw), axis=-1)
+    dx, dy, rate = ((pose[:, window:]-pose[:, :-window])*(CONTROL_HZ/window)).transpose(2, 0, 1)
+    c, s = np.cos(yaw[:, :-window]), np.sin(yaw[:, :-window])
+    return np.stack((c*dx+s*dy, c*dy-s*dx, rate), axis=-1)
 
 
 def metrics(body, feet):
@@ -270,8 +269,20 @@ def main():
         os.chown(out, owner.st_uid, owner.st_gid)
     objects = joint_world.load(a.folder, output=out)
     sys.path.insert(0, str(a.folder))
-    import model
-    locomotion = hasattr(model, 'COMMAND_LIMIT')
+    saved = json.loads((a.folder/'manifest.json').read_text()) if a.replay else {}
+    if a.replay and saved.get('algorithm') == 'ppo':
+        from types import SimpleNamespace
+        from joint_runtime import Controller, filename
+        path = a.folder/filename(a.replay)
+        if not path.is_file():
+            parser.error(f'{path.name} がありません。各段階を ONNX に出力する版で再学習してください')
+        locomotion = saved.get('profile') == 'locomotion'
+        model = SimpleNamespace(COMMAND_LIMIT=np.array([.10,.05,.30]))
+        ppo = True
+    else:
+        import model
+        locomotion = hasattr(model, 'COMMAND_LIMIT')
+        ppo = hasattr(model, 'Policy')
     if a.seconds is None:
         a.seconds = 8. if locomotion else 4.6
     if a.speed is None:
@@ -286,6 +297,16 @@ def main():
             parser.error('立位開始のモデルに prior.npy は使用できません')
     elif not 0 <= a.speed <= .15 or a.lateral or a.yaw_rate:
         parser.error('座位開始は --speed 0〜0.15 m/s のみです')
+    if a.replay and ppo:
+        controller = Controller(path, command, a.hold_heading)
+        node = controller.policy
+        model.START_ANGLES = node.sit if node.layout == 'seated-v1' else np.asarray(control.HOME)
+        model.START_HEIGHT = .06 if node.layout == 'seated-v1' else .125
+        if 'initial_angles' in node.meta:
+            model.INITIAL_ANGLES = np.asarray(json.loads(node.meta['initial_angles']), dtype=float)
+            model.START_HEIGHT = float(node.meta['initial_height'])
+            if model.INITIAL_ANGLES.shape != (15,) or not np.isfinite(model.INITIAL_ANGLES).all() or not 0 < model.START_HEIGHT < 1:
+                raise ValueError('ONNX の初期姿勢を確認してください')
     if not a.replay:
         import train
     scene_file = a.folder/'isaac_scene.py'
@@ -322,19 +343,20 @@ def main():
         sim = Mujoco(a.parallel, model, objects)
     start = time.monotonic()
     stages = ['rise', 'balance', 'steps', 'stride', 'walk']
-    ppo = hasattr(model, 'Policy')
-    if ppo:
-        import torch
-        torch.set_num_threads(1)
-    if a.replay and ppo:
-        best = model.Policy.load(a.folder/(a.replay+'.npz'))
-    elif a.replay:
-        best = np.load(a.folder/(a.replay+'.npy'), allow_pickle=False)
+    if a.replay:
+        if not ppo:
+            best = np.load(a.folder/(a.replay+'.npy'), allow_pickle=False)
     else:
+        if ppo:
+            import torch
+            from joint_runtime import Controller, export, filename
+            torch.set_num_threads(1)
         for name in ('model.py', 'train.py', 'reward.py', 'training.json'):
             shutil.copyfile(a.folder/name, out/name)
         if ppo:
-            model.Policy().save(out/'zero.npz')
+            zero = model.Policy()
+            zero.save(out/'zero.npz')
+            export(zero, out, 'zero', model)
             if locomotion and (a.folder/'initial.onnx').is_file():
                 shutil.copyfile(a.folder/'initial.onnx', out/'initial.onnx')
             if (a.folder/'prior.npy').exists():
@@ -349,6 +371,7 @@ def main():
                 print(json.dumps(row), flush=True)
                 if last and ppo:
                     weights.save(out/(stages[stage]+'.npz'))
+                    export(weights, out, stages[stage], model)
                 elif last:
                     np.save(out/(stages[stage]+'.npy'), weights)
             best = train.train(sim, a.parallel, a.iterations, a.seed, record)
@@ -356,12 +379,10 @@ def main():
     ticks = round(a.seconds * CONTROL_HZ)
     camera = sim.create_camera() if a.replay and a.capture_camera else None
     if ppo:
-        if locomotion:
-            best.command = command
-        else:
-            best.speed = np.array([a.speed])
-        controller = HeadingHold(best) if a.hold_heading else best
-        body, feet = sim.run(best.reset(1), ticks, camera=camera, policy=controller)
+        if not a.replay:
+            controller = Controller(out/filename('walk'), command)
+        node = controller.policy
+        body, feet = sim.run(np.empty((1, 0)), ticks, camera=camera, policy=controller)
     else:
         body, feet = sim.run(best[None], ticks, camera=camera)
     if camera is not None:
@@ -378,29 +399,27 @@ def main():
         manifest['renderer'] = 'mujoco' if a.engine == 'mujoco' else ('rtx' if rtx else 'warp')
     manifest['scene'] = 'isaac_scene.py' if getattr(sim, 'native', False) else 'world.json'
     if ppo:
-        if hasattr(best, 'export'):
-            if not a.replay:
-                best.export(out)
-            # 一歩の中の揺れをならすため、最大 0.5 秒の移動窓で速度を求める。
-            x = body[0, CONTROL_HZ:, 0]
-            width = min(len(x)-1, CONTROL_HZ//2)
-            speed = (x[width:]-x[:-width]) * CONTROL_HZ/width
-            evaluation.update(target_speed_m_s=a.speed, mean_speed_m_s=float((x[-1]-x[0])*CONTROL_HZ/(len(x)-1)),
-                              speed_rmse_m_s=float(np.sqrt(np.mean((speed-a.speed)**2))))
-        manifest.update(algorithm='ppo', example='joints', initialization='prior' if getattr(best, 'prior', None) is not None else 'zero')
-    if locomotion:
-        import reward
+        x = body[0, CONTROL_HZ:, 0]
+        width = min(len(x)-1, CONTROL_HZ//2)
+        speed = (x[width:]-x[:-width]) * CONTROL_HZ/width
+        evaluation.update(target_speed_m_s=a.speed, mean_speed_m_s=float((x[-1]-x[0])*CONTROL_HZ/(len(x)-1)),
+                          speed_rmse_m_s=float(np.sqrt(np.mean((speed-a.speed)**2))))
+        manifest.update(algorithm='ppo', example='joints', layout=node.layout, runtime='duck_policy',
+                        policy_file=filename(a.replay or 'walk'), policy_sha256=node.sha,
+                        initialization='prior' if 'prior' in node.meta else 'zero')
         with (out/'samples.jsonl').open('w') as stream:
-            for sample in best.samples:
+            for sample in controller.samples:
                 print(json.dumps(sample, allow_nan=False), file=stream)
-        measured = reward.velocity(body, min(25, ticks-1))[0]
-        transfer = isinstance(best.actor, model.TransferActor)
-        rhythm = hasattr(best.actor, 'period')
-        manifest.update(profile='locomotion', hold_heading=a.hold_heading,
-                        initialization='transfer' if transfer else 'standing',
-                        layout='rhythm-v1' if rhythm else 'mouth-v1')
-        if rhythm:
-            manifest['period_ticks'] = int(best.actor.period)
+    if locomotion:
+        measured = velocity(body, min(25, ticks-1))[0]
+        init = saved.get('initialization') if a.replay else ('transfer' if (a.folder/'initial.onnx').is_file() else 'standing')
+        manifest.update(profile='locomotion', hold_heading=a.hold_heading, initialization=init)
+        if hasattr(model, 'INITIAL_ANGLES'):
+            if model.START_HEIGHT < .09:
+                manifest['initialization'] = 'seated'
+            evaluation.update(start_height_m=model.START_HEIGHT, rose=bool(model.START_HEIGHT < .09 and evaluation['standing']))
+        if hasattr(node, 'period'):
+            manifest['period_ticks'] = node.period
         if a.speed > 0 and not a.lateral and not a.yaw_rate:
             # 行きと帰りの横ずれを相殺しないよう、全区間の最大値も記録する。
             evaluation['max_cross_track_m'] = float(np.abs(body[0, :, 1]).max())

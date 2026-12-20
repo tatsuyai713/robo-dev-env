@@ -33,7 +33,10 @@ if [[ $backend == mujoco ]]; then
   "${run_cmd[@]}" dev python /sdk/sim/microduck/isaac/goal.py "$@" --backend mujoco --output "/robo-dev-env/workspace/microduck/results/training/$run"
 else
   host=${ROBOT_HOST_WORKSPACE:-$PWD}
+  # 関節 PPO と同じ検証済みライブラリを利用し、Isaac イメージは変更しない。
+  ort=$(PYTHONPATH="$here/../../tools" python3 -Bc 'import duck_project as d; d.prepare_isaac_ort(); print(d.ISAAC_ORT)')
   "${run_cmd[@]}" -v "$host/../workspace/microduck/results/training:/goals" -v "$host/vendor/microduck-policies:/policies:ro" \
+    -v "$host/$ort:/duck-ort:ro" -v "$host/../sdk/robot:/sdk/robot:ro" -e PYTHONPATH=/duck-ort:/sdk \
     -e OPENBLAS_NUM_THREADS=1 isaac ./isaaclab.sh -p /microduck-isaac/goal.py --headless --device cpu --steps 250 "$@" \
     --backend isaac --output "/goals/$run"
 fi

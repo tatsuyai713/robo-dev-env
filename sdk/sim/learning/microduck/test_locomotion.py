@@ -87,20 +87,17 @@ def test_native_replay(tmp_path, transfer, rhythm):
         list(native.shadow(reader, [json.dumps(sample)]))
 
 
-def test_heading_hold_wrap_and_limit():
-    from joint_train import HeadingHold
-
-    class Controller:
-        intent = np.broadcast_to([.1, 0., 0.], (1, 3))
-
-        def step(self, *args):
-            return self.intent[0, 2]
-
-    hold = HeadingHold(Controller())
+def test_heading_hold_wrap_and_limit(tmp_path):
+    from joint_runtime import Controller
+    model = load(SDK/'policy/duck_app/examples/locomotion/model.py')
+    model.Policy().export(tmp_path)
+    controller = Controller(tmp_path/'joint_policy.onnx', np.array([.1, 0., 0.]), True)
+    node = type(controller.policy)(tmp_path/'joint_policy.onnx', hold_heading=True)
 
     def drive(yaw):
         q = np.array([[np.cos(yaw/2), 0., 0., np.sin(yaw/2)]])
-        return hold.step(q, None, None, None)
+        controller.step(q, np.zeros((1, 3)), model.START_ANGLES[None], np.zeros((1, 15)))
+        return node.step(controller.samples[-1])['observation'][53]
 
     assert drive(np.pi-.01) == 0.
     assert drive(-np.pi+.01) == pytest.approx(-.08)
@@ -146,3 +143,43 @@ def test_rhythm_updates_both_networks(monkeypatch):
                         np.tile(model.START_ANGLES, (8, 1)), np.zeros((8, 15)))
         train.update(policy, torch.optim.Adam(policy.parameters()), np.ones((8, 12)))
         assert torch.count_nonzero(policy.actor.net[-1].weight) > 0
+
+
+@pytest.mark.parametrize('engine', ['mujoco', 'isaac'])
+@pytest.mark.parametrize('lesson', ['stand', 'walk', 'rise_walk'])
+def test_demo_artifact(engine, lesson):
+    """教材の成果物と測定記録の取り違えを検出する。学習プロジェクトは不要。"""
+    pytest.importorskip('onnxruntime')
+    folder = SDK/'training/microduck/demos'/engine/lesson
+    record = json.loads((folder/'manifest.json').read_text())
+    policy = load(SDK/'robot/microduck/nodes/policy.py').Policy(folder/'joint_policy.onnx')
+    assert (record['engine'], record['policy_sha256'], record['layout']) == (engine, policy.sha, policy.layout)
+    result = record['evaluation']
+    assert result['standing']
+    assert result.get('rose', False) == (lesson != 'walk')
+    assert record['initialization'] == ('standing' if lesson == 'walk' else 'seated')
+    assert result['walking'] == (lesson != 'stand')
+
+
+def test_stock_sim_uses_device_policy(monkeypatch):
+    """純正歩行モデルでも、観測から絶対角まで機体ノードを通す。"""
+    pytest.importorskip('mujoco')
+    pytest.importorskip('onnxruntime')
+    vendor = SDK.parent/'dev-env/vendor'
+    path = vendor/'microduck-policies/velstand.onnx'
+    source = vendor/'microduck_rl'
+    if not path.is_file() or not (source/'scripts/infer_policy.py').is_file():
+        pytest.skip('純正モデルと MuJoCo 資産が未取得')
+    monkeypatch.syspath_prepend(str(SDK))
+    from robot.microduck.runtime import Microduck
+    from robot.microduck.nodes.policy import Policy
+    robot = Microduck(source, path, (.2, 0., 0.))
+    assert type(robot.actor) is Policy
+    # 上流ライブラリに残る別の推論経路を呼んだ場合は失敗させる。
+    monkeypatch.setattr(robot.policy, 'infer', lambda: pytest.fail('unexpected upstream inference'))
+    for _ in range(20):
+        robot.step()
+    assert robot.actor.tick == 20
+    assert np.isfinite(robot.policy.bam_delay.command).all()
+    robot.actor.reset()
+    assert robot.actor.tick == 0 and not robot.actor.last.any()

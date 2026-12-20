@@ -1,4 +1,4 @@
-# VISION だけでボールを認識する SIM 専用 APP
+# VISION だけでボールを認識する APP
 
 認識モデルが出した中心、直径、色を、車体を動かさずに確認します。入力はカメラの YUY2 画像だけです。出力は検出結果の `/local/ball` だけで、車輪、ジンバル、LED の指令はありません。
 
@@ -19,7 +19,7 @@ bash sdk/training/ball-follow/sim.sh train-vision clear20 --engine mujoco
 ACCEPT_EULA=Y bash sdk/training/ball-follow/sim.sh train-vision clear20 --engine isaac
 ```
 
-`vision-sim` は光学設定と重みを読み、認識モデルを TorchScript に変換します。変換前後の出力を照合し、`workspace/s1/app/viewonly20/` に `vision.pt` と C++ ソースを置いて SIM 用にビルドします。初回は CPU 版 LibTorch を `dev-env/artifacts/` に準備します。計画モデルや ONNX の書き出しは不要です。追従 APP 向けの標準検査は変更しません。この APP は実機に配布できません。
+`vision-sim` は学習済みの重みを `weights.hpp` に書き出し、`infer.cpp` をコンパイルして PyTorch の出力と照合します。SIM でも実機でも同じ APP を使います。実機向けにコンパイルするには `s1 project build viewonly20` を実行します。以前の LibTorch 版 APP は新しい名前で作り直してください。
 
 ## 2. 同じ位置に置いたボールを認識する
 

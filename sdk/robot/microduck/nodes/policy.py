@@ -13,7 +13,7 @@ import onnxruntime as ort
 
 
 class Policy:
-    def __init__(self, path):
+    def __init__(self, path, hold_heading=False):
         self.sha = hashlib.sha256(path.read_bytes()).hexdigest()
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = opts.inter_op_num_threads = 1
@@ -23,15 +23,30 @@ class Policy:
         self.layout = {(61, 14): "legacy", (65, 15): "mouth-v1"}.get((inp.shape[-1], out.shape[-1]))
         self.meta = self.session.get_modelmeta().custom_metadata_map
         self.tick = 0
-        if self.layout == "mouth-v1" and self.meta.get("layout") == "rhythm-v1":
-            self.layout = "rhythm-v1"
+        self.hold_heading = hold_heading
+        self.heading = None
+        if (inp.shape, out.shape) == ([1, 39], [1, 15]) and self.meta.get("layout") == "seated-v1":
+            self.layout = "seated-v1"
+            self.sit = np.array(json.loads(self.meta["sit"]), dtype=float)
+            self.limits = np.array(json.loads(self.meta["limits"]), dtype=float)
+            self.prior = None
+            if "prior" in self.meta:
+                self.prior = np.array(json.loads(self.meta["prior"]), dtype=float)
+                if self.prior.shape != (25,) or not np.isfinite(self.prior).all():
+                    raise ValueError("Invalid joint prior")
+            if (self.sit.shape != (15,) or self.limits.shape != (15,) or not np.isfinite(self.sit).all()
+                    or not np.isfinite(self.limits).all() or not (self.limits > 0).all()):
+                raise ValueError("Invalid seated pose or limits")
+        if self.layout == "mouth-v1" and self.meta.get("layout") in ("rhythm-v1", "timed-v1"):
+            self.layout = self.meta["layout"]
+            self.delay = int(self.meta["delay_ticks"]) if self.layout == "timed-v1" else 0
             self.period = int(self.meta["period_ticks"])
             if self.period < 2:
                 raise ValueError("Invalid period")
         if (not self.layout or self.meta.get("layout", self.layout) != self.layout
                 or inp.shape[0] != 1 or out.shape[0] != 1 or len(inp.shape) != 2 or len(out.shape) != 2
                 or inp.type != "tensor(float)" or out.type != "tensor(float)"):
-            raise ValueError("Expected float32 [1,61] -> [1,14] or [1,65] -> [1,15]")
+            raise ValueError("Expected seated-v1 [1,39] -> [1,15], float32 [1,61] -> [1,14] or [1,65] -> [1,15]")
         self.mouth = self.meta.get("mouth", "robot")
         if self.mouth not in ("robot", "policy") or (self.layout == "legacy" and self.mouth != "robot"):
             raise ValueError("Invalid mouth ownership")
@@ -43,7 +58,33 @@ class Policy:
             raise ValueError("Invalid action scale")
         self.session.run(None, {inp.name: np.zeros(inp.shape, dtype=np.float32)})
 
-    def step(self, s):
+    def seated_targets(self, s, action):
+        # 座位方策は直前の補正角を履歴に使う。機体の HOME は起立姿勢なので加算しない。
+        base = self.sit.copy()
+        if self.prior is not None:
+            # 旧教材の基準運動も ONNX 内のデータだけで復元する。外部の NPY は不要。
+            mid, end, sine, cosine = self.prior[:20].reshape(4, 5)
+            t = self.tick*.02
+            first, second = min(t/.24, 1), np.clip((t-.24)/.32, 0, 1)
+            pose = base[:5] + (first-second)*mid + second*end
+            phase = (t-.8)*(2*np.pi/.44)
+            swing = np.clip((t-.8)/.2, 0, 1)*(sine*np.sin(phase)+cosine*np.cos(phase))
+            for sign, offset in ((1, 0), (-1, 10)):
+                base[offset:offset+5] = np.clip(sign*pose+swing, -self.limits[:5], self.limits[:5])
+            pitch, rate = 2*s["imu"]["quat"][2], s["imu"]["gyro"][1]
+            a, b, c, ref, d = self.prior[20:]
+            for correction in (np.clip(a*pitch+b*rate, -.45, .45)*np.clip((self.tick-25)/10, 0, 1),
+                               np.clip(c*(pitch-ref)+d*rate, -.2, .2)*np.clip((self.tick-80)/25, 0, 1)):
+                base[[4, 14]] = np.clip(base[[4, 14]] + [correction, -correction], -self.limits[4], self.limits[4])
+        return np.clip(base+action, -self.limits, self.limits)
+
+    def reset(self):
+        """新しい試行の先頭で前回の姿勢制御と位相の履歴を消す。"""
+        self.tick = 0
+        self.heading = None
+        self.last.fill(0)
+
+    def step(self, s, controller=None):
         start = time.monotonic_ns()
         home = np.asarray(s["home"], dtype=np.float32)
         if "joint_names" in self.meta and self.meta["joint_names"].split(",") != [s["names"][i] for i in self.idx]:
@@ -53,28 +94,55 @@ class Policy:
             if ref.shape != self.last.shape or not np.allclose(ref, home[self.idx], atol=.001):
                 raise ValueError("Unexpected model home pose")
         mouth = -np.pi / 36
-        obs = np.concatenate((s["imu"]["gyro"], s["imu"]["gravity"],
-                              (np.asarray(s["joints"]) - home)[self.idx],
-                              np.asarray(s["velocities"])[self.idx], self.last,
-                              s["command"], np.zeros(10), [] if self.layout == "legacy" else [mouth]))
-        if self.layout == "rhythm-v1":
+        command = np.asarray(s["command"], dtype=float).copy()
+        if self.hold_heading:
+            w, x, y, z = s["imu"]["quat"]
+            yaw = np.arctan2(2*(w*z+x*y), 1-2*(y*y+z*z))
+            if self.heading is None:
+                self.heading = yaw
+            error = self.heading-yaw
+            command[2] = np.clip(4*np.arctan2(np.sin(error), np.cos(error)), -.3, .3)
+        if self.layout == "seated-v1":
+            phase = self.tick*(2*np.pi/22)
+            obs = np.r_[command[0]*10, s["imu"]["quat"], s["imu"]["gyro"][1]*.1,
+                        min(self.tick/40, 1), np.sin(phase), np.cos(phase),
+                        np.asarray(s["joints"])-self.sit, self.last]
+        else:
+            obs = np.concatenate((s["imu"]["gyro"], s["imu"]["gravity"],
+                                  (np.asarray(s["joints"]) - home)[self.idx],
+                                  np.asarray(s["velocities"])[self.idx], self.last,
+                                  command, np.zeros(10), [] if self.layout == "legacy" else [mouth]))
+        if self.layout in ("rhythm-v1", "timed-v1"):
             # 学習時と同じ 50 Hz の位相を予約領域に置く。旧モデルの入力は変えない。
-            phase = 2*np.pi*self.tick/self.period
-            ramp = min(1., max(0., (self.tick-8)/12))
+            if self.layout == "timed-v1":
+                obs[56] = self.tick
+            elapsed = self.tick-self.delay
+            phase = 2*np.pi*elapsed/self.period
+            ramp = min(1., max(0., (elapsed-8)/12))
             obs[54:56] = [ramp*np.sin(phase), ramp*np.cos(phase)]
         if not np.isfinite(obs).all():
             raise ValueError("Non-finite observation")
         action = self.session.run(None, {self.input: obs[None, :].astype(np.float32)})[0][0]
+        # SDK の外部制御プログラムがあれば、その出力を次周期の履歴にも反映する。
+        if controller is not None:
+            action = np.asarray(controller(obs.astype(np.float32), action), dtype=np.float32)
+            if action.shape != self.last.shape:
+                raise ValueError("Unexpected controller output shape")
         if not np.isfinite(action).all():
             raise ValueError("Non-finite action")
         if self.layout != "legacy" and self.mouth == "robot":
             action[9] = mouth / self.scale[-1 if self.scale.size == 1 else 9]
+        if self.layout == "seated-v1":
+            targets = self.seated_targets(s, action)
+        else:
+            targets = home.copy()
+            if self.layout == "legacy":
+                targets[9] = mouth
+            targets[self.idx] += self.scale * action
+        if not np.isfinite(targets).all():
+            raise ValueError("Non-finite targets")
         self.tick += 1
         self.last = action.copy()
-        targets = home.copy()
-        if self.layout == "legacy":
-            targets[9] = mouth
-        targets[self.idx] += self.scale * action
         return dict(policy_sha256=self.sha, layout=self.layout, observation=obs.tolist(),
                     action=action.tolist(), targets=targets.tolist(), policy_ns=time.monotonic_ns()-start)
 
@@ -91,7 +159,10 @@ def shadow(policy, lines):
         # duck_nodes record の標本には、通常は制御ノードで補う基準姿勢と指令がない。
         # 指令の記録がない区間は停止指令として扱い、推論に使った値を出力する。
         if "home" not in sample:
-            sample["home"] = [float(x) for x in policy.meta["default_joint_pos"].split(",")]
+            home = [float(x) for x in policy.meta["default_joint_pos"].split(",")]
+            if policy.layout == "legacy" and len(home) == 14:
+                home.insert(9, 0.)  # 旧形式のモデルは口の関節を含まない。
+            sample["home"] = home
         sample.setdefault("command", [0., 0., 0.])
         yield dict(seq=sample.get("seq", count), command=sample["command"], **policy.step(sample))
         count += 1
@@ -105,12 +176,13 @@ def main():
     parser.add_argument("--nodes", type=Path, default=Path(__file__).with_name("duck_nodes_zenoh" if __file__.endswith("_zenoh") else "duck_nodes"))
     parser.add_argument("--steps", type=int, default=0)
     parser.add_argument("--sim", action="store_true")
+    parser.add_argument("--hold-heading", action="store_true", help="Correct yaw using the initial IMU heading")
     parser.add_argument("--shadow", action="store_true", help="Replay JSONL from stdin without starting nodes")
     parser.add_argument("--compare", type=Path, help="Check shadow targets against trajectory.csv")
     args = parser.parse_args()
     if args.compare and not args.shadow:
         parser.error("--compare requires --shadow")
-    policy = Policy(args.model)
+    policy = Policy(args.model, hold_heading=args.hold_heading)
     if args.shadow:
         results = shadow(policy, sys.stdin)
         if args.compare:

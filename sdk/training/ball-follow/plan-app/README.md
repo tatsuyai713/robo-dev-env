@@ -9,6 +9,8 @@
 ```bash
 sdk/training/ball-follow/plan-sim clear20 plansolo20
 s1 sim plansolo20 --engine mujoco --seconds 8 --no-live
+# 同じソースから実機用にビルドする。機体には送信しない。
+s1 project build plansolo20
 ```
 
 Isaac では利用条件への同意後に次を実行します。

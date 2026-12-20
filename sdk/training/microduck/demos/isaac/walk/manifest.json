@@ -1,0 +1,47 @@
+{
+  "robot": "microduck",
+  "version": 1,
+  "engine": "isaac",
+  "device": "cpu",
+  "seed": 50,
+  "algorithm": "ppo",
+  "example": "joints",
+  "profile": "locomotion",
+  "runtime": "duck_policy",
+  "layout": "rhythm-v1",
+  "policy_file": "joint_policy.onnx",
+  "policy_sha256": "2939f87030a713104a10b8e5f1d3c8ce8daa36346793ef336c988ab4b25ca2af",
+  "seconds": 15.0,
+  "evaluation": {
+    "standing": true,
+    "walking": true,
+    "sustained_ankle_alternations": 69,
+    "alternating_forward_m": 0.91462,
+    "max_ankle_gap_m": 0.028591,
+    "forward_m": 0.9341,
+    "height_m": 0.1202,
+    "lateral_m": -0.33696,
+    "ankle_alternations": 69,
+    "target_speed_m_s": 0.1,
+    "mean_speed_m_s": 0.06681683623846167,
+    "speed_rmse_m_s": 0.03841346056603939,
+    "max_cross_track_m": 0.3392893970012665,
+    "command": [
+      0.1,
+      0.0,
+      0.0
+    ],
+    "mean_twist": [
+      0.07064234856318839,
+      -0.002523513673907745,
+      -0.04569955769237848
+    ],
+    "twist_rmse": [
+      0.03607600133473725,
+      0.028782658686454413,
+      0.11149165671990205
+    ]
+  },
+  "initialization": "standing",
+  "parallel": 1
+}

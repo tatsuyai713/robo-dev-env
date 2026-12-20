@@ -48,7 +48,7 @@ class Mujoco:
         r = self.r
         mujoco.mj_resetData(r.model, r.data)
         r.data.qpos[:] = self.start_pose
-        r.policy.last_action.fill(0)
+        r.actor.reset()
         r.motor.reset(r.data.qpos)
         r.policy.bam_delay.rng = np.random.default_rng(42)
         r.policy.bam_delay.reset(r.policy.full_targets(r.policy.default_pose))

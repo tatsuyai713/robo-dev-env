@@ -222,7 +222,7 @@ def create(key, kind, source=None, example=None, io_path=None, model=None, algor
                     steps = ['立位から速度追従を学ぶ全身 PPO（65 入力、15 関節）です。',
                              f'学習: duck train {key}', f'再生: duck sim {key} --speed .10 --seconds 8']
                 elif example == 'joints':
-                    steps = ['PPO で座位から 15 関節の目標角を学習する SIM 専用プロジェクトです。model.py、reward.py、train.py を編集できます。',
+                    steps = ['PPO で座位から 15 関節の目標角を学習します。SIM と実機用ノードで同じ ONNX を使います。model.py、reward.py、train.py を編集できます。',
                              f'学習: duck train {key}', f'再実行: duck sim {key} --stage walk']
                 else:
                     steps = ['目標点まで歩くサンプル一式（交差エントロピー法）を作りました。そのまま学習できます。'
@@ -459,7 +459,7 @@ def info(key):
     print(f'{key}: {kind}' + (f'（{"、".join(extra)}）' if extra else ''))
     print('場所:', folder)
     if spec.get('example') == 'joints':
-        print('立位から全身 PPO（locomotion）' if spec.get('profile') else '座位から 15 関節を直接制御（SIM 専用）', (folder/'training.json').read_text())
+        print('立位から全身 PPO（locomotion）' if spec.get('profile') else '座位から 15 関節を直接制御', (folder/'training.json').read_text())
         result = RESULTS/key/'manifest.json'
         print(result.read_text() if result.exists() else f'学習: duck train {key}')
         return
@@ -558,6 +558,35 @@ def prepare_ppo():
         raise ValueError(f'{PPO_WHEEL}: RSL-RL wheel SHA-256 mismatch')
 
 
+# Isaac Sim 5.1 の Python 3.11 用。標準イメージは変更せず、検証した CPU 版だけをマウントする。
+ISAAC_ORT = Path('artifacts/microduck-training-cache/ort-1.24.4-cp311')
+ORT_URL = ('https://files.pythonhosted.org/packages/d5/b6/7a4df417cdd01e8f067a509e123ac8b31af450a719fa7ed81787dd6057ec/'
+           'onnxruntime-1.24.4-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl')
+ORT_SHA = 'e54ad52e61d2d4618dcff8fa1480ac66b24ee2eab73331322db1049f11ccf330'
+
+
+def prepare_isaac_ort():
+    import urllib.request
+    import zipfile
+    target = DEV/ISAAC_ORT
+    if (target/'onnxruntime/__init__.py').is_file():
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+        wheel = Path(tmp)/'runtime.whl'
+        with urllib.request.urlopen(ORT_URL, timeout=90) as response, wheel.open('wb') as stream:
+            shutil.copyfileobj(response, stream)
+        if hashlib.sha256(wheel.read_bytes()).hexdigest() != ORT_SHA:
+            raise ValueError('ONNX Runtime wheel SHA-256 mismatch')
+        with zipfile.ZipFile(wheel) as archive:
+            archive.extractall(Path(tmp)/'runtime')
+        try:
+            (Path(tmp)/'runtime').rename(target)
+        except OSError:
+            if not (target/'onnxruntime/__init__.py').is_file():
+                raise
+
+
 def train_command(key, output, settings, gpu):
     dev = host_dev()
     host_work = Path(os.environ.get('ROBOT_USER_WORKSPACE') or dev.parent/'workspace')
@@ -582,6 +611,7 @@ def train_command(key, output, settings, gpu):
         return [str(DEV/'scripts/workspace'), 'run', '--rm', '-T', '--no-deps', '--pull', 'never',
                 '--name', f'robot-dev-duck-train-{key}-{os.getpid()}',
                 '-v', f'{host.parent}/sdk:/sdk:ro',
+                *(['-v', f'{host/ISAAC_ORT}:/duck-ort:ro'] if joints and settings.get('algorithm') == 'ppo' else []),
                 *([] if joints else ['-v', f'{host}/vendor/microduck-policies:/robo-dev-env/dev-env/vendor/microduck-policies:ro']),
                 '-v', f'{host_work}/{folder.relative_to(WORK)}:{inside(folder)}:ro',
                 '-v', f'{host_work}/{output.parent.relative_to(WORK)}:/result',
@@ -780,6 +810,8 @@ def train(key, args, parser, replay=False):
     with training_output(final, parser) as run:
         if not isaac and not joints and settings.get('algorithm') == 'ppo':
             prepare_ppo()
+        if isaac and joints and settings.get('algorithm') == 'ppo':
+            prepare_isaac_ort()
         cmd = train_command(key, run, settings, gpu)
         print('再実行:' if replay else '学習:', ' '.join(f'{k}={settings[k]}' for k in SETTINGS), '（GPU を渡す）' if gpu else '', flush=True)
         container = cmd[cmd.index('--name') + 1]
@@ -1233,7 +1265,7 @@ def project(argv, resolve_target):
             if not source or source['type'] != 'training':
                 parser.error(f'{args.source} は io.yaml から作った学習用プロジェクトではありません')
             if source.get('example') == 'joints':
-                parser.error(f'関節モデルは SIM 専用です。duck sim {args.source} を実行してください')
+                parser.error(f'関節モデルは速度指令 APP に変換できません。実機と共通の duck_policy で検証するには duck sim {args.source} を実行してください')
             if not (RESULTS/args.source/'manifest.json').is_file():
                 failed = sorted(RESULTS.glob(f'{args.source}.failed-*'))
                 parser.error(f'{args.source} には使える学習結果がありません。前回の学習 {failed[-1].name} は training.json の pass'

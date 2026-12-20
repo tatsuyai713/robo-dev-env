@@ -178,13 +178,8 @@ def validate_walk(sim, policy, count):
         agent.actor.ranges[4] *= factor
         candidates.append(agent)
 
-    class Evaluation:
-        def step(self, *state):
-            # 単体再生と同じ 1 台ずつの推論にする。物理計算は全候補を並列に進める。
-            return np.concatenate([agent.step(*(x[i:i+1] for x in state))
-                                   for i, agent in enumerate(candidates)])
-
-    body, feet = sim.run(np.empty((len(candidates), 0)), 750, policy=Evaluation())
+    from joint_runtime import evaluate
+    body, feet = evaluate(sim, candidates, policy.command, 750)
     results = [metrics(x, f) for x, f in zip(body, feet)]
     # 補正なしで歩けた場合はその方策を優先。全候補が失敗した場合も元の結果を明示する。
     passed = [i for i, row in enumerate(results) if row['walking']]

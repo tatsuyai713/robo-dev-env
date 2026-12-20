@@ -281,3 +281,46 @@ def test_head_camera_follows_pose_and_sees_objects(tmp_path):
     assert not np.allclose(camera.pose(turned)[1], first)
     assert sim.m.geom('world_object_0').type[0] == mj.mjtGeom.mjGEOM_SPHERE
     np.testing.assert_allclose(sim.m.geom('world_object_1').size, [.06, .06, .08])
+
+
+@pytest.mark.parametrize('prior', [False, True])
+def test_seated_device_inference_without_checkpoint(tmp_path, prior):
+    from joint_runtime import Controller, export
+    model = load('model')
+    weights = np.linspace(-.025, .025, 25) if prior else None
+    net = model.Policy(weights)
+    export(net, tmp_path, 'rise', model)
+    assert [path.name for path in tmp_path.iterdir()] == ['rise.onnx']
+    controller = Controller(tmp_path/'rise.onnx', np.array([.05, 0., 0.]))
+    assert controller.policy.layout == 'seated-v1'
+    base = model.targets(net.reset(1), 105)
+    for tick in range(105):
+        pose = np.array([[0., 0., .06, 1., 0., .01, 0.]])
+        rate = np.array([.3])
+        joints = model.SIT[None]
+        if prior:
+            model.balance(base[:, tick], weights[None, 20:], np.array([.02]), rate, tick)
+        net.command(tick, base[:, tick], pose, rate, joints)
+        targets = controller.step(pose[:, 3:], np.array([[0., .3, 0.]]), joints, np.zeros_like(joints))
+        np.testing.assert_allclose(targets, base[:, tick], atol=1e-6)
+
+
+def test_onnx_only_replay(tmp_path, monkeypatch):
+    import json
+    from joint_runtime import export
+    fixture, output = tmp_path/'source', tmp_path/'result'
+    fixture.mkdir()
+    model = load('model')
+    export(model.Policy(), fixture, 'walk', model)
+    (fixture/'manifest.json').write_text(json.dumps(dict(algorithm='ppo', example='joints')))
+    # 推論時にユーザーの学習用コードや NPZ が読み込まれると失敗する。
+    (fixture/'model.py').write_text('raise AssertionError()')
+    (fixture/'walk.npz').write_bytes(b'not a checkpoint')
+    monkeypatch.setattr(sys, 'argv', ['joint_train', str(fixture), '--output', str(output),
+                        '--replay', 'walk', '--engine', 'mujoco', '--seconds', '1.2', '--parallel', '1'])
+    monkeypatch.setattr(sys, 'path', sys.path.copy())
+    joint_train.main()
+    manifest = json.loads((output/'manifest.json').read_text())
+    assert manifest['runtime'] == 'duck_policy'
+    assert manifest['policy_file'] == 'joint_policy.onnx'
+    assert len((output/'samples.jsonl').read_text().splitlines()) == 60
