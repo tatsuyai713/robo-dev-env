@@ -98,6 +98,11 @@ class Isaac:
         r = world.robot
         n = len(weights)
         origins = world.scene.env_origins
+        # 平地の CPU 版では World が各機体の衝突をグループごとに分離済み。
+        # 単体再生と座標の精度をそろえ、配置場所による接触計算の丸め差を抑える。
+        # 障害物のある場合は各環境に複製された物体の原点を保つ。
+        if not self.objects and origins.device.type == 'cpu':
+            origins = torch.zeros_like(origins)
         root = r.data.default_root_state.clone()
         root[:, 2] = .06
         root[:, :3] += origins

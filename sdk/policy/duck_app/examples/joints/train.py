@@ -18,6 +18,8 @@ def train(sim, count, iterations, seed, record):
     isaac = getattr(sim, "engine", None) == "isaac"
     # 各段階で試行時間を延ばします。毎回座位からやり直し、前段の最良候補も再評価します。
     for stage, ticks in enumerate((48, 110, 140, 230)):
+        if isaac and stage == 2:
+            return train_gait(sim, best, count, iterations, seed, record)
         walking = stage >= 2
         mean = best.copy()
         spread = np.array([.02, .08, .13, .15, .15, .02, .08, .09, .18, .09] + [.04, .06, .08, .12, .09]*2 + [.25, .04])
@@ -45,11 +47,6 @@ def train(sim, count, iterations, seed, record):
             if stage == 0:
                 mean[20:] = [.15, .015]
             spread[20:] *= .15
-            if walking:
-                # 横揺れを抑えながら脚の前後運動と膝の曲げ伸ばしを探します。
-                spread[10:20] = [.009, .045, .045, .09, .018]*2
-                if stage == 3:
-                    spread[10:20] *= .22
         if not walking:
             spread[10:20] = 0
         # 歩き始めの探索は起立より少し長くします。
@@ -66,10 +63,6 @@ def train(sim, count, iterations, seed, record):
                 # 起立後は足裏を水平に近づけ、股関節の開きすぎを抑えます。
                 pop[:, 6] = np.clip(pop[:, 6], -.13, .13)
                 pop[:, 9] = model.SIT[3] + pop[:, 8] - model.SIT[2] - pop[:, 7] + rng.normal(-.06, .035 if stage == 0 else .005, count)
-            if isaac and walking:
-                # 足裏の傾きは股関節 − 膝 ＋ 足首。水平に近い候補を中心に探索します。
-                for start in (10, 15):
-                    pop[:, start+4] = pop[:, start+3] - pop[:, start+2] + rng.normal(0, spread[start+4], count)
             pop[0] = best
             body, feet = sim.run(pop, ticks)
             scores = _checked_scores(reward.score(body, feet, walking), count, 'score')
@@ -87,8 +80,8 @@ def train(sim, count, iterations, seed, record):
     # 歩行中だけに効く補正を追加します。これまでの 22 係数は固定し、残り 3 個を探索します。
     rng = np.random.default_rng(seed)
     best = np.append(best, [0., 0., 0.])
-    center = [.4, .16, .01] if not isaac else [.08, .03, .002]
-    width = [.3, .015, .03] if not isaac else [.04, .01, .002]
+    center = [.4, .16, .01]
+    width = [.3, .015, .03]
     for i in range(4):
         pop = np.tile(best, (count, 1))
         pop[:, 22:] = rng.normal(center, width, (count, 3))
@@ -98,5 +91,73 @@ def train(sim, count, iterations, seed, record):
         k = scores.argmax()
         best = pop[k].copy()
         center = best[22:]
-        record(4, i, scores[k], body[k], best, i == 3)
+        record(4, i, scores[k], body[k], best, False)
+    return refine_mujoco(sim, best, count, seed, record)
+
+
+def refine_mujoco(sim, best, count, seed, record):
+    # 10 秒では遅い姿勢の崩れを発見できないため、最後に 30 秒間の耐久試験を行います。
+    # 同じ歩容のまま、歩行時の姿勢補正 3 係数だけを探索します。
+    rng = np.random.default_rng(seed)
+    pop = np.tile(best, (count, 1))
+    pop[:, 22:] += rng.normal(0, [.3, .015, .03], (count, 3))
+    pop[0] = best
+    body, feet = sim.run(pop, 1500)
+    scores = _checked_scores(reward.long_walk(body, feet), count, 'long_walk')
+    k = scores.argmax()
+    record(4, 4, scores[k], body[k], pop[k], True)
+    return pop[k].copy()
+
+
+def train_gait(sim, best, count, iterations, seed, record):
+    """Isaac の位置サーボに合わせて脚の振幅と姿勢補正を同時に調整する。"""
+    rng = np.random.default_rng(seed)
+    # 立位の係数から出発。短時間の試行で歩き始めを探し、徐々に評価時間を延ばす。
+    steps = max(1, round(iterations * 13 / 18))
+    stride = max(1, iterations - steps)
+    short = round(steps * 7 / 13)
+    total = steps + stride
+    for i in range(total + 4):
+        # 振幅は探索の初期に大きく変え、終盤では直前に得た歩容の周辺で試す。
+        scale = (.85, .55, .26, .14, .06)[min(4, i * 18 // (4 * total))]
+        pop = np.tile(best, (count, 1))
+        spread = np.array([.015, .09, .12, .20, .015] * 2) * scale
+        pop[:, 10:20] += rng.normal(0, spread, (count, 10))
+        # 股関節 − 膝 ＋ 足首の角度変化を小さくし、足裏を水平に近づける。
+        for start in (10, 15):
+            pop[:, start+4] = pop[:, start+3] - pop[:, start+2] + rng.normal(0, .015*scale, count)
+        pop[:, 9] += rng.normal(0, .035*scale, count)
+        pop[:, 20:22] += rng.normal(0, [.175*scale, .015*scale], (count, 2))
+        pop[0] = best
+        if i < steps:
+            stage, index, ticks, last = 2, i, 110 if i < short else 155, i+1 == steps
+        elif i < total:
+            stage, index, ticks, last = 3, i-steps, 230, i+1 == total
+        else:
+            stage, index, ticks, last = 4, i-total, 500, False
+        body, feet = sim.run(pop, ticks)
+        scores = _checked_scores(reward.gait(body, feet), count, 'gait')
+        k = scores.argmax()
+        best = pop[k].copy()
+        record(stage, index, scores[k], body[k], best, last)
+    return refine_isaac(sim, best, count, seed, record)
+
+
+def refine_isaac(sim, best, count, seed, record):
+    # 全 22 係数の歩容は固定し、前傾角と角速度による足首の補正を追加で学ぶ。
+    # 1 秒間の起立と、その後の 30 秒間の歩行を全候補について物理 SIM で再生する。
+    rng = np.random.default_rng(seed)
+    best = np.append(best, [0., 0., 0.])
+    for i in range(2):
+        pop = np.tile(best, (count, 1))
+        if i == 0:
+            pop[:, 22:] = rng.normal([.08, .03, .002], [.14, .025, .012], (count, 3))
+        else:
+            pop[:, 22:] += rng.normal(0, [.035, .008, .005], (count, 3))
+        pop[0] = best
+        body, feet = sim.run(pop, 1550)
+        scores = _checked_scores(reward.sustained_gait(body, feet), count, 'sustained_gait')
+        k = scores.argmax()
+        best = pop[k].copy()
+        record(4, i+4, scores[k], body[k], best, i == 1)
     return best
