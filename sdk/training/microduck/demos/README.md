@@ -1,5 +1,7 @@
 # Microduck 関節 PPO の実行例
 
+この 6 モデルは純正 robotd の再帰型 mouth-v1 形式です。SDK の MuJoCo と Isaac Lab で動作を確認しました。純正 robotd SIM では歩行時の転倒も確認しています。純正に合わせた転移学習と試験方法は [第 15 章](../../../../docs/MD/User/Microduck/15-stock-compatibility.md) にあります。
+
 ここには [第14章](../../../../docs/MD/User/Microduck/14-motion.md) で学習したデモ用の ONNX と測定条件だけを収録しています。SDK が作る新しいプロジェクトには入りません。自分で学習する場合はこのフォルダーを使いません。
 
 実例として、座位から歩くデモを MuJoCo で確認します。プロジェクトのルートで未使用の名前を使ってください。デモには途中のチェックポイントは含まれません。

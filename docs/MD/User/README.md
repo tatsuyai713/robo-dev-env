@@ -6,6 +6,8 @@
 - [S1 の VISION＋PLAN 一体型を 1 モデルで作る](RoboMaster-S1/12-vision-plan.md)
 - [S1 の 3D 世界を作り、撮影画像で学習する](RoboMaster-S1/13-worlds.md)
 - [Microduck の学習テンプレートから歩行 APP を作る](Microduck/00-beginner.md)
+- [Microduck 純正 SIM の監視・記録から実機への適用と復帰まで](Microduck/16-stock-operation.md)
+- [Microduck の関節 PPO を純正 robotd で動かす](Microduck/15-stock-compatibility.md)
 - [Microduck の 3 種類の関節 PPO　起立、歩行、起立から歩行まで](Microduck/14-motion.md)
 - [Microduck の座位から起立・歩行を関節指令で学ぶ](Microduck/10-direct-joints.md)
 - [Microduck の立位から全身 PPO を学習し、実機用推論コードと照合する](Microduck/13-locomotion.md)

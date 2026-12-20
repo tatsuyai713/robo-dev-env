@@ -1,5 +1,7 @@
 # 13　立位から全身 PPO で速度追従を学ぶ
 
+自作の関節 PPO を純正 robotd で検証する手順は [第 15 章](15-stock-compatibility.md) にあります。
+
 起立のみ、歩行のみ、起立から歩行までをそれぞれ作る場合は [14　3 種類の関節 PPO](14-motion.md) に進んでください。
 
 `duck project new` から、15 関節の目標角を 50 Hz で出す方策を作ります。MuJoCo と Isaac Lab は独立して起動します。実機用 ONNX 推論コードとの照合まで PC で行えます。
@@ -66,7 +68,7 @@ duck sim first_ix --stage walk --seconds 15 --speed .10
 
 ### 転移なしの推論を照合する
 
-`rhythm-v1` では入力の予約領域のうち 54、55 番（0 始まり）に周期運動の sin と cos を入れます。従来の mouth-v1 専用ランタイムには読み込ませず、同じリポジトリの policy.py を使います。照合方法は第 4 節と同じです。
+純正 mouth-v1 の観測と再帰状態を受け取り、ONNX 内で周期運動の sin と cos を作ります。旧 rhythm-v1 の変換は第 15 章にあります。
 
 ```bash
 M="$R/training/first_mj"

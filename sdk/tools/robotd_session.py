@@ -137,6 +137,13 @@ def recording_regex(namespace, hardware=False):
 def run(node, args, graph):
     robotd = uses_bridge(args)
     goal = None
+    if args.monitor:
+        # 記録や実機と同じ duck_bridge の最新標本だけを見る。制御周期は待たせない。
+        from std_msgs.msg import String
+        from collections import deque
+        latest = deque(maxlen=1)
+        node.create_subscription(String, "microduck/robot_state",
+                                 lambda msg: latest.append(msg.data), 1)
     # With robotd every state topic comes from duck_bridge; Python adds the mesh.
     bridge = (Model if robotd else Bridge)(node, isaac=args.backend == "isaac")
     if not args.hardware:
@@ -232,6 +239,17 @@ def run(node, args, graph):
                         ns = round(body["sim_time"]*1e9) if protocol == "robotd" else state["t_ns"]
                         bridge.pub["clock"].publish(Clock(clock=rclpy.time.Time(nanoseconds=ns).to_msg()))
                         x, y, z = body["trunk"]
+                        if args.monitor:
+                            rclpy.spin_once(node, timeout_sec=0.)
+                            if tick % 50 == 0 or tick == args.steps:
+                                sample = json.loads(latest.pop()) if latest else {}
+                                move = sample.get("move", {}).get("applied")
+                                speed = f"{move[0]:+.3f}" if move else "?"
+                                fallen = sample.get("safety", {}).get("fallen")
+                                flag = {True: 'あり', False: 'なし'}.get(fallen, '?')
+                                print(f"[SIM {tick/50:5.1f}s] {sample.get('policy', '?')} "
+                                      f"指令={speed} m/s  位置=({x:+.3f}, {y:+.3f}) m  高さ={z:.3f} m  "
+                                      f"転倒={flag}", flush=True)
                         if goal:
                             goal.sample(body, tick)
                         bridge.pub[topic].publish(PoseStamped(
@@ -343,6 +361,7 @@ def paced(period):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--steps", type=int, default=0, help="0 streams until interrupted")
+    parser.add_argument("--monitor", action="store_true", help="Print stock SIM telemetry once per second")
     parser.add_argument("--wait-for-viewer", action="store_true")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--hardware", action="store_true")
@@ -355,6 +374,8 @@ def main():
     parser.add_argument("--until-reached", type=float, metavar="HOLD",
                         help="with --goal: end once the duck has stayed within the arrival radius for HOLD s")
     args = parser.parse_args()
+    if args.monitor and (args.hardware or args.backend != 'robotd' or args.managed):
+        parser.error('--monitor requires a foreground robotd SIM')
     if args.goal and (args.hardware or not uses_bridge(args) or args.managed):
         parser.error("--goal requires a simulator with duck_bridge")
     if args.until_reached is not None and (not args.goal or not 0 <= args.until_reached <= 600):

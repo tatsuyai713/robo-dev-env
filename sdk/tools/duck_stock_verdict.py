@@ -27,9 +27,11 @@ def summarize(states, truth, slot='walk', vx=0.):
             walk_start = t if walk_start is None else walk_start
             walk_end = t
             span = [span[0] if span else index, index]
+    # robotd は sitstand スロットを座位中は sit、起立中は rise として通知する。
+    labels = ('sit', 'rise', 'sitstand') if slot == 'sitstand' else (slot,)
     last = states[-1]
     result = dict(samples=len(states), duration_s=round((last['t_ns'] - t0) / 1e9, 3),
-                  policy_samples=policies, slot=slot, slot_samples=policies.get(slot, 0),
+                  policy_samples=policies, slot=slot, slot_samples=sum(policies.get(k, 0) for k in labels),
                   fallen_samples=fallen, fallen_at_end=bool(last.get('safety', {}).get('fallen')),
                   commanded_vx=vx, truth_samples=len(truth))
     if walk_start is not None:
@@ -37,6 +39,17 @@ def summarize(states, truth, slot='walk', vx=0.):
         result['commanded_distance_m'] = round(vx * (walk_end - walk_start), 3)
     if truth:
         z = [p[3] for p in truth]
+        # 起動時に片方の標本が欠けても、記録開始からの相対時刻で最寄りの姿勢を探す。
+        result['phases'] = {}
+        j = 0
+        for state in states:
+            elapsed = (state['t_ns']-t0) / 1e9
+            while j+1 < len(truth) and abs(truth[j+1][0]-truth[0][0]-elapsed) < abs(truth[j][0]-truth[0][0]-elapsed):
+                j += 1
+            height = round(z[j], 4)
+            phase = result['phases'].setdefault(state.get('policy'), dict(start_z_m=height, fallen=0))
+            phase['end_z_m'] = height
+            phase['fallen'] += int(bool(state.get('safety', {}).get('fallen')))
         result.update(truth_dx_m=round(truth[-1][1] - truth[0][1], 3),
                       truth_dy_m=round(truth[-1][2] - truth[0][2], 3),
                       trunk_z_start_m=round(z[0], 3), trunk_z_min_m=round(min(z), 3),
@@ -59,7 +72,7 @@ def summarize(states, truth, slot='walk', vx=0.):
     return result
 
 
-def read(bag):
+def read(bag, counts=None):
     from geometry_msgs.msg import PoseStamped
     from rclpy.serialization import deserialize_message
     from rosbag2_py import ConverterOptions, SequentialReader, StorageOptions
@@ -69,6 +82,8 @@ def read(bag):
     states, truth = [], []
     while reader.has_next():
         topic, data, stamp = reader.read_next()
+        if counts is not None:
+            counts[topic] = counts.get(topic, 0) + 1
         topic = topic[4:] if topic.startswith('/sim/') else topic
         if topic == '/microduck/robot_state':
             states.append(json.loads(deserialize_message(data, String).data))
@@ -84,8 +99,11 @@ def main():
     parser.add_argument('--slot', default='walk')
     parser.add_argument('--vx', type=float, default=0.)
     args = parser.parse_args()
-    states, truth = read(args.bag)
-    print(json.dumps(summarize(states, truth, args.slot, args.vx), allow_nan=False))
+    counts = {}
+    states, truth = read(args.bag, counts)
+    result = summarize(states, truth, args.slot, args.vx)
+    result['topics'] = counts
+    print(json.dumps(result, allow_nan=False))
 
 
 if __name__ == '__main__':

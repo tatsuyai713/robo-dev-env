@@ -1,5 +1,9 @@
 # 08　純正の学習 → ONNX → SIM2SIM → 実機（Microduck）
 
+[第 16 章　純正 SIM のライブ表示・MCAP と実機での試験・復帰](16-stock-operation.md)
+
+自作の関節 PPO を純正 robotd で検証する手順は [第 15 章](15-stock-compatibility.md) にあります。
+
 Pollen Robotics が公開している学習コード（microduck_rl）と制御プログラム（robotd）を、そのまま使う手順です。01〜07 の目標追従モデルとは別の流れで、歩行モデルそのものを GPU で学習し、純正の robotd に入れて動かします。すべて `duck stock` から実行します。
 
 | 段階 | コマンド | 使う upstream の道具 | 結果 |

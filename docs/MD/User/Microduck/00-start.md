@@ -1,5 +1,9 @@
 # 00　Microduck 開発ガイド
 
+[第 16 章　純正 SIM のライブ表示・MCAP と実機での試験・復帰](16-stock-operation.md)
+
+自作の関節 PPO を純正 robotd で検証する手順は [第 15 章](15-stock-compatibility.md) にあります。
+
 起立のみ、歩行のみ、起立から歩行までをそれぞれ作る場合は [14　3 種類の関節 PPO](14-motion.md) に進んでください。
 
 立位から 15 関節を制御し、前後・左右・旋回の速度追従と機体用 ONNX の照合を行う場合は [13　全身 PPO](13-locomotion.md) に進みます。

@@ -179,6 +179,11 @@ class OnnxChecks(unittest.TestCase):
         path = onnx(self.dir / 'r.onnx', [('obs', [1, 61]), ('h_in', [1, 1, 8]), ('c_in', [1, 1, 8])],
                     [('actions', [1, 14]), ('h_out', [1, 1, 8]), ('c_out', [1, 1, 8])])
         self.assertTrue(stock.validate_onnx(path)['recurrent'])
+        for bad in ([1, 1, 7], [1, 2, 8], [1, 8], [1, 1, 0]):
+            onnx(path, [('obs', [1, 65]), ('h_in', [1, 1, 8]), ('c_in', bad)],
+                 [('actions', [1, 15]), ('h_out', [1, 1, 8]), ('c_out', [1, 1, 8])])
+            with self.assertRaisesRegex(ValueError, '再帰状態'):
+                stock.validate_onnx(path)
 
 
 class Results(unittest.TestCase):
@@ -257,6 +262,26 @@ class Results(unittest.TestCase):
 
 
 class Sim(unittest.TestCase):
+    def test_sim_report_gate(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        report = Path(temp.name)/'sim.json'
+        data = dict(policy_sha256='abc', slot='walk', accepted=True, session_exit=0,
+                    recording_ok=True, motion=dict(stayed_up=True, policy_samples=dict(walk=90, sit=20, rise=10)))
+        report.write_text(json.dumps(data))
+        stock.check_sim_report(report, 'abc', 'walk')
+        with self.assertRaises(ValueError):
+            stock.check_sim_report(report, 'abc', 'sitstand')
+        data['also_sitstand'] = True
+        report.write_text(json.dumps(data))
+        stock.check_sim_report(report, 'abc', 'sitstand')
+        with self.assertRaisesRegex(ValueError, 'SHA-256'):
+            stock.check_sim_report(report, 'other', 'walk')
+        data['motion']['stayed_up'] = False
+        report.write_text(json.dumps(data))
+        with self.assertRaises(ValueError):
+            stock.check_sim_report(report, 'abc', 'walk')
+
     def test_params_replace_one_slot(self):
         base = stock.DEV / 'config/robotd.toml'
         if not base.is_file():
@@ -302,6 +327,10 @@ class Sim(unittest.TestCase):
         result = verdict.summarize(states, truth, 'walk', .2)
         self.assertTrue(result['stayed_up'])
         self.assertEqual(result['slot_samples'], 900)
+        states[100]['policy'] = 'rise'
+        seated = verdict.summarize(states, truth[:-1], 'sitstand')
+        self.assertEqual(seated['slot_samples'], 101)
+        self.assertEqual(seated['phases']['rise']['end_z_m'], .07)
         self.assertAlmostEqual(result['commanded_distance_m'], .2 * 649 * .02, places=2)
         self.assertAlmostEqual(result['walked_dx_m'], 1.298, places=2)
         fallen = [dict(s, safety=dict(fallen=i > 500)) for i, s in enumerate(states)]
@@ -393,6 +422,18 @@ class FakeRobotDeploy(unittest.TestCase):
         self.assertIn(path, remote.stdout)
         self.run_cli('reset', self.target, '--slot', 'walk')
         self.assertEqual(self.walk_path(), '/opt/robot/policies/current/velstand.onnx')
+
+    def test_file_deploy_is_not_activation(self):
+        path = SHIPPED / 'velstand.onnx'
+        before = self.walk_path()
+        report = self.root/'checked.json'
+        report.write_text(json.dumps(dict(policy_sha256=stock.sha256(path), slot='walk',
+                              accepted=True, session_exit=0, recording_ok=True,
+                              motion=dict(stayed_up=True, policy_samples=dict(walk=50)))))
+        with mock.patch.object(stock, 'DEV', self.root):
+            out = self.run_cli('deploy', 'custom', self.target, '--onnx', str(path), '--from-sim', str(report))
+        self.assertIn('custom-'+stock.sha256(path)+'.onnx', out)
+        self.assertEqual(self.walk_path(), before)
 
     def test_robotd_refuses_a_bad_shape(self):
         # Bypass the local check to show the board's own gate (robotctl -> robotd) answers too:

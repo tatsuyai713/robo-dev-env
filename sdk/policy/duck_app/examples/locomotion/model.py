@@ -176,6 +176,7 @@ class Policy(nn.Module):
         x = torch.randn(16, 65, generator=torch.Generator().manual_seed(0))
         torch.onnx.export(self.eval(), x[:1], str(path), input_names=['observation'],
                           output_names=['action'], opset_version=17, dynamo=False)
+        from stock_policy import stock_graph
         net = onnx.load(path)
         props = dict(layout='mouth-v1', mouth='policy', action_scale='1',
                                     joint_names=','.join(control.JOINTS),
@@ -185,6 +186,11 @@ class Policy(nn.Module):
         if hasattr(self.actor, 'delay'):
             props.update(layout='timed-v1', delay_ticks=str(self.actor.delay))
         onnx.helper.set_model_props(net, props)
+        # 純正の頭部指令と方策内部の位相を分離し、robotd の再帰状態を使う。
+        stock_graph(net)
         onnx.checker.check_model(net)
         onnx.save(net, path)
+        if hasattr(self.actor, 'period'):
+            # 各参照入力はゼロ初期状態の独立した試行。起動時の位相と指令はゼロ。
+            x[:, 54:64] = 0
         np.savez(folder/'reference.npz', x=x.numpy(), y=self(x).numpy())

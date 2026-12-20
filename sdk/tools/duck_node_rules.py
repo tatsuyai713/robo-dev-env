@@ -26,6 +26,7 @@ from geometry_msgs.msg import Point, Twist
 
 from tools.duck_bridge_bench import router
 from tools.duck_bridge_rules import FakeRobotd, nonzero
+from tools.robotd_session import project_node
 
 now = time.monotonic
 # LWRCL processes reach each other as peers through the router (client mode alone does not connect them).
@@ -46,7 +47,7 @@ def run(app, bridge_binary):
     with open(session, 'w') as f:
         f.write(SESSION)
     env = dict(os.environ, ZENOH_SESSION_CONFIG_URI=session, DUCK_NAMESPACE='/sim',
-               DUCK_PROJECT_NODE=os.path.basename(app).replace('simapp_', 'app_'),
+               **project_node(app),
                LD_LIBRARY_PATH='/tools/native:' + os.environ.get('LD_LIBRARY_PATH', ''))
     env.pop('ZENOH_ROUTER', None)
     out = []

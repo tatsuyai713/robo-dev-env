@@ -77,7 +77,15 @@ def test_native_replay(tmp_path, transfer, rhythm):
                                    model.START_ANGLES[None], np.zeros((1, 15)))[0])
     lines = [json.dumps({'topic': 'microduck/control/trace'}), *map(json.dumps, policy.samples)]
     reader = native.Policy(tmp_path/'joint_policy.onnx')
+    import duck_stock
+    assert duck_stock.validate_onnx(tmp_path/'joint_policy.onnx')['recurrent'] is rhythm
     outputs = list(native.shadow(reader, lines))
+    if rhythm:
+        # 外部の首・頭指令を時計に流用せず、状態は試行開始ごとにゼロに戻る。
+        assert np.count_nonzero(np.array([x['observation'][54:57] for x in outputs])) == 0
+        assert reader.state['c_in'].item() == len(targets)
+        reader.reset()
+        assert next(native.shadow(reader, lines))['targets'] == outputs[0]['targets']
     np.testing.assert_allclose([row['targets'] for row in outputs], targets, atol=1e-5)
     sample = policy.samples[0]
     del sample['home'], sample['command']
@@ -154,6 +162,16 @@ def test_demo_artifact(engine, lesson):
     record = json.loads((folder/'manifest.json').read_text())
     policy = load(SDK/'robot/microduck/nodes/policy.py').Policy(folder/'joint_policy.onnx')
     assert (record['engine'], record['policy_sha256'], record['layout']) == (engine, policy.sha, policy.layout)
+    import duck_stock
+    contract = duck_stock.validate_onnx(folder/'joint_policy.onnx')
+    assert contract['recurrent'] and contract['layout'] == 'mouth-v1'
+    # 時計が外部の頭部指令に依存せず、座位保持中は進まないことを確認する。
+    obs = np.zeros((1, 65), dtype=np.float32)
+    obs[0, 51] = 1.
+    obs[0, 54:57] = [.1, .2, .3]
+    _, h, c = policy.session.run(policy.outputs, {'obs': obs, **policy.state})
+    expected = 1 if lesson == 'walk' else 0
+    assert h.item() == c.item() == expected
     result = record['evaluation']
     assert result['standing']
     assert result.get('rose', False) == (lesson != 'walk')

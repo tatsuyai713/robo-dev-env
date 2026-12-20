@@ -8,9 +8,9 @@
   "example": "joints",
   "profile": "locomotion",
   "runtime": "duck_policy",
-  "layout": "timed-v1",
+  "layout": "mouth-v1",
   "policy_file": "joint_policy.onnx",
-  "policy_sha256": "7ba89842e833e992fe5c4601eda160cfebd1900aca25ef9348956c197139b0b7",
+  "policy_sha256": "aba6b9ddf2b84f43acfe2bf802ae0514943ce9e685f743c9ad5faf864d241083",
   "seconds": 15.0,
   "evaluation": {
     "standing": true,

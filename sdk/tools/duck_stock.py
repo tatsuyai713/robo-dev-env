@@ -213,6 +213,17 @@ def validate_onnx(path):
         if action is None or {t['name'] for t in inputs} != {'obs', 'h_in', 'c_in'} \
                 or {t['name'] for t in outputs} != {'actions', 'h_out', 'c_out'}:
             raise ValueError('再帰型は obs/h_in/c_in -> actions/h_out/c_out である必要があります')
+        state_shape = None
+        for t in inputs + outputs:
+            if t['name'] in ('obs', 'actions'):
+                continue
+            dims = t['shape']
+            if (not t['float32'] or len(dims) != 3 or dims[0] <= 0 or dims[1] not in (1, -1)
+                    or dims[2] <= 0 or dims[0]*dims[2] > 1048576):
+                raise ValueError('再帰状態は float32 [層数, 1 または可変, 幅] が必要です')
+            if state_shape and state_shape != (dims[0], dims[2]):
+                raise ValueError('再帰状態の入出力の形が一致しません')
+            state_shape = dims[0], dims[2]
     else:
         raise ValueError(f'入出力の数 {len(inputs)}/{len(outputs)} は 1/1 (順伝播) か 3/3 (再帰) ではありません')
     action_len = width(action, (14, 15), '出力')
@@ -411,7 +422,7 @@ def stream(cmd, log, on_line=None, sampler=None):
             thread.start()
         try:
             for line in proc.stdout:
-                sys.stdout.write(line)
+                print(line, end='', flush=True)
                 out.write(line)
                 if on_line:
                     on_line(line)
@@ -419,7 +430,7 @@ def stream(cmd, log, on_line=None, sampler=None):
             print('\n中断しています。コンテナの終了を待ちます…', flush=True)
             proc.send_signal(signal.SIGINT)
             for line in proc.stdout:
-                sys.stdout.write(line)
+                print(line, end='', flush=True)
                 out.write(line)
         finally:
             stop.set()
@@ -672,28 +683,39 @@ def cmd_sim(args):
     trial.mkdir(parents=True)
     params = trial / 'robotd.toml'
     params.write_text(params_for(container(policy), args.slot, DEV / 'config/robotd.toml'))
+    if args.also_sitstand:
+        # 1 つの方策を座位保持・起立・歩行に通して使う。純正の設定ファイルは更新しない。
+        params.write_text(params_for(container(policy), 'sitstand', params))
     steps = round(args.seconds * 50)
-    env = dict(os.environ, ROBOTD_PARAMS=str(params.relative_to(DEV)), ROBOTD_NO_VIEW='0' if args.live else '1')
+    import robot_config
+    live = robot_config.read('duck').get('sim.live', False) if args.live is None else args.live
+    print('MCAP を自動記録します。' + ('Lichtblick で /sim/microduck を表示します。' if live else
+          '実行中の表示は別端末で duck live --sim を実行してください。'), flush=True)
+    env = dict(os.environ, ROBOTD_PARAMS=str(params.relative_to(DEV)), ROBOTD_NO_VIEW='0' if live else '1')
     print(f'{policy} ({kind}, {report["family"]}) を robotd SIM の {args.slot} スロットに入れて '
           f'{args.seconds} s 実行します。前進指令 vx={args.vx} m/s は開始約 7 s 後から', flush=True)
     log = trial / 'session.log'
-    cmd = [str(DEV / 'scripts/run-dev'), 'robotd', '--vx', str(args.vx), '--steps', str(steps)]
+    cmd = [str(DEV / 'scripts/run-dev'), 'robotd', '--monitor', '--vx', str(args.vx), '--steps', str(steps)]
     print('+ ROBOTD_PARAMS=' + env['ROBOTD_PARAMS'], shlex.join(cmd), flush=True)
+    interrupted = False
     with log.open('w') as out, subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                                 stdin=subprocess.DEVNULL, text=True, errors='replace') as proc:
         try:
             for line in proc.stdout:
-                sys.stdout.write(line)
+                print(line, end='', flush=True)
                 out.write(line)
         except KeyboardInterrupt:
+            interrupted = True
             proc.send_signal(signal.SIGINT)
             for line in proc.stdout:
                 out.write(line)
         code = proc.wait()
     session = parse_session(log.read_text(), container(policy))
+    if args.also_sitstand and len(session['loaded_lines']) < 2:
+        session['accepted'] = False
     verdict = dict(name=args.name, policy=str(policy), kind=kind, policy_sha256=report['sha256'],
-                   family=report['family'], slot=args.slot, vx=args.vx, seconds=args.seconds,
-                   session_exit=code, started=stamp, params=str(params), log=str(log),
+                   family=report['family'], also_sitstand=args.also_sitstand, slot=args.slot, vx=args.vx, seconds=args.seconds,
+                   live_requested=live, interrupted=interrupted, session_exit=code, started=stamp, params=str(params), log=str(log),
                    robotd_image=docker_image(ROBOTD_IMAGE), **session)
     if session['bag']:
         bag = session['bag']
@@ -705,10 +727,22 @@ def cmd_sim(args):
         except (IndexError, json.JSONDecodeError):
             verdict['motion_error'] = (analysis.stderr or analysis.stdout)[-2000:]
         verdict['bag'] = str(local(bag))
-    target = folder(args.name) / 'sims' if folder(args.name).exists() else trial
+        if session['mcap']:
+            verdict['mcap'] = str(local(session['mcap']))
+    # MCAP を読み戻して確認する。終了ログにファイル名があってもデータが空なら失敗。
+    topics = verdict.get('motion', {}).get('topics', {})
+    required = ('robot_state', 'ground_truth', 'imu', 'joint_states', 'joint_targets', 'odom')
+    verdict['missing_topics'] = [t for t in required if not topics.get('/sim/microduck/' + t)]
+    verdict['recording_ok'] = bool(verdict.get('mcap') and Path(verdict['mcap']).is_file()
+                                   and not verdict['missing_topics'])
+    target = folder(args.name) / 'sims' if kind != 'file' and folder(args.name).exists() else trial
     save_json(target / f'sim-{stamp}.json', verdict)
     print_verdict(verdict)
     print(f'記録: {target / f"sim-{stamp}.json"}')
+    if interrupted:
+        raise SystemExit(130)
+    if not code and session['accepted'] and not verdict.get('recording_ok'):
+        raise RuntimeError('MCAP の確定か必須トピックの受信に失敗しました。session.log と判定 JSON を確認してください')
     if code or not session['accepted']:
         raise SystemExit(code or 1)
 
@@ -732,8 +766,13 @@ def print_verdict(v):
             print(f'前進              {v["slot"]} での前進指令区間がありません (真値 dx {m.get("truth_dx_m")} m)')
     elif v.get('motion_error'):
         print('MCAP の解析に失敗:', v['motion_error'][-500:])
-    if v.get('bag'):
-        print(f'MCAP              {v["bag"]}')
+    if v.get('missing_topics'):
+        print('未収録             ' + ', '.join(v['missing_topics']))
+    if m.get('topics'):
+        print(f"MCAP 受信          {len(m['topics'])} トピック、{sum(m['topics'].values())} 件")
+    if v.get('mcap'):
+        print(f'MCAP              {v["mcap"]}')
+        print('再生              ' + shlex.join([str(SDK / 'observe'), 'replay', v['mcap'], '--open']))
 
 
 # ---------------------------------------------------------------- viewer
@@ -829,12 +868,34 @@ def sudo(command):
     return ('sudo ' if interactive() else 'sudo -n ') + command
 
 
+def check_sim_report(path, digest, slot):
+    """使用者が指定したファイルと純正 SIM の結果を、機体に接続する前に照合する。"""
+    result = json.loads(path.read_text())
+    if result.get('policy_sha256') != digest:
+        raise ValueError('SIM で確認した ONNX と SHA-256 が異なります')
+    motion = result.get('motion') or {}
+    if (result.get('interrupted') or not result.get('accepted') or result.get('session_exit') != 0
+            or not result.get('recording_ok') or not motion.get('stayed_up')):
+        raise ValueError('SIM の読み込み、終了、MCAP、転倒の判定を確認してください')
+    slots = {result.get('slot')}
+    if result.get('also_sitstand'):
+        slots.add('sitstand')
+    labels = ('sit', 'rise') if slot == 'sitstand' else (slot,)
+    if slot not in slots or not all(motion.get('policy_samples', {}).get(k, 0) for k in labels):
+        raise ValueError(f'{slot} の実行を確認できない SIM 記録です')
+
+
 def cmd_deploy(args, parser):
-    policy, kind = policy_file(args.name)
+    policy, kind = (args.onnx, 'file') if args.onnx else policy_file(args.name)
     report = validate_onnx(policy)
-    target, port, options = ssh_base(args.target, parser)
     payload = policy.read_bytes()
     digest = hashlib.sha256(payload).hexdigest()
+    if digest != report['sha256']:
+        raise ValueError('検査中に ONNX が変更されました')
+    if args.from_sim:
+        check_sim_report(args.from_sim, digest, args.slot)
+        print(f'SIM の試験記録と SHA-256 が一致しました。{digest}')
+    target, port, options = ssh_base(args.target, parser)
     filename = f'{args.name}-{digest}.onnx'
     print(f'{policy} ({report["family"]}, SHA-256 {digest[:16]}…) を {target}:~/{REMOTE_DIR}/{filename} に送ります',
           flush=True)
@@ -851,7 +912,11 @@ def cmd_deploy(args, parser):
     print(f'変更前の {args.slot}: {(before or {}).get("path", "?")}', flush=True)
     record = dict(deployed=now(), target=target, port=port, slot=args.slot, remote=remote, sha256=digest,
                   family=report['family'], kind=kind, before=before, verified=True, activated=False)
-    if folder(args.name).exists():
+    if args.from_sim:
+        record['sim_report'] = str(args.from_sim.resolve())
+    if kind == 'file':
+        save_json(DEV / 'artifacts/duck-stock' / 'deploys' / f'{args.name}-{args.slot}-{datetime.now():%Y%m%d-%H%M%S-%f}.json', record)
+    elif folder(args.name).exists():
         save_json(folder(args.name) / 'deploys' / f'{datetime.now():%Y%m%d-%H%M%S}.json', record)
     command = f'sudo robotctl policy load {args.slot} {shlex.quote(remote)}'
     print('転送完了。スロットに適用するときだけ次を実行してください。')
@@ -1087,14 +1152,17 @@ def build_parser():
     play.add_argument('--envs', type=int, default=4, metavar='N')
     sim = sub.add_parser('sim', help='ONNX を robotd SIM のスロットに入れて歩かせ、MCAP と判定を残す')
     sim.add_argument('name', type=name, metavar='NAME', help='学習結果の名前、または同梱モデル名 (velstand など)')
+    sim.add_argument('--also-sitstand', action='store_true', help='同じ ONNX を walk と sitstand に登録する SIM 試験')
     sim.add_argument('--slot', choices=SLOTS, default='walk')
     sim.add_argument('--seconds', type=float, default=20., metavar='T', help='記録する秒数 (既定 20)')
     sim.add_argument('--vx', type=float, default=.2, help='前進指令 m/s (-0.2〜0.2, 既定 0.2)')
     sim.add_argument('--onnx', metavar='FILE', help='NAME の代わりにこのファイルを使う')
-    sim.add_argument('--live', action=argparse.BooleanOptionalAction, default=False, help='Lichtblick を KDE で開く')
+    sim.add_argument('--live', action=argparse.BooleanOptionalAction, default=None, help='Lichtblick を KDE で開く（省略時は sim.live、MCAP は常時記録）')
     deploy = sub.add_parser('deploy', help='ONNX を機体に転送して照合し、適用コマンドを表示')
     deploy.add_argument('name', type=name, metavar='NAME')
     deploy.add_argument('target', nargs='?', metavar='USER@HOST', help='既定は duck select の接続先')
+    deploy.add_argument('--onnx', type=Path, metavar='FILE', help='指定した ONNX を転送する。NAME は転送先のファイル名に使う')
+    deploy.add_argument('--from-sim', type=Path, metavar='JSON', help='純正 SIM の判定、スロットと ONNX の SHA-256 を転送前に照合する')
     deploy.add_argument('--slot', choices=SLOTS, default='walk')
     reset = sub.add_parser('reset', help='実機のスロットを出荷時のモデルに戻す (robotctl policy reset)')
     reset.add_argument('target', nargs='?', metavar='USER@HOST')
@@ -1117,6 +1185,8 @@ def main(argv):
     args = parser.parse_args(argv)
     if args.op in ('train',) and not (1 <= args.envs <= 65536 and 1 <= args.iterations <= 10**6 and args.seed >= 0):
         parser.error('--envs、--iterations、--seed の値を確認してください')
+    if args.op == 'sim' and args.also_sitstand and args.slot != 'walk':
+        parser.error('--also-sitstand は walk スロット用です')
     if args.op == 'sim' and (not -.2 <= args.vx <= .2 or not 1 <= args.seconds <= 600):
         parser.error('--vx は -0.2〜0.2、--seconds は 1〜600 で指定してください')
     handlers = dict(tasks=cmd_tasks, list=lambda a: list_results(a.names, a.shipped), setup=cmd_setup, train=cmd_train,

@@ -18,8 +18,26 @@ class Policy:
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = opts.inter_op_num_threads = 1
         self.session = ort.InferenceSession(str(path), opts, providers=["CPUExecutionProvider"])
-        inp, = self.session.get_inputs()
-        out, = self.session.get_outputs()
+        inputs = {x.name: x for x in self.session.get_inputs()}
+        outputs = {x.name: x for x in self.session.get_outputs()}
+        self.state = {}
+        self.outputs = None
+        if len(inputs) == len(outputs) == 1:
+            inp, = inputs.values()
+            out, = outputs.values()
+        elif set(inputs) == {"obs", "h_in", "c_in"} and set(outputs) == {"actions", "h_out", "c_out"}:
+            # 純正 robotd と同様、試行ごとに状態を初期化し、出力を次回の入力に戻す。
+            inp, out = inputs["obs"], outputs["actions"]
+            self.outputs = ["actions", "h_out", "c_out"]
+            shape = inputs["h_in"].shape
+            if (len(shape) != 3 or shape[1] != 1 or not all(isinstance(d, int) and d > 0 for d in shape)
+                    or shape[0]*shape[2] > 1048576 or any(
+                        item.shape != shape or item.type != "tensor(float)"
+                        for item in (inputs["c_in"], inputs["h_in"], outputs["h_out"], outputs["c_out"]))):
+                raise ValueError("Invalid recurrent state")
+            self.state = {k: np.zeros(shape, np.float32) for k in ("h_in", "c_in")}
+        else:
+            raise ValueError("Unexpected ONNX inputs/outputs")
         self.layout = {(61, 14): "legacy", (65, 15): "mouth-v1"}.get((inp.shape[-1], out.shape[-1]))
         self.meta = self.session.get_modelmeta().custom_metadata_map
         self.tick = 0
@@ -56,7 +74,9 @@ class Policy:
         self.scale = np.array(self.meta.get("action_scale", "1").split(","), dtype=np.float32)
         if self.scale.size not in (1, len(self.idx)) or not np.all(np.isfinite(self.scale) & (self.scale > 0)):
             raise ValueError("Invalid action scale")
-        self.session.run(None, {inp.name: np.zeros(inp.shape, dtype=np.float32)})
+        if self.state and "period_ticks" in self.meta:
+            self.period = int(self.meta["period_ticks"])
+        self.session.run(self.outputs, {inp.name: np.zeros(inp.shape, dtype=np.float32), **self.state})
 
     def seated_targets(self, s, action):
         # 座位方策は直前の補正角を履歴に使う。機体の HOME は起立姿勢なので加算しない。
@@ -83,6 +103,8 @@ class Policy:
         self.tick = 0
         self.heading = None
         self.last.fill(0)
+        for value in self.state.values():
+            value.fill(0)
 
     def step(self, s, controller=None):
         start = time.monotonic_ns()
@@ -122,7 +144,10 @@ class Policy:
             obs[54:56] = [ramp*np.sin(phase), ramp*np.cos(phase)]
         if not np.isfinite(obs).all():
             raise ValueError("Non-finite observation")
-        action = self.session.run(None, {self.input: obs[None, :].astype(np.float32)})[0][0]
+        values = self.session.run(self.outputs, {self.input: obs[None, :].astype(np.float32), **self.state})
+        action = values[0][0]
+        if any(not np.isfinite(value).all() for value in values[1:]):
+            raise ValueError("Non-finite recurrent state")
         # SDK の外部制御プログラムがあれば、その出力を次周期の履歴にも反映する。
         if controller is not None:
             action = np.asarray(controller(obs.astype(np.float32), action), dtype=np.float32)
@@ -141,6 +166,8 @@ class Policy:
             targets[self.idx] += self.scale * action
         if not np.isfinite(targets).all():
             raise ValueError("Non-finite targets")
+        if self.state:
+            self.state = dict(h_in=values[1], c_in=values[2])
         self.tick += 1
         self.last = action.copy()
         return dict(policy_sha256=self.sha, layout=self.layout, observation=obs.tolist(),
