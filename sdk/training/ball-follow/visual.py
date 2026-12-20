@@ -72,6 +72,20 @@ def camera(x, y, z, yaw, pitch, color, labels=False, background=None, floor=None
         base_y = torch.where(hit, (e(floor['y'])*shade).clamp(16, 235), base_y)
         base_u = torch.where(hit, e(floor['u']), base_u)
         base_v = torch.where(hit, e(floor['v']), base_v)
+        # 線だけを床の世界座標で描きます。車体が移動しても線は同じ場所に残ります。
+        lines = floor.get('lines')
+        if lines:
+            half = lines['width']/2
+            mark = torch.zeros_like(hit)
+            for coord, values in ((wx, lines['x']), (wy, lines['y'])):
+                for value in values:
+                    mark |= (coord-value).abs() <= half
+            mark &= hit
+            if floor.get('court'):
+                mark &= (wx.abs() <= 1.52) & (wy.abs() <= 1.52)
+            base_y = torch.where(mark, 235., base_y)
+            base_u = torch.where(mark, 128., base_u)
+            base_v = torch.where(mark, 128., base_v)
     ys = torch.where(inside, e(luma), base_y)
     us = torch.where(inside, e(cb), base_u)
     vs = torch.where(inside, e(cr), base_v)
@@ -199,7 +213,7 @@ class Scene:
             workers = batch.Workers('mujoco', count, min(8, count))
             self.body = batch.TensorView(workers, batch.Torch('cpu'))
 
-    def reset(self, seed, *, ball_world=False):
+    def reset(self, seed, *, ball_world=False, world=None):
         g = torch.Generator(device=self.device).manual_seed(seed)
         def rand():
             return torch.rand(self.n, device=self.device, generator=g)
@@ -226,6 +240,9 @@ class Scene:
         offset = seed % 6 if self.n < 6 else 0
         self.color = palette[(torch.arange(self.n, device=self.device)+offset)%6]*(.75+.25*rand()[:, None])
         from backgrounds import backdrop, floors, muzzles
+        # 従来の ball_world=True/False 呼び出しも残し、世界を変えても球の初期条件は共通にします。
+        if world:
+            ball_world = world['name'] != 'clutter'
         self.background = None if ball_world else backdrop(self.n,self.device,seed+230017)
         g = torch.Generator(device=self.device).manual_seed(seed+417)
         self.floor = floors(self.n, self.device, g)
@@ -234,6 +251,9 @@ class Scene:
             # Match the app SIM's ball world: tiled floor, plain wall, no blaster.
             self.floor['on'].fill_(True)
             self.muzzle = None
+        if world and 'wall' in world:
+            from backgrounds import world_layers
+            self.background, self.floor = world_layers(world, self.n, self.device)
         self.step_id = 0
         self.previous = torch.zeros((self.n, 3), device=self.device)
         self.led = torch.zeros((self.n, 3), device=self.device)
@@ -330,13 +350,16 @@ def train_plan(env, vision, args):
     value = torch.nn.Sequential(torch.nn.Linear(9, 32), torch.nn.Tanh(), torch.nn.Linear(32, 1)).to(env.device)
     opt = torch.optim.Adam([dict(params=plan.parameters(), lr=.0001), dict(params=value.parameters(), lr=.02)])
     stage = Stage('計画: PPO（シミュレーターで追従）', args.iterations, '反復')
+    from backgrounds import selected_worlds
+    worlds = selected_worlds(getattr(args, 'world', None))
     for iteration in range(args.iterations):
         fade = 1-iteration/args.iterations
         std = torch.tensor([max(.08, .3*fade)]*4+[max(.04, .15*fade)]*3, device=env.device)
         with torch.no_grad():
             # Alternate with the original distractor scenes so the controller
             # also gets motion gradients when clutter hides the target.
-            obs = env.reset(args.seed+iteration, ball_world=iteration%2 == 0)
+            world = worlds[iteration % len(worlds)]
+            obs = env.reset(args.seed+iteration, world=world)
             batch = []
             for _ in range(48):
                 detection = vision.detect(pixels(obs))
@@ -389,7 +412,7 @@ def train_plan(env, vision, args):
             (policy+color_loss+.5*critic+led_aux+speed_aux).backward()
             torch.nn.utils.clip_grad_norm_(plan.parameters(), 1.)
             opt.step()
-        metrics = dict(iteration=iteration+1, reward=rewards.mean().item(), detections=int(acted.sum()), led_mse=-led_rewards.mean().item())
+        metrics = dict(iteration=iteration+1, world=world['name'], reward=rewards.mean().item(), detections=int(acted.sum()), led_mse=-led_rewards.mean().item())
         with (args.folder/'metrics.jsonl').open('a') as out:
             print(json.dumps(metrics, allow_nan=False), file=out)
         stage.show(iteration+1, f"報酬 {metrics['reward']:.2f}、LED の二乗誤差 {metrics['led_mse']:.3f}")
@@ -400,15 +423,18 @@ def train_plan(env, vision, args):
 def play(env, args):
     """Run both worlds with identical initial poses, colours and trajectories."""
     vision, plan = load_vision(args.folder, env.device), load_plan(args.folder, env.device)
-    # Keep the original clutter benchmark and filenames for comparison with older runs.
-    for ball_world in (False, True):
-        _play_world(env, args, vision, plan, ball_world)
+    from backgrounds import selected_worlds
+    worlds = selected_worlds(args.world)
+    for world in (worlds if args.world else reversed(worlds)):
+        _play_world(env, args, vision, plan, world)
 
 
-def _play_world(env, args, vision, plan, ball_world):
+def _play_world(env, args, vision, plan, world):
     from image_actor import pixels
-    report = {'world': 'ball' if ball_world else 'clutter'}
-    suffix = '-ball' if ball_world else ''
+    from backgrounds import world_layers
+    ball_world = world['name'] != 'clutter'
+    report = {'world': world['name'], 'settings': world}
+    suffix = '-' + world['name'] if ball_world else ''
     from backgrounds import backdrop, floors, muzzles
     with torch.no_grad():
         empty=0
@@ -417,6 +443,8 @@ def _play_world(env, args, vision, plan, ball_world):
             z=torch.zeros(env.n,device=env.device)
             g=torch.Generator(device=env.device).manual_seed(args.seed+810000+k)
             fl=floors(env.n,env.device,g,p=1. if ball_world else .75)
+            if 'wall' in world:
+                bg, fl = world_layers(world, env.n, env.device)
             fl['x0'],fl['y0']=z,z
             pitch=z+.25*k/15
             blank=camera(z-1,z,z,z,pitch,z[:,None].expand(-1,3),background=bg,floor=fl,
@@ -424,7 +452,7 @@ def _play_world(env, args, vision, plan, ball_world):
             empty+=int(seen(vision.detect(pixels(blank)),pitch).sum())
         report['background_only']=dict(false_positives=empty,total=16*env.n)
         for mode in ('idle', 'policy'):
-            obs = env.reset(args.seed+100043, ball_world=ball_world)
+            obs = env.reset(args.seed+100043, world=world)
             frames, samples, commands_, found = [], [], [], []
             for _ in range(120):
                 detection = vision.detect(pixels(obs))
@@ -452,7 +480,7 @@ def _play_world(env, args, vision, plan, ball_world):
                                 reverse=int((cmd[:,:,0]<0).sum()))
         # Freeze the sphere on each side and measure body displacement, not just commands.
         for side, phase in [('left', 0.), ('right', math.pi)]:
-            env.reset(args.seed+100043, ball_world=ball_world)
+            env.reset(args.seed+100043, world=world)
             env.origin.fill_(1.05)
             env.offset.zero_()
             env.phase.fill_(phase)
@@ -504,17 +532,37 @@ def vision_score(vision, device):
     return worst
 
 
-def train_vision(device, seed, candidates=3, enough=.9):
+def vision_backgrounds(selection, device):
+    """球を置かない画像を 4 つの俯角で作り、認識ネットの入力サイズに縮小します。"""
+    from backgrounds import selected_worlds, world_layers, backdrop, floors
+    from image_actor import pixels
+    frames = []
+    z = torch.zeros(4, device=device)
+    for world in selected_worlds(selection):
+        if 'wall' in world:
+            bg, floor = world_layers(world, len(z), device)
+        else:
+            bg = backdrop(len(z), device, 3101) if world['name'] == 'clutter' else None
+            floor = floors(len(z), device, torch.Generator(device=device).manual_seed(3102), p=1.)
+        floor['x0'], floor['y0'] = z, z
+        frames.append(pixels(camera(z-1, z, z, z, torch.linspace(0, .3, len(z), device=device),
+                                    z[:, None].expand(-1, 3), background=bg, floor=floor)))
+    return torch.cat(frames)
+
+
+def train_vision(device, seed, candidates=3, enough=.9, world=None):
     """The recognition network (train-vision, and the first stage of train): up to `candidates` trainings with
     seeds derived from `seed`, kept is the best by vision_score (the first that reaches `enough`, else the
     highest). Some trainings leave attention on the floor pattern around far balls, which the plan node's floor
     check then refuses; the held-out score catches it. Deterministic for a given seed."""
     from image_actor import Vision, warmup
+    # 同じ背景を CNN の学習にも混ぜます。固定背景だけを暗記しないよう既存の合成例も残します。
+    bank = vision_backgrounds(world, device) if world else None
     best, scores = None, []
     for k in range(candidates):
         torch.manual_seed(seed+7919*k)
         vision = Vision().to(device)
-        warmup(vision, device)
+        warmup(vision, device, bank)
         scores.append(round(vision_score(vision, device), 4))
         print(f'[学習] 認識の候補 {k+1}/{candidates}: 確かめ用の床のボールで、見つけて床の確認にも通った割合 {scores[-1]:.0%}'
               f'（距離ごとの最低。{enough:.0%} 以上なら採用、届かなければ次の候補。最後は最も高いもの）', flush=True)
@@ -543,6 +591,8 @@ def main(args):
     import torch
     import hashlib
     device = 'cuda:0' if args.engine == 'isaac' else 'cpu'
+    from backgrounds import selected_worlds
+    worlds = selected_worlds(args.world)
     deterministic(device)
     torch.manual_seed(args.seed)
     if not 1 <= args.parallel <= 256 or not 1 <= args.iterations <= 10000:
@@ -550,10 +600,10 @@ def main(args):
     if args.operation in ('train','train-vision'):
         # train = train-vision, then train-plan with the same seed, in one process (one Isaac start):
         # the same files and weights as the two commands run one after the other.
-        vision, chosen = train_vision(device, args.seed)
+        vision, chosen = train_vision(device, args.seed, world=args.world)
         weights = {k: v.detach().cpu().tolist() for k, v in vision.state_dict().items() if k not in ('gx', 'gy')}
         (args.folder/'vision.json').write_text(json.dumps(dict(schema=ENCODER_SCHEMA, seed=args.seed, optics=OPTICS,
-                                                               **chosen, weights=weights), allow_nan=False))
+                                                               **chosen, **({'worlds': worlds} if args.world else {}), weights=weights), allow_nan=False))
         if args.operation == 'train-vision':
             return
         torch.manual_seed(args.seed)
@@ -569,7 +619,8 @@ def main(args):
             encoder = (args.folder/'vision.json').read_bytes()
             (args.folder/'plan.json').write_text(json.dumps(dict(
                 schema=PLAN_SCHEMA, encoder_sha256=hashlib.sha256(encoder).hexdigest(), engine=args.engine,
-                seed=args.seed, iterations=args.iterations, parallel=args.parallel, optics=OPTICS, weights=weights),
+                seed=args.seed, iterations=args.iterations, parallel=args.parallel, optics=OPTICS,
+                **({'worlds': worlds} if args.world else {}), weights=weights),
                 allow_nan=False))
         else:
             play(env, args)
@@ -586,6 +637,7 @@ if __name__ == '__main__':
     parser.add_argument('--iterations', type=int, default=48)
     parser.add_argument('--parallel', type=int, default=12)
     parser.add_argument('--seed', type=int, default=43)
+    parser.add_argument('--world', help='背景名、mixed、または検証済みの JSON')
     args = parser.parse_args()
     if args.engine == 'isaac':
         import os

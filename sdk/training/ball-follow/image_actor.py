@@ -152,7 +152,7 @@ def mirror_(vision):
                 module.weight.copy_((module.weight+module.weight.flip(-1))/2)
 
 
-def warmup(vision,device):
+def warmup(vision,device,world_bank=None):
     # Supervise visual attention on random colours, low-chroma texture and empty frames.
     from progress import Stage
     stage=Stage('認識: 円の画像で畳み込み層を学習',450)
@@ -180,11 +180,11 @@ def warmup(vision,device):
         mirror_(vision)
         if (i+1)%150==0:
             stage.show(i+1,f'損失 {loss.item():.3f}')
-    learn_clutter(vision,device)
-    fit_presence(vision,device)
+    learn_clutter(vision,device,world_bank)
+    fit_presence(vision,device,world_bank=world_bank)
 
 
-def learn_clutter(vision,device):
+def learn_clutter(vision,device,world_bank=None):
     from backgrounds import floor_overlay, muzzle_overlay, scenery
     from progress import Stage
     stage=Stage('認識: 背景のある画像で注意機構を学習',1800)
@@ -208,6 +208,9 @@ def learn_clutter(vision,device):
             # A textured floor (most frames) in front of the backdrop: floor balls are seen against it.
             ground,tiles=floor_overlay(8*n,45,80,device)
             bank=bank+ground*(tiles-bank)
+            # 4 枚に 1 枚を指定した世界に置換。球と遮蔽物のラベルはこの後で付けます。
+            if world_bank is not None:
+                bank[::4] = world_bank[torch.arange(2*n, device=device) % len(world_bank)]
             # The robot's own blaster muzzle at the bottom centre (half of the frames) is not a target.
             alpha,colour=muzzle_overlay(8*n,45,80,device)
             bank=bank+alpha*(colour-bank)
@@ -234,12 +237,12 @@ def learn_clutter(vision,device):
             stage.show(step+1,f'損失 {loss.item():.3f}')
 
 
-def fit_presence(vision,device,steps=3000):
+def fit_presence(vision,device,steps=3000,world_bank=None):
     """The presence network: one whole ball (or one cut by the bottom edge) is 'seen'; none, two, or one cut by
     the left/right edge is not."""
     from progress import Stage
     stage=Stage('認識: ボールの有無の判定を学習',steps)
-    data,truth=scenes(vision,device)
+    data,truth=scenes(vision,device,world_bank)
     opt=torch.optim.Adam(vision.presence.parameters(),lr=.004)
     for i in range(steps):
         if i==steps*2//3:
@@ -254,7 +257,7 @@ def fit_presence(vision,device,steps=3000):
             stage.show(i+1,f'損失 {loss.item():.3f}')
 
 
-def scenes(vision,device):
+def scenes(vision,device,world_bank=None):
     """Encoded synthetic 80x45 scenes and their presence labels for fit_presence."""
     from backgrounds import floor_overlay, muzzle_overlay, scenery
     inputs,labels=[],[]
@@ -299,6 +302,8 @@ def scenes(vision,device):
                 background=background+ground*(tiles-background)
             if calibrate:
                 background=bg[:,:,None,None]*.13
+            if world_bank is not None and not calibrate and k%3:
+                background[::2] = world_bank[torch.arange(n//2, device=device) % len(world_bank)]
             img=background+alpha[:,None]*(fg[:,:,None,None]-background)
             # The muzzle (half of the frames) covers the bottom centre, in front of the ball.
             cover,colour=muzzle_overlay(n,45,80,device)

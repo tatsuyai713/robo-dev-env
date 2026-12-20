@@ -77,7 +77,7 @@ def lines(value):
 # Same defaults as s1 project build: the robot by default, --sim for this PC's SIM.
 NEW_HELP = ('プロジェクトを作ります。指定なしは io.yaml から作るアプリ（モデルなし。io.yaml で信号を選び、app.hpp に処理を書く。'
             'duck_bridge のトピックを使う）、--training は学習用プロジェクト（--example goal は完成したサンプル、'
-            '--algorithm ppo は PPO の目標追従）、--from TRAINING は学習結果を使う推論アプリ。'
+            '--example joints は座位から関節を直接制御する SIM 学習、--algorithm ppo は PPO の目標追従）、--from TRAINING は学習結果を使う推論アプリ。'
             '作成済みの名前でもう一度実行すると、自動生成の部分だけを作り直します（USER CODE の区画と io.yaml は残る）')
 BUILD_HELP = ('アプリをビルドします。既定は機体用 aarch64（app_NAME、LWRCL Zenoh）、--sim でこの PC の SIM 用 x86_64'
               '（simapp_NAME）。duck sim と duck project deploy --sim は SIM 用を自分でビルドします')
@@ -129,8 +129,15 @@ def spec_of(key):
 def readme(folder, kind, key):
     """README.md of a project, as s1 project new writes one (sdk/policy/duck_app/README-KIND.md)."""
     template = TEMPLATE/f'README-{kind}.md'
-    if template.is_file():
-        (folder/'README.md').write_text(template.read_text().replace('NAME', key).replace('FOLDER', str(folder)))
+    if not template.is_file():
+        return
+    # 再生成では利用者の追記を残し、リンク先にも書き込まない。
+    text = template.read_text().replace('NAME', key).replace('FOLDER', str(folder))
+    try:
+        with (folder/'README.md').open('x') as output:
+            output.write(text)
+    except FileExistsError:
+        pass
 
 
 def taken(key):
@@ -163,10 +170,9 @@ def create(key, kind, source=None, example=None, io_path=None, model=None, algor
         spec = dict(type=kind, version=2, robot='microduck')
         if kind == 'training':
             write(folder/'training.json', DEFAULTS)
-            readme(folder, 'training', key)
+            readme(folder, example or 'training', key)
             if example:
                 spec['example'] = example
-                readme(folder, example, key)
                 if example == 'ppo':
                     spec['algorithm'] = algorithm or 'ppo'
                     spec['model'] = model or 'compact'
@@ -203,6 +209,9 @@ def create(key, kind, source=None, example=None, io_path=None, model=None, algor
                              f'短い動作確認だけなら: duck train {key} --iterations 4  （学習結果がこの名前で保存されます。'
                              f'やり直すときは duck project delete {key} --results）',
                              f'Isaac Lab で学習するとき（NVIDIA の使用条件に同意した場合だけ）: ACCEPT_EULA=Y duck train {key} --engine isaac']
+                elif example == 'joints':
+                    steps = ['座位から関節の目標角を学習する SIM 専用プロジェクトです。model.py、reward.py、train.py を編集できます。',
+                             f'学習: duck train {key}', f'再実行: duck sim {key} --stage walk']
                 else:
                     steps = ['目標点まで歩くサンプル一式（交差エントロピー法）を作りました。そのまま学習できます。'
                              f'ファイルの説明と手順は {folder}/README.md にあります。',
@@ -240,6 +249,8 @@ def regenerate(key, kind, source, io_path):
     spec = spec_of(key)
     if spec['type'] != kind:
         sys.exit(f'{key} はすでにあり、' + ('学習用プロジェクト' if spec['type'] == 'training' else 'アプリ') + 'です')
+    if spec.get('example') == 'joints':
+        return generate(key)
     trained = spec.get('training')
     if bool(source) != bool(trained):
         sys.exit(f'{key} はすでにあり、' + (f'{trained} から作った推論アプリです。--from {trained} を付けてください'
@@ -266,6 +277,9 @@ def generate(key):
     spec, folder = spec_of(key), folder_of(key)
     if not spec:
         sys.exit(f'{key}: io.yaml から作るプロジェクトではありません（duck project new NAME --training か --bridge で作ったものだけ）')
+    if spec.get('example') == 'joints':
+        print('関節の学習では model.py、reward.py、train.py を直接編集します。再生成は不要です。')
+        return
     duck = io()
     if spec['type'] == 'training':
         changed = duck.generate_training(folder)
@@ -373,10 +387,13 @@ def delete(key, results_only, parser):
             if evaluation.exists():
                 targets.append(evaluation)
         else:
-            targets += [p for p in (ART/'bin/yocto/x86_64'/f'simapp_{key}', ART/'bin/lwrcl/zenoh'/f'app_{key}',
-                                    ART/'bin/duck-nodes'/key) if p.exists() or p.is_symlink()]
-            # The CMake build folders (artifacts/cmake/KEY/sil-zenoh, yocto-zenoh): their CMakeCache.txt names the program.
             import build_caches
+            for directory, name in (('bin/yocto/x86_64', f'simapp_{key}'), ('bin/lwrcl/zenoh', f'app_{key}'),
+                                    ('bin/duck-nodes', key)):
+                parent = build_caches.artifact_dir(ART, directory)
+                if parent is not None and ((parent/name).exists() or (parent/name).is_symlink()):
+                    targets.append(parent/name)
+            # The CMake build folders (artifacts/cmake/KEY/sil-zenoh, yocto-zenoh): their CMakeCache.txt names the program.
             targets += build_caches.cmake_builds(ART, programs={f'simapp_{key}', f'app_{key}', f'bench_{key}'})
             # The Native builds (duck project build --backend native, deploy --backend native): bin/native/duck/KEY.
             targets += [f for f in [build_caches.native_folder(ART, 'duck', key)] if f]
@@ -397,6 +414,8 @@ def delete(key, results_only, parser):
     if answer.strip() != 'Yes':
         print('中止しました。何も消していません')
         return
+    if not training:
+        targets = build_caches.checked_targets(ART, targets)
     for path in targets:
         if path.is_dir() and not path.is_symlink():
             shutil.rmtree(path)
@@ -427,6 +446,11 @@ def info(key):
     extra = [f'{field} {spec[field]}' for field in ('example', 'algorithm', 'model') if spec.get(field)]
     print(f'{key}: {kind}' + (f'（{"、".join(extra)}）' if extra else ''))
     print('場所:', folder)
+    if spec.get('example') == 'joints':
+        print('座位から 15 関節を直接制御（SIM 専用）', (folder/'training.json').read_text())
+        result = RESULTS/key/'manifest.json'
+        print(result.read_text() if result.exists() else f'学習: duck train {key}')
+        return
     try:
         selected, model, timers = io().app_io.parse_all(folder/'io.yaml', io().ROBOT)
     except FileNotFoundError:
@@ -526,18 +550,27 @@ def train_command(key, output, settings, gpu):
     dev = host_dev()
     host_work = Path(os.environ.get('ROBOT_USER_WORKSPACE') or dev.parent/'workspace')
     options = [v for k in SETTINGS for v in ('--' + k, str(settings[k]))]
-    if 'iterations' in settings:
+    joints = settings.get('algorithm') == 'joints'
+    folder = RESULTS/key if settings.get('replay') else folder_of(key)
+    script = 'joint_train.py' if joints else ('isaac_train.py' if settings['engine'] == 'isaac' else 'duck_learning.py')
+    if settings.get('replay'):
+        options += ['--replay', settings['replay'], '--seconds', str(settings['seconds'])]
+        if settings.get('capture_camera') or os.environ.get('DUCK_CAPTURE_CAMERA') == '1':
+            options.append('--capture-camera')
+    elif joints:
+        options += ['--iterations', str(settings['iterations'])]
+    elif 'iterations' in settings:
         options += ['--algorithm', settings.get('algorithm', 'ppo'), '--iterations', str(settings['iterations'])]
     if settings['engine'] == 'isaac':
         host = Path(os.environ.get('ROBOT_HOST_WORKSPACE') or dev)
         return [str(DEV/'scripts/workspace'), 'run', '--rm', '-T', '--no-deps', '--pull', 'never',
                 '--name', f'robot-dev-duck-train-{key}-{os.getpid()}',
                 '-v', f'{host.parent}/sdk:/sdk:ro',
-                '-v', f'{host}/vendor/microduck-policies:/robo-dev-env/dev-env/vendor/microduck-policies:ro',
-                '-v', f'{host_work}/{folder_of(key).relative_to(WORK)}:{inside(folder_of(key))}:ro',
+                *([] if joints else ['-v', f'{host}/vendor/microduck-policies:/robo-dev-env/dev-env/vendor/microduck-policies:ro']),
+                '-v', f'{host_work}/{folder.relative_to(WORK)}:{inside(folder)}:ro',
                 '-v', f'{host_work}/{output.parent.relative_to(WORK)}:/result',
-                'isaac', './isaaclab.sh', '-p', '/sdk/sim/learning/microduck/isaac_train.py',
-                inside(folder_of(key)), '--output', '/result/output',
+                'isaac', './isaaclab.sh', '-p', f'/sdk/sim/learning/microduck/{script}',
+                inside(folder), '--output', '/result/output',
                 *options]
     cmd = ['docker', 'run', '--rm', '--name', f'robot-dev-duck-train-{key}-{os.getpid()}', '--pull', 'never',
            '--user', f'{os.getuid()}:{os.getgid()}', '--shm-size', '1g',
@@ -553,8 +586,8 @@ def train_command(key, output, settings, gpu):
     # The venv's Python directly: the image's NVIDIA entrypoint only prints a banner and the licence text
     # (and, with --device cpu, a "driver not detected" warning) before every training.
     return cmd + ['--entrypoint', f'/robo-dev-env/dev-env/{VENV}', IMAGE,
-                  '-B', '/sdk/sim/learning/microduck/duck_learning.py',
-                  inside(folder_of(key)), '--output', inside(output),
+                  '-B', f'/sdk/sim/learning/microduck/{script}',
+                  inside(folder), '--output', inside(output),
                   *options]
 
 
@@ -594,14 +627,17 @@ def settings_of(key, args, parser):
         parser.error(f'{path} を JSON として読めません（{error}）')
     spec = spec_of(key) or {}
     ppo = spec.get('example') == 'ppo'
-    if ppo and isinstance(config, dict):
+    joints = spec.get('example') == 'joints'
+    if joints and isinstance(config, dict) and set(config).intersection(OPTIONAL):
+        parser.error('関節学習は pass と randomize に対応していません')
+    if (ppo or joints) and isinstance(config, dict):
         iterations = config.pop('iterations', 50)
         if getattr(args, 'iterations', None) is not None:
             iterations = args.iterations
         if type(iterations) is not int or iterations < 1:
             parser.error('iterations は 1 以上の整数を指定してください')
     elif getattr(args, 'iterations', None) is not None:
-        parser.error('--iterations は --algorithm ppo/sac/bc 専用です')
+        parser.error('--iterations は --algorithm ppo/sac/bc または --example joints 用です')
     if not isinstance(config, dict) or not config.keys() <= {*DEFAULTS, *OPTIONAL}:
         parser.error('training.json に書けるのは ' + '、'.join((*DEFAULTS, *OPTIONAL)) + ' です')
     criteria = config.pop('pass', None)
@@ -619,6 +655,14 @@ def settings_of(key, args, parser):
             or config['device'] not in DEVICES):
         parser.error(f'engine は {" か ".join(ENGINES)}、seed は 0 以上、parallel は {PARALLEL[0]}〜{PARALLEL[1]} の整数、'
                      f'device は {" か ".join(DEVICES)} にしてください')
+    if joints:
+        if config['engine'] == 'surrogate' or config['parallel'] < 2:
+            parser.error('関節学習は mujoco または isaac、parallel は 2 以上を指定してください')
+        if config['engine'] == 'mujoco':
+            if config['device'] == 'gpu':
+                parser.error('関節学習の MuJoCo は --device cpu を使用してください')
+            config['device'] = 'cpu'
+        config.update(algorithm='joints', iterations=iterations)
     if ppo:
         if config['engine'] not in ('isaac', 'mujoco'):
             parser.error('目標追従の学習は --engine isaac または --engine mujoco を指定してください')
@@ -633,6 +677,8 @@ def settings_of(key, args, parser):
 
 def require_unused(run, key, parser):
     if run.exists() or run.is_symlink():
+        if (spec_of(key) or {}).get('example') == 'joints':
+            parser.error(f'{run} は作成済みです。duck sim {key} で再実行するか、別名で学習してください')
         parser.error(f'学習結果 {run} がすでにあります。duck project new APP --from {key} で使うか、'
                      f'学習し直すなら duck project delete {key} --results で学習結果を消してから実行してください')
 
@@ -653,19 +699,37 @@ def training_output(final, parser):
             run.rename(final)
 
 
-def train(key, args, parser):
+def train(key, args, parser, replay=False):
     spec = spec_of(key)
     if spec['type'] != 'training':
         parser.error(f'{key} はアプリです。学習するのは duck project new NAME --training で作ったプロジェクトです')
     folder, final = folder_of(key), RESULTS/key
-    settings, criteria = settings_of(key, args, parser)
-    if any(not (folder/file).is_file() for file in ('model.py', 'train.py', 'io.yaml')):
-        parser.error(f'io.yaml を編集してから duck project generate {key} を実行してください')
-    duck = io()
-    try:
-        duck.check_training(*duck.require_model(folder/'io.yaml'))
-    except ValueError as error:
-        parser.error(str(error))
+    joints = spec.get('example') == 'joints'
+    if replay:
+        if not (final/'manifest.json').is_file():
+            parser.error(f'先に duck train {key} を実行してください')
+        if not 1.1 <= args.seconds <= 60:
+            parser.error('--seconds は 1.1〜60 秒にしてください')
+        saved = json.loads((final/'manifest.json').read_text())
+        engine = args.engine or saved['engine']
+        settings = dict(engine=engine, seed=saved['seed'], parallel=1, algorithm='joints',
+                        device='cpu' if engine == 'mujoco' or saved['device'] == 'cpu' else 'auto', replay=args.stage,
+                        seconds=args.seconds, capture_camera=args.capture_camera)
+        criteria = None
+        final = RESULTS.parent/'sessions'/key/datetime.now().strftime('joints-%Y%m%d-%H%M%S-%f')
+    else:
+        settings, criteria = settings_of(key, args, parser)
+    if joints:
+        if not replay and any(not (folder/file).is_file() for file in ('model.py', 'train.py', 'reward.py')):
+            parser.error('関節学習には model.py、train.py、reward.py が必要です')
+    else:
+        if any(not (folder/file).is_file() for file in ('model.py', 'train.py', 'io.yaml')):
+            parser.error(f'io.yaml を編集してから duck project generate {key} を実行してください')
+        duck = io()
+        try:
+            duck.check_training(*duck.require_model(folder/'io.yaml'))
+        except ValueError as error:
+            parser.error(str(error))
     require_unused(final, key, parser)
     import cli_guard
     # The daemon first: an unreachable daemon is not a missing image.
@@ -674,7 +738,7 @@ def train(key, args, parser):
         if os.environ.get('ACCEPT_EULA') != 'Y':
             parser.error('NVIDIA の使用条件を確認し、同意する場合に ACCEPT_EULA=Y を指定してください')
         policy = DEV/'vendor/microduck-policies/velstand.onnx'
-        if not policy.is_file() or not policy.stat().st_size:
+        if not joints and (not policy.is_file() or not policy.stat().st_size):
             parser.error('velstand.onnx がありません。先に ./dev-env/scripts/prepare-assets microduck を実行してください')
         if not (ART/'isaac/microduck/microduck.usd').is_file():
             parser.error('先に ACCEPT_EULA=Y ./dev-env/scripts/isaac import-microduck を実行してください')
@@ -686,13 +750,13 @@ def train(key, args, parser):
     gpu = isaac or (settings['device'] != 'cpu' and nvidia_docker())
     if settings['device'] == 'gpu' and not gpu:
         print('この環境の Docker は NVIDIA GPU を渡せません。CPU で学習します', flush=True)
-    RESULTS.mkdir(parents=True, exist_ok=True)
+    final.parent.mkdir(parents=True, exist_ok=True)
     ART.mkdir(parents=True, exist_ok=True)
     with training_output(final, parser) as run:
         if not isaac and settings.get('algorithm') == 'ppo':
             prepare_ppo()
         cmd = train_command(key, run, settings, gpu)
-        print('学習:', ' '.join(f'{k}={settings[k]}' for k in SETTINGS), '（GPU を渡す）' if gpu else '', flush=True)
+        print('再実行:' if replay else '学習:', ' '.join(f'{k}={settings[k]}' for k in SETTINGS), '（GPU を渡す）' if gpu else '', flush=True)
         container = cmd[cmd.index('--name') + 1]
         stop = lambda: subprocess.run(['docker', 'stop', '-t', '5', container], capture_output=True)  # noqa: E731
         # Ctrl-C stops the container quietly; a traceback through the user's train.py or model.py is kept and summarised.
@@ -705,6 +769,14 @@ def train(key, args, parser):
         if status:
             sys.exit(status)
         manifest = json.loads((run/'manifest.json').read_text())
+        if joints:
+            print('評価:', json.dumps(manifest['evaluation']))
+            print(f'記録: {final}/trajectory.csv\nグラフ: {final}/trajectory.svg')
+            if (run/'camera.npz').is_file():
+                print(f'頭部カメラ: {final}/camera.npz')
+            if not replay:
+                print(f'次の手順: duck sim {key} --stage walk')
+            return
         try:
             error = duck.convert(run)[3]
         except ValueError as problem:
@@ -828,8 +900,6 @@ STATUS_LEGEND = ('見かた: 名前  状態（active 動作中 / inactive 停止
                  '自動起動（enabled する / disabled しない。duck project enable|disable で切り替え）  '
                  'pid=プロセス番号  port=待ち受けポート（- はなし）  revision=配布した回数')
 GOAL_RADIUS = 0.25  # m, robotd_session.GoalTrial.ARRIVED: the goal verdict's radius
-ISAAC_REASON = ('io.yaml から作ったアプリは duck_bridge のトピックだけを使い、duck_bridge は robotd につながるので、'
-                'robotd SIM（MuJoCo）でだけ動きます。Isaac を使えるのは以前の形式の学習パッケージと CMake アプリです')
 
 
 def sim(key, args, parser):
@@ -847,22 +917,19 @@ def sim(key, args, parser):
     if args.until_reached is not None and (not goal or not 0 <= args.until_reached <= 600):
         parser.error('--until-reached は --x と --y と一緒に、0〜600 秒で指定してください')
     saved = cfg.read('duck')
-    if args.engine == 'isaac':
-        parser.error(f'{ISAAC_REASON}。--engine を付けずに実行してください')
-    if args.engine is None and saved.get('sim.engine') == 'isaac':
-        warn(f'メモ: 保存した設定 sim.engine は isaac ですが、{ISAAC_REASON}。robotd SIM（MuJoCo）で動かします'
-             '（この表示は duck config reset sim.engine で消えます）')
+    engine = args.engine or saved.get('sim.engine', 'mujoco')
+    backend = 'isaac' if engine == 'isaac' else 'robotd'
     verbose = getattr(args, 'verbose', False)
     log = WORK/'microduck/results/sessions'/key/f'sim-{datetime.now():%Y%m%d-%H%M%S-%f}.log'
     binary = build(key, log=log, verbose=verbose)
     live = saved.get('sim.live', False) if args.live is None else args.live
     os.environ['ROBOTD_NO_VIEW'] = '0' if live else '1'
-    command = [str(SDK/'microduck'), 'sil', binary, '--backend', 'robotd', '--steps', str(round(seconds*50))]
+    command = [str(SDK/'microduck'), 'sil', binary, '--backend', backend, '--steps', str(round(seconds*50))]
     if goal:
         command += ['--goal', repr(goal[0]), repr(goal[1])]
     if args.until_reached is not None:
         command += ['--until-reached', repr(args.until_reached)]
-    print(f'duck sim {key}: robotd SIM + duck_bridge + {binary}（{seconds:g} 秒）'
+    print(f'duck sim {key}: {engine} SIM + duck_bridge + {binary}（{seconds:g} 秒）'
           + (f'、目標 x={goal[0]:g} y={goal[1]:g} m（odom 座標。出発点が原点）' if goal else '')
           + (f'。目標から {GOAL_RADIUS:g} m 以内に {args.until_reached:g} 秒とどまったら終える' if args.until_reached is not None
              else ''), flush=True)
@@ -879,7 +946,7 @@ def sim(key, args, parser):
     output = duck_sim_output.SimOutput(log, verbose)
     status = 0
     try:
-        cfg.simulate('duck', 'mujoco', command, interrupt=session_interrupt(), output=output)
+        cfg.simulate('duck', engine, command, interrupt=session_interrupt(), output=output)
     except SystemExit as stop:
         status = stop.code if isinstance(stop.code, int) else 1
         raise
@@ -1054,7 +1121,17 @@ def route(argv, resolve_target):
         args = parser.parse_args(argv[1:])
         return train(args.name, args, parser)
     if argv[0] == 'sim' and len(argv) > 1 and spec_of(argv[1]):
-        parser = argparse.ArgumentParser(prog='duck sim', description='robotd SIM + duck_bridge + アプリのノードを動かして MCAP に記録します')
+        if spec_of(argv[1]).get('example') == 'joints':
+            parser = argparse.ArgumentParser(prog='duck sim', description='関節モデルを座位から SIM で再実行します')
+            parser.add_argument('name', type=name)
+            parser.add_argument('--stage', choices=['zero', 'rise', 'balance', 'steps', 'stride', 'walk'], default='walk')
+            parser.add_argument('--seconds', type=float, default=4.6)
+            parser.add_argument('--capture-camera', action='store_true',
+                                help='頭部カメラの RGB 画像（160×90、10 Hz）、撮影時刻、姿勢を camera.npz に保存します')
+            parser.add_argument('--engine', choices=['mujoco', 'isaac'])
+            args = parser.parse_args(argv[1:])
+            return train(args.name, args, parser, replay=True)
+        parser = argparse.ArgumentParser(prog='duck sim', description='SIM + duck_bridge + アプリのノードを動かして MCAP に記録します')
         parser.add_argument('name', type=name)
         parser.add_argument('--x', type=float, help='目標点 X m（odom 座標。robotd SIM では出発点が原点。io.yaml に target があるアプリ）')
         parser.add_argument('--y', type=float, help='目標点 Y m')
@@ -1066,7 +1143,7 @@ def route(argv, resolve_target):
                             help='ビルド、SIM、記録、robotd の出力も全部端末に出す（既定はアプリのログと結果だけを出し、'
                                  '全部を workspace/microduck/results/sessions/NAME/sim-日時.log に保存）')
         parser.add_argument('--engine', choices=cfg.ENGINES,
-                            help='io.yaml から作ったアプリは mujoco（robotd SIM）だけです。isaac は以前の形式の学習パッケージと CMake アプリ用')
+                            help='mujoco（robotd SIM）または isaac（PhysX）。省略時は sim.engine')
         args = parser.parse_args(argv[1:])
         return sim(args.name, args, parser)
     return PASS
@@ -1089,7 +1166,7 @@ def project(argv, resolve_target):
         parser.add_argument('--training', action='store_true', help='学習用プロジェクト（io.yaml、model.py、train.py）')
         parser.add_argument('--model', choices=['compact', 'wide'], help='目標追従モデルのひな形。既定は compact')
         parser.add_argument('--algorithm', choices=['ppo', 'sac', 'bc'], help='目標追従を Isaac Lab または MuJoCo で学習')
-        parser.add_argument('--example', choices=['goal', 'ppo'], help='--training と一緒に: 完成したサンプルから始める')
+        parser.add_argument('--example', choices=['goal', 'ppo', 'joints'], help='--training と一緒に: 完成したサンプルから始める')
         parser.add_argument('--from', dest='source', type=name, help='学習結果から推論アプリを作る')
         parser.add_argument('--io', type=Path, help='--from と一緒に: 推論アプリの io.yaml（model は学習時と同じ）')
         parser.add_argument('--bridge', action='store_true', help=argparse.SUPPRESS)  # former spelling of the default
@@ -1107,8 +1184,8 @@ def project(argv, resolve_target):
             return PASS  # duck project new APP --cmake: the CMake app of the earlier SDK (sdk/duck)
         args = parser.parse_args(argv[1:])
         if args.algorithm:
-            if args.example == 'goal':
-                parser.error('--algorithm は --example goal と併用できません')
+            if args.example in ('goal', 'joints'):
+                parser.error('--algorithm は --example goal / joints と併用できません')
             args.example = 'ppo'
         if args.model and args.example != 'ppo':
             parser.error('--model は --training --algorithm ppo/sac/bc と一緒に指定します')
@@ -1122,6 +1199,8 @@ def project(argv, resolve_target):
             source = spec_of(args.source)
             if not source or source['type'] != 'training':
                 parser.error(f'{args.source} は io.yaml から作った学習用プロジェクトではありません')
+            if source.get('example') == 'joints':
+                parser.error(f'関節モデルは SIM 専用です。duck sim {args.source} を実行してください')
             if not (RESULTS/args.source/'manifest.json').is_file():
                 failed = sorted(RESULTS.glob(f'{args.source}.failed-*'))
                 parser.error(f'{args.source} には使える学習結果がありません。前回の学習 {failed[-1].name} は training.json の pass'

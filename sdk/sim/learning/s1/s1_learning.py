@@ -654,9 +654,15 @@ def _quiet():
 def export_onnx(net, model, out):
     """Write the trained torch model as model.onnx, with reference inputs and outputs for later checks."""
     import torch
-    n, m = len(model['inputs']), len(model['outputs'])
+    n, m = app_io.training_input_width(model), len(model['outputs'])
     net = net.cpu().float().eval()
-    xs = np.random.default_rng(0).uniform(-2, 2, (SAMPLES, n)).astype(np.float32)
+    if n != len(model['inputs']):
+        # 画像の照合には実際のバイト値の範囲を使い、黒、無彩色、赤い領域、雑音を含めます。
+        xs = np.random.default_rng(0).integers(0, 256, (4, n), dtype=np.uint8).astype(np.float32)
+        xs[1:3] = 128
+        xs[2].reshape(360, 320, 4)[180:220, 100:120, 3] = 220
+    else:
+        xs = np.random.default_rng(0).uniform(-2, 2, (SAMPLES, n)).astype(np.float32)
     xs[0] = 0
     with torch.no_grad():
         ys = [net(torch.from_numpy(x)[None]) for x in xs]
@@ -714,9 +720,12 @@ def convert(run):
     """model.c and model.hpp of a training result, checked against the outputs PyTorch gave at training."""
     manifest = load(run)
     source = onnx_c.convert(run/'model.onnx')
-    hpp = onnx_c.header(manifest['io']['inputs'], manifest['io']['outputs'])
+    image = manifest['io']['inputs'] == ['camera_yuy2.data.*']
+    hpp = onnx_c.header(manifest['io']['inputs'], manifest['io']['outputs'], run/'model.onnx' if image else None)
     with np.load(run/'reference.npz', allow_pickle=False) as reference:
         xs, expected = reference['x'], reference['y']
+    if image and xs.shape != (4, 360 * 1280):
+        raise ValueError('YUY2 の照合入力の形が学習時と異なります')
     actual = onnx_c.run(source, hpp, xs, expected.shape[1])
     error = np.abs(actual - expected).max(axis=1)
     worst = int(error.argmax())
@@ -724,7 +733,7 @@ def convert(run):
         raise ValueError('生成した C のコードの出力が、学習時の PyTorch の出力と一致しません。\n'
                          'model.py の forward() で、テンソルの値によって if や for の回数を変えていないか確認してください'
                          '（ONNX には 1 回実行したときの計算だけが記録されます。分岐は torch.where で書きます）。\n'
-                         f'  入力 x   {xs[worst].tolist()}\n  PyTorch  {expected[worst].tolist()}\n'
+                         f'  入力 x   {xs[worst][:32].tolist()}\n  PyTorch  {expected[worst].tolist()}\n'
                          f'  C        {actual[worst].tolist()}')
     return source, hpp, float(error.max()), manifest
 

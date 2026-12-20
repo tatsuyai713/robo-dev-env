@@ -10,6 +10,7 @@ import subprocess
 import sys
 import cli_guard
 import robot_config as cfg
+import s1_world_options
 
 SDK = Path(__file__).resolve().parents[1]
 ART = (Path('/robo-dev-env/dev-env') if SDK == Path('/sdk') else SDK.parent/'dev-env')/'artifacts'
@@ -81,8 +82,14 @@ def warn(text):
 def readme(folder, kind, key, example=None):
     if kind == 'training' and example in ('ppo', 'goal'):
         kind = f'training-{example}'  # the finished samples: what each of their files is, where the reward goes
-    text = (SDK/'policy/s1_app'/f'README-{kind}.md').read_text()
-    (folder/'README.md').write_text(text.replace('NAME', key).replace('FOLDER', str(folder)))
+    template = SDK/'policy/s1_app'/f'README-{kind}.md'
+    # 再生成では利用者の追記を残し、リンク先にも書き込まない。
+    text = template.read_text().replace('NAME', key).replace('FOLDER', str(folder))
+    try:
+        with (folder/'README.md').open('x') as output:
+            output.write(text)
+    except FileExistsError:
+        pass
 
 
 def generate(key):
@@ -252,10 +259,9 @@ def create(key, kind, source=None, profile='goal', io=None, example=None, model=
         elif kind == 'training':
             spec['version'] = 2
             write(folder/'training.json', DEFAULTS)
-            readme(folder, 'training', key)
+            readme(folder, 'training', key, example)
             if example:
                 spec['example'] = example
-                readme(folder, 'training', key, example)
                 if example == 'ppo':
                     # MuJoCo on the CPU: works without the NVIDIA license (Isaac is the documented opt-in, --engine isaac).
                     write(folder/'training.json', dict(engine='mujoco', seed=43, parallel=32, device='auto', iterations=50))
@@ -625,7 +631,9 @@ def delete(key, results_only, parser):
         else:
             import build_caches
             for registered in names:
-                run = ART/'s1-sim'/registered
+                run = build_caches.artifact_dir(ART, 's1-sim', registered)
+                if run is None:
+                    continue
                 targets += [run/part for part in ('host', 'deployed') if (run/part).exists() and not (run/part).is_symlink()]
             targets += build_caches.cmake_builds(ART, prefixes={f'/artifacts/s1-sim/{n}/host' for n in names})
             for source in ([folder] if nodes is None else [f for _, f, _ in nodes]):
@@ -667,6 +675,8 @@ def delete(key, results_only, parser):
     if answer.strip() != 'Yes':
         print('中止しました。何も消していません')
         return
+    if not training:
+        targets = build_caches.checked_targets(ART, targets)
     for path in targets:
         if path.is_dir() and not path.is_symlink():
             shutil.rmtree(path)
@@ -676,8 +686,11 @@ def delete(key, results_only, parser):
         import build_caches
         build_caches.remove_empty_keys(targets)
         for registered in names:
+            run = build_caches.artifact_dir(ART, 's1-sim', registered)
+            if run is None:
+                continue
             try:
-                (ART/'s1-sim'/registered).rmdir()  # only when nothing else (an earlier run's record) is left
+                run.rmdir()  # only when nothing else (an earlier run's record) is left
             except OSError:
                 pass
     if results_only:
@@ -1196,6 +1209,13 @@ def execute_app(key, spec, args, parser):
     return s1_onboard.dispatch(args.action, key, bundle, uid)
 
 
+def playback_engine(requested, manifest):
+    if requested:
+        return requested
+    trained = manifest.get('engine')
+    return cfg.read('s1').get('sim.engine', trained if trained in cfg.ENGINES else 'mujoco')
+
+
 def trained_command(action, argv):
     parser = argparse.ArgumentParser(prog=f's1 {action}', description={
         'play': '学習済みの推論アプリを SIM で実行し MCAP に記録します。',
@@ -1203,7 +1223,7 @@ def trained_command(action, argv):
         'deploy': '学習結果のアプリを Wi-Fi で S1 に登録します。'}[action])
     parser.add_argument('name', type=name, help='学習名。生成アプリは NAME-app')
     if action == 'play':
-        parser.add_argument('--engine', choices=cfg.ENGINES, default='mujoco')
+        parser.add_argument('--engine', choices=cfg.ENGINES)
         parser.add_argument('--live', action=argparse.BooleanOptionalAction, default=False)
         parser.add_argument('--x', type=float, default=.2)
         parser.add_argument('--y', type=float, default=.1)
@@ -1235,7 +1255,7 @@ def trained_command(action, argv):
             record['onnx_sha256'] != manifest['files']['model.onnx']):
         parser.error(f'{app} と学習結果のモデルが一致しません')
     if action == 'play':
-        return main('--package', 'sim', app, '--engine', args.engine, '--x', str(args.x), '--y', str(args.y),
+        return main('--package', 'sim', app, '--engine', playback_engine(args.engine, manifest), '--x', str(args.x), '--y', str(args.y),
                     '--live' if args.live else '--no-live')
     print(f'{action} {app}', flush=True)
     return manage([action, app, *backend] + (['--sim'] if args.sim else []))
@@ -1249,30 +1269,52 @@ def main(key,*argv):
         if action == 'evaluate':
             parser = argparse.ArgumentParser(prog='s1 evaluate', description='S1 の目標追従 ONNX を SIM で評価し、軌跡を保存します')
             parser.add_argument('name', type=name)
-            parser.add_argument('--engine', choices=('planar', 'mujoco'), default='mujoco')
+            parser.add_argument('--engine', choices=('planar', 'mujoco', 'isaac'))
             parser.add_argument('--episodes', type=int)
             parser.add_argument('--scenario', choices=('transfer', 'extended'), default='transfer')
             parser.add_argument('--seed', type=int, default=20261214)
             parser.add_argument('--json', action='store_true', help='日本語の要約の代わりに結果の JSON を出力')
             args = parser.parse_args(rest)
+            manifest = RESULTS/args.name/'manifest.json'
+            data = json.loads(manifest.read_text()) if manifest.is_file() else {}
+            args.engine = playback_engine(args.engine, data)
             if args.episodes is None:
                 args.episodes = 64
-                manifest = RESULTS/args.name/'manifest.json'
-                if args.scenario == 'transfer' and manifest.is_file():
-                    data = json.loads(manifest.read_text())
-                    if data.get('algorithm') in ('ppo', 'sac', 'bc'):
-                        args.episodes = min(64, int(data['parallel']))
+                if args.scenario == 'transfer' and data.get('algorithm') in ('ppo', 'sac', 'bc'):
+                    args.episodes = min(64, int(data['parallel']))
             if not 1 <= args.episodes <= 256 or args.seed < 0:
                 parser.error('--episodes は 1〜256、--seed は 0 以上です')
             if not (RESULTS/args.name/'model.onnx').is_file():
                 parser.error(f'先に s1 train {args.name} を実行してください')
+            if args.engine == 'isaac' and os.environ.get('ACCEPT_EULA') != 'Y':
+                parser.error('NVIDIA の使用条件に同意した場合のみ ACCEPT_EULA=Y を指定してください')
             cli_guard.docker_ready()
-            return cli_guard.run_child([ART.parent/'scripts/workspace', 'run', '--rm', '--no-deps', '-T',
-                '--pull', 'never', '--entrypoint', '/opt/sim/bin/python', 's1-sim',
-                '-B', '/sdk/sim/learning/s1/evaluate_goal.py',
-                f'/robo-dev-env/workspace/s1/results/training/{args.name}', '--engine', args.engine,
-                '--episodes', str(args.episodes), '--seed', str(args.seed), '--scenario', args.scenario,
-                *(['--json'] if args.json else [])])
+            cmd = [ART.parent/'scripts/workspace', 'run', '--rm', '--no-deps', '-T', '--pull', 'never']
+            script = '/sdk/sim/learning/s1/evaluate_goal.py'
+            result = f'/robo-dev-env/workspace/s1/results/training/{args.name}'
+            options = ['--engine', args.engine, '--episodes', str(args.episodes), '--seed', str(args.seed),
+                       '--scenario', args.scenario, *(['--json'] if args.json else [])]
+            if args.engine == 'isaac':
+                from datetime import datetime, timezone
+                host = Path(os.environ.get('ROBOT_HOST_WORKSPACE') or ART.parent)
+                work = Path(os.environ.get('ROBOT_USER_WORKSPACE') or host/'../workspace')
+                folder = Path('s1/results/evaluation')/args.name
+                output = folder/datetime.now(timezone.utc).strftime('isaac-%Y%m%dT%H%M%S.%fZ')
+                (WORK/output).mkdir(parents=True)  # The desktop user must own the directory for later cleanup.
+                cmd += ['-v', f'{host}/../sdk:/sdk:ro', '-v', f'{work}/s1/results/training/{args.name}:{result}:ro',
+                        '-v', f'{work/output}:/robo-dev-env/workspace/{output}', 'isaac', './isaaclab.sh', '-p',
+                        script, result, '--output', f'/robo-dev-env/workspace/{output}', *options]
+                # Kit logs to stdout and can exit with status 0 even if the script raised.
+                def kit_log(line, muted):
+                    if not muted:
+                        sys.stderr.buffer.write(line)
+                cli_guard.run_child(cmd, output=kit_log if args.json else None)
+                report = json.loads((WORK/output/'summary.json').read_text())
+                if args.json:
+                    print(json.dumps(dict(output=str(WORK/output), **report), indent=2))
+                return
+            return cli_guard.run_child([*cmd, '--entrypoint', '/opt/sim/bin/python', 's1-sim',
+                                        '-B', script, result, *options])
         if action == 'sim' and rest[:1] == ['reset']:
             import s1_sim_units
             parser = argparse.ArgumentParser(prog='s1 sim reset')
@@ -1299,14 +1341,7 @@ def main(key,*argv):
             parser.add_argument('--y', type=float, help='推論アプリ: 目標点 Y m（省略時 0.1）')
             parser.add_argument('--seconds', type=float, help='目標の試験をしないアプリの実行時間 秒（既定 10）')
             parser.add_argument('--verbose', action='store_true', help='SIM、記録、Lichtblick の中継の出力も端末に出す（既定は記録フォルダの sim.log）')
-            parser.add_argument('--world', choices=('arena', 'ball'),
-                                help='SIM の世界。arena（既定。壁と色パネル）か ball（床にボールを 1 個置く）')
-            parser.add_argument('--ball', choices=('static', 'circle', 'line'),
-                                help='--world ball のボールの動き。static（既定。止まったまま）、circle（円）、line（左右に往復）')
-            parser.add_argument('--ball-at', metavar='X,Y',
-                                help='ボールの位置 m。出発時の車体から見て X が前、Y が左（既定 0.8,0）')
-            parser.add_argument('--ball-color', metavar='色',
-                                help='ボールの色。red、green、blue、yellow、magenta、cyan か R,G,B（0〜255）')
+            s1_world_options.add_arguments(parser)
         if action == 'bench':
             parser.add_argument('--raised', action='store_true', required=True)
             parser.add_argument('--no-camera', action='store_true')
@@ -1322,21 +1357,14 @@ def main(key,*argv):
                 parser.error(f'--x と --y の目標点は、出発点から 5 cm より遠く 30 cm 以内にしてください（指定は {distance*100:.1f} cm）。'
                              'S1 の目標追従の学習と試験はこの範囲です。例 --x 0.2 --y 0.1')
         if action == 'sim':
+            s1_world_options.validate(parser, args)
             cli_guard.docker_ready()
-            if (args.ball or args.ball_at or args.ball_color) and args.world != 'ball':
-                parser.error('--ball、--ball-at、--ball-color は --world ball と一緒に指定します')
-            if args.ball_at and not re.fullmatch(r'-?\d+(\.\d+)?,-?\d+(\.\d+)?', args.ball_at):
-                parser.error('--ball-at は 0.8,0.2 のように X,Y（m）で指定してください')
             # Zenoh's shared-memory watchdog warns on every start that it cannot raise its thread
             # priority without root. It is harmless on a PC and hides the app's own output.
             os.environ.setdefault('RUST_LOG', 'warn,zenoh_shm::watchdog=error')
             if args.verbose:
                 os.environ['S1_VERBOSE'] = '1'  # s1_session.quiet
-            # The SIM (sdk/robot/s1/ros2 scene.py) reads these; it is started by this command.
-            for variable, value in (('S1_SIM_WORLD', args.world), ('S1_SIM_BALL', args.ball),
-                                ('S1_SIM_BALL_AT', args.ball_at), ('S1_SIM_BALL_COLOR', args.ball_color)):
-                if value:
-                    os.environ[variable] = value
+            s1_world_options.apply(args)
         if spec['profile'] == 'roundtrip':
             if action == 'train' and any(v is not None for v in (args.engine, args.seed, args.physics_generations, args.iterations, args.parallel, args.device)):
                 parser.error('この往復パッケージは MuJoCo と固定の設定で学習します。オプションは付けられません')

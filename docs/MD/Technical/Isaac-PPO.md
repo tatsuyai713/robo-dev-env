@@ -75,7 +75,7 @@ duck review walkwide
 | 対象 | S1 | Microduck |
 |---|---|---|
 | 学習 | MuJoCo または Isaac Lab | MuJoCo または Isaac Lab |
-| 生成アプリの再生 | MuJoCo または Isaac | robotd と MuJoCo |
+| 生成アプリの再生 | MuJoCo または Isaac | MuJoCo（robotd SIM）または Isaac（PhysX） |
 | `verify --sim` | 参照入力の照合 | 参照入力の照合 |
 | 実機への配布 | Wi-Fi、Android ARMv7 | SSH、Yocto AArch64 |
 
@@ -91,7 +91,7 @@ duck review walkwide
 
 Isaac Sim 5.1、Isaac Lab 2.3.1、RSL-RL 3.0.1、TensorDict 0.8.3 の組み合わせを Isaac イメージで使います。S1 の MuJoCo イメージは PyTorch 2.9.1、RSL-RL 3.0.1、TensorDict 0.10.0 を使います。PPO は両機種とも 1 反復あたり 32 ステップ分の観測、行動、報酬を収集します。Isaac の GPU 学習は環境をまとめてテンソル演算し、物理状態を GPU 上で扱います。CPU 物理と GPU 推論を組み合わせる場合には装置間転送が発生します。
 
-S1 は位置、ヨー角、目標座標の 5 入力から機体座標の相対目標を計算し、actor の 2 出力を速度に変換します。目標近傍では速度をゼロにします。学習環境は `sdk/sim/learning/s1/ppo_env.py` と `ppo_mujoco.py`、共通の PPO 更新は `ppo_isaac.py` にあります。Isaac での C++ 再生は並進に PhysX、車輪と旋回に MuJoCo を使う構成です。実機の接触・滑りの再現精度は別途測定が必要です。
+S1 は位置、ヨー角、目標座標の 5 入力から機体座標の相対目標を計算し、actor の 2 出力を速度に変換します。目標近傍では速度をゼロにします。学習環境は `sdk/sim/learning/s1/ppo_env.py` と `ppo_mujoco.py`、共通の PPO 更新は `ppo_isaac.py` にあります。Isaac での C++ 再生はPhysX で平面剛体に 4 輪の力を加えて並進・旋回・接触を計算し、Warp でカメラ映像を生成します。実機の接触・滑りの再現精度は別途測定が必要です。
 
 ### S1 の目標追従サンプルの中身
 
@@ -132,7 +132,7 @@ wide は機体から見た目標の横方向成分を距離で割った値を y 
 2. `results/training/学習名/` に PyTorch、ONNX、参照入出力と学習条件を保存します。学習結果に応じた出力制限は [設定の pass](../User/config.md) で指定します。
 3. 学習名からのアプリ生成では `app/学習名-app/` を使用します。同名の既存アプリは学習元と ONNX の SHA-256 を照合します。ONNX から onnx2c で C の推論処理を生成し、[C++ の観測・指令 API](Environment/17-policy-api.md) と組み合わせます。新しいモデルはプロジェクト内に定義し、入出力の順序、対応する演算、参照出力との一致を確認します。目標追従の評価器には機種固有の入出力が必要です。
 4. S1 の `evaluate` は保存した ONNX を読み、通常条件と観測ノイズ・指令遅延・摩擦・質量・駆動力を変えた外乱条件で独立に試験します。PPO の transfer は既定で学習並列数と 64 の小さい方を各条件の試行数とし、シード 20261214 を使います。
-5. `s1 review` は MuJoCo の軌跡から同じ入力を生成 C に与えて ONNX との最大絶対差を表示します。Isaac の学習後評価と条件が一致する場合は通常条件の到達率と時間も比較します。C の出力照合と、C++ アプリを閉ループで動かす SIL は別の試験です。Duck の `review` はモデルと対応する試験結果や記録を表示します。
+5. `s1 review` は学習と同じエンジンの評価軌跡を優先し、保存した入力を生成 C に与えて ONNX との最大絶対差を表示します。Isaac の学習後評価と条件が一致する場合は通常条件の到達率と時間も比較します。C の出力照合と、C++ アプリを閉ループで動かす SIL は別の試験です。Duck の `review` はモデルと対応する試験結果や記録を表示します。
 
 [PPO・SAC・BC の測定条件と試験結果](../Research/learning.md)
 

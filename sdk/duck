@@ -383,7 +383,7 @@ def main(argv):
     new.add_argument('--training', action='store_true', help='学習用プロジェクト（io.yaml、model.py、train.py）')
     new.add_argument('--model', choices=['compact', 'wide'], help='PPO の生成モデル')
     new.add_argument('--algorithm', choices=['ppo', 'sac', 'bc'], help='duck project new NAME --training --algorithm ppo')
-    new.add_argument('--example', choices=['goal'], help='--training と一緒に: 完成したサンプルから始める')
+    new.add_argument('--example', choices=['goal', 'ppo', 'joints'], help='--training と一緒に指定。joints は座位からの起立・歩行を関節指令で学習')
     new.add_argument('--from', dest='source', metavar='TRAINING', help='学習結果から推論アプリを作る')
     new.add_argument('--io', type=Path, help='--from と一緒に: 推論アプリの io.yaml')
     new.add_argument('--cmake', action='store_true',
@@ -433,7 +433,7 @@ def main(argv):
     filters.add_argument('--training', action='store_true')
     filters.add_argument('--app', action='store_true')
     # Tab completion: only the names that the command accepts (sdk/tools/robot-completion.bash).
-    filters.add_argument('--complete', choices=('sim', 'from', 'train', 'io-app'), help=argparse.SUPPRESS)
+    filters.add_argument('--complete', choices=('sim', 'from', 'train', 'io-app', 'joints'), help=argparse.SUPPRESS)
     operations.add_parser('info', help='プロジェクトの種類、場所、信号、設定と学習結果のまとめ').add_argument('name', type=name)
     deleting = operations.add_parser('delete', help='プロジェクトを消す（確認あり）。--results は学習結果だけ消して同じ名前で学習し直す')
     deleting.add_argument('name', type=name)
@@ -462,12 +462,11 @@ def main(argv):
     sim = sub.add_parser('sim', help='アプリか学習済みパッケージを SIM で動かす（io.yaml のアプリは --x X --y Y --seconds T）',
                          description='アプリか学習済みパッケージを SIM で動かし、MCAP に記録します。'
                                      'io.yaml から作ったアプリ（duck project new APP か duck project new APP --from 学習名）は、'
-                                     'duck_bridge が robotd につながるので、いつも robotd SIM（MuJoCo）で動きます。'
-                                     'Isaac を使えるのは、以前の形式の学習パッケージと CMake アプリです。')
+                                     'duck_bridge を通じて MuJoCo または Isaac Sim で動きます。関節学習は duck sim 学習名 --stage zero|rise|balance|steps|stride|walk で実行し、CSV に記録します。'
+                                     '関節学習の再生時に --capture-camera を追加すると、頭部カメラの RGB 画像、撮影時刻、姿勢も camera.npz に保存します。')
     sim.add_argument('name', type=name)
     sim.add_argument('--engine', choices=cfg.ENGINES,
-                     help='物理シミュレーション。isaac は以前の形式の学習パッケージと CMake アプリだけ'
-                          '（io.yaml のアプリは mujoco だけ）。省略時は duck config の sim.engine')
+                     help='物理シミュレーション。mujoco（robotd SIM）または isaac（PhysX）。省略時は duck config の sim.engine')
     sim.add_argument('--x', type=float, help='io.yaml のアプリ（target あり）: 目標点 X m')
     sim.add_argument('--y', type=float, help='io.yaml のアプリ（target あり）: 目標点 Y m')
     sim.add_argument('--seconds', type=float, help='io.yaml のアプリ: 実行時間 秒（目標ありは 60、なしは 10）')
@@ -519,8 +518,10 @@ def main(argv):
             kind = package_type(key)
             if args.complete and kind and re.fullmatch('[a-z][a-z0-9_-]{0,48}', key):
                 spec, trained = duck_project.spec_of(key), (MODELS/key/'manifest.json').is_file()
-                if ((args.complete == 'sim' and (kind == 'app' or (kind == 'training' and not spec and trained)))
-                        or (args.complete == 'from' and spec and spec['type'] == 'training' and trained)
+                joints = (spec or {}).get('example') == 'joints'
+                if ((args.complete == 'sim' and (kind == 'app' or (kind == 'training' and (not spec or joints) and trained)))
+                        or (args.complete == 'joints' and joints and trained)
+                        or (args.complete == 'from' and spec and not joints and spec['type'] == 'training' and trained)
                         or (args.complete == 'train' and kind == 'training' and not (MODELS/key).exists())
                         or (args.complete == 'io-app' and spec and spec['type'] == 'app')):
                     print(key)

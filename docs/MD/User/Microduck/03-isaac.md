@@ -1,5 +1,7 @@
 # 03　Isaac Sim での学習（Microduck）
 
+既存の歩行モデルを使わずに脚の関節角を直接学習する場合は、[座位から立ち上がって歩く動作を学ぶ](10-direct-joints.md) に進んでください。
+
 Isaac のイメージは、[01 のセットアップ](01-drive.md) の `./dev-env/scripts/run-dev setup` で作成済みです（`--without-isaac` を付けた場合を除く）。MuJoCo の学習イメージとは別のものです。Isaac Sim を使わない場合は、この章を飛ばして [04](04-application.md) に進めます。学習名で確かめるコマンド（verify、evaluate、play、review）は [02 の 7 章](02-mujoco.md#7学習名のまま-sim-で確かめるverifyevaluateplayreview) で説明しているので、この章を読まなくても困りません。
 
 この章には NVIDIA GPU、対応ドライバー、NVIDIA Container Toolkit が必要です。PC の端末で `nvidia-smi` を実行し、GPU 名が表示されるかどうかを見てください。次のコマンドは、イメージを作り直す場合にだけ実行します。
@@ -26,7 +28,7 @@ cat workspace/microduck/results/training/physxgoal/manifest.json
 - `run.envs()` は USD を複製した並列シーンを使います。物理は 200 Hz、純正 velstand の歩行推論と指令平滑化は 50 Hz、サンプルの上位モデルは 10 Hz です。初期化時は 1 秒間、静止指令で姿勢を整えます。
 - シーンは学習と評価で共有します。初回に `parallel`、初回の台数、評価用の 64 のうち最大の台数を確保します。異なる台数に切り替えるときは毎回 `envs.reset()` から始めてください。MuJoCo 学習は別の実験名で起動します。
 - `manifest.json` の `throughput.isaac` で物理に使った装置とステップ数を確認できます。`evaluation` の到達率と転倒数は通常条件と乱れありの条件を分けて読みます。PhysX のサーボモデルと真の位置から作るオドメトリには実機との差があります。
-- 学習後は [04](04-application.md) で ONNX から C++ アプリを生成し、[05](05-sil.md) の robotd SIM（MuJoCo）で動作を確かめます。io.yaml のアプリ自体の実行には `duck sim APP --engine mujoco` を使います。
+- 学習後は [04](04-application.md) で ONNX から C++ アプリを生成し、下記の `duck sim` で同じ PhysX 上で動作を確かめます。
 
 ## PPO で目標追従を学習する（Isaac を使う場合）
 
@@ -47,13 +49,16 @@ Isaac で学習したモデルも、[02 の 7 章](02-mujoco.md#7学習名のま
 ```bash
 duck build physxgoal --sim
 duck verify physxgoal --sim
-duck evaluate physxgoal --engine mujoco
-duck play physxgoal --engine mujoco --x 0.8 --y 0
+ACCEPT_EULA=Y duck evaluate physxgoal --engine isaac
+ACCEPT_EULA=Y duck play physxgoal --engine isaac --x 0.8 --y 0
+ACCEPT_EULA=Y duck sim physxgoal-app --engine isaac --x 1 --y 0.5 --seconds 45 --until-reached 2 --live
 duck review physxgoal
 ```
 
-- `evaluate` と `play` は、Isaac で学習したモデルも robotd SIM の MuJoCo で試します（`--engine` に指定できるのは `mujoco` だけです）。PhysX の学習時の成功率と、MuJoCo での 1 つの目標の試験は別のものとして見てください（[判定の違い](02-mujoco.md#6成功の判定コマンドごとの違い)）。
-- SIM の常駐アプリとして動かすときは `duck deploy physxgoal --sim` で登録し、起動と管理は [05 の 2 章](05-sil.md#2常駐アプリとして-sim-で動かす) の手順で、名前を `physxgoal-app` にして行います。**deploy で `--sim` を省略すると、選んだ実機に配布し、停止状態で登録します。**
+- `verify --sim` は PC 用バイナリの推論結果を照合します。物理 SIM は起動しません。`evaluate` と `play` は、コマンドの `--engine`、保存した `sim.engine`、学習時のエンジンの順に選びます。`duck workflow --engine isaac` は学習と評価の両方に Isaac を使います。
+- `duck sim APP --engine isaac` は Isaac の USD から立位で開始し、PhysX で関節運動と接地を計算します。歩行ポリシーは velstand です。duck_bridge が速度、頭、口の指令を中継し、姿勢と関節状態を配信します。オドメトリにはシミュレーション上の実位置を使います。robotd のスキル呼び出しには対応していません。
+- `--live` で Lichtblick に接続し、終了後は [07](07-review.md) で MCAP を開きます。目標への到達、保持、転倒は MCAP と同じ名前の `.goal.json` で確認できます。`--engine mujoco` を選ぶと robotd SIM だけを起動します。
+- 常駐サービス用の SIM は robotd SIM（MuJoCo）です。Isaac で試すときは上記の `duck sim`、`evaluate`、`play` を使ってください。MuJoCo の常駐アプリとして動かすときは `duck deploy physxgoal --sim` で登録し、起動と管理は [05 の 2 章](05-sil.md#2常駐アプリとして-sim-で動かす) の手順で、名前を `physxgoal-app` にして行います。**deploy で `--sim` を省略すると、選んだ実機に配布し、停止状態で登録します。**
 
 ---
 

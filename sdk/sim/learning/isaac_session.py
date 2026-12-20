@@ -6,54 +6,76 @@ import socket
 import sys
 
 
+def create_s1():
+    from isaaclab import sim
+    sys.path.insert(0, "/s1")  # 両エンジンで共有する背景定義 s1_scene.py
+    from isaac_camera import MeshRenderer
+    from isaac_chassis import Chassis, MountedCamera
+    from s1_world import World
+
+    context = sim.SimulationContext(sim.SimulationCfg(dt=Chassis.dt, device="cpu"))
+    scene = World(context.stage)
+    robot = Chassis(context, scene.contact_ids)
+    context.reset()
+    mount = MountedCamera(context.stage)
+    return robot, scene, mount, MeshRenderer(mount.camera)
+
+
 def chassis():
-    sys.path.insert(0, '/robot-learning/s1')
-    from engines import Isaac
-    import torch
+    robot, scene, mount, renderer = create_s1()
 
-    class Single(Isaac):
-        count = 1
-        dt = .01
+    def capture(width, height, fovy):
+        mount.update(robot.pose, robot.gimbal)
+        renderer.set_perspective(width, height, fovy)
+        return renderer.render(width, height, *scene.mesh())
 
-    model = Single()
-    body = model.robot
-    state = torch.zeros_like(body.data.default_root_state)
-    state[:, 2] = .08
-    state[:, 3] = 1.
-    force = torch.zeros((1, 1, 3), device=state.device)
-    torque = torch.zeros_like(force)
+    # サーバーの準備完了通知より前に Warp のカーネルをコンパイルする。
+    scene.configure('arena', [])
+    capture(2, 2, 58.72)
 
     def advance(request):
-        # World-frame roller forces. Rotation and wheel contact stay in MuJoCo.
-        steps = round(request['dt'] / model.dt)
-        if steps not in (2, 5) or abs(request['dt'] - steps * model.dt) > 1e-8:
-            raise ValueError('S1 Isaac SIM expects 20 or 50 Hz')
-        state[0, :2] = torch.tensor(request['position'], device=state.device)
-        state[0, 7:9] = torch.tensor(request['velocity'], device=state.device)
-        body.write_root_state_to_sim(state)
-        force[0, 0, :2] = torch.tensor(request['force'], device=state.device)
-        body.set_external_force_and_torque(force, torque)
-        for _ in range(steps):
-            body.write_data_to_sim()
-            model.sim.step(render=False)
-            body.update(model.dt)
-        return [body.data.root_pos_w[0, :2].tolist(), body.data.root_lin_vel_w[0, :2].tolist()]
+        if request['op'] == 'configure_scene':
+            scene.configure(request['world'], request['objects'])
+            return {'ready': True}
+        if request['op'] == 'render':
+            return capture(request['width'], request['height'], request['fovy'])
+        if request['op'] != 'step':
+            raise ValueError('Unknown S1 SIM operation')
+        # 時刻の更新と同時に配置を更新する。撮影の有無や回数で世界を変更しない。
+        scene.move(request['positions'])
+        return robot.step(request['dt'], request['rates'], request['gimbal'])
     return advance
 
 
 def walk():
-    sys.path.insert(0, '/microduck-isaac')
-    from goal_physx import IsaacWalk
-    from goal import pose
-    robot = IsaacWalk(Path('/policies/velstand.onnx'), 'cpu', pose)
-    robot.reset()
+    """Run one instance of the same PhysX articulation and gait controller used by duck train."""
+    sys.path[:0] = ['/robot-learning/microduck', '/microduck-isaac']
+    import torch
+    import control
+    from isaac_bodies import IsaacBodies, World
 
-    def advance(twist):
-        robot.step(twist)
-        data = robot.r.data
-        return dict(names=robot.r.joint_names, joints=data.joint_pos[0].tolist(),
-                    velocities=data.joint_vel[0].tolist(), xyz=data.root_link_pos_w[0].tolist(),
-                    quat=data.root_link_quat_w[0].tolist(), gyro=data.root_ang_vel_b[0].tolist())
+    device = torch.device('cpu')
+    bodies = IsaacBodies(World(1, device), 1, device)
+    zero = torch.zeros(1)
+    bodies.place(zero, zero, zero)
+
+    def advance(request):
+        project = isinstance(request, dict)
+        intents = bodies.intents
+        if project:
+            intents.look(torch.tensor([request['head']]))
+            intents.open_mouth(torch.tensor([request['mouth']]))
+        intents.move(torch.tensor([request['twist'] if project else request]))
+        bodies.tick()
+        state = bodies.state()
+        data = bodies.robot.data
+        links = [] if project else list(zip(bodies.robot.body_names, data.body_link_pos_w[0].tolist(),
+                                             data.body_link_quat_w[0].tolist()))
+        return dict(links=links, targets=bodies.previous[0].tolist(), applied=intents.twist_ema[0].tolist(),
+                    names=control.JOINTS, joints=state['joint_pos'][0].tolist(),
+                    velocities=state['joint_vel'][0].tolist(), fallen=state['fallen'][0].item(),
+                    xyz=[state[k][0].item() for k in ('x', 'y', 'z')],
+                    quat=state['quat'][0].tolist(), gyro=state['gyro'][0].tolist())
     return advance
 
 
@@ -74,7 +96,10 @@ def main():
         with client, client.makefile('rb') as stream:
             for line in stream:
                 result = advance(json.loads(line))
-                client.sendall((json.dumps(result, allow_nan=False) + '\n').encode())
+                if isinstance(result, bytes):
+                    client.sendall(result)
+                else:
+                    client.sendall((json.dumps(result, allow_nan=False) + '\n').encode())
     launcher.app.close(skip_cleanup=True)
 
 

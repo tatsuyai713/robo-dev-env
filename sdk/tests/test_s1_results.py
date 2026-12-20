@@ -60,6 +60,15 @@ class Results(unittest.TestCase):
             self.assertFalse(comparison['pairs'])
             self.assertEqual(comparison['unmatched'], 2)
 
+    def test_isaac_only(self):
+        row = self.make('a')
+        self.write('results/training/a/manifest.json', dict(engine='isaac', algorithm='ppo', files={'model.onnx': self.digest}))
+        self.write('results/evaluation/a/run/summary.json', dict(row, engine='isaac'))
+        run = self.invoke('a')['runs'][0]
+        self.assertEqual(run['evaluations'][0]['engine'], 'isaac')
+        self.assertFalse(run['warnings'])
+        self.assertIsNone(run['transfer'])
+
     def test_transfer_requires_complete_matching_protocol(self):
         row = self.make('a')
         meta = dict(engine='isaac', algorithm='ppo', files={'model.onnx': self.digest})

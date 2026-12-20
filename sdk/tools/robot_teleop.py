@@ -34,6 +34,7 @@ if SDK != Path('/sdk') and Path('/sdk/tools').is_dir() and os.path.samefile(SDK,
     SDK = Path('/sdk')  # the desktop mounts the checkout twice (as sdk/s1 does)
 sys.path.insert(0, str(SDK/'tools'))
 import teleop_core as core
+import s1_world_options
 
 INSIDE = SDK == Path('/sdk')
 HOST_LOCK = 'ROBOT_TELEOP_HOST_LOCK'
@@ -74,8 +75,7 @@ def parser(robot):
     p.add_argument('--live', action='store_true', help='Lichtblick で見る（--sim では SIM が動いていなければ起動）')
     p.add_argument('--record', action='store_true', help='操縦中を MCAP に記録する（s1 record / duck record と同じ）')
     if robot == 's1':
-        p.add_argument('--world', choices=('arena', 'ball'),
-                       help='--sim: 起動する SIM の世界（arena が既定、ball は床にボール）。SIM が動いていなければ起動する')
+        s1_world_options.add_arguments(p)
     p.add_argument('--yes', action='store_true', help='実機: 確認の入力を省く（周囲の安全を確かめたうえで）')
     p.add_argument('--joy', nargs='?', const='auto', metavar='DEVICE',
                    help='ゲームパッドも使う（/dev/input/jsN。LB を押している間だけ動く）')
@@ -92,8 +92,10 @@ def check_args(robot, p, args):
     if args.sim and args.target:
         p.error('--sim のときは実機を指定しません')
     world = getattr(args, 'world', None)
-    if not args.sim and (args.start or world):
+    if not args.sim and (args.start or world or getattr(args, 'world_file', None)):
         p.error('--start と --world は --sim と一緒に指定します')
+    if robot == 's1':
+        s1_world_options.validate(p, args)
     if args.level is not None and not 1 <= args.level <= len(profile.levels):
         p.error(f'--level は 1〜{len(profile.levels)} で指定してください')
     if args.repeat_delay is not None and not 0.2 <= args.repeat_delay <= 1.0:
@@ -442,7 +444,7 @@ class S1Sim:
             s1_once.wait_sim(su.driver_running, 30, env=su.environment('s1_teleop'))
         else:
             if getattr(args, 'world', None):
-                os.environ['S1_SIM_WORLD'] = args.world  # scene.py of the SIM this starts
+                s1_world_options.apply(args)
             print('S1 の常駐 SIM を起動します（teleop の終了とともに止まります。ほかの常駐アプリが動いていれば残ります）。',
                   flush=True)
             self.hold = su.ready(120)
@@ -686,16 +688,27 @@ class Viewer:
 
     def __init__(self, robot, args, target):
         self.children = []
-        if args.live:
-            self.children.append(Child(robot, 'live', args, target))
-        if args.record:
-            self.children.append(Child(robot, 'record', args, target))
+        self.summary = []
+        # 記録の起動や終了に失敗しても、起動済みの表示プロセスを残さない。
+        with ExitStack() as stack:
+            for action in ('live', 'record'):
+                if getattr(args, action):
+                    child = Child(robot, action, args, target)
+                    stack.callback(self._stop, child)
+                    self.children.append(child)
+            self.stack = stack.pop_all()
+
+    def _stop(self, child):
+        line = child.close()
+        if line:
+            self.summary.append(line)
 
     def problem(self):
         return next((p for c in self.children if (p := c.problem())), None)
 
     def close(self):
-        return '\n'.join(line for c in reversed(self.children) if (line := c.close()))
+        self.stack.close()
+        return '\n'.join(self.summary)
 
 
 # ---- the loop ---------------------------------------------------------------------------------

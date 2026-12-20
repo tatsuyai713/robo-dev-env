@@ -1,0 +1,9 @@
+robot: s1
+inputs:
+  camera_yuy2: /camera/image_yuy2
+  joints: /joint_states
+outputs:
+  led_color: /leds/color
+  follow_rates: /local/follow_rates
+timers:
+  infer: 10

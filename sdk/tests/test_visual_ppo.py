@@ -315,3 +315,69 @@ def test_ball_world_preserves_target_and_resets_clutter():
     assert torch.equal(scene.ball, ball) and torch.equal(scene.color, color)
     assert not torch.equal(original, plain)
     assert torch.equal(scene.reset(43), original)
+
+
+def test_refinement_background_and_foreground():
+    import refine
+    torch.manual_seed(137)
+    frame, mask = refine.batch(24, 'cpu')
+    assert frame.shape == (24, 3, 45, 80)
+    assert torch.isfinite(frame).all()
+    assert mask.shape == (24, 45, 80)
+    assert mask.min() >= 0 and mask.max() <= 1
+    assert 0 < (mask.sum((1, 2)) > 0).sum() < len(mask)
+
+
+def test_calibration_only_fits_presence(monkeypatch):
+    import refine
+    model = Vision()
+    # Use one batch of camera negatives and positives in the unit test.
+    monkeypatch.setattr(refine, 'scenes', lambda model, device:
+                        (model.encode(torch.zeros(2, 3, 45, 80)), torch.tensor([0., 1.])))
+    weight = model.cnn[-1].weight.detach().clone()
+    initial = [p.detach().clone() for p in model.presence.parameters()]
+    refine.calibrate(model, 'cpu', 1, batches=1)
+    assert torch.equal(model.cnn[-1].weight, 2 * weight)
+    assert any(not torch.equal(a, b) for a, b in zip(initial, model.presence.parameters()))
+    assert all(p.grad is None for p in model.cnn.parameters())
+
+
+def test_fused_graph_dynamic_batch_and_gimbal():
+    import fused
+    torch.manual_seed(43)
+    model = fused.Actor(Vision()).eval()
+    # Exercise the positive path using an untrained encoder with a high
+    # presence score. Include a tilt where a floor ball cannot be visible.
+    with torch.no_grad():
+        model.encoder.presence[-1].bias.fill_(10.)
+        frames, joints, _ = fused.batch(6)
+        joints[0, 1] = -.6
+        graph = torch.jit.freeze(torch.jit.trace(model, (frames[:1], joints[:1])))
+        actual = graph(frames, joints)
+        assert actual.shape == (6, 7)
+        assert torch.isfinite(actual).all()
+        torch.testing.assert_close(actual, model(frames, joints))
+        assert not actual[0].any()
+        assert actual[1:].any()
+
+
+def test_training_world_choices():
+    import json
+    from backgrounds import selected_worlds
+    from types import SimpleNamespace
+    scene = visual.Scene.__new__(visual.Scene)
+    scene.device, scene.n = 'cpu', 2
+    scene.body = SimpleNamespace(place=lambda x, y, yaw: dict(x=x, y=y, yaw=yaw))
+    scene.reset(43, ball_world=True)
+    initial = scene.ball.clone()
+    worlds = selected_worlds('mixed')
+    assert len(worlds) == 5
+    frames = [scene.reset(43, world=w) for w in worlds]
+    assert all(not torch.equal(a, b) for i, a in enumerate(frames) for b in frames[:i])
+    assert torch.equal(scene.ball, initial)
+    gym = (SDK/'training/ball-follow/worlds/gym.json').read_text()
+    assert visual.vision_backgrounds(gym, 'cpu').shape[0] == 4
+    for invalid in (dict(name='../gym'), dict(name='mixed'), dict(lines={}), dict(floor=[300,0,0]),
+                    dict(panels=[[0,0,2,2,[0,0,0]]])):
+        with pytest.raises(ValueError):
+            selected_worlds(json.dumps(json.loads(gym) | invalid))

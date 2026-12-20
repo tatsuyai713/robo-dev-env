@@ -10,7 +10,6 @@ import time
 
 from robot.microduck.bridge import SOURCE
 from robot.microduck.robotd import JOINTS
-from robot.microduck.runtime import Microduck
 
 
 @contextmanager
@@ -28,11 +27,13 @@ def direct(vx, isaac=None, *, lockstep=False):
             physics.write((json.dumps(twist, allow_nan=False) + "\n").encode())
             physics.flush()
             data = json.loads(physics.readline())
+            body["links"] = data["links"]
             tick += 1
             order = [data['names'].index(j) for j in JOINTS]
             return (tick * period, data['xyz'], data['quat'], data['gyro'],
                     [data['joints'][i] for i in order], [data['velocities'][i] for i in order])
     else:
+        from robot.microduck.runtime import Microduck
         robot = Microduck(SOURCE, Path("vendor/microduck-policies/velstand.onnx"), (vx, 0., 0.))
         pos = [robot.model.joint(j).qposadr.item() for j in JOINTS]
         vel = [robot.model.joint(j).dofadr.item() for j in JOINTS]
@@ -94,6 +95,8 @@ def direct(vx, isaac=None, *, lockstep=False):
                 yaw = math.atan2(2*(w*z+x*y), 1-2*(y*y+z*z))
                 state = dict(t_ns=round(elapsed*1e9), joints=joints, velocities=velocities, imu=imu,
                              odom=dict(position=xyz, yaw=yaw))
+                if isaac:
+                    state["links"] = body["links"]
                 if elapsed + 1e-9 >= next_sample:
                     try:
                         conn.sendall((json.dumps(state, allow_nan=False) + "\n").encode())

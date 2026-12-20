@@ -223,7 +223,7 @@ io.yaml で選んだ信号の名前が、そのまま `App` のメンバーに�
 duck sim myduck --live
 ```
 
-アプリを PC 用（x86_64、`simapp_myduck`）にビルドし、robotd SIM（MuJoCo）、duck_bridge、アプリを起動して MCAP に記録します。アプリを 10 秒（`--seconds` で変更）動かしたところで `duck` コマンドが止めます。時間を決めるのは `duck` コマンドで、アプリのコードに時間の制限は入っていません。目標（`--x`、`--y`）は、io.yaml で `target` を選んだアプリだけで使えます。この例のように目標のないアプリでは、成否の判定はせず、記録だけを残します。
+アプリを PC 用（x86_64、`simapp_myduck`）にビルドし、選択した SIM（既定は robotd SIM の MuJoCo。Isaac の手順は [03](03-isaac.md)）、duck_bridge、アプリを起動して MCAP に記録します。アプリを 10 秒（`--seconds` で変更）動かしたところで `duck` コマンドが止めます。時間を決めるのは `duck` コマンドで、アプリのコードに時間の制限は入っていません。目標（`--x`、`--y`）は、io.yaml で `target` を選んだアプリだけで使えます。この例のように目標のないアプリでは、成否の判定はせず、記録だけを残します。
 
 記録は `workspace/microduck/results/recordings/robotd-sil-日時/` にでき、終了時に端末に表示されます。MCAP Navigator で開き、`/sim/microduck/cmd_mouth` に 0.5 が並んでいることを確かめます。io.yaml を編集せず、`duck project generate` もしないで `duck sim myduck` を実行すると、「node.hpp がまだありません」と表示されて止まります。
 

@@ -38,7 +38,7 @@ def sil(path, name, digest):
 def valid(row):
     n = row.get('episodes_per_condition')
     if not (type(n) is int and n > 0 and type(row.get('seed')) is int
-            and row.get('engine') in ('mujoco', 'planar') and row.get('scenario') in ('transfer', 'extended')
+            and row.get('engine') in ('mujoco', 'planar', 'isaac') and row.get('scenario') in ('transfer', 'extended')
             and isinstance(row.get('stress_settings'), dict)):
         return False
     for field in ('dt_s', 'timeout_s', 'success_radius_m'):
@@ -99,7 +99,8 @@ def collect(root, name):
         sessions = sorted((base/'sessions'/path.parent.name).glob('sil-*'))
         apps.append(dict(name=path.parent.name, path=str(path.parent), sil=[s for p in sessions if (s := sil(p, name, digest)) is not None]))
     matched = [t for row in evaluations if (t := transfer(training, row))]
-    if training.get('algorithm') in ('ppo', 'sac', 'bc') and training.get('engine') == 'isaac' and not matched:
+    if (training.get('algorithm') in ('ppo', 'sac', 'bc') and training.get('engine') == 'isaac' and not matched
+            and any(row['engine'] == 'mujoco' for row in evaluations)):
         warnings.append('Isaac と条件が一致する MuJoCo transfer の通常評価がありません')
     return dict(name=name, path=str(folder), training=training, transfer=matched[-1] if matched else None, model_sha256=digest, evaluations=evaluations,
                 apps=apps, verification=verification, warnings=warnings, legacy=legacy)
@@ -112,6 +113,9 @@ def transfer(training, row):
     if (training.get('engine') != 'isaac' or training.get('algorithm') not in ('ppo', 'sac', 'bc')
             or not isinstance(record, dict) or record.get('engine') != 'isaac'
             or row['engine'] != 'mujoco' or row['scenario'] != 'transfer'
+            # JSON の真偽値を seed や試行回数、計測条件の 0/1 として照合しない。
+            or any(type(record.get(k)) is not int for k in ('seed', 'episodes'))
+            or any(type(record.get(k)) not in (int, float) for k in ('dt_s', 'timeout_s', 'success_radius_m'))
             or any(record.get(k) != row[k] for k in ('seed', 'scenario', 'dt_s', 'timeout_s', 'success_radius_m'))
             or record.get('episodes') != n or type(record.get('successes')) is not int
             or not 0 <= record['successes'] <= n or type(record.get('mean_seconds')) not in (float, int)
@@ -127,10 +131,14 @@ def transfer(training, row):
 
 def compare_c(run):
     """Replay the exact observations seen by ONNX, including stress noise, through generated C."""
-    candidates = [r for r in run['evaluations'] if r['engine'] == 'mujoco' and r.get('trajectory_sha256')]
+    engine = 'isaac' if run['training'].get('engine') == 'isaac' else 'mujoco'
+    candidates = [r for r in run['evaluations'] if r['engine'] == engine and r.get('trajectory_sha256')]
+    if engine == 'isaac' and not candidates:
+        # Older Isaac training runs only have cross-engine transfer reports.
+        candidates = [r for r in run['evaluations'] if r['engine'] == 'mujoco' and r.get('trajectory_sha256')]
     if not candidates:
-        raise ValueError(f"観測記録がありません。s1 evaluate {run['name']} --engine mujoco を実行してください")
-    if run['training'].get('algorithm') in ('ppo', 'sac', 'bc') and run['training'].get('engine') == 'isaac':
+        raise ValueError(f"観測記録がありません。s1 evaluate {run['name']} --engine {engine} を実行してください")
+    if engine == 'isaac' and candidates[-1]['engine'] != engine and run['training'].get('algorithm') in ('ppo', 'sac', 'bc'):
         pair = run['transfer']
         candidates = [r for r in candidates if pair and r['path'] == pair['path']]
         if not candidates:
@@ -182,7 +190,7 @@ def compare_c(run):
 def compare(left, right):
     """Latest matching pair per evaluation protocol. Do not compare training-set numbers."""
     def index(run):
-        return {json.dumps([r.get(k) for k in (*MATCH, 'mujoco', 'onnxruntime')], sort_keys=True): r
+        return {json.dumps([r.get(k) for k in (*MATCH, 'mujoco', 'onnxruntime', 'onnx_reference')], sort_keys=True): r
                 for r in run['evaluations']}
     a, b = index(left), index(right)
     pairs = []
@@ -256,7 +264,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog='s1 results', description=__doc__)
     parser.add_argument('name', nargs='?')
     parser.add_argument('--compare', metavar='OTHER')
-    parser.add_argument('--compare-c', action='store_true', help='MuJoCo の観測を使い ONNX と生成 C の出力を比較')
+    parser.add_argument('--compare-c', action='store_true', help='SIM の観測を使い ONNX と生成 C の出力を比較')
     parser.add_argument('--json', action='store_true')
     args = parser.parse_args(argv)
     if args.compare is not None and not args.name:

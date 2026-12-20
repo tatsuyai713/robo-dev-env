@@ -1,4 +1,4 @@
-"""Microduck の学習名から推論アプリを生成し、robotd SIM で検証する。"""
+"""Microduck の学習名から推論アプリを生成し、SIM で検証する。"""
 import argparse
 from datetime import datetime
 from hashlib import sha256
@@ -74,7 +74,7 @@ def record(key, item):
 
 def trial(args, receipt):
     app = receipt['app']
-    command = [DUCK, 'sim', app, '--engine', 'mujoco', '--x', str(args.x), '--y', str(args.y),
+    command = [DUCK, 'sim', app, '--engine', args.engine, '--x', str(args.x), '--y', str(args.y),
                '--seconds', str(args.seconds), '--until-reached', '1', '--live' if args.live else '--no-live']
     # duck sim writes its result as JSON to DUCK_SIM_RESULT (duck_project.sim_result); its terminal text is for people.
     with tempfile.TemporaryDirectory(prefix='duck-sim-result-') as folder:
@@ -82,10 +82,10 @@ def trial(args, receipt):
         code = subprocess.run(command, env=dict(os.environ, DUCK_SIM_RESULT=str(result_file))).returncode
         result = read(result_file) if result_file.is_file() else {}
     bag = Path(result['recording']) if result.get('recording') else None
-    receipt.update(engine='mujoco', goal=[args.x, args.y], seconds=args.seconds, success=False, exit_code=code)
+    receipt.update(engine=args.engine, goal=[args.x, args.y], seconds=args.seconds, success=False, exit_code=code)
     if bag:
         report = bag.with_suffix('.goal.json')
-        receipt.update(mcap=[str(path) for path in sorted(bag.glob('*.mcap'))], report=str(report))
+        receipt.update(mcap=[str(path) for path in sorted(bag.glob('*.mcap')) if path.is_file()], report=str(report))
         if report.is_file():
             trial = read(report)
             if trial.get('goal') != receipt['goal']:
@@ -93,7 +93,10 @@ def trial(args, receipt):
             receipt.update(report_sha256=digest(report), final_distance=trial.get('final_distance'),
                            reached_seconds=trial.get('reached_seconds'), fallen=trial.get('fallen'),
                            held=trial.get('ended_early'), binary_sha256=digest(binary(app)))
-            receipt['success'] = bool(code == 0 and receipt['mcap'] and trial.get('success') is True
+            # 同じフォルダーの別の記録だけでは今回の SIM の成功を確認できない。
+            receipt['success'] = bool(code == 0 and result.get('exit_code') == code
+                                      and result.get('app', app) == app and result.get('mcap') in receipt['mcap']
+                                      and trial.get('success') is True
                                       and trial.get('ended_early') is True and trial.get('fallen') is False)
     record(args.name, receipt)
     if code:
@@ -133,8 +136,8 @@ def review(args, manifest, app):
 def main(argv):
     action = argv[0]
     descriptions = {
-        'play': 'TRAIN の推論アプリ（TRAIN-app）を robotd SIM（MuJoCo）で動かし、Lichtblick で表示して記録します',
-        'evaluate': 'TRAIN の推論アプリを robotd SIM（MuJoCo）で 1 回試し、目標から 0.25 m 以内に 1 秒とどまれば合格とします',
+        'play': 'TRAIN の推論アプリ（TRAIN-app）を SIMで動かし、Lichtblick で表示して記録します',
+        'evaluate': 'TRAIN の推論アプリを SIMで 1 回試し、目標から 0.25 m 以内に 1 秒とどまれば合格とします',
         'build': 'TRAIN の推論アプリ（TRAIN-app）を作ってビルドします（--sim は PC の SIM 用）',
         'deploy': 'TRAIN の推論アプリを停止状態で常駐登録します（--sim は PC の SIM。省略すると機体）',
         'verify': 'TRAIN の推論アプリを PC 用にビルドし、C++ の推論が学習時の PyTorch の出力と一致するか照合します（--sim）',
@@ -142,7 +145,8 @@ def main(argv):
     p = argparse.ArgumentParser(prog='duck '+action, description=descriptions.get(action, __doc__), allow_abbrev=False)
     p.add_argument('name', type=project.name, metavar='TRAIN', help='学習名。アプリ名は TRAIN-app')
     if action in ('play', 'evaluate'):
-        p.add_argument('--engine', choices=['mujoco'], default='mujoco')
+        p.add_argument('--engine', choices=['mujoco', 'isaac'],
+                       help='省略時は sim.engine の設定、次に学習時の物理エンジンを使います')
         p.add_argument('--x', type=float, default=.8)
         p.add_argument('--y', type=float, default=0.)
         p.add_argument('--seconds', type=float, default=30.)
@@ -159,6 +163,13 @@ def main(argv):
         if action == 'deploy':
             p.add_argument('target', nargs='?', metavar='USER@HOST')
     args = p.parse_args(argv[1:])
+    if (project.spec_of(args.name) or {}).get('example') == 'joints':
+        if action == 'review':
+            if args.json:
+                print(json.dumps(read(project.RESULTS/args.name/'manifest.json'), ensure_ascii=False))
+                return
+            return project.info(args.name)
+        p.error(f'関節学習は SIM 専用です。duck sim {args.name} --stage walk で試験してください')
     if len(args.name) > 45:
         p.error('学習名は 45 文字以内です（-app を追加します）')
     if action == 'verify' and not args.sim:
@@ -175,6 +186,8 @@ def main(argv):
         return review(args, manifest, app)
     receipt = dict(training=args.name, app=app, action=action, onnx_sha256=expected)
     if action in ('play', 'evaluate'):
+        trained = 'isaac' if manifest.get('engine') == 'isaac' else 'mujoco'
+        args.engine = args.engine or project.cfg.read('duck').get('sim.engine', trained)
         return trial(args, receipt)
     if action == 'verify':
         # The SIM build runs the CMake self_test inside the build container, where LWRCL is available.

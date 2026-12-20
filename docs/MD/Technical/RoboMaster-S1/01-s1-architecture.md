@@ -538,13 +538,13 @@ flowchart TB
 
 ### Isaac を使う SIM（`s1 sim --engine isaac`）
 
-`--engine isaac` を指定しても、S1 の SIM は MuJoCo を使い続けます。Isaac Sim の物理エンジン PhysX は、車体の平面上の並進（位置と速度）だけを計算します。車輪、方位（yaw）、接触、カメラの描画は MuJoCo のままです。起動時には `S1 hybrid SIM: PhysX CPU translation + MuJoCo wheels, yaw, contacts and camera` と表示されます。
+Isaac では PhysX が車体の並進、旋回、壁との接触を計算します。4 輪の速度とローラーの滑りから平面剛体に力を加え、ジンバルは速度と角度を制限した簡略モデルで動かします。カメラは同じシーンの姿勢から NVIDIA Warp で生成します。MuJoCo の XML やレンダラーは使用しません。
 
 - [robot_config.py](../../../../sdk/tools/robot_config.py) の `simulate` が、`dev-env/artifacts/ipc-*` に一時フォルダを作り、`isaac` コンテナで [isaac_session.py](../../../../sdk/sim/learning/isaac_session.py) を起動します。フォルダに `ready` ができるまで最大 180 秒待ってから SIM を始めます。
-- SIM 側の [physics.py](../../../../sdk/robot/s1/ros2/s1_ros2/s1_ros2/physics.py) は、環境変数 `ROBOT_ISAAC_SOCKET` が指す UNIX ソケット（一時フォルダの `physics.sock`）で PhysX に接続します。制御周期ごとに位置、速度、ローラーの力を送り、PhysX が 10 ms 刻みで進めた位置と速度を受け取ります。制御周期は 20 Hz か 50 Hz だけです。
+- [isaac_physics.py](../../../../sdk/robot/s1/ros2/s1_ros2/s1_ros2/isaac_physics.py) が `ROBOT_ISAAC_SOCKET` の UNIX ソケットに車輪とジンバルの指令を送ります。Isaac 側は 5 ms 刻みで物理状態を更新し、姿勢、速度、車輪、接触を返します。映像要求には RGB 画像を返します。切断時はエラーで停止します。
 - Isaac Sim の使用条件への同意（`ACCEPT_EULA=Y`）が必要です。SIM が終わると `isaac` コンテナを停止します。
 
-## 09　物理モデルと実機の差
+## 09　物理モデルと実機の差（MuJoCo）
 
 物理モデルは [s1.xml](../../../../sdk/robot/s1/ros2/s1_ros2/models/s1.xml) です。時間刻みは 2 ms（500 Hz）です。自由度は、平面上の X・Y・方位、四輪、カメラの左右・上下を合わせた 9 です。駆動力と反力トルクは、各輪の周速と、車体速度をローラー方向に投影した速度との差から、上限付きで求めます。表示用の形状と座標系は S1 の URDF から取っています。
 

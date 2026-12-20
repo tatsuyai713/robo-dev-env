@@ -33,4 +33,8 @@ if [[ ${1:-} != sim-build && ${1:-} != sim-deploy && ${1:-} != build && ${1:-} !
   fi
   export S1_ROS_ROUTER=false
 fi
+# 学習後の画像モデルは ONNX の入力形状を読んで C++ の配列長を決めます。
+if [[ ${1:-} == train && -d /opt/sim/lib ]]; then
+  export PYTHONPATH="${PYTHONPATH:-}:/opt/sim/lib/$(/usr/bin/python3 -c 'import sys; print("python%d.%d" % sys.version_info[:2])')/site-packages"
+fi
 exec /usr/bin/python3 -B "$entry" "$@"

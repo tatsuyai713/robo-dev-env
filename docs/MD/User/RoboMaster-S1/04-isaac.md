@@ -65,6 +65,17 @@ model.onnx を保存しました。onnx2c で C に変換でき、PyTorch の出
 
 表示された内容で engine が isaac になっていることを確かめます。`metrics.jsonl` の最後の 3 行は `"engine": "isaac"` で、Isaac の車体で候補を比べた世代です。`evaluation` の `successes` が `episodes` と同じ 64 なら、すべての試行で目標に着いています。保存先に `model.onnx` と `manifest.json` があれば、05 で推論プロジェクトを作成します。同じ実験名では上書きできないので、やり直すときは末尾の数字を変えてください。GPU のメモリが足りなくなった場合は、ほかの SIM を終了してから空きを調べます。学習が途中で失敗した場合は、原因を直してから同じ実験名でもう一度実行できます。
 
+## 保存した目標追従モデルを Isaac で評価・再生する
+
+同じターミナルで次を実行します。標準条件と外乱条件の到達率を確認してから、生成アプリを Isaac で動かします。
+
+```bash
+ACCEPT_EULA=Y s1 evaluate "$run" --engine isaac
+ACCEPT_EULA=Y s1 play "$run" --engine isaac --live
+```
+
+PPO で学習から生成アプリの SIM 実行まで一括で進める場合は、新しい名前で `ACCEPT_EULA=Y s1 workflow navisaac --engine isaac` を実行します。`--dry-run` で各工程に渡すエンジンを確認できます。
+
 ## 自分で書いたモデルを Isaac で学習する
 
 [停止課題の実装例](../../Technical/RoboMaster-S1/13-training.md) で書いたモデル（mystop。車輪、ジンバル、LED を動かして 1.5 m 先で止まる）を、Isaac でも学習できます。同じ名前では学習し直せないので、新しい名前のプロジェクトを作り、自分で書いた 3 つのファイルをコピーします。USER CODE の区画ごとコピーされるので、`s1 project generate` は要りません。
@@ -81,7 +92,7 @@ train.py の `train()` は、まず平面シミュレーターで 300 回学習�
 
 ```bash
 s1 project new mystopapp-isaac --from mystop-isaac
-s1 sim mystopapp-isaac --live --seconds 16
+ACCEPT_EULA=Y s1 sim mystopapp-isaac --engine isaac --live --seconds 16
 ```
 
 SIM の仮想機体は、MuJoCo で学習したときと同じように、1.5 m 先で止まり、ジンバルをゴールに向け、LED を緑、青、赤の順に変えます。

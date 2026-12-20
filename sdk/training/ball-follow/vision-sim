@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# 学習済みの認識モデルだけで画像を処理する SIM 専用 APP を作る。
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../.." && pwd)
+if [[ $root == / ]]; then root=/robo-dev-env; fi
+cd "$root"
+if [[ $# != 2 || ! $1 =~ ^[a-z][a-z0-9_-]{0,30}$ || ! $2 =~ ^[a-z][a-z0-9_-]{0,48}$ || $2 == all ]]; then
+    echo "使い方: $0 TRAINING NEW_APP" >&2
+    exit 2
+fi
+source_dir=workspace/s1/results/ball-follow/$1
+app=workspace/s1/app/$2
+if [[ ! -s $source_dir/vision.json || -e $app ]]; then
+    echo "vision.json のある学習名と未使用のアプリ名を指定してください。" >&2
+    exit 2
+fi
+# 重みと光学設定を検証した後にプロジェクトを作る。学習結果のファイルには書き込まない。
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+python3 -B "$here/vision-app/export_vision.py" "$source_dir" "$tmp/vision.pt"
+cache=$("$here/torch-setup")
+s1 project new "$2"
+cp "$here"/vision-app/{io.yaml,infer.cpp,app.hpp} "$tmp/vision.pt" "$app/"
+sed "s@TORCH_DIR@$cache@g;s@APP_NAME@$2@g" "$here/vision-app/torch.cmake.in" >>"$app/CMakeLists.txt"
+s1 project generate "$2"
+s1 project build "$2" --sim
+echo "認識を確認するには s1 sim $2 --engine mujoco --world ball --no-live を実行してください。"

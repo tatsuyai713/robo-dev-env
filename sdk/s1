@@ -33,9 +33,10 @@ s1 verify NAME [--sim]                                       速度を配信し�
 s1 review NAME [--compare OTHER] [--json]  評価と C の出力を比較
 s1 results [NAME] [--json]             学習・評価・SIM の結果
 s1 train NAME [--engine planar|mujoco|isaac] [--seed N] [--physics-generations N | --iterations N] [--parallel N] [--device auto|cpu|gpu]
-s1 evaluate NAME [--engine mujoco|planar] [--scenario transfer|extended] [--episodes N] [--seed N] [--json]  目標追従モデルを評価（日本語の要約。--json で全数値）
+s1 evaluate NAME [--engine mujoco|isaac|planar] [--scenario transfer|extended] [--episodes N] [--seed N] [--json]  目標追従モデルを評価（日本語の要約。--json で全数値）
 s1 sim NAME [--engine mujoco|isaac] [--live|--no-live] [--x X --y Y] [--seconds N]   SIM で動かして MCAP に記録
-s1 sim NAME --world ball [--ball static|circle|line] [--ball-at X,Y] [--ball-color 色]   床にボールを置いた SIM で動かす
+s1 sim NAME --world ball|ball-panels|ball-dark|ball-court [--ball static|circle|line] [--ball-at X,Y] [--ball-color 色]   床にボールを置いた SIM で動かす
+s1 sim NAME --world-file FILE.json   3D シーンに複数の球や箱を配置する
 s1 sim PROJECT [--live] [--seconds N]  ノードを持つプロジェクト: 全ノードをビルドし、1 つの SIM でノードの順に起動して記録
 s1 sim reset [--dry-run]               S1 の SIM の常駐アプリ、ビルド、SIM の記録を削除（確認あり）
 s1 bench NAME --raised [--live]        実機で一時的に動かす（車輪を浮かせて固定、Wi-Fi で一時配布）
@@ -46,7 +47,8 @@ s1 project start|stop|restart|status|remove|check NAME|all [--sim]
 s1 project start NAME --supervised [--seconds N] [--sim]   監視付き起動。車輪とジンバルが動くのはこの間だけ。アプリの終了、N 秒、Ctrl+C、端末を閉じるで停止（個別指定。ノードを持つプロジェクトは最後のノードを監視付き）
 s1 project logs NAME|all [-n N] [--sim]
 s1 project enable|disable NAME|all [--now] [--sim]
-s1 teleop --sim [--live] [--start] [--world ball] [--record]   キーボードで SIM を手動操縦（押している間だけ動く。Space 停止、Q 終了）
+s1 teleop --sim [--live] [--start] [--world arena|ball|ball-panels|ball-dark|ball-court] [--record]   キーボードで SIM を手動操縦（押している間だけ動く。Space 停止、Q 終了）
+s1 teleop --sim --world-file FILE.json   指定した 3D シーンで SIM を起動して手動操縦（常駐 SIM がある場合はその世界を使用）
 s1 teleop [ID] [--yes] [--live] [--record] [--joy]   キーボードで実機を手動操縦（車輪が動く。確認あり。実機では未確認）
 s1 live [ID] [--sim]                   動いているアプリを Lichtblick で見る（Ctrl+C まで）
 s1 record [ID] [--sim] [--seconds N] [--live]   動いているアプリを MCAP に記録

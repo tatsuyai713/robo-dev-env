@@ -12,7 +12,7 @@ import tempfile
 import time
 import unittest
 
-FILES = ['s1', 'tools/s1-project', 'tools/cli_guard.py', 'tools/robot_config.py', 'tools/s1_sim_units.py',
+FILES = ['s1', 'tools/s1-project', 'tools/s1_world_options.py', 'tools/cli_guard.py', 'tools/robot_config.py', 'tools/s1_sim_units.py',
          'tools/s1_project_device.py', 'policy/signal_io.py', 'policy/app_io.py', 'policy/signals.yaml',
          'policy/s1_lwrcl/io.yaml', 'sim/learning/s1/train.py', 'sim/learning/s1/model_io.py']
 TREES = ['sdk/policy/s1_app', 'sdk/sim/learning/s1/packages']

@@ -1,17 +1,14 @@
-"""MuJoCo side of the Microduck ROS output.
+"""Microduck ROS output.
 
-With robotd (SIM and robot) the C++ duck_bridge (robot/microduck/bridge/)
-publishes every state topic and relays commands. Python keeps only what needs
-the MuJoCo model: the mesh markers on microduck/model. `Bridge` still
-publishes the complete state for the direct MuJoCo/Isaac backends, which run
-without robotd and therefore without duck_bridge.
+With duck_bridge, Python publishes only the mesh markers. Direct applications
+also need state and TF. Isaac sends link poses from PhysX so neither path
+requires loading MuJoCo when running Isaac.
 """
 from pathlib import Path
 import json
 import math
 import time
 
-import mujoco
 from geometry_msgs.msg import Point, Pose, PoseStamped, Vector3
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import Imu, JointState
@@ -20,7 +17,7 @@ from tf2_msgs.msg import TFMessage
 from visualization_msgs.msg import MarkerArray
 
 from .robotd import JOINTS
-from .visual import link_transforms, quaternion, visual_meshes
+from .visual import asset_markers, isaac_transforms, link_transforms, quaternion, visual_meshes
 
 SOURCE = Path("/robo-dev-env/dev-env/vendor/microduck_rl")
 SCENE = SOURCE / "src/mjlab_microduck/robot/microduck/scene_backlash.xml"
@@ -37,16 +34,20 @@ COMMANDS = ("microduck/cmd_vel", "microduck/cmd_head", "microduck/cmd_mouth", "m
 class Model:
     """Mesh markers of the Microduck MJCF, once a second, framed by duck_bridge's /tf."""
 
-    def __init__(self, node):
+    def __init__(self, node, *, isaac=False):
         self.node = node
         self.pub = {"/microduck/model": node.create_publisher(MarkerArray, "microduck/model", 10)}
-        self.model = mujoco.MjModel.from_xml_path(str(SCENE))
-        self.data = mujoco.MjData(self.model)
+        self.isaac = isaac
+        if not isaac:
+            import mujoco
+            self.model = mujoco.MjModel.from_xml_path(str(SCENE))
+            self.data = mujoco.MjData(self.model)
         self.last_mesh = 0
 
     def publish_model(self, stamp):
         if time.monotonic() - self.last_mesh >= 1:
-            self.pub["/microduck/model"].publish(visual_meshes(self, stamp, SOURCE))
+            markers = asset_markers(SCENE.parent, stamp) if self.isaac else visual_meshes(self, stamp, SOURCE)
+            self.pub["/microduck/model"].publish(markers)
             self.last_mesh = time.monotonic()
 
 
@@ -58,10 +59,11 @@ class Bridge(Model):
         "/microduck/robot_state": String,
     }
 
-    def __init__(self, node):
-        super().__init__(node)
+    def __init__(self, node, *, isaac=False):
+        super().__init__(node, isaac=isaac)
         self.pub.update({key: node.create_publisher(kind, key.lstrip("/"), 10) for key, kind in self.TOPICS.items()})
-        self.indices = [self.model.joint(name).qposadr.item() for name in JOINTS]
+        if not isaac:
+            self.indices = [self.model.joint(name).qposadr.item() for name in JOINTS]
 
     def publish(self, state):
         # Host receipt time aligns live TF with the recorder. Preserve t_ns in raw JSON.
@@ -85,11 +87,16 @@ class Bridge(Model):
                       orientation=quaternion(q), angular_velocity=Vector3(x=x, y=y, z=z))
             msg.linear_acceleration_covariance[0] = -1.
             self.pub["/microduck/imu"].publish(msg)
-        self.data.qpos[:3] = xyz
-        self.data.qpos[3:7] = q
-        self.data.qpos[self.indices] = state["joints"]
-        mujoco.mj_forward(self.model, self.data)
-        self.pub["/tf"].publish(TFMessage(transforms=link_transforms(self, stamp)))
+        if self.isaac:
+            transforms = isaac_transforms(state["links"], stamp)
+        else:
+            import mujoco
+            self.data.qpos[:3] = xyz
+            self.data.qpos[3:7] = q
+            self.data.qpos[self.indices] = state["joints"]
+            mujoco.mj_forward(self.model, self.data)
+            transforms = link_transforms(self, stamp)
+        self.pub["/tf"].publish(TFMessage(transforms=transforms))
         if "odom" in state:
             position = Point(x=xyz[0], y=xyz[1], z=xyz[2])
             self.pub["/microduck/base_pose"].publish(PoseStamped(

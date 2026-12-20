@@ -121,3 +121,81 @@ def floor_overlay(n, height, width, device, generator=None, p=.6, supersample=2)
     alpha = F.avg_pool2d(hit[:, None].float(), supersample)
     colour = F.avg_pool2d(yuv*hit[:, None], supersample)/alpha.clamp_min(1e-6)
     return alpha, colour
+
+
+# 学習用の世界は、物理エンジンに依存しないカメラ背景として定義します。
+# パネルは画像に対する左・上・右・下の割合と RGB、コート線は床上の m です。
+PRESETS = {
+    'ball': {'name': 'ball'},
+    'clutter': {'name': 'clutter'},
+    'ball-dark': dict(name='ball-dark', wall=[56, 56, 56], floor=[36, 36, 36]),
+    'ball-court': dict(name='ball-court', wall=[204, 204, 204], floor=[43, 123, 77],
+                       lines=dict(x=[-1.5, 0, 1.5], y=[-1.5, 1.5], width=.04)),
+    'ball-panels': dict(name='ball-panels', wall=[56, 128, 217], floor=[112, 125, 135],
+                        panels=[[.31, .25, .40, .62, [255, 189, 36]],
+                                [.60, .38, .71, .62, [240, 71, 48]],
+                                [.48, .45, .52, .53, [240, 245, 255]]]),
+}
+
+
+def custom_world(data):
+    """JSON の値を画像生成前に検査します。名前は出力ファイル名にも使います。"""
+    import math
+    import re
+    def number(v):
+        return type(v) in (int, float) and math.isfinite(v)
+
+    def color(v):
+        return isinstance(v, list) and len(v) == 3 and all(type(x) is int and 0 <= x <= 255 for x in v)
+
+    if not isinstance(data, dict) or set(data) - {'name', 'floor', 'wall', 'panels', 'lines'}:
+        raise ValueError('world の項目は name, floor, wall, panels, lines です')
+    name = data.get('name')
+    if (not isinstance(name, str) or not re.fullmatch('[a-z][a-z0-9_-]{0,30}', name)
+            or name in PRESETS or name == 'mixed'):
+        raise ValueError('name は組み込み名以外の英小文字で始まる 31 文字以内の英小文字・数字・_・- です')
+    if not all(color(data.get(k)) for k in ('floor', 'wall')):
+        raise ValueError('floor と wall は RGB の整数 3 個（各 0〜255）です')
+    panels = data.get('panels', [])
+    if not isinstance(panels, list):
+        raise ValueError('panels はパネルの配列です')
+    for p in panels:
+        if not (isinstance(p, list) and len(p) == 5 and all(number(v) for v in p[:4])
+                and 0 <= p[0] < p[2] <= 1 and 0 <= p[1] < p[3] <= 1 and color(p[4])):
+            raise ValueError('パネルは [左,上,右,下,[R,G,B]] で位置は 0〜1 です')
+    if 'lines' in data:
+        lines = data['lines']
+        if not (isinstance(lines, dict) and set(lines) == {'x', 'y', 'width'}
+                and number(lines['width']) and 0 < lines['width'] <= 4
+                and all(isinstance(lines[k], list) and all(number(v) and abs(v) <= 2 for v in lines[k])
+                        for k in ('x', 'y'))):
+            raise ValueError('lines に x と y の座標配列（−2〜2 m）と正の幅 width（4 m 以下）を指定します')
+    return data
+
+
+def world_layers(world, n, device):
+    """固定した壁・床を YUY2 用に用意します。球の位置や正解ラベルを変えません。"""
+    def yuv(rgb):
+        return _yuv(torch.tensor(rgb, device=device, dtype=torch.float32))
+
+    wall = torch.stack(yuv(world['wall']))[:, None, None].expand(3, 360, 640).clone()
+    for left, top, right, bottom, rgb in world.get('panels', []):
+        wall[:, round(top*360):round(bottom*360), round(left*640):round(right*640)] = torch.stack(yuv(rgb))[:, None, None]
+    y = wall[0].round().byte().expand(n, -1, -1)
+    uv = wall[1:].reshape(2, 360, 320, 2).mean(-1).round().byte().expand(n, -1, -1, -1)
+    light, u, v = yuv(world['floor'])
+    one = torch.ones(n, device=device)
+    floor = dict(on=one.bool(), y=light*one, u=u*one, v=v*one, tile=one, contrast=one*0,
+                 wall=one*2, lines=world.get('lines'), court=world['name'] == 'ball-court')
+    return (y, uv), floor
+
+def selected_worlds(selection):
+    """指定なしは従来の順序。混合時は毎反復同じ順で切り替えます。"""
+    if not selection:
+        return [PRESETS['ball'], PRESETS['clutter']]
+    if selection == 'mixed':
+        return list(PRESETS.values())
+    if selection in PRESETS:
+        return [PRESETS[selection]]
+    import json
+    return [custom_world(json.loads(selection))]

@@ -1,4 +1,4 @@
-"""The simulated S1: MuJoCo, the robot's bus and the SIM-only topics.
+"""The simulated S1: MuJoCo or Isaac Sim, the robot's bus and the SIM-only topics.
 
 Every topic that the robot also has comes from its own sources (onboard.py). The camera topics
 come from the robot's s1_camera too; sim_camera.py renders the frames and plays its camera HAL.
@@ -53,7 +53,6 @@ class Driver(Node):
         self.tick = 0
         from .world import World
         self.world = World(self)
-        from .physics import Physics
         from .sim_camera import SimCamera, robot_camera
         from s1_sensors.encoder import EncoderTracker
         self.encoder_tracker = EncoderTracker()
@@ -62,7 +61,14 @@ class Driver(Node):
         if world != 'arena':
             from .scene import world_name
             world = world_name(world)
-        self.robot = Physics(world=world)
+        endpoint = os.environ.get('ROBOT_ISAAC_SOCKET')
+        if endpoint:
+            from .isaac_physics import IsaacPhysics
+            self.robot = IsaacPhysics(endpoint, world=world)
+        else:
+            from .physics import Physics
+            self.robot = Physics(world=world)
+        self.get_logger().info(f'S1 SIM backend: {type(self.robot).__module__}')
         self.ball = None
         if self.robot.ball is not None:
             # SIM-only ground truth of the ball, in the frame of odom (the robot's start).

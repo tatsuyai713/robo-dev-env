@@ -5,6 +5,7 @@ description (camera.urdf.xacro) and f = 320 px at 640x360 (fovy 58.72 deg at 128
 against the ball like visual.py does. The SIM frames go through the robot's YUY2 path.
 """
 from collections import deque
+import json
 import math
 import os
 from pathlib import Path
@@ -107,6 +108,43 @@ class Options(TestCase):
         with self.assertRaises(ValueError):
             scene.world_name('moon')
 
+    def test_objects_and_primary_ball(self):
+        box = dict(type='box', size=[.1, .2, .3], position=[.8, 0, .15], color=[1, 2, 3])
+        sphere = dict(type='sphere', radius=.1, position=[1, 0, .25], color=[4, 5, 6])
+        objects = scene.parse_objects(json.dumps([box, sphere, dict(sphere, id='target')]))
+        self.assertIs(scene.primary_ball(objects), objects[1])
+        self.assertIsNone(scene.primary_ball(objects[:1]))
+        self.assertEqual(objects[1].position(3.), (1., 0., .25))
+        self.assertEqual(scene.render_objects(objects, 1.)[2], dict(sphere, id='target'))
+        self.assertIsNone(scene.primary_ball(scene.parse_objects(json.dumps([dict(sphere, target=False)]))))
+        with patch.dict(os.environ, S1_SIM_OBJECTS='[]', S1_SIM_BALL='invalid'):
+            self.assertEqual(scene.objects_for('ball'), [])
+
+    def test_world_file(self):
+        self.assertEqual(scene.parse_world('{"objects":[]}'), ('ball', '[]'))
+        self.assertEqual(scene.parse_world('{"background":"arena","objects":[]}'), ('arena', '[]'))
+        for data in ({}, {'objects': [], 'unknown': 0}, {'background': 'moon', 'objects': []},
+                     {'objects': [dict(type='sphere')]}):
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                scene.parse_world(json.dumps(data))
+
+    def test_invalid_objects(self):
+        sphere = dict(type='sphere', radius=.05, position=[1, 0, .05], color=[255, 0, 0])
+        box = dict(type='box', size=[.1, .2, .3], position=[.8, 0, .15], color=[1, 2, 3])
+        for items in (None, {}, [None], [{}], [dict(sphere, id='a'), dict(box, id='a')],
+                      [dict(sphere, target=True)]*2, [dict(box, target=True)], [dict(box, size=[1, 0, .1])],
+                      [dict(box, position=[1.96, 0, .15])], [dict(box, size=[.1, .1, .31])]):
+            with self.subTest(items=items), self.assertRaises(ValueError):
+                scene.parse_objects(json.dumps(items))
+        for changes in (dict(radius=0), dict(radius=float('nan')), dict(radius=True), dict(position=[0, 0]),
+                        dict(motion='line', position=[1, 1.8, .05]), dict(motion='circle', position=[1.9, 0, .05]),
+                        dict(motion='unknown'), dict(speed=-1), dict(span=0), dict(color=[0, 0, 256]),
+                        dict(color=[1.5, 0, 0]), dict(target=1), dict(id=''), dict(extra='?')):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, r'S1_SIM_OBJECTS\[0\]'):
+                scene.parse_objects(json.dumps([dict(sphere, **changes)]))
+        with self.assertRaisesRegex(ValueError, 'JSON'):
+            scene.parse_objects('[')
+
     def test_paths(self):
         static = scene.Ball()
         self.assertEqual(static.position(0.), static.position(12.3))
@@ -135,6 +173,19 @@ class BallWorld(TestCase):
                          (reference.ngeom, reference.nbody, reference.nlight))
         np.testing.assert_array_equal(sim.model.geom_rgba, reference.geom_rgba)
         self.assertEqual(scene.model_xml(MODEL), MODEL.read_text())
+
+    def test_shared_background(self):
+        # 既存 XML を直接使う arena も含め、両 SIM 共通の箱の中心・全幅・色に一致すること。
+        for world in scene.WORLDS:
+            with self.subTest(world=world):
+                model = self.physics(world=world).model
+                layout = scene.background(world)
+                ids = np.flatnonzero((model.geom_bodyid == 0) & (model.geom_type == mj.mjtGeom.mjGEOM_BOX))
+                self.assertEqual(len(ids), len(layout['boxes']))
+                for idx, box in zip(ids, layout['boxes']):
+                    np.testing.assert_allclose(model.geom_pos[idx], box['position'])
+                    np.testing.assert_allclose(2*model.geom_size[idx], box['size'])
+                    np.testing.assert_allclose(255*model.geom_rgba[idx, :3], box['color'], atol=.51)
 
     def test_camera_is_the_robot_description(self):
         """The MuJoCo camera has the pose of camera_optical_link (its -z is the optical axis)."""
@@ -167,6 +218,85 @@ class BallWorld(TestCase):
                 pairs = yuy2.reshape(H, W//2, 4).astype(int)
                 y, u0, v0 = pairs[round(ev-.5), round(eu-.5)//2][[0, 1, 3]]
                 np.testing.assert_allclose((y, u0, v0), bt601(ball.color), atol=4)
+                sim.close()
+
+    def test_independent_objects_in_camera(self):
+        # 左に円運動する赤球、中央に緑の箱、右に直線運動する青球を置く。
+        items = [dict(type='sphere', radius=.05, position=[.8, .25, .05], color=[250, 0, 0],
+                      motion='circle', span=.1),
+                 dict(type='box', position=[.8, 0, .1], size=[.1, .1, .2], color=[0, 250, 0]),
+                 dict(type='sphere', radius=.07, position=[.8, -.25, .07], color=[0, 0, 250],
+                      motion='line', id='blue', target=True)]
+        with patch.dict(os.environ, S1_SIM_OBJECTS=json.dumps(items)):
+            sim = self.physics(world='ball')
+        self.assertEqual(sim.model.nmocap, 3)
+        self.assertEqual(sim.ball.id, 'blue')
+        self.assertEqual(sim.ball_position, (.8, -.25, .07))
+        np.testing.assert_allclose(sim.model.geom('ball').size[0], .07)
+        np.testing.assert_allclose(sim.model.geom('visual_object_1').size, [.05, .05, .1])
+        frame = sim.render(W, H)
+        for (row, column), item in zip(((290, 190), (255, 320), (270, 430)), items):
+            np.testing.assert_allclose(frame[row, column], item['color'], atol=10)
+        for name in ('visual_object_0', 'visual_object_1', 'ball'):
+            geom = sim.model.geom(name)
+            self.assertEqual((geom.contype[0], geom.conaffinity[0]), (0, 0))
+        sim.step(.2)
+        expected = scene.render_objects(sim.objects, .2)
+        np.testing.assert_allclose(sim.data.mocap_pos, [obj['position'] for obj in expected])
+        np.testing.assert_allclose(sim.ball_position, (.8, -.22, .07))
+        np.testing.assert_allclose(sim.data.body('ball').xpos, sim.ball_position)
+        self.assertLess(sim.data.mocap_pos[0, 1], .25)
+
+    def test_objects_replace_default_ball_and_occlude(self):
+        sphere = dict(type='sphere', radius=.05, position=[1, 0, .05], color=[240, 0, 0])
+        box = dict(type='box', position=[.6, 0, .15], size=[.15, .3, .3], color=[0, 210, 0])
+        with patch.dict(os.environ, S1_SIM_OBJECTS=json.dumps([box])):
+            sim = self.physics(world='ball-court')
+            self.assertIsNone(sim.ball)
+            self.assertIsNone(sim.ball_position)
+            self.assertEqual(sim.model.nmocap, 1)
+        # arena にも配置できる。登録順序を入れ替えても手前の箱が奥の球を隠す。
+        for items in ([sphere, box], [box, sphere]):
+            with self.subTest(items=items), patch.dict(os.environ, S1_SIM_OBJECTS=json.dumps(items)):
+                sim = self.physics(world='arena')
+                rgb = sim.render(W, H)
+                self.assertGreater(rgb[258, 320, 1], 150)
+                self.assertLess(rgb[258, 320, 0], 30)
+                sim.close()
+
+    def test_ball_backgrounds(self):
+        """同じ球と軌道を使い、背景だけが変わることを実際のカメラ画像で確認する。"""
+        reference = self.physics(world='ball').model
+        for world in ('ball-panels', 'ball-dark', 'ball-court'):
+            with self.subTest(world=world):
+                ball = scene.Ball('line', color=scene.PALETTE['magenta'])
+                sim = self.physics(world=world, ball=ball)
+                rgb = sim.render(W, H)
+                np.testing.assert_allclose(rgb[276, 320], ball.color, atol=4)
+                if world == 'ball-panels':
+                    # 東の壁、黄パネル、赤パネル。
+                    np.testing.assert_allclose(rgb[150, 150], [56, 128, 217], atol=2)
+                    np.testing.assert_allclose(rgb[175, 210], [255, 189, 36], atol=2)
+                    np.testing.assert_allclose(rgb[175, 420], [240, 71, 48], atol=2)
+                elif world == 'ball-dark':
+                    np.testing.assert_allclose(rgb[175, 210], [56]*3, atol=2)
+                    np.testing.assert_allclose(rgb[325, 100], [36]*3, atol=2)
+                else:
+                    np.testing.assert_allclose(rgb[175, 210], [204]*3, atol=2)
+                    np.testing.assert_allclose(rgb[325, 100], [43, 123, 77], atol=2)
+                    self.assertTrue((rgb[238:255, 280].min(axis=1) > 250).any())
+                    # モデル上で中央線と外周の位置・幅を確認する。MuJoCo の size は半幅。
+                    lines = [(x, y, sx, sy) for (x, y, z), (sx, sy, _) in
+                             zip(sim.model.geom_pos, sim.model.geom_size) if z == .0001]
+                    self.assertCountEqual(lines, [(x, 0, .02, 1.52) for x in (-1.5, 0, 1.5)] +
+                                          [(0, y, 1.52, .02) for y in (-1.5, 1.5)])
+                # 衝突する形状の位置と寸法は従来の ball と一致する。
+                for field in ('geom_pos', 'geom_size'):
+                    def contacts(model):
+                        return getattr(model, field)[(model.geom_contype | model.geom_conaffinity) != 0]
+                    np.testing.assert_array_equal(contacts(sim.model), contacts(reference))
+                sim.step(.02)
+                np.testing.assert_allclose(sim.ball_position, ball.position(.02))
                 sim.close()
 
     def test_ball_follows_the_physics_clock(self):

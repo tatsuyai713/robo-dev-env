@@ -223,10 +223,14 @@ class WorkflowEngine(unittest.TestCase):
         for algorithm in ('ppo', 'sac'):
             run = self.run_workflow('--dry-run', '--algorithm', algorithm)
             self.assertEqual(run.returncode, 0, run.stderr)
-            self.assertIn('s1 train zzwfcheck --engine mujoco', run.stdout)
+            for action in ('train zzwfcheck', 'evaluate zzwfcheck', 'sim zzwfcheck-app'):
+                self.assertIn(f's1 {action} --engine mujoco', run.stdout)
         run = self.run_workflow('--engine', 'isaac')
         self.assertEqual(run.returncode, 2)
         self.assertIn('ACCEPT_EULA=Y', run.stderr)
         run = self.run_workflow('--dry-run', '--engine', 'isaac')
-        self.assertIn('s1 train zzwfcheck --engine isaac', run.stdout)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertNotIn('--engine mujoco', run.stdout)
+        for action in ('train zzwfcheck', 'evaluate zzwfcheck', 'sim zzwfcheck-app'):
+            self.assertIn(f's1 {action} --engine isaac', run.stdout)
         self.assertFalse((SDK.parent/'workspace/s1/training/zzwfcheck').exists())

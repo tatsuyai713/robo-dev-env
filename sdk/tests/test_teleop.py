@@ -244,6 +244,15 @@ class Refusals(unittest.TestCase):
         r = self.run_cli('s1', '--sim', 'S1ID')
         self.assertIn('実機を指定しません', r.stderr)
 
+    def test_s1_ball_worlds(self):
+        for world in ('ball', 'ball-panels', 'ball-dark', 'ball-court'):
+            parser = robot_teleop.parser('s1')
+            args = parser.parse_args(['--sim', '--world', world, '--ball', 'circle',
+                                      '--ball-at', '1.0,0.2', '--ball-color', 'blue'])
+            robot_teleop.check_args('s1', parser, args)
+            self.assertTrue(robot_teleop.wants_start(args))
+        self.assertEqual(self.run_cli('s1', '--sim', '--world', 'arena', '--ball', 'circle').returncode, 2)
+
     def test_other_session_lease_is_detected(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)/'12345'

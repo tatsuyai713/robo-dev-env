@@ -1,5 +1,7 @@
 # 10　認識と行動計画を 2 つのノードで動かす
 
+[PC だけで VISION・PLAN・VISION＋PLAN の各 APP を作る手順](11-ball-training.md) もあります。
+
 S1 のカメラで床のボールを見つけ、ジンバルを向け、見かけの大きさに応じて前後に動き、ボールの色に合わせて LED を光らせる課題です。認識と行動計画は、どちらも学習したニューラルネット（モデル）が決めます。
 
 - 認識のモデル：カメラ画像 → ボールが見えているか、中心、大きさ、色
@@ -10,6 +12,8 @@ S1 のカメラで床のボールを見つけ、ジンバルを向け、見か�
 作るプロジェクトは 1 つです。同じプロジェクトを、通信方式 Native と Zenoh のどちらでも配布できます。方式は配布のときに選びます。車輪を動かす駆動試験は任意で、最後に独立した手順として行います。
 
 できあがるプロジェクトの形は [sdk/examples/s1-ball-follow](../../../../sdk/examples/s1-ball-follow/) と同じです。各ファイルの役割は、そのフォルダの README.md を見てください。
+
+認識と行動計画を 1 つのモデルで試す方法は、末尾の手順 7 を参照してください。PC の SIM で両方式を比較できます。
 
 ## 1　準備
 
@@ -87,6 +91,22 @@ MuJoCo の 2 回目と 3 回目は 2 つ同時に実行したので、時間が�
 - ボールは半径 0.05 m で、床に置きます。学習するボールの距離の範囲と、止まる距離（ボールの中心が車体の中心から 0.75 m）も `optics.py` の定数です
 
 学習結果の `vision.json` には、学習に使ったこれらの値が `optics` として入ります。`optics` がない結果や、値が今の `optics.py` と違う結果、以前の SDK の形式の結果は、`run` も手順 3 の `s1 project new` も受け付けません。新しい学習名で学習し直します。
+
+### 任意の追加学習で背景の誤認識を減らす
+
+色付きの図形が多い背景で見失うときは、学習済みの認識モデルから追加学習できます。1 段目は球から離れた場所の誤反応を抑え、2 段目は球がない画像や中心を外した画像で検出判定を調整します。計画は新しい認識結果に合わせて学習し直します。下の例では元の `duo01` を残します。出力先の名前には未使用のものを指定してください。
+
+```bash
+TR=sdk/training/ball-follow
+R=workspace/s1/results/ball-follow
+python3 "$TR/refine.py" "$R/duo01" "$R/focus01"
+python3 "$TR/refine.py" "$R/focus01" "$R/clear01" --calibrate
+bash "$TR/sim.sh" train-plan clear01 --engine mujoco
+"$TR/run" clear01
+bash "$TR/sim.sh" play clear01 --engine mujoco
+```
+
+認識の追加学習は PyTorch で合成画像を作り、CUDA が利用できれば GPU を使います。Isaac を選ぶ場合は、上の `train-plan` と `play` の両方で `--engine isaac` に変更し、利用条件に同意済みなら各行の先頭に `ACCEPT_EULA=Y` を付けます。単純な背景の精度も確認してから、以降の作成手順で `--from clear01` を指定してください。
 
 ### 書き出し前の確認をする
 
@@ -239,7 +259,13 @@ outline_colors: []
 
 ```bash
 s1 project new duo01d --example ball-drive --from duo01
-s1 sim duo01d --world ball --ball-at 0.9,0.35 --seconds 30 --live
+s1 sim duo01d --engine mujoco --world ball --ball-at 0.9,0.35 --seconds 30 --live
+```
+
+Isaac Sim の利用条件に同意済みであれば、同じ駆動版を次のコマンドで動かせます。Isaac では PhysX と Warp、MuJoCo では MuJoCo の物理エンジンとレンダラーが動きます。映像と車輪のモデルには違いがあるので、エンジンごとに測定します。
+
+```bash
+ACCEPT_EULA=Y s1 sim duo01d --engine isaac --world ball --ball-at 0.9,0.35 --seconds 30 --live
 ```
 
 車体がボールの方向へ向きを変え、近づいて止まります。LED はボールの色で光ります（`--ball-color` で色を変えて確かめられます）。記録した MCAP は、ブラウザの MCAP Navigator か Lichtblick で開いて見直せます（[08　MCAP の再生と比較](08-review.md)）。SIM のボールの正しい位置は、トピック `/sim/sim/ball` に記録されます。
@@ -594,3 +620,28 @@ s1 project logs ball -n 10
 - vision の行は出るのに `plan seen=` の行が出ない場合は、ジンバル角（`joints`）が届いているか（Native では plan の `io.yaml` の `relay`）、2 つのノードが同じプロジェクトの同じ `ipc_group` か（Native）を確認します。
 - 片方だけ登録された場合は `s1 project installed` を確認し、`s1 project deploy プロジェクト名 --backend native`（または `zenoh`）をやり直します。
 - `s1 project build` や `deploy` が「model.c か model.hpp が学習結果と違います」で止まる場合は、モデルのファイルを書き換えたか、組でない `model.json` を写しています。`s1 project new … --example … --from 学習名` で作り直します。
+
+## 7　任意の比較試験で認識と計画を一体化する（PC の SIM 専用）
+
+空の学習プロジェクトから一体型を自分で書く入門手順は [第12章](12-vision-plan.md) にあります。
+
+1 枚の YUY2 画像とジンバル角から、前進速度、旋回速度、ジンバルの左右と上下の速度、LED の RGB を 1 回で出力します。アプリは 1 ノードで、読み込むモデルは `action.pt` の 1 ファイルです。実機への配布には対応していません。
+
+上の追加学習で作った `clear01/vision.json` を使います。開発デスクトップのリポジトリ直下で、未使用のアプリ名を指定してください。CPU 版 PyTorch のヘッダーとライブラリをビルド用の領域にコピーします。
+
+```bash
+bash sdk/training/ball-follow/fused-sim clear01 fused01
+s1 sim fused01 --engine mujoco --world ball --ball-at 0.9,0.35 --seconds 30 --live
+```
+
+Isaac Sim の利用条件に同意済みの場合は同じアプリで次も実行できます。
+
+```bash
+ACCEPT_EULA=Y s1 sim fused01 --engine isaac --world ball --ball-at 0.9,0.35 --seconds 30 --live
+```
+
+円運動の試験では `--ball-at 0.9,0.35` を `--ball-at 1.0,0 --ball circle` に変更します。ボールなしの試験では `--world ball` と `--ball-at 0.9,0.35` を両方外し、速度指令がゼロで LED が消えることを確認します。ライブ表示と MCAP では `/sim/local/follow_rates`、`/sim/odom`、`/sim/leds/color` を確認できます。認識結果を別ノードに渡すトピックはありません。
+
+[学習コード](../../../../sdk/training/ball-follow/fused.py) は認識層を固定し、模範指令と合成画像の正解位置・色を使って行動出力層を学習します。離れた背景の誤反応を除くため、画像内の反応が強い領域の近くで中心と大きさを推定します。床面とカメラの角度から求めた見かけの直径も使うため、床の上にある半径 5 cm の球を前提とします。学習後に PyTorch と書き出した TorchScript の出力を照合します。
+
+複数の球や箱を置いて試す手順は [第13章　3D の世界を作り、搭載カメラで撮影して学習する](13-worlds.md) にあります。

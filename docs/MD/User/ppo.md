@@ -32,7 +32,7 @@ S1 の PPO プロジェクトの既定（training.json）は MuJoCo、CPU（装�
 s1 workflow navbatch --engine mujoco --device cpu --parallel 32 --iterations 16 --min-success 0.9
 ```
 
-- `--engine` を省くと MuJoCo で学習します（`s1 train` と同じ）。Isaac Lab で学習するのは、NVIDIA の使用条件に同意して `ACCEPT_EULA=Y s1 workflow navbatch --engine isaac` と実行したときだけです。`duck workflow` も同じです。
+- `--engine` を省くと MuJoCo で学習します（`s1 train` と同じ）。NVIDIA の使用条件に同意して `ACCEPT_EULA=Y s1 workflow navisaac --engine isaac` と実行すると、学習・評価・生成アプリの SIM 実行に一貫して Isaac を使います。`duck workflow` も同じです。
 - `--dry-run` で工程を表示します。`--until train|evaluate|export|sim` で終了工程を選びます。既定は sim です。実機への転送は含みません。`duck workflow` の工程は違い、`--until train|verify|evaluate|review`（既定は review）です（[Microduck の duck workflow](Microduck/02-mujoco.md#duck-workflow-で学習から評価までを一度に行う)）。
 - 同じ引数に `--resume` を付けると、学習条件と成果物のハッシュを照合して完了済みの学習結果を再利用します。重みの追加学習には対応していません。
 - `s1 results navmj --compare navbatch --json` は、シナリオ、シード、試行数、制御周期、判定条件などが一致する独立評価を比較します。
@@ -51,7 +51,7 @@ duck review walkmj --json
 
 Microduck の PPO プロジェクトの既定（training.json）は MuJoCo、64 並列、50 反復、装置 auto です。`--engine` を付けなくても MuJoCo で学習し、Isaac の使用条件の同意は要りません。上の例の `--iterations 4` は動作確認用の短い学習です（CPU で 1 反復およそ 4 秒）。本番の学習は別の名前で `duck train 名前`（50 反復）とします。同じ名前で学習し直すときは `duck project delete walkmj --results` で学習結果を消します。`verify --sim` は CTest で生成アプリの参照値試験を実行します。`evaluate` は robotd と生成した C++ アプリを MuJoCo に接続し、転倒の有無、到達時間、目標からの最終距離、範囲内の保持を記録します。学習時の成功（3.2 秒後に 0.25 m 以内）と `evaluate` の合格（0.25 m 以内に 1 秒とどまる）は条件が違います（[判定の違い](Microduck/02-mujoco.md#6成功の判定コマンドごとの違い)）。ライブ表示は [Microduck の手順](Microduck/03-isaac.md) にあります。
 
-## Isaac Lab で学習し、MuJoCo で評価する
+## Isaac で学習・評価する
 
 [環境の準備と NVIDIA 利用条件](../Technical/Environment/06-learning.md) を確認し、同意した場合に限り、実行するシェルで `export ACCEPT_EULA=Y` を指定します。Isaac を使うときは `--engine isaac` を付けます。S1 では、装置 auto の Isaac は CPU で計算します（上限の 4096 台まで CPU のほうが速いと測定済み）。GPU で計算するには `--device gpu` を付け、メモリに合わせて並列数を調整します。Microduck では、装置 auto の Isaac は CUDA が使えれば GPU で計算します（「Isaac Lab では CUDA を利用」と表示。[Microduck の 03](Microduck/03-isaac.md)）。
 
@@ -59,11 +59,15 @@ Microduck の PPO プロジェクトの既定（training.json）は MuJoCo、64 
 s1 project new navigation --training --algorithm ppo
 s1 train navigation --engine isaac --parallel 4096
 s1 play navigation --engine isaac
-s1 evaluate navigation --engine mujoco
+s1 evaluate navigation --engine isaac
 s1 build navigation
 s1 verify navigation --sim
 s1 review navigation
 ```
+
+S1 の `play` と `evaluate` は、コマンドの `--engine`、明示した `sim.engine`、学習時のエンジンの順に選択します。学習が planar で指定がなければ MuJoCo を使用します。
+
+`s1 evaluate navigation --engine isaac` は保存した ONNX を Isaac イメージ内の ONNX 参照実装で実行し、PhysX 上で標準・外乱の両条件を評価します。`--json` を付けると標準出力には評価結果だけが入り、Isaac の起動ログは標準エラーに出ます。
 
 `play` は生成アプリを SIM で実行し、MCAP を保存します。S1 のライブ表示には `--live` を付けます。`build` は S1 向け ARM アプリを生成します。デスクトップの常駐 SIM に登録する場合は次のように操作します。
 
@@ -74,13 +78,13 @@ s1 project stop navigation-app --sim
 s1 project remove navigation-app --sim
 ```
 
-Microduck は [Isaac の準備と USD の生成](Microduck/03-isaac.md) を済ませます。学習時に Isaac Lab の並列シーン上で関節を駆動します。生成アプリの再生・評価には MuJoCo を使います。
+Microduck は [Isaac の準備と USD の生成](Microduck/03-isaac.md) を済ませます。学習時に Isaac Lab の並列シーン上で関節を駆動します。生成アプリも同じ PhysX の歩行制御で再生・評価できます。
 
 ```bash
 duck project new walkgpu --training --algorithm ppo
 duck train walkgpu --engine isaac
 duck verify walkgpu --sim
-duck evaluate walkgpu --engine mujoco --x 0.6 --y 0 --seconds 12
+duck evaluate walkgpu --engine isaac --x 0.6 --y 0 --seconds 12
 duck review walkgpu
 ```
 

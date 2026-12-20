@@ -441,6 +441,7 @@ services:
     volumes:
       - ${ROBOT_HOST_WORKSPACE:-.}/artifacts/isaac:/workspace/isaaclab/logs
       - ${ROBOT_HOST_WORKSPACE:-.}/../sdk/sim/learning:/robot-learning:ro
+      - ${ROBOT_HOST_WORKSPACE:-.}/../sdk/robot/s1/ros2/s1_ros2/s1_ros2/scene.py:/s1/s1_scene.py:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/../sdk/sim/microduck/isaac:/microduck-isaac:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/vendor/microduck_rl:/robot-microduck:ro
       - isaac-cache:/root/.cache/ov

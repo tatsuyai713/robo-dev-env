@@ -24,9 +24,22 @@ def _value(text, name):
     return match[1].strip() if match else None
 
 
+def artifact_dir(art, *parts):
+    """削除候補までの途中にリンクがあると、実体が生成物の外にあるため除外する。"""
+    path = Path(art)
+    relative = Path(*parts)
+    if relative.is_absolute() or '..' in relative.parts or path.is_symlink():
+        return None
+    for part in relative.parts:
+        path /= part
+        if path.is_symlink() or not path.is_dir():
+            return None
+    return path
+
+
 def cmake_builds(art, programs=(), prefixes=()):
-    root = Path(art)/'cmake'
-    if root.is_symlink() or not root.is_dir():
+    root = artifact_dir(art, 'cmake')
+    if root is None:
         return []
     found = []
     for key in sorted(root.iterdir()):
@@ -70,12 +83,20 @@ def keyed_builds(art, folder, image, abi, build, output):
     key = build_key(folder, image, abi)
     if not key:
         return []
-    art = Path(art)
-    paths = [art/'cmake'/key/build, art/'bin'/output/key]
-    cache = paths[0]/'CMakeCache.txt'
-    if cache.is_file() and _value(cache.read_text(errors='replace'), 'CMAKE_INSTALL_PREFIX') != f'/artifacts/bin/{output}/{key}':
-        return []  # not the layout tools/build-project writes: leave it alone
-    return [p for p in paths if (p.exists() and not p.is_symlink())]
+    folder = artifact_dir(art, 'cmake', key, build)
+    if folder is not None:
+        cache = folder/'CMakeCache.txt'
+        if cache.is_symlink():
+            return []
+        if cache.is_file() and _value(cache.read_text(errors='replace'), 'CMAKE_INSTALL_PREFIX') != f'/artifacts/bin/{output}/{key}':
+            return []
+    return [p for p in (folder, artifact_dir(art, 'bin', output, key)) if p is not None]
+
+
+def checked_targets(art, paths):
+    """Recheck artifact parents after the user has confirmed the deletion list."""
+    return [p for p in paths if not p.is_relative_to(art)
+            or artifact_dir(art, p.parent.relative_to(art)) is not None]
 
 
 def remove_empty_keys(paths):
@@ -123,8 +144,8 @@ NATIVE_TARGETS = ('android', 'yocto', 'sil')
 def native_folder(art, robot, name):
     """artifacts/bin/native/ROBOT/NAME when it holds only the TARGET/build.XXXXXXXX folders that
     tools/build-project makes for a Native app build, else None (not ours: leave it alone)."""
-    folder = Path(art)/'bin/native'/robot/name
-    if folder.is_symlink() or not folder.is_dir():
+    folder = artifact_dir(art, 'bin/native', robot, name)
+    if folder is None:
         return None
     for target in folder.iterdir():
         if target.is_symlink() or not target.is_dir() or target.name not in NATIVE_TARGETS:
@@ -137,8 +158,8 @@ def native_folder(art, robot, name):
 
 def native_cmake_builds(art, robot, names):
     """artifacts/cmake/app-[paired-]KEY/TARGET-native folders whose install prefix is under bin/native/ROBOT/NAME/."""
-    root = Path(art)/'cmake'
-    if root.is_symlink() or not root.is_dir():
+    root = artifact_dir(art, 'cmake')
+    if root is None:
         return []
     prefixes = tuple(f'/artifacts/bin/native/{robot}/{name}/' for name in names)
     found = []

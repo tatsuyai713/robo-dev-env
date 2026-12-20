@@ -62,7 +62,8 @@ class Workflow(unittest.TestCase):
         self.assertEqual(run['binary_sha256'], sha256(b'test').hexdigest())
 
     def test_mismatch_and_empty_trial(self):
-        self.cli('play', 'demo', '--engine', 'isaac', status=2)
+        self.assertIn('sim demo-app --engine isaac', self.cli('play', 'demo', '--engine', 'isaac', status=1))
+        self.assertIn('sim demo-app --engine mujoco', self.cli('play', 'demo', '--engine', 'mujoco', status=1))
         self.cli('evaluate', 'demo', '--x', 'nan', status=2)
         self.cli('evaluate', 'demo', status=1)
         self.assertFalse(json.loads(self.cli('review', 'demo', '--json'))['runs'][0]['success'])
@@ -87,6 +88,7 @@ class Workflow(unittest.TestCase):
             self.cli('evaluate', 'demo', status=0 if held else 1)
             receipt = json.loads(self.cli('review', 'demo', '--json'))['runs'][-1]
             self.assertEqual(receipt['success'], held)
+            self.assertEqual(receipt['engine'], 'isaac')
 
 
 if __name__ == '__main__':

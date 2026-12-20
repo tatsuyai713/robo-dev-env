@@ -1,4 +1,4 @@
-"""Microduck 目標追従の学習、C++ 推論照合、robotd SIM 評価、記録確認を順に実行します。実機は使いません。"""
+"""Microduck 目標追従の学習、C++ 推論照合、SIM 評価、記録確認を順に実行します。実機は使いません。"""
 import argparse
 import math
 import os
@@ -12,12 +12,12 @@ from duck_workflow import DUCK, application, digest, read, training
 def parse(argv):
     p = argparse.ArgumentParser(prog='duck workflow', description=__doc__, allow_abbrev=False)
     p.add_argument('name', type=project.name, help='学習名。推論アプリは NAME-app')
-    p.add_argument('--algorithm', choices=['ppo', 'sac', 'bc', 'cem'], help='既定は PPO')
+    p.add_argument('--algorithm', choices=['ppo', 'sac', 'bc', 'cem', 'joints'], help='既定は PPO。joints は座位からの関節学習と SIM 試験')
     p.add_argument('--teacher', type=project.name, help='BC の教師モデル名')
     p.add_argument('--model', choices=['compact', 'wide'], help='学習用モデル')
     p.add_argument('--engine', choices=['isaac', 'mujoco'],
-                   help='学習に使う物理エンジン。既定は mujoco（duck train と同じ）。isaac は NVIDIA の使用条件に同意して '
-                        'ACCEPT_EULA=Y を付けたときだけ。評価にはいつも robotd SIM の MuJoCo を使います')
+                   help='学習と評価に使う物理エンジン。既定は mujoco（duck train と同じ）。isaac は NVIDIA の使用条件に同意して '
+                        'ACCEPT_EULA=Y を付けたときだけ')
     p.add_argument('--parallel', type=int)
     p.add_argument('--iterations', type=int, help='学習の反復回数')
     p.add_argument('--device', choices=['auto', 'cpu', 'gpu'])
@@ -28,9 +28,9 @@ def parse(argv):
     p.add_argument('--live', action='store_true', help='SIM のライブ表示')
     p.add_argument('--x', type=float, default=.8)
     p.add_argument('--y', type=float, default=0.)
-    p.add_argument('--seconds', type=float, default=30.)
+    p.add_argument('--seconds', type=float, help='関節の試験は既定 10 秒、目標追従は 30 秒')
     a = p.parse_args(argv)
-    if len(a.name) > 45:
+    if len(a.name) > 45 and a.algorithm != 'joints' and not (a.resume and (project.spec_of(a.name) or {}).get('example') == 'joints'):
         p.error('学習名は 45 文字以内です（-app を追加します）')
     if a.parallel is not None and not project.PARALLEL[0] <= a.parallel <= project.PARALLEL[1]:
         p.error(f'--parallel は {project.PARALLEL[0]}〜{project.PARALLEL[1]} です')
@@ -38,7 +38,7 @@ def parse(argv):
         p.error('--seed は 0 以上です')
     if a.iterations is not None and a.iterations < 1:
         p.error('--iterations は 1 以上です')
-    if not .25 < math.hypot(a.x, a.y) < math.inf or not 1 <= a.seconds <= 3600:
+    if not .25 < math.hypot(a.x, a.y) < math.inf or (a.seconds is not None and not 1 <= a.seconds <= 3600):
         p.error('目標距離は 0.25 m より遠い有限値、時間は 1〜3600 秒で指定してください')
     if a.engine == 'isaac' and os.environ.get('ACCEPT_EULA') != 'Y' and not a.dry_run:
         # Before anything is created: duck train would stop at the same check after the project is made.
@@ -86,6 +86,40 @@ def main(argv):
     if target.exists() and not result.is_dir():
         raise ValueError(f'{app} の学習結果を確認できません')
     spec = read(source/'project.json') if a.resume else {}
+    if a.algorithm == 'joints' or (not a.algorithm and spec.get('example') == 'joints'):
+        if a.teacher or a.model or a.live or a.until == 'verify' or (a.x, a.y) != (.8, 0.):
+            raise ValueError('関節学習では教師・モデル種別・目標点・ライブ表示・C++ 照合を指定できません')
+        if a.seconds is not None and not 1.1 <= a.seconds <= 60:
+            raise ValueError('関節学習の --seconds は 1.1〜60 秒です')
+        if a.resume and spec.get('example') != 'joints':
+            raise ValueError('関節学習のプロジェクトではありません')
+        if not a.resume:
+            command('project', 'new', key, '--training', '--example', 'joints')
+        options = {k: getattr(a, k) for k in ('engine', 'parallel', 'iterations', 'device', 'seed')
+                   if getattr(a, k) is not None}
+        if a.resume and result.exists():
+            manifest = read(result/'manifest.json')
+            if manifest.get('algorithm') != 'joints' or any(
+                    manifest.get('requested_device' if k == 'device' else k) != v for k, v in options.items()):
+                raise ValueError('保存された関節学習の条件と指定が一致しません')
+            worlds = [read(path) if path.exists() else {} for path in (source/'world.json', result/'world.json')]
+            # No file, an empty blocks array and an empty objects array all mean a flat floor.
+            worlds = [{'blocks': [], 'objects': []} | world for world in worlds]
+            if worlds[0] != worlds[1]:
+                raise ValueError('学習時から world.json が変更されています。別名で学習してください')
+            for filename in ('model.py', 'train.py', 'reward.py', 'training.json'):
+                if digest(source/filename) != digest(result/filename):
+                    raise ValueError(f'学習時から {filename} が変更されています。別名で学習してください')
+        else:
+            options.setdefault('engine', 'mujoco')
+            command('train', key, *(v for k, x in options.items() for v in ('--'+k, str(x))))
+        if a.until != 'train':
+            for stage in ('zero', 'walk'):
+                command('sim', key, '--stage', stage, '--seconds', str(a.seconds or 10.))
+            if a.until == 'review':
+                command('review', key)
+        return
+    a.seconds = a.seconds or 30.
     algorithm = a.algorithm or ('cem' if spec.get('example') == 'goal' else spec.get('algorithm', 'ppo'))
     example = 'goal' if algorithm == 'cem' else 'ppo'
     if a.teacher and algorithm != 'bc':
@@ -111,9 +145,11 @@ def main(argv):
         # MuJoCo by default, as duck project new --training and duck train: it needs no NVIDIA licence.
         overrides.setdefault('engine', 'mujoco')
         command('train', key, *(arg for k, v in overrides.items() for arg in ('--'+k, str(v))))
+    engine = overrides.get('engine', 'mujoco')
     if reuse or not a.dry_run:
         manifest = training(key)
         check_sources(source, result, manifest)
+        engine = manifest['engine']
         if (manifest.get('algorithm', 'cem') != algorithm
                 or any(manifest.get('requested_device' if k == 'device' else k) != v for k, v in overrides.items())):
             raise ValueError('保存された学習条件と指定が一致しません')
@@ -127,7 +163,7 @@ def main(argv):
     if a.until == 'verify':
         return
     try:
-        command('evaluate', key, '--engine', 'mujoco', '--x', str(a.x), '--y', str(a.y),
+        command('evaluate', key, '--engine', engine, '--x', str(a.x), '--y', str(a.y),
                 '--seconds', str(a.seconds), '--live' if a.live else '--no-live')
     finally:
         if a.until == 'review':

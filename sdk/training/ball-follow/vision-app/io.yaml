@@ -1,0 +1,7 @@
+robot: s1
+inputs:
+  camera_yuy2: /camera/image_yuy2
+outputs:
+  ball: /local/ball
+timers:
+  detect: 10

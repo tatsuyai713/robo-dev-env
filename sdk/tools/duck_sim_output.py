@@ -40,7 +40,9 @@ BENIGN_WARN = re.compile(
     r'|duck_control::safety: torque on='
     r'|zenoh_shm::watchdog::periodic_task: .*error setting scheduling priority'
     r'|zenoh::net::runtime::orchestrator: Scouting delay elapsed)')
-STALE = 'intents went stale'
+# 同じ文言を含むアプリ出力やエラーを隠さないよう、既知の警告だけをまとめる。
+STALE = re.compile(r'\s+duck_control::safety: intents went stale — the velocity command is zeroed'
+                   r'(?:\s+intent_age_ms=\d+)?\s*$')
 MCAP = re.compile(r'^MCAP (.+\.mcap)\s*$')  # robotd_session.py prints the path as it is (it may contain spaces)
 STALE_NOTE = ('メモ: robotd の「intents went stale — the velocity command is zeroed」は、速度指令（io.yaml の velocity、'
               '/microduck/cmd_vel）が 0.5 秒以上届いていないので速度を 0 にした、という知らせです。'
@@ -103,7 +105,8 @@ class SimOutput:
                 return
             if muted:
                 return  # after Ctrl-C: the session's own reaction is not news (it stays in the log)
-            if STALE in text:
+            trace = TRACING.match(text)
+            if trace and trace[1] == 'WARN' and STALE.match(text, trace.end()):
                 if not self.stale:
                     self.stale = True
                     self.write(STALE_NOTE + '\n')

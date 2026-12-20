@@ -79,8 +79,17 @@ def first_frame(node, relay, timeout=15):
         node.destroy_subscription(sub)
 
 
+def uses_bridge(args):
+    return args.backend == "robotd" or (args.backend == "isaac" and bool(project_node(args.program)))
+
+
 @contextmanager
 def backend(args, folder, before_enable=None):
+    if args.backend == "isaac" and uses_bridge(args):
+        from sim.microduck.isaac_bridge import isaac_bridge
+        with isaac_bridge(folder, os.environ["ROBOT_ISAAC_SOCKET"]) as session:
+            yield session
+        return
     if args.backend in ("mujoco", "isaac"):
         from sim.microduck.direct import direct
         endpoint = os.environ["ROBOT_ISAAC_SOCKET"] if args.backend == "isaac" else None
@@ -96,7 +105,7 @@ def backend(args, folder, before_enable=None):
 @contextmanager
 def duck_bridge(args, path, namespace):
     """The same C++ bridge as on the robot. Managed SIMs run it as a service."""
-    if args.backend != "robotd" or args.managed:
+    if not uses_bridge(args) or args.managed:
         yield None
         return
     if not BRIDGE.is_file():
@@ -126,10 +135,10 @@ def recording_regex(namespace, hardware=False):
 
 
 def run(node, args, graph):
-    robotd = args.backend == "robotd"
+    robotd = uses_bridge(args)
     goal = None
     # With robotd every state topic comes from duck_bridge; Python adds the mesh.
-    bridge = Model(node) if robotd else Bridge(node)
+    bridge = (Model if robotd else Bridge)(node, isaac=args.backend == "isaac")
     if not args.hardware:
         bridge.pub["clock"] = node.create_publisher(Clock, "clock", 1)
         topic = "microduck/ground_truth"
@@ -219,7 +228,7 @@ def run(node, args, graph):
                         stamp = bridge.publish(state)
                     if read_body:
                         body = read_body()
-                        # robotd t_ns is a host timestamp. Use MuJoCo's world time.
+                        # robotd t_ns is a host timestamp. Use the engine's world time.
                         ns = round(body["sim_time"]*1e9) if protocol == "robotd" else state["t_ns"]
                         bridge.pub["clock"].publish(Clock(clock=rclpy.time.Time(nanoseconds=ns).to_msg()))
                         x, y, z = body["trunk"]
@@ -257,11 +266,11 @@ def run(node, args, graph):
 
 
 class GoalTrial:
-    """duck sim --x X --y Y: publish the goal (odom frame) and judge the walk from MuJoCo's ground truth.
+    """duck sim --x X --y Y: publish the goal (odom frame) and judge the walk from the selected engine's ground truth.
 
     The goal is in the odom frame that duck_bridge publishes. In robotd SIM that frame starts at the world
     origin with yaw 0 (measured: odom and ground truth both read 0, 0, 0 before the first step), so the goal
-    is also the world target. The report measures the distance with MuJoCo's ground truth, not with
+    is also the world target. The report measures the distance with the simulator's ground truth, not with
     robotd's odometry (which reads about 10 % long while walking): an odometry error shows as a miss."""
     ARRIVED = 0.25   # m, same as the example's success radius
     FALLEN_Z = 0.07  # m, trunk height of a duck lying on the floor
@@ -346,8 +355,8 @@ def main():
     parser.add_argument("--until-reached", type=float, metavar="HOLD",
                         help="with --goal: end once the duck has stayed within the arrival radius for HOLD s")
     args = parser.parse_args()
-    if args.goal and (args.hardware or args.backend != "robotd" or args.managed):
-        parser.error("--goal is for the robotd simulator")
+    if args.goal and (args.hardware or not uses_bridge(args) or args.managed):
+        parser.error("--goal requires a simulator with duck_bridge")
     if args.until_reached is not None and (not args.goal or not 0 <= args.until_reached <= 600):
         parser.error("--until-reached HOLD (0-600 s) needs --goal")
     if args.managed and (args.hardware or args.program or args.backend!='robotd' or args.vx is not None):

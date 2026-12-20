@@ -1034,14 +1034,25 @@ TRAIN_BODY = """    torch.manual_seed(run.seed)  # 同じ seed なら最初の�
     return model"""
 
 
+def training_input_width(model):
+    """YUY2 の 1 フレームは 2 画素で 4 バイト。ほかの入力はフィールドごとに 1 値です。"""
+    if len(model['inputs']) == 1 and model['inputs'][0].text == 'camera_yuy2.data.*':
+        return 360 * 1280
+    return len(model['inputs'])
+
+
 def model_starters(model, cli='s1', help_text=None, body=None, template=TEMPLATE, robot_word='車体', model_note=()):
     """model.py and train.py. Names and signatures the SDK relies on are generated, the rest are user regions.
 
     model_note: more lines for the docstring of model.py (the rules of the goal-following example)."""
     help_text, body, notes = help_text or TRAIN_HELP, body or TRAIN_BODY, note(cli)
     xs, ys = names(model['inputs']), names(model['outputs'])
+    width = training_input_width(model)
+    image = width != len(xs)
     listing = [f'x[:, {i}] {f.text}  変数 {name}' for i, (f, name) in enumerate(zip(model['inputs'], xs))]
     listing += [f'y[:, {i}] {f.text}  変数 {name}' for i, (f, name) in enumerate(zip(model['outputs'], ys))]
+    if image:
+        listing[0] = 'x 全体  camera_yuy2.data.*  変数 camera_yuy2_data（YUY2 の各バイトを float32 に変換）'
     quote = '"' * 3
     py = [quote + 'モデルを書くファイル。PyTorch の torch.nn.Module として書きます。', *notes, '',
           '入力と出力の並び（io.yaml の model から自動生成）',
@@ -1070,8 +1081,8 @@ def model_starters(model, cli='s1', help_text=None, body=None, template=TEMPLATE
           '        # TODO 層を作る。例  self.hidden = torch.nn.Linear(2, 8)',
           '        # USER CODE END layers', '',
           '    def forward(self, x):',
-          '        ' + quote + f'入力 x は形 (N, {len(xs)}) のテンソル。形 (N, {len(ys)}) のテンソルを返します。N は同時に計算する{robot_word}の数（ロボットでは 1）。' + quote,
-          *(f'        {name} = x[:, {i}]' for i, name in enumerate(xs)),
+          '        ' + quote + f'入力 x は形 (N, {width}) のテンソル。形 (N, {len(ys)}) のテンソルを返します。N は同時に計算する{robot_word}の数（ロボットでは 1）。' + quote,
+          *(['        camera_yuy2_data = x'] if image else [f'        {name} = x[:, {i}]' for i, name in enumerate(xs)]),
           *(f'        {name} = torch.zeros_like(x[:, 0])' for name in ys),
           '        # USER CODE BEGIN compute',
           '        # TODO ここにモデルを書く。結果を出力の変数（' + '、'.join(ys) + '）に入れる',
@@ -1134,7 +1145,7 @@ def check_model(model_class, model, cli, name):
                 f'{len(model["inputs"])}, 8)）。区画 layers と compute にモデルを書いてから {cli} train {name} を実行してください')
     try:
         with torch.no_grad():
-            y = net(torch.zeros(1, len(model['inputs'])))
+            y = net(torch.zeros(1, training_input_width(model)))
     except NotImplementedError as error:
         return f'{error}。書いてから {cli} train {name} を実行してください'
     if not isinstance(y, torch.Tensor) or tuple(y.shape) != (1, len(model['outputs'])):
@@ -1157,6 +1168,9 @@ def check_goal_interface(model):
 
 def check_training(selected, model):
     outputs = {f.signal for f in model['outputs']}
+    # 画像からの検出は train(run) で直接教師を作り、物理環境の act() は呼びません。
+    if outputs == {'ball'} and training_input_width(model) == 360 * 1280:
+        return
     usable = DRIVES + TRAIN_OUTPUTS
     if not outputs <= set(usable):
         raise ValueError('学習用 SIM が扱える出力は ' + '、'.join(usable) + ' です: '

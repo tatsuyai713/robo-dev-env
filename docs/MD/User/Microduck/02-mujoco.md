@@ -1,5 +1,7 @@
 # 02　学習プロジェクトの作成と学習（Microduck）
 
+既存の歩行モデルを使わずに脚の関節角を直接学習する場合は、[座位から立ち上がって歩く動作を学ぶ](10-direct-joints.md) に進んでください。
+
 この章では、Microduck のモデルを PyTorch で書き、学習用 SIM で学習します。進め方は次のとおりです。ひな形を作り、`io.yaml` でモデルの入出力を決め、`duck project generate` でコードを生成し、model.py と train.py の USER CODE 区画に自分のコードを書いて、`duck train` で学習します。ここからの操作に、実機は要りません。
 
 モデルが出すのは、duck_bridge に送る指令（前後の速度、旋回の速度、頭、口）です。関節を直接動かすモデルではありません。関節は、純正の歩行ポリシー（velstand.onnx）が robotd の中で動かします。モデルが読む値も、duck_bridge のトピック（`/microduck/odom` など）から `io.yaml` で選びます。
@@ -302,11 +304,11 @@ duck review mygoal
 | コマンド | すること |
 |---|---|
 | `duck verify 学習名 --sim` | アプリを PC 用にビルドし、C のモデルの自己試験（`--self-test`）を ctest で実行して、学習時の PyTorch の出力と C の出力が一致するかを確かめます。`--sim` は必ず付けます（機体の上での照合はできません） |
-| `duck evaluate 学習名` | robotd SIM（MuJoCo）で、目標まで歩く試験を 1 回行います。画面は開きません。既定の目標は前方 0.8 m、上限は立ち上がりを含めて 30 秒で、`--x`、`--y`、`--seconds` で変えられます |
+| `duck evaluate 学習名` | 選んだ SIM で、目標まで歩く試験を 1 回行います。画面は開きません。既定の目標は前方 0.8 m、上限は立ち上がりを含めて 30 秒で、`--x`、`--y`、`--seconds` で変えられます |
 | `duck play 学習名` | evaluate と同じ試験を、Lichtblick でライブ表示しながら行います。画面が要らないときは `--no-live` を付けます |
 | `duck review 学習名` | 学習時の評価（manifest.json の `evaluation`）と、verify、evaluate、play の記録（`workspace/microduck/results/evaluation/学習名/`）を表示します。`--json` を付けると JSON で表示します |
 
-evaluate と play の合格条件は、転倒せず、目標から 0.25 m 以内に 1 秒続けてとどまることです（6 章の表）。距離は MuJoCo の真値（SIM の中の本当の位置）で判定します。Isaac で学習したモデルも、この 2 つは robotd SIM の MuJoCo で試します。記録した MCAP は [07](07-review.md) の手順で再生できます。
+evaluate と play の合格条件は、転倒せず、目標から 0.25 m 以内に 1 秒続けてとどまることです（6 章の表）。距離は各 SIM の真値（SIM の中の本当の位置）で判定します。物理エンジンは `--engine`、保存した `sim.engine`、学習時のエンジンの順で選びます。記録した MCAP は [07](07-review.md) の手順で再生できます。
 
 ### duck workflow で学習から評価までを一度に行う
 
@@ -320,7 +322,7 @@ duck workflow mywalk --dry-run      # 実行するコマンドを表示するだ
 | 指定 | 内容 |
 |---|---|
 | `--algorithm ppo\|sac\|bc\|cem` | 学習の方法。既定は `ppo`。`cem` は `--example goal` のサンプルと同じ交差エントロピー法、`bc` は `--teacher 教師の学習名` が必要 |
-| `--engine mujoco\|isaac` | 学習用 SIM。既定は MuJoCo。Isaac は `ACCEPT_EULA=Y duck workflow … --engine isaac` のときだけ |
+| `--engine mujoco\|isaac` | 学習と評価に使う SIM。既定は MuJoCo。Isaac は `ACCEPT_EULA=Y duck workflow … --engine isaac` のときだけ |
 | `--iterations N`、`--parallel N`、`--device`、`--seed`、`--model compact\|wide` | 学習の設定（`duck train` と同じ） |
 | `--until train\|verify\|evaluate\|review` | どの工程まで行うか。既定は `review` |
 | `--x`、`--y`、`--seconds`、`--live` | `evaluate` の目標と時間（既定 0.8 m、0 m、30 秒）とライブ表示 |

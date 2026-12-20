@@ -4,7 +4,7 @@ prog=${MICRODUCK_PROG:-$0}
 usage() {
   echo "$prog nodes build --target sil|yocto | nodes sil [--steps N] [--model PATH]" >&2
   echo "$prog new DIR | build DIR [--target sil|stock|yocto]" >&2
-  echo "$prog sil NAME [--backend robotd|mujoco] [--steps N]" >&2
+  echo "$prog sil NAME [--backend robotd|mujoco|isaac] [--steps N]" >&2
   echo "$prog {deploy|check|run} NAME USER@HOST [--target stock|yocto] [--transport zenoh|native] [--router tcp/host:7447] [--backend robotd|jsonl|direct] [--socket PATH]" >&2
   exit "${1:-2}"
 }

@@ -21,9 +21,14 @@ import numpy as np
 import control
 
 HERE = Path(__file__).resolve().parent
-DEV = Path('/robo-dev-env/dev-env') if Path('/robo-dev-env/dev-env').is_dir() else HERE.parents[3]/'dev-env'
-SCENE = DEV/'vendor/microduck_rl/src/mjlab_microduck/robot/microduck/scene_backlash.xml'
-POLICY = DEV/'vendor/microduck-policies/velstand.onnx'
+if HERE == Path('/robot-learning/microduck'):
+    # The standalone Isaac session mounts just the SDK learning tree and the walk policy.
+    POLICY = Path('/policies/velstand.onnx')
+    SCENE = Path('/robot-microduck/src/mjlab_microduck/robot/microduck/scene_backlash.xml')
+else:
+    DEV = Path('/robo-dev-env/dev-env') if Path('/robo-dev-env/dev-env').is_dir() else HERE.parents[3]/'dev-env'
+    SCENE = DEV/'vendor/microduck_rl/src/mjlab_microduck/robot/microduck/scene_backlash.xml'
+    POLICY = DEV/'vendor/microduck-policies/velstand.onnx'
 TIMESTEP = 0.005      # body_server.TIMESTEP
 SUBSTEPS = 4          # physics steps per robotd tick
 HOME_Z = 0.125        # body_server.HOME_TRUNK_Z

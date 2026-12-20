@@ -189,20 +189,25 @@ def main(robot, argv):
     if args.op == 'path':
         return print(file)
     if args.op in ('reset', 'set'):
+        # シェル変数が空でも、キー省略による全件初期化と混同しない。
+        if args.op == 'reset' and args.key is not None and args.key not in OPTIONS[robot]:
+            parser.error(f'{args.key!r} という設定はありません')
         file.parent.mkdir(parents=True, exist_ok=True)
         with file.with_suffix('.lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            data = read(robot) if args.key else {}
+            data = read(robot) if args.key is not None else {}
             if args.op == 'set':
                 data[args.key] = parse(robot, args.key, args.value)
-            elif args.key:
-                if args.key not in OPTIONS[robot]:
-                    parser.error(f'{args.key} という設定はありません')
+            elif args.key is not None:
                 data.pop(args.key, None)
-            with tempfile.NamedTemporaryFile('w', dir=file.parent, delete=False) as tmp:
-                json.dump(data, tmp, indent=2, sort_keys=True)
-                tmp.write('\n')
-            os.replace(tmp.name, file)
+            tmp = tempfile.NamedTemporaryFile('w', dir=file.parent, delete=False)
+            try:
+                with tmp:
+                    json.dump(data, tmp, indent=2, sort_keys=True)
+                    tmp.write('\n')
+                os.replace(tmp.name, file)
+            finally:
+                Path(tmp.name).unlink(missing_ok=True)
     data = read(robot)
     if args.op == 'get':
         if args.key not in OPTIONS[robot]:
@@ -237,7 +242,7 @@ def simulate(robot, engine, command, interrupt=None, output=None):
     env = os.environ.copy()
     env.pop('ROBOT_ISAAC_SOCKET', None)
     if robot == 's1' and engine == 'isaac':
-        print('S1 hybrid SIM: PhysX CPU translation + MuJoCo wheels, yaw, contacts and camera', flush=True)
+        print('S1 Isaac Sim: PhysX chassis, roller traction, yaw, contacts and onboard camera', flush=True)
     import cli_guard  # Ctrl-C: one line, exit 130, the session's MCAP path still printed (its stdout)
     if engine == 'mujoco':
         status = cli_guard.child(command, env=env, interrupt=interrupt, output=output)

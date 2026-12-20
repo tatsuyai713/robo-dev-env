@@ -3,6 +3,11 @@
 s1_sim_python() {
   local version image cache tmp
   version=$(/usr/bin/python3 -c 'import sys;print("python%d.%d"%sys.version_info[:2])')
+  if [[ -n ${ROBOT_ISAAC_SOCKET:-} ]]; then
+    # The desktop already supplies PyAV. Do not inspect or extract the MuJoCo image.
+    export PYTHONPATH="${PYTHONPATH:-}:/opt/sim/lib/$version/site-packages"
+    return 0
+  fi
   image=$(docker image inspect -f '{{.Id}}' robot-dev-s1-sim:jazzy) || return 1
   cache="/robo-dev-env/dev-env/artifacts/s1-python/${image#sha256:}-$version"
   if [[ ! -d $cache ]]; then

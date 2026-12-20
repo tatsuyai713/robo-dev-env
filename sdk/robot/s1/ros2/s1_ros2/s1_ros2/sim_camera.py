@@ -311,8 +311,7 @@ class SimCamera:
         self.thread.start()
 
     def _run(self, physics):
-        from .physics import mj
-        data = mj.MjData(physics.model)
+        frame = physics.camera_renderer()
         period = 1/self.fps
         due = time.monotonic()
         try:
@@ -321,10 +320,9 @@ class SimCamera:
                     self.broker.poll(time.monotonic())
                     self.broker.wait(period/2)
                 if any(self.demand()):
-                    physics.snapshot(data, due)
                     # The exposure times are exact, like those of the robot's sensor.
                     wall = time.time_ns()-round((time.monotonic()-due)*1e9)
-                    self.update(lambda *size: physics.render(*size, data=data),
+                    self.update(frame(due),
                                 Time(sec=wall//10**9, nanosec=wall%10**9))
                 late = time.monotonic()-due
                 due += period*max(1, int(late/period))  # Skip frames on a slow PC.

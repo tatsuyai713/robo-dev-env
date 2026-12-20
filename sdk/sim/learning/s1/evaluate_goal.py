@@ -1,4 +1,4 @@
-"""Evaluate the saved S1 goal ONNX on held-out planar or MuJoCo episodes without loading project code."""
+"""Evaluate the saved S1 goal ONNX on held-out planar, Isaac or MuJoCo episodes without loading project code."""
 import argparse
 import hashlib
 from datetime import datetime, timezone
@@ -17,9 +17,8 @@ DT = .05
 STRESS = dict(observation_noise=.02, action_delay=[0, 3], friction=[.3, 1.], mass=[.8, 1.5], drive_force=[.3, 1.])
 
 
-def load_goal(path):
+def load_goal(path, engine='mujoco'):
     """Verify export integrity, interface and PyTorch parity before starting the simulator."""
-    import onnxruntime as ort
 
     manifest = learning.load(path)
     for name in ('model.onnx', 'reference.npz', 'io.yaml'):
@@ -30,13 +29,32 @@ def load_goal(path):
     learning.app_io.check_goal_interface(model)
     if io != manifest['io']:
         raise ValueError('goal の入出力（pose と target から velocity.linear.x, y）が必要です')
-    options = ort.SessionOptions()
-    options.intra_op_num_threads = options.inter_op_num_threads = 1
-    session = ort.InferenceSession((path/'model.onnx').read_bytes(), options, providers=['CPUExecutionProvider'])
-    for fields, size in ((session.get_inputs(), 5), (session.get_outputs(), 2)):
-        if len(fields) != 1 or fields[0].type != 'tensor(float)' or fields[0].shape != [1, size]:
-            raise ValueError(f'ONNX の入出力は float32 の [1, {size}] を想定しています')
-    key = session.get_inputs()[0].name
+    data = (path/'model.onnx').read_bytes()
+    if engine == 'isaac':
+        # The Isaac image ships ONNX itself, without the separate ORT package.
+        import onnx
+        from onnx.reference import ReferenceEvaluator
+        graph = onnx.load_model_from_string(data)
+        onnx.checker.check_model(graph)
+        for fields, size in ((graph.graph.input, 5), (graph.graph.output, 2)):
+            if len(fields) != 1:
+                raise ValueError('ONNX の入力と出力はそれぞれ 1 個です')
+            tensor = fields[0].type.tensor_type
+            if tensor.elem_type != onnx.TensorProto.FLOAT or [d.dim_value for d in tensor.shape.dim] != [1, size]:
+                raise ValueError(f'ONNX の入出力は float32 の [1, {size}] を想定しています')
+        key = graph.graph.input[0].name
+        session = ReferenceEvaluator(graph)
+        runtime = dict(onnx_reference=onnx.__version__)
+    else:
+        import onnxruntime as ort
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = options.inter_op_num_threads = 1
+        session = ort.InferenceSession(data, options, providers=['CPUExecutionProvider'])
+        for fields, size in ((session.get_inputs(), 5), (session.get_outputs(), 2)):
+            if len(fields) != 1 or fields[0].type != 'tensor(float)' or fields[0].shape != [1, size]:
+                raise ValueError(f'ONNX の入出力は float32 の [1, {size}] を想定しています')
+        key = session.get_inputs()[0].name
+        runtime = dict(onnxruntime=ort.__version__)
 
     def infer(observations):
         # The C export and the ONNX have a static batch size of one.
@@ -51,7 +69,7 @@ def load_goal(path):
     if not np.isfinite(error) or error > learning.TOLERANCE:
         raise ValueError(f'学習時の PyTorch と ONNX の出力が一致しません（最大差 {error}）')
     return model, infer, dict(training_engine=manifest['engine'], model_sha256=manifest['files']['model.onnx'],
-                              onnxruntime=ort.__version__, reference_max_error=error)
+                              **runtime, reference_max_error=error)
 
 
 def scenarios(seed, count, scenario='transfer'):
@@ -118,7 +136,7 @@ def rollout(env, infer, starts):
 def evaluate(path, engine, episodes, seed, output=None, scenario='transfer'):
     if not 1 <= episodes <= 256 or seed < 0:
         raise ValueError('--episodes は 1〜256、--seed は 0 以上の整数にしてください')
-    model, infer, provenance = load_goal(path)
+    model, infer, provenance = load_goal(path, engine)
     starts = scenarios(seed, episodes, scenario)
     trace = dict(target=np.stack(starts[-2:], axis=1), dt=DT)
     report = dict(**provenance, engine=engine, scenario=scenario, episodes_per_condition=episodes, seed=seed, dt_s=DT,
@@ -139,7 +157,9 @@ def evaluate(path, engine, episodes, seed, output=None, scenario='transfer'):
     if output is None:
         stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
         output = path.parent.parent/'evaluation'/path.name/f'{engine}-{stamp}'
-    output.mkdir(parents=True, exist_ok=False)
+    # Isaac receives a fresh, user-owned bind mount. Never overwrite a previous evaluation.
+    if engine != 'isaac' or not output.is_dir() or any(output.iterdir()):
+        output.mkdir(parents=True, exist_ok=False)
     np.savez_compressed(output/'trajectory.npz', **trace)
     report['trajectory_sha256'] = hashlib.sha256((output/'trajectory.npz').read_bytes()).hexdigest()
     (output/'summary.json').write_text(json.dumps(report, indent=2, allow_nan=False)+'\n')
@@ -149,18 +169,25 @@ def evaluate(path, engine, episodes, seed, output=None, scenario='transfer'):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('result', type=Path)
-    parser.add_argument('--engine', choices=('mujoco', 'planar'), default='mujoco')
+    parser.add_argument('--engine', choices=('mujoco', 'planar', 'isaac'), default='mujoco')
     parser.add_argument('--episodes', type=int, default=64)
     parser.add_argument('--seed', type=int, default=SEED)
     parser.add_argument('--scenario', choices=('transfer', 'extended'), default='transfer')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--json', action='store_true', help='要約の代わりに結果の JSON を出力（s1 workflow が使用）')
     args = parser.parse_args()
+    if args.engine == 'isaac':
+        import sys
+        from isaaclab.app import AppLauncher
+        sys.argv[1:] = []
+        launcher = AppLauncher(headless=True, device='cpu')
     try:
         output, report = evaluate(args.result, args.engine, args.episodes, args.seed, args.output, args.scenario)
     except (ValueError, KeyError, OSError) as error:
         parser.error(str(error))
-    print(json.dumps(dict(output=str(output), **report), indent=2) if args.json else summary(output, report))
+    print(json.dumps(dict(output=str(output), **report), indent=2) if args.json else summary(output, report), flush=True)
+    if args.engine == 'isaac':
+        launcher.app.close(skip_cleanup=True)
 
 
 def summary(output, report):

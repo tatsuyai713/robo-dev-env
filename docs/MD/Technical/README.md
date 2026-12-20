@@ -2,6 +2,7 @@
 
 Microduck と RoboMaster S1 の構成、通信、SDK の仕様を掲載しています。セットアップとデモの手順は [ユーザーガイド](../User/README.md) にあります。
 
+- [学習・SIM と開発基盤の設計検証記録](SDK-review.md)
 - [機体プロファイルと共通 CLI](Robot-SDK.md) ・ [PDF](../../PDF/Technical/Robot-SDK.pdf)
 - [S1・Microduck の PPO 学習と SIM 検証](Isaac-PPO.md) ・ [PDF](../../PDF/Technical/Isaac-PPO.pdf)
 - [商用ロボットの量産開発に向けた設計案](Production.md) ・ [PDF](../../PDF/Technical/Production.pdf)

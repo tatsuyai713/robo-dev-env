@@ -44,7 +44,7 @@ def parse(argv):
     p.add_argument('--teacher', help='BC の教師となる学習名')
     p.add_argument('--model', choices=('compact', 'wide'), help='学習用の生成モデル')
     p.add_argument('--engine', choices=('isaac', 'mujoco'),
-                   help='学習に使う物理エンジン。既定は mujoco。isaac は NVIDIA の使用条件に同意して ACCEPT_EULA=Y を付けたときだけ')
+                   help='学習・評価・SIM に使う物理エンジン。既定は mujoco。isaac は NVIDIA の使用条件に同意して ACCEPT_EULA=Y を付けたときだけ')
     p.add_argument('--parallel', type=int)
     p.add_argument('--iterations', type=int, help='学習の反復回数')
     p.add_argument('--device', choices=('cpu', 'gpu', 'auto'))
@@ -52,7 +52,7 @@ def parse(argv):
     p.add_argument('--until', choices=STAGES, default='sim', help='ここまで実行')
     p.add_argument('--resume', action='store_true', help='既存の学習や生成済みアプリを再利用し、評価と SIM を再実行')
     p.add_argument('--dry-run', action='store_true', help='実行するコマンドを表示するだけ')
-    p.add_argument('--min-success', type=float, help='MuJoCo 通常・外乱それぞれの合格率下限（0〜1）')
+    p.add_argument('--min-success', type=float, help='通常・外乱それぞれの合格率下限（0〜1）')
     p.add_argument('--live', action='store_true', help='C++ SIM 実行時に Lichtblick を開く')
     p.add_argument('--x', type=float, default=.2)
     p.add_argument('--y', type=float, default=.1)
@@ -148,14 +148,18 @@ def workflow(a):
     if a.until == 'train':
         return
     count = min(manifest.get('parallel', a.parallel or 256), 64) if example == 'ppo' else 64
-    report = command('evaluate', key, '--engine', 'mujoco', '--scenario', 'transfer', '--episodes', str(count),
+    sim_engine = 'isaac' if engine == 'isaac' else 'mujoco'
+    report = command('evaluate', key, '--engine', sim_engine, '--scenario', 'transfer', '--episodes', str(count),
                      '--json', capture=True)
     if not a.dry_run:
         if report['model_sha256'] != manifest['files']['model.onnx']:
             raise ValueError('学習と評価のモデルが一致しません')
         for case in ('nominal', 'stress'):
             rate = report[case]['success_rate']
-            if a.min_success is not None and not a.min_success <= rate <= 1:
+            # 合格率の下限を省略した場合も、不正な評価値ではアプリを生成しない。
+            if type(rate) not in (int, float) or not 0 <= rate <= 1:
+                raise ValueError(f'{case} の到達率は 0〜1 の数値である必要があります')
+            if a.min_success is not None and rate < a.min_success:
                 raise ValueError(f'{case} の到達率 {rate:.1%} が合格基準 {a.min_success:.1%} を満たしません')
     if a.until == 'evaluate':
         return
@@ -170,7 +174,7 @@ def workflow(a):
     else:
         command('project', 'new', app, '--from', key)
     if a.until == 'sim':
-        command('sim', app, '--engine', 'mujoco', '--x', str(a.x), '--y', str(a.y), '--live' if a.live else '--no-live')
+        command('sim', app, '--engine', sim_engine, '--x', str(a.x), '--y', str(a.y), '--live' if a.live else '--no-live')
 
 
 def main():

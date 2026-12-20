@@ -175,17 +175,22 @@ def ready(timeout=300):
     import s1_once
     HOLDS.mkdir(parents=True, exist_ok=True)
     hold = HOLDS/str(os.getpid())
-    hold.write_text(str(time.time()+timeout+30))
-    if not driver_running():
-        s1_once.resident_note()
-        s1_once.announce_rebuild()
-    spawn_driver()
-    started = time.monotonic()
-    print('SIM の準備を待っています（/sim/connected）...', flush=True)
-    # The driver takes its lock a moment after it is spawned; after that it must stay.
-    elapsed = s1_once.wait_sim(lambda: time.monotonic()-started < 5 or driver_running(), timeout,
-                               env=environment('s1_sim_ready'))
-    print(f'SIM の準備ができました（{elapsed:.1f} 秒）。', flush=True)
+    try:
+        hold.write_text(str(time.time()+timeout+30))
+        if not driver_running():
+            s1_once.resident_note()
+            s1_once.announce_rebuild()
+        spawn_driver()
+        started = time.monotonic()
+        print('SIM の準備を待っています（/sim/connected）...', flush=True)
+        # The driver takes its lock a moment after it is spawned; after that it must stay.
+        elapsed = s1_once.wait_sim(lambda: time.monotonic()-started < 5 or driver_running(), timeout,
+                                   env=environment('s1_sim_ready'))
+        print(f'SIM の準備ができました（{elapsed:.1f} 秒）。', flush=True)
+    except BaseException:
+        # 起動失敗や中断時は呼び出し側に保持ファイルを渡せないため、ここで解除する。
+        hold.unlink(missing_ok=True)
+        raise
     return hold
 
 

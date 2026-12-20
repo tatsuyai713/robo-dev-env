@@ -18,18 +18,23 @@ def describe(device):
 class World:
     """One SimulationContext per process. Evaluation reuses the first rows of the training scene."""
 
-    def __init__(self, count, device):
+    def __init__(self, count, device, *, direct_joints=False, objects=()):
         self.capacity = count
         self.sim = sim.SimulationContext(sim.SimulationCfg(dt=physics.TIMESTEP, device=str(device), render_interval=4))
         scene = InteractiveScene(InteractiveSceneCfg(num_envs=count, env_spacing=4., replicate_physics=True))
         cfg = asset_config('/World/envs/env_.*/Microduck')
-        # Same drive model as the legacy Isaac goal task.
-        cfg.actuators['joints'] = cfg.actuators['joints'].replace(
-            stiffness=1.1, damping=.053, armature=.0018, effort_limit_sim=.96,
-            velocity_limit_sim=18., friction=.0048)
+        # 関節を直接制御する教材は asset_config の位置サーボを使います。
+        if not direct_joints:
+            # Same drive model as the legacy Isaac goal task.
+            cfg.actuators['joints'] = cfg.actuators['joints'].replace(
+                stiffness=1.1, damping=.053, armature=.0018, effort_limit_sim=.96,
+                velocity_limit_sim=18., friction=.0048)
         self.robot = spawn_microduck(cfg)
         floor = sim.GroundPlaneCfg()
         floor.func('/World/Ground', floor)
+        if objects:
+            import joint_world
+            joint_world.add_isaac(sim, objects)
         scene.clone_environments(copy_from_source=False)
         if device.type == 'cpu':
             scene.filter_collisions(global_prim_paths=['/World/Ground'])

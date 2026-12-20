@@ -150,7 +150,7 @@ def check(node, ns):
     assert any(a.get('enabled') and a['applied'] for a in acks), acks
     wait(.7)
     assert abs(last['joint_states'].velocity[4]) < .02  # 300 ms after the last command.
-    lights = last['markers'].markers[4:]
+    lights = [m for m in last['markers'].markers if m.type == m.MESH_RESOURCE]
     assert len(lights) == 20 and all(m.color.g == 1. for m in lights)
     assert all(m.type == m.MESH_RESOURCE and m.mesh_resource.endswith(".dae") for m in lights)
     for side in ('left','right'):
@@ -160,7 +160,7 @@ def check(node, ns):
     phases = set()
     for _ in range(18):
         wait(.05)
-        lights = last['markers'].markers[4:]
+        lights = [m for m in last['markers'].markers if m.type == m.MESH_RESOURCE]
         assert len({(m.action,m.color.r,m.color.g,m.color.b) for m in lights}) == 1
         phases.add(lights[0].action)
     assert phases == {0, 2}, phases

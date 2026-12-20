@@ -35,6 +35,12 @@ class GoalEvaluation(unittest.TestCase):
         manifest = dict(version=learning.VERSION, engine='isaac', io=learning.app_io.describe(model), files=files)
         (cls.path/'manifest.json').write_text(json.dumps(manifest))
 
+    def test_isaac_onnx_reference(self):
+        _, infer, meta = goal.load_goal(self.path, 'isaac')
+        self.assertIn('onnx_reference', meta)
+        with np.load(self.path/'reference.npz') as ref:
+            np.testing.assert_allclose(infer(ref['x']), ref['y'], atol=learning.TOLERANCE)
+
     def test_repeated_evaluation_and_cross_engine(self):
         _, infer, _ = goal.load_goal(self.path)
         traces = []

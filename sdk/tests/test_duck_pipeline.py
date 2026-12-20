@@ -47,6 +47,32 @@ class Pipeline(unittest.TestCase):
         (self.result/'manifest.json').write_text(json.dumps(dict(version=1, robot='microduck', algorithm='ppo',
             iterations=2, engine='mujoco', requested_device='cpu', files=files)))
 
+    def test_direct_joint_workflow(self):
+        text = self.command('--algorithm', 'joints', '--dry-run')
+        self.assertIn('duck project new demo --training --example joints', text)
+        self.assertIn('duck train demo --engine mujoco', text)
+        for stage in ('zero', 'walk'):
+            self.assertIn(f'duck sim demo --stage {stage} --seconds 10.0', text)
+        self.assertNotIn('--from', text)
+        self.assertNotIn('duck verify', text)
+
+    def test_joint_resume_requires_same_world(self):
+        self.trained()
+        (self.source/'project.json').write_text(json.dumps(dict(example='joints')))
+        (self.result/'manifest.json').write_text(json.dumps(dict(algorithm='joints')))
+        for folder in (self.source, self.result):
+            (folder/'training.json').write_text('{}')
+        self.command('--resume', '--dry-run')
+        (self.source/'world.json').write_text('{"objects":[]}')
+        self.command('--resume', '--dry-run')
+        (self.source/'world.json').write_text('{"blocks":[]}')
+        self.command('--resume', '--dry-run')
+        step = dict(blocks=[dict(position=[.35, 0., .01], size=[.2, .6, .02])])
+        (self.source/'world.json').write_text(json.dumps(step))
+        self.command('--resume', '--dry-run', status=1)
+        (self.result/'world.json').write_text(json.dumps(step, indent=2))
+        self.command('--resume', '--dry-run')
+
     def test_dry_run(self):
         text = self.command('--dry-run', '--model', 'wide', '--parallel', '8', '--iterations', '2')
         self.assertIn('--algorithm ppo --model wide', text)
@@ -60,6 +86,13 @@ class Pipeline(unittest.TestCase):
         self.assertFalse(self.source.exists())
         self.command('--deploy', status=2)
         self.command('--dry-run', '--x', 'nan', status=2)
+
+    def test_isaac_workflow(self):
+        from unittest.mock import patch
+        with patch.dict(os.environ, ACCEPT_EULA='Y'):
+            text = self.command('--dry-run', '--engine', 'isaac')
+        self.assertIn('duck evaluate demo --engine isaac', text)
+        self.assertNotIn('--engine mujoco', text)
 
     def test_resume(self):
         self.trained()

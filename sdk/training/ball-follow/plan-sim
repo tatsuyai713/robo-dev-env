@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""学習済みの計画モデルを模擬入力で試す単独の SIM アプリを作る。"""
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import yaml
+
+here = Path(__file__).resolve().parent
+sys.path.insert(0, str(here.parents[1] / 'tools'))
+import ball_pair
+
+
+def main(training, name):
+    app = ball_pair.WORK / 'app' / name
+    if app.exists() or app.is_symlink():
+        raise SystemExit(f'{app} は使用中です。新しいアプリ名を指定してください。')
+
+    # 標準の分離版と同じ手順で plan.json と ONNX、検査記録の対応を確認する。
+    folder = ball_pair.WORK / 'results' / 'ball-follow' / training
+    verified = ball_pair.state(folder)
+    with tempfile.TemporaryDirectory() as tmp:
+        node = Path(tmp)
+        ball_pair.fill(node, folder, name, 'plan', verified)
+        # モデルの入出力定義を保ち、複数ノード用の中継とグループ設定だけを外す。
+        io = yaml.safe_load((node / 'io.yaml').read_text())
+        io.pop('relay', None)
+        io.pop('runtime', None)
+        subprocess.run(['s1', 'project', 'new', name], check=True)
+        for file in ('model.hpp', 'model.c', 'model.json'):
+            shutil.copyfile(node / file, app / file)
+        (app / 'io.yaml').write_text(yaml.safe_dump(io, sort_keys=False))
+
+    # 模擬入力の基準は学習・検査に使ったカメラと同じにする。
+    optics = ball_pair.optics_module()
+    (app / 'reference.hpp').write_text(
+        '#pragma once\n// 目標距離 0.75 m のボールの直径（画素）とジンバルの下向き角（rad）\n'
+        f'constexpr float stop_px = {optics.STOP_DIAMETER};\n'
+        f'constexpr float tilt_rad = {optics.aim(.75)[0]};\n')
+    for file in ('app.hpp', 'README.md'):
+        shutil.copyfile(here / 'plan-app' / file, app / file)
+    subprocess.run(['s1', 'project', 'generate', name], check=True)
+    subprocess.run(['s1', 'project', 'build', name, '--sim'], check=True)
+
+
+if __name__ == '__main__':
+    if (len(sys.argv) != 3 or not re.fullmatch('[a-z][a-z0-9_-]{0,30}', sys.argv[1])
+            or not re.fullmatch('[a-z][a-z0-9_-]{0,48}', sys.argv[2]) or sys.argv[2] == 'all'):
+        raise SystemExit(f'usage: {sys.argv[0]} TRAINING NEW_APP')
+    try:
+        main(*sys.argv[1:])
+    except ValueError as exc:
+        raise SystemExit(str(exc))

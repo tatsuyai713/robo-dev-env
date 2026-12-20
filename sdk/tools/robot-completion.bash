@@ -7,6 +7,21 @@ _robot_sdk_complete() {
     local cmd=${COMP_WORDS[0]} robot=${COMP_WORDS[0]##*/} n=$COMP_CWORD
     local cur=${COMP_WORDS[n]-} prev=${COMP_WORDS[n-1]} action=${COMP_WORDS[1]-} op=${COMP_WORDS[2]-}
     local words='' groups='' key kind item
+    local scene_options=''
+    if (( n >= 2 )) && [[ $robot == s1 && ( $action == sim || $action == teleop ) ]]; then
+        if [[ $prev == --world-file ]]; then
+            compopt -o filenames 2>/dev/null || :
+            mapfile -t COMPREPLY < <(compgen -f -- "$cur")
+            return 0
+        fi
+        scene_options='--world --ball --ball-at --ball-color --world-file'
+        for item in "${COMP_WORDS[@]:2:n-2}"; do
+            case $item in
+                --world-file|--world-file=*) scene_options=''; break ;;
+                --world|--world=*|--ball*) scene_options='--world --ball --ball-at --ball-color' ;;
+            esac
+        done
+    fi
     COMPREPLY=()
     if (( n == 1 )); then
         words='project train experiments demonstrate play verify review sim live record teleop config io demo select shell topic node --help'
@@ -20,11 +35,16 @@ _robot_sdk_complete() {
         fi
     elif [[ $robot == s1 && $action == estop ]]; then
         if [[ $prev == --id ]]; then words=$("$cmd" list --ids 2>/dev/null); else words="stop status reset --id"; fi
+    elif [[ $robot == s1 && ( $action == sim || $action == teleop ) && ( $prev == --world || $prev == --ball* ) ]]; then
+        case $prev in
+            --world) words='arena ball ball-panels ball-dark ball-court' ;;
+            --ball) words='static circle line' ;;
+            --ball-color) words='red green blue yellow magenta cyan' ;;
+        esac
     elif [[ $action == teleop ]]; then
         words='--sim --start --live --record --yes --joy --level --repeat-delay --seconds'
-        if [[ $robot == s1 ]]; then words+=' --world'; fi
+        words+=" $scene_options"
         case $prev in
-            --world) words='arena ball' ;;
             --level|--repeat-delay|--seconds) words='' ;;
             *) if (( n == 2 )); then words+=" $("$cmd" list --ids 2>/dev/null)"; fi ;;
         esac
@@ -133,17 +153,14 @@ _robot_sdk_complete() {
         words='compact wide'
     elif [[ $prev == --algorithm ]]; then
         words='ppo sac bc'
-        if [[ $action == workflow ]]; then words+=' cem'; fi
+        if [[ $action == workflow ]]; then
+            words+=' cem'
+            if [[ $robot == duck ]]; then words+=' joints'; fi
+        fi
     elif [[ $prev == --engine ]]; then
         words='mujoco isaac'
-        if [[ $robot == duck && ( $action == evaluate || $action == play ) ]]; then words='mujoco'; fi
-        if [[ $robot == s1 && $action == evaluate ]]; then words='mujoco planar'; fi
-        if [[ $robot == s1 && $action == train ]]; then words+=' planar'; fi
+        if [[ $robot == s1 && ( $action == train || $action == evaluate ) ]]; then words+=' planar'; fi
         if [[ $robot == duck && $action == train ]]; then words='mujoco surrogate isaac'; fi
-        # io.yaml apps run only in robotd SIM (MuJoCo)
-        if [[ $robot == duck && $action == sim ]] && "$cmd" project list --complete io-app 2>/dev/null | grep -qxF -- "$op"; then
-            words='mujoco'
-        fi
     elif [[ $prev == --device && ( $robot == s1 || $action == train ) ]]; then
         words=$(_robot_sdk_choices "$cmd" train.device)
     elif [[ $prev == --io || $prev == --output ]]; then
@@ -152,8 +169,11 @@ _robot_sdk_complete() {
         return 0
     elif [[ $robot == s1 && $prev == --scenario ]]; then
         words='transfer extended'
+    elif [[ $robot == duck && $action == sim && $prev == --stage ]]; then
+        words='zero rise balance steps stride walk'
     elif [[ $prev == --example ]]; then
         words='goal ppo'
+        if [[ $robot == duck ]]; then words+=' joints'; fi
     elif [[ $prev == --from ]]; then
         if [[ " ${COMP_WORDS[*]} " != *' --training '* ]]; then
             words=$("$cmd" project list --complete from 2>/dev/null)  # trained training projects only
@@ -258,9 +278,13 @@ _robot_sdk_complete() {
             if [[ $robot == s1 ]]; then words+=' --physics-generations'; else words+=' --io --legacy-package'; fi
         else
             words='--engine --live --no-live --x --y --seconds'
+            words+=" $scene_options"
             if [[ $robot == duck ]]; then words+=' --until-reached'; fi
             if [[ $robot == duck ]] && ! "$cmd" project list --complete io-app 2>/dev/null | grep -qxF -- "$op"; then
-                words='--engine --live --no-live'  # --x, --y and --seconds are for io.yaml apps
+                words='--engine --live --no-live'
+                if "$cmd" project list --complete joints 2>/dev/null | grep -qxF -- "$op"; then
+                    words='--engine --stage --seconds --capture-camera'
+                fi
             fi
         fi
     elif [[ $robot == s1 ]]; then

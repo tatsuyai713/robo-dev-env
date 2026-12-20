@@ -1,9 +1,7 @@
 """MuJoCo SIL. ROS coordinates internally, SDK wire conventions at the boundary."""
 import math
-import socket
 import threading
 import time
-import json
 import os
 from pathlib import Path
 
@@ -18,20 +16,20 @@ _WALLS = ('east', 'west', 'north', 'south')
 
 
 class Physics(Simulation):
-    def __init__(self, path=None, world='arena', ball=None):
-        """world: a scene.WORLDS name. ball: a scene.Ball for world='ball' (default: from S1_SIM_BALL*)."""
+    def __init__(self, path=None, world='arena', ball=None, *, objects=None):
+        """背景と描画物を分けて読み込む。球と箱は車体の衝突判定に含めない。"""
+        from . import scene
         super().__init__()
         if path is None:
             from ament_index_python.packages import get_package_share_directory
             path = Path(get_package_share_directory('s1_ros2'))/'models/s1.xml'
-        self.world, self.ball, self._ball_body = world, None, -1
-        if world == 'arena':
+        self.world = scene.world_name(world)
+        self.objects = scene.objects_for(self.world, ball) if objects is None else list(objects)
+        self.ball = scene.primary_ball(self.objects)
+        if self.world == 'arena' and not self.objects:
             self.model = mj.MjModel.from_xml_path(str(path))
         else:
-            from . import scene
-            self.ball = ball or scene.Ball.from_env()
-            self.model = mj.MjModel.from_xml_string(scene.model_xml(path, world, self.ball))
-            self._ball_body = self.model.body('ball').mocapid[0]
+            self.model = mj.MjModel.from_xml_string(scene.model_xml(path, self.world, objects=self.objects))
         self.data = mj.MjData(self.model)
         self.ball_position = None  # (x, y, z) m in the odom frame, with a ball
         # Arena walls by geom id, so that the contact check in every substep is one array lookup.
@@ -44,26 +42,31 @@ class Physics(Simulation):
         self.renderer = None
         self.lock = threading.Lock()  # data, while a camera thread copies it
         self.stepped = time.monotonic()
-        self.physx = None
-        if os.environ.get('ROBOT_ISAAC_SOCKET'):
-            with socket.socket(socket.AF_UNIX) as sock:
-                sock.settimeout(5)
-                sock.connect(os.environ['ROBOT_ISAAC_SOCKET'])
-                self.physx = sock.makefile('rwb')
-        self._move_ball()
+        self._move_objects()
         mj.mj_forward(self.model, self.data)
 
-    def _move_ball(self):
-        """The ball's place at the current simulation time. It has no contacts, so only images change."""
-        if self.ball is not None:
-            self.ball_position = self.ball.position(self.data.time)
-            self.data.mocap_pos[self._ball_body] = self.ball_position
+    def _move_objects(self):
+        """描画物は XML と同じ順に並ぶ。各球の位置を同じ物理時刻から独立に求める。"""
+        for i, obj in enumerate(self.objects):
+            position = obj.position(self.data.time)
+            self.data.mocap_pos[i] = position
+            if obj is self.ball:
+                self.ball_position = position
 
     def randomize(self, friction=1., mass=1., force=1.):
         """Multipliers for training: wheel slip stiffness, mass and inertia of every body, wheel force limit."""
         self.traction_gain, self.traction_limit = 80.*friction, 4.*force
         self.model.body_mass[:] = self._nominal[0]*mass
         self.model.body_inertia[:] = self._nominal[1]*mass
+
+    def camera_renderer(self):
+        data = mj.MjData(self.model)
+
+        def frame(moment):
+            self.snapshot(data, moment)
+            return lambda *size: self.render(*size, data=data)
+
+        return frame
 
     def snapshot(self, data, moment):
         """Copy the pose into data, moved on from the last step to a monotonic time."""
@@ -89,8 +92,6 @@ class Physics(Simulation):
         return self.renderer.render()
 
     def close(self):
-        if self.physx:
-            self.physx.close()
         self.close_renderer()
 
     def close_renderer(self):
@@ -115,9 +116,6 @@ class Physics(Simulation):
         wall_ids, wall_names = self._wall_ids, self._wall_names
         ctrl[:4] = self._rates if self._charge else _IDLE
         walls = set()
-        if self.physx:
-            start = dict(dt=dt, position=qpos[:2].tolist(), velocity=qvel[:2].tolist())
-            force = np.zeros(2)
         for _ in range(n):
             ctrl[4:] = -np.radians(self._gimbal_rate) if d.time < self._gimbal_until else 0.
             # Saturating longitudinal slip force, with reaction torque at each hub.
@@ -128,23 +126,13 @@ class Physics(Simulation):
             qfrc[:2] = _rotate(fx, fy, qpos[2])
             qfrc[2] = torque
             qfrc[3:7] = -_WHEEL_RADIUS*traction
-            if self.physx:
-                force += qfrc[:2] / n
             mj.mj_step(m, d)
             if d.ncon and wall_ids.size:
                 geoms = d.contact.geom[:d.ncon]
                 hit = np.isin(geoms, wall_ids)
                 if hit.any():
                     walls.update(wall_names[int(index)] for index in geoms[hit])
-        if self.physx:
-            start['force'] = force.tolist()
-            self.physx.write((json.dumps(start, allow_nan=False) + '\n').encode())
-            self.physx.flush()
-            position, velocity = json.loads(self.physx.readline())
-            # Keep the contact solver's correction on collision frames.
-            if not walls:
-                d.qpos[:2], d.qvel[:2] = position, velocity
-        self._move_ball()
+        self._move_objects()
         mj.mj_forward(m, d)  # Align IMU and camera transforms with final qpos.
         self.elapsed = d.time
         self._display()

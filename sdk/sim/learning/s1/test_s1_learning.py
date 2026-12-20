@@ -506,6 +506,37 @@ class LearningTest(unittest.TestCase):
         envs.act([[1., 1., 0.], [1., 3., 0.]])
         np.testing.assert_allclose(envs.led, [[1., start[1], start[2]], start])
 
+    def test_camera_training_starter(self):
+        import torch
+        self.io.write_text("""robot: s1
+inputs: {camera_yuy2: /camera/image_yuy2}
+outputs: {ball: /local/ball}
+timers: {detect: 50}
+model:
+  inputs: [camera_yuy2.data.*]
+  outputs: [ball.action, ball.position.x]
+  trigger: camera_yuy2
+""")
+        selected, model = app_io.require_model(self.io)
+        app_io.check_training(selected, model)
+        source = app_io.model_starters(model)['model.py']
+        self.assertIn('camera_yuy2_data = x\n', source)
+        self.assertIn('(N, 460800)', source)
+
+        class Net(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.layer = torch.nn.Linear(2, 2)
+
+            def forward(self, x):
+                return self.layer(x.reshape(-1, 360, 1280)[:, 0, :2])
+
+        self.assertIsNone(app_io.check_model(Net, model, 's1', 'eye'))
+        model['inputs'] = [app_io.Field('camera_yuy2.data.0', 'inputs')]
+        self.assertEqual(app_io.training_input_width(model), 1)
+        with self.assertRaises(ValueError):
+            app_io.check_training(selected, model)
+
     def test_training_outputs(self):
         """What a model may command in training, and where a single Env is not enough."""
         import batch

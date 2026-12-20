@@ -15,7 +15,7 @@ class AppCommands(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         source = Path(__file__).resolve().parents[1]
-        for name in ['s1', 'duck', 'microduck', 'tools/s1-project', 'tools/s1_sim_units.py', 'tools/duck_sim_units.py', 'tools/duck-peer', 'tools/duck_peers.py', 'tools/duck-unit', 'tools/s1_project_device.py', 'tools/robot_config.py', 'policy/signal_io.py', 'policy/app_io.py', 'policy/signals.yaml', 'policy/s1_lwrcl/io.yaml', 'sim/learning/s1/train.py', 'sim/learning/s1/model_io.py', 'tools/robot-completion.bash',
+        for name in ['s1', 'duck', 'microduck', 'tools/s1-project', 'tools/s1_world_options.py', 'robot/s1/ros2/s1_ros2/s1_ros2/scene.py', 'tools/s1_sim_units.py', 'tools/duck_sim_units.py', 'tools/duck-peer', 'tools/duck_peers.py', 'tools/duck-unit', 'tools/s1_project_device.py', 'tools/robot_config.py', 'policy/signal_io.py', 'policy/app_io.py', 'policy/signals.yaml', 'policy/s1_lwrcl/io.yaml', 'sim/learning/s1/train.py', 'sim/learning/s1/model_io.py', 'tools/robot-completion.bash',
                      'tools/duck_project.py', 'tools/duck_sim_output.py', 'tools/duck_workflow.py', 'tools/build_caches.py', 'tools/cli_guard.py', 'tools/duck-node-unit', 'tools/duck-bridge-bundle', 'policy/duck_app_io.py', 'policy/onnx_c.py',
                      'sim/learning/microduck/duck_learning.py', 'sim/learning/microduck/control.py']:
             dest = self.root/'sdk'/name
@@ -48,6 +48,23 @@ class AppCommands(unittest.TestCase):
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return result.stdout
+
+    def test_s1_evaluate_inherits_engine(self):
+        import os
+        from unittest.mock import patch
+        shutil.copy2(self.root/'sdk/build', self.root/'dev-env/scripts/workspace')
+        result = self.root/'workspace/s1/results/training/pilot'
+        result.mkdir(parents=True)
+        (result/'model.onnx').write_bytes(b'model')
+        (result/'manifest.json').write_text(json.dumps(dict(engine='isaac')))
+        with patch.dict(os.environ, ACCEPT_EULA=''):
+            proc = subprocess.run([self.root/'sdk/s1', 'evaluate', 'pilot', '--episodes', '1'],
+                                  cwd=self.root, capture_output=True, text=True)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn('ACCEPT_EULA', proc.stderr)
+            self.cli('s1', 'evaluate', 'pilot', '--engine', 'mujoco')
+            self.cli('s1', 'config', 'set', 'sim.engine', 'mujoco')
+            self.cli('s1', 'evaluate', 'pilot')
 
     def test_duck_isaac_requires_policy(self):
         import os
@@ -246,6 +263,12 @@ class AppCommands(unittest.TestCase):
         self.cli('duck', 'select', 'invalid', ok=False)
         self.cli('duck', 'select', 'user@robot.local')
         entry = self.root/'sdk/duck'
+        # run_path が読む SDK を一時ツリーに揃え、試験後に元のモジュールを戻す。
+        modules = patch.dict(sys.modules)
+        modules.start()
+        self.addCleanup(modules.stop)
+        for name in ('robot_config', 'cli_guard', 'duck_peers', 'duck_project'):
+            sys.modules.pop(name, None)
         with patch.object(sys, 'path', sys.path.copy()), patch.object(sys, 'dont_write_bytecode', True):
             cli = runpy.run_path(str(entry))['main']
         with patch.dict(os.environ, MICRODUCK_KEY=str(entry), MICRODUCK_KNOWN_HOSTS=str(entry),
@@ -756,7 +779,7 @@ printf '%s ' "${COMPREPLY[@]}"
                     f""""fallen": false, "final_distance": 0.1}}' > {recording}.goal.json\n"""
                     f'echo "MCAP {recording}/a.mcap";; esac\n')
                 code = ('import argparse, sys; sys.path.insert(0, "sdk/tools"); import duck_workflow as w\n'
-                        'w.trial(argparse.Namespace(name="eval1", x=0.8, y=0.0, seconds=5.0, live=False), '
+                        'w.trial(argparse.Namespace(name="eval1", engine="mujoco", x=0.8, y=0.0, seconds=5.0, live=False), '
                         'dict(training="eval1", app="eval1", action="evaluate", onnx_sha256="0"))')
                 run = subprocess.run(['python3', '-c', code], cwd=self.root, capture_output=True, text=True)
                 self.assertEqual(run.returncode == 0, success, run.stdout + run.stderr)
@@ -767,6 +790,19 @@ printf '%s ' "${COMPREPLY[@]}"
                 self.assertEqual(receipt['mcap'], [str(recording/'a.mcap')])
                 self.assertEqual(receipt['report'], str(recording) + '.goal.json')
                 self.assertEqual(receipt['final_distance'], 0.1)
+
+    def test_duck_sim_engine_never_falls_back(self):
+        import os
+        from unittest.mock import patch
+        self.cli('duck', 'project', 'new', 'duckapp')
+        self.cli('duck', 'project', 'generate', 'duckapp')
+        self.cli('duck', 'config', 'set', 'sim.engine', 'isaac')
+        with patch.dict(os.environ, ACCEPT_EULA='N'):
+            out = self.cli('duck', 'sim', 'duckapp', ok=False)
+            self.assertIn('isaac SIM', out)
+            self.assertNotIn('--backend robotd', out)
+            out = self.cli('duck', 'sim', 'duckapp', '--engine', 'mujoco')
+            self.assertIn('robotd --program simapp_duckapp --backend robotd', out)
 
     def test_duck_sim_compact_output(self):
         """duck sim APP: the SIM's own output goes to a log file whose path is printed; --verbose shows it."""
@@ -942,6 +978,27 @@ printf '%s ' "${COMPREPLY[@]}"
         self.assertEqual(lines[2].split(), ['--sim', '--backend'])
         self.assertEqual(sorted(lines[3].split()), ['--algorithm', '--cmake', '--example', '--from', '--model', '--training'])
 
+    def test_s1_ball_worlds(self):
+        self.cli('s1', 'project', 'new', 'app', 'arenaapp')
+        self.cli('s1', 'project', 'generate', 'arenaapp')
+        (self.root/'sdk/tools/s1-session-app').write_text(
+            '#!/bin/sh\necho "$S1_SIM_WORLD $S1_SIM_BALL $S1_SIM_BALL_AT $S1_SIM_BALL_COLOR"\n')
+        for world in ('ball', 'ball-panels', 'ball-dark', 'ball-court'):
+            out = self.cli('s1', 'sim', 'arenaapp', '--world', world, '--ball', 'line',
+                           '--ball-at', '0.8,-0.2', '--ball-color', 'cyan')
+            self.assertIn(world + ' line 0.8,-0.2 cyan', out)
+        self.cli('s1', 'sim', 'arenaapp', '--world', 'arena', '--ball', 'static', ok=False)
+        self.cli('s1', 'sim', 'arenaapp', '--world', 'ball-panels', '--ball-at', 'bad', ok=False)
+
+        scene = self.root / 'multi.json'
+        scene.write_text('{"background":"ball-dark","objects":[]}')
+        (self.root/'sdk/tools/s1-session-app').write_text(
+            '#!/bin/sh\necho "$S1_SIM_WORLD $S1_SIM_OBJECTS"\n')
+        self.assertIn('ball-dark []', self.cli('s1','sim','arenaapp','--world-file',scene))
+        self.cli('s1','sim','arenaapp','--world-file',scene,'--world','arena',ok=False)
+        scene.write_text('{"objects":[{"type":"sphere"}]}')
+        self.cli('s1','sim','arenaapp','--world-file',scene,ok=False)
+
     def test_sim_defaults(self):
         self.cli('s1', 'project', 'new', 'app', 'demoapp')
         self.cli('s1', 'project', 'generate', 'demoapp')
@@ -968,7 +1025,8 @@ printf '%s ' "${COMPREPLY[@]}"
     def old_template(self, version):
         """CMakeLists.txt as s1 project new copied it before the version line, rebuilt from today's template."""
         import sys
-        sys.path.insert(0, str(self.root/'sdk/policy'))
+        # 一時ツリー削除後にも参照されるモジュールはリポジトリ側から読む。
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'policy'))
         try:
             import app_io
         finally:
@@ -1059,7 +1117,7 @@ printf '%s ' "${COMPREPLY[@]}"
 
     def test_s1_completion_of_new_options(self):
         import sys
-        sys.path.insert(0, str(self.root/'sdk/tools'))
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'tools'))
         try:
             import robot_config
         finally:
