@@ -1,4 +1,4 @@
-"""関節指令の学習と再実行。学習済み歩行器や robotd の補助は使いません。"""
+"""関節指令の学習と再実行。物理エンジンに直接 15 軸の目標角を渡します。"""
 import argparse
 import json
 import os
@@ -15,7 +15,27 @@ import control
 CONTROL_HZ = round(1 / control.TICK)
 
 
+class HeadingHold:
+    """直進試験用の外側の制御ループ。方策の重みや関節出力には触れない。"""
+    def __init__(self, policy):
+        self.policy = policy
+        self.start = None
+
+    def step(self, quat, gyro, joints, velocities):
+        # IMU の四元数から初期方位との差を求め、±π の境界で旋回方向が反転しないようにする。
+        w, x, y, z = quat.T
+        yaw = np.arctan2(2*(w*z+x*y), 1-2*(y*y+z*z))
+        if self.start is None:
+            self.start = yaw
+            self.policy.intent = self.policy.intent.copy()
+        error = np.arctan2(np.sin(self.start-yaw), np.cos(self.start-yaw))
+        self.policy.intent[:, 2] = np.clip(4*error, -.3, .3)
+        return self.policy.step(quat, gyro, joints, velocities)
+
+
 def joint_targets(model, weights, ticks):
+    if hasattr(model, 'START_ANGLES'):
+        return np.broadcast_to(model.START_ANGLES, (len(weights), ticks, len(control.JOINTS))).copy()
     commands = model.targets(weights, ticks)
     if commands.shape != (len(weights), ticks, len(control.JOINTS)) or not np.isfinite(commands).all():
         raise ValueError('targets は [台数, 時刻, 15 関節] の有限な角度を返してください')
@@ -23,6 +43,8 @@ def joint_targets(model, weights, ticks):
 
 
 class Mujoco:
+    engine = "mujoco"
+
     def __init__(self, count, model, objects=()):
         self.model = model
         import mujoco as mj
@@ -36,8 +58,8 @@ class Mujoco:
         m.opt.timestep = physics.TIMESTEP
         ix = self.ix = physics.Indices(m)
         d = mj.MjData(m)
-        d.qpos[ix.trunk+2] = .06
-        d.qpos[ix.qpos] = model.SIT
+        d.qpos[ix.trunk+2] = getattr(model, 'START_HEIGHT', .06)
+        d.qpos[ix.qpos] = model.START_ANGLES if hasattr(model, 'START_ANGLES') else model.SIT
         state = mj.mjtState.mjSTATE_FULLPHYSICS
         self.start = np.empty(mj.mj_stateSize(m, state))
         mj.mj_getState(m, d, self.start, state)
@@ -49,7 +71,7 @@ class Mujoco:
         from joint_camera import MujocoCamera
         return MujocoCamera(self.m)
 
-    def run(self, weights, ticks, camera=None):
+    def run(self, weights, ticks, camera=None, policy=None):
         targets = joint_targets(self.model, weights, ticks)
         n = len(weights)
         state = np.tile(self.start, (n, 1))
@@ -61,7 +83,19 @@ class Mujoco:
             # FULLPHYSICS は時刻、位置・姿勢、速度の順。直立付近では 2*qy を前傾角に近似できます。
             pitch = 2*state[:, 1+self.ix.trunk+5]
             rate = state[:, 1+self.m.nq+self.ix.trunk_dof+4]
-            self.model.balance(targets[:, tick], weights[:, 20:], pitch, rate, tick)
+            if weights.shape[1]:
+                self.model.balance(targets[:, tick], weights[:, 20:], pitch, rate, tick)
+            if hasattr(policy, 'step'):
+                # 位置と速度は異なる添字を持つ。関節順を機体側の JOINTS に統一する。
+                v = state[:, 1+self.m.nq:]
+                targets[:, tick] = policy.step(state[:, 4+self.ix.trunk:8+self.ix.trunk],
+                                             v[:, self.ix.trunk_dof+3:self.ix.trunk_dof+6],
+                                             state[:, 1+self.ix.qpos], v[:, self.ix.qvel])
+            elif policy is not None:
+                policy.command(tick, targets[:, tick], state[:, 1+self.ix.trunk:8+self.ix.trunk],
+                               rate, state[:, 1+self.ix.qpos])
+            if not np.isfinite(targets[:, tick]).all():
+                raise ValueError('関節指令に非有限値があります')
             ctrl = targets[:, tick, :][:, order][:, None].repeat(physics.SUBSTEPS, axis=1)
             states, sensors = self.pool.rollout(self.m, self.data, state, ctrl)
             state = states[:, -1].copy()
@@ -77,22 +111,26 @@ class Isaac:
     """PhysX にも同じ順序で角度を渡します。初期状態は既定の立位から座位に上書きします。"""
     engine = 'isaac'
 
-    def __init__(self, count, device, model, objects=()):
+    def __init__(self, count, device, model, objects=(), scene_cfg=None):
         self.model = model
         import torch
         from isaac_bodies import World
+        self.native = scene_cfg is not None
         self.objects = objects
-        self.world = World(count, torch.device(device), direct_joints=True, objects=objects)
+        self.world = World(count, torch.device(device), direct_joints=True, objects=objects, scene_cfg=scene_cfg)
         robot = self.world.robot
         self.joints = [robot.joint_names.index(j) for j in control.JOINTS]
         self.feet = [robot.body_names.index('ankle_' + side) for side in ('left', 'right')]
 
     def create_camera(self):
         # 学習中は USD の描画用メッシュやカメラを用意しない。再生時だけ接続する。
+        if self.native:
+            from joint_camera import LabCamera
+            return LabCamera(self.world)
         from joint_camera import IsaacCamera
         return IsaacCamera(self.world.robot, joint_world.isaac_mesh(self.objects))
 
-    def run(self, weights, ticks, camera=None):
+    def run(self, weights, ticks, camera=None, policy=None):
         import torch
         world = self.world
         r = world.robot
@@ -101,15 +139,15 @@ class Isaac:
         # 平地の CPU 版では World が各機体の衝突をグループごとに分離済み。
         # 単体再生と座標の精度をそろえ、配置場所による接触計算の丸め差を抑える。
         # 障害物のある場合は各環境に複製された物体の原点を保つ。
-        if not self.objects and origins.device.type == 'cpu':
+        if not self.native and not self.objects and origins.device.type == 'cpu':
             origins = torch.zeros_like(origins)
         root = r.data.default_root_state.clone()
-        root[:, 2] = .06
+        root[:, 2] = getattr(self.model, 'START_HEIGHT', .06)
         root[:, :3] += origins
         root[:, 3:] = 0
         root[:, 3] = 1
         cmd = r.data.default_joint_pos.clone()
-        cmd[:, self.joints] = torch.as_tensor(self.model.SIT, device=cmd.device, dtype=cmd.dtype)
+        cmd[:, self.joints] = torch.as_tensor(self.model.START_ANGLES if hasattr(self.model, 'START_ANGLES') else self.model.SIT, device=cmd.device, dtype=cmd.dtype)
         r.reset()
         r.write_root_state_to_sim(root)
         r.write_joint_state_to_sim(cmd, torch.zeros_like(cmd))
@@ -123,7 +161,19 @@ class Isaac:
         for tick in range(ticks):
             pitch = 2*r.data.root_link_quat_w[:n, 2]
             rate = r.data.root_ang_vel_b[:n, 1]
-            self.model.balance(targets[:, tick], weights[:, 20:], pitch.cpu().numpy(), rate.cpu().numpy(), tick)
+            if weights.shape[1]:
+                self.model.balance(targets[:, tick], weights[:, 20:], pitch.cpu().numpy(), rate.cpu().numpy(), tick)
+            if hasattr(policy, 'step'):
+                targets[:, tick] = policy.step(r.data.root_link_quat_w[:n].cpu().numpy(),
+                                             r.data.root_ang_vel_b[:n].cpu().numpy(),
+                                             r.data.joint_pos[:n, self.joints].cpu().numpy(),
+                                             r.data.joint_vel[:n, self.joints].cpu().numpy())
+            elif policy is not None:
+                pose = torch.cat((r.data.root_link_pos_w[:n] - origins[:n], r.data.root_link_quat_w[:n]), dim=1)
+                policy.command(tick, targets[:, tick], pose.cpu().numpy(), rate.cpu().numpy(),
+                               r.data.joint_pos[:n, self.joints].cpu().numpy())
+            if not np.isfinite(targets[:, tick]).all():
+                raise ValueError('関節指令に非有限値があります')
             cmd[:n, self.joints] = torch.as_tensor(targets[:, tick], device=cmd.device, dtype=cmd.dtype)
             r.set_joint_position_target(cmd)
             # 位置目標は次の制御周期まで保持し、物理だけを 5 ms ずつ進めます。
@@ -205,7 +255,11 @@ def main():
     parser.add_argument('--parallel', type=int)
     parser.add_argument('--seed', type=int)
     parser.add_argument('--replay', choices=['zero', 'rise', 'balance', 'steps', 'stride', 'walk'])
-    parser.add_argument('--seconds', type=float, default=4.6)
+    parser.add_argument('--hold-heading', action='store_true')
+    parser.add_argument('--lateral', type=float, default=0.)
+    parser.add_argument('--yaw-rate', type=float, default=0.)
+    parser.add_argument('--speed', type=float)
+    parser.add_argument('--seconds', type=float)
     parser.add_argument('--capture-camera', action='store_true')
     a = parser.parse_args()
     out = a.output
@@ -217,8 +271,27 @@ def main():
     objects = joint_world.load(a.folder, output=out)
     sys.path.insert(0, str(a.folder))
     import model
+    locomotion = hasattr(model, 'COMMAND_LIMIT')
+    if a.seconds is None:
+        a.seconds = 8. if locomotion else 4.6
+    if a.speed is None:
+        a.speed = .1 if locomotion else .05
+    command = np.array([a.speed, a.lateral, a.yaw_rate])
+    if a.hold_heading and (not a.replay or not locomotion or a.yaw_rate):
+        parser.error('--hold-heading は立位モデルの再生で旋回速度が 0 の場合のみ使えます')
+    if locomotion:
+        if not (np.abs(command) <= model.COMMAND_LIMIT).all():
+            parser.error('前後 ±0.10 m/s、左右 ±0.05 m/s、旋回 ±0.30 rad/s の範囲です')
+        if (a.folder/'prior.npy').exists():
+            parser.error('立位開始のモデルに prior.npy は使用できません')
+    elif not 0 <= a.speed <= .15 or a.lateral or a.yaw_rate:
+        parser.error('座位開始は --speed 0〜0.15 m/s のみです')
     if not a.replay:
         import train
+    scene_file = a.folder/'isaac_scene.py'
+    if scene_file.is_file():
+        shutil.copyfile(scene_file, out/scene_file.name)
+    rtx = False
     if a.engine == 'isaac':
         sys.argv[1:] = []
         sys.path.append('/microduck-isaac')
@@ -226,32 +299,71 @@ def main():
         from isaaclab.app import AppLauncher
         import torch
         device = 'cuda:0' if a.device != 'cpu' and torch.cuda.is_available() else 'cpu'
-        launcher = AppLauncher(headless=True, device=device)
-        sim = Isaac(a.parallel, device, model, objects)
+        native = scene_file.is_file()
+        rtx = native and a.capture_camera
+        launcher = AppLauncher(headless=True, device=device, enable_cameras=rtx)
+        scene_cfg = None
+        if native:
+            import isaac_scene
+            if not callable(getattr(isaac_scene, 'make_scene', None)):
+                raise ValueError('isaac_scene.py には make_scene(count) が必要です')
+            scene_cfg = isaac_scene.make_scene(a.parallel)
+            from isaaclab.scene import InteractiveSceneCfg
+            if not isinstance(scene_cfg, InteractiveSceneCfg) or scene_cfg.num_envs != a.parallel:
+                raise ValueError('make_scene(count) は指定台数の InteractiveSceneCfg を返してください')
+            if any(hasattr(scene_cfg, name) for name in ('duck', 'duck_usd', 'head_capture')):
+                raise ValueError('duck、duck_usd、head_capture は SDK 用の予約名です')
+            if rtx:
+                from joint_camera import lab_camera_cfg
+                scene_cfg.head_capture = lab_camera_cfg()
+        sim = Isaac(a.parallel, device, model, objects, scene_cfg)
     else:
         device = 'cpu'
         sim = Mujoco(a.parallel, model, objects)
     start = time.monotonic()
     stages = ['rise', 'balance', 'steps', 'stride', 'walk']
-    if a.replay:
+    ppo = hasattr(model, 'Policy')
+    if ppo:
+        import torch
+        torch.set_num_threads(1)
+    if a.replay and ppo:
+        best = model.Policy.load(a.folder/(a.replay+'.npz'))
+    elif a.replay:
         best = np.load(a.folder/(a.replay+'.npy'), allow_pickle=False)
     else:
         for name in ('model.py', 'train.py', 'reward.py', 'training.json'):
             shutil.copyfile(a.folder/name, out/name)
-        np.save(out/'zero.npy', np.zeros(22))
+        if ppo:
+            model.Policy().save(out/'zero.npz')
+            if locomotion and (a.folder/'initial.onnx').is_file():
+                shutil.copyfile(a.folder/'initial.onnx', out/'initial.onnx')
+            if (a.folder/'prior.npy').exists():
+                shutil.copyfile(a.folder/'prior.npy', out/'prior.npy')
+        else:
+            np.save(out/'zero.npy', np.zeros(22))
         with (out/'progress.jsonl').open('w') as log:
-            def record(stage, i, score, body, weights, last):
-                row = dict(stage=stages[stage], iteration=i+1, reward=round(float(score), 5),
+            def record(stage, i, score, body, weights, last, **stats):
+                row = dict(**stats, stage=stages[stage], iteration=i+1, reward=round(float(score), 5),
                            x_m=round(float(body[-1, 0]), 4), z_m=round(float(body[-1, 2]), 4))
                 print(json.dumps(row), file=log, flush=True)
                 print(json.dumps(row), flush=True)
-                if last:
+                if last and ppo:
+                    weights.save(out/(stages[stage]+'.npz'))
+                elif last:
                     np.save(out/(stages[stage]+'.npy'), weights)
             best = train.train(sim, a.parallel, a.iterations, a.seed, record)
-    # 学習中の最高点とは別に、もう一度座位から実行して記録を残します。
+    # 探索を切り、保存した方策を初期姿勢から実行して記録を残します。
     ticks = round(a.seconds * CONTROL_HZ)
     camera = sim.create_camera() if a.replay and a.capture_camera else None
-    body, feet = sim.run(best[None], ticks, camera=camera)
+    if ppo:
+        if locomotion:
+            best.command = command
+        else:
+            best.speed = np.array([a.speed])
+        controller = HeadingHold(best) if a.hold_heading else best
+        body, feet = sim.run(best.reset(1), ticks, camera=camera, policy=controller)
+    else:
+        body, feet = sim.run(best[None], ticks, camera=camera)
     if camera is not None:
         camera.save(out/'camera.npz')
     evaluation = metrics(body[0], feet[0])
@@ -262,6 +374,38 @@ def main():
     manifest = dict(robot="microduck", version=1, engine=a.engine, device=device, parallel=a.parallel, seed=a.seed, algorithm='joints',
                     requested_device=a.device, iterations=a.iterations, replay=a.replay, seconds=a.seconds, evaluation=evaluation,
                     train_seconds=round(time.monotonic()-start, 2))
+    if camera is not None:
+        manifest['renderer'] = 'mujoco' if a.engine == 'mujoco' else ('rtx' if rtx else 'warp')
+    manifest['scene'] = 'isaac_scene.py' if getattr(sim, 'native', False) else 'world.json'
+    if ppo:
+        if hasattr(best, 'export'):
+            if not a.replay:
+                best.export(out)
+            # 一歩の中の揺れをならすため、最大 0.5 秒の移動窓で速度を求める。
+            x = body[0, CONTROL_HZ:, 0]
+            width = min(len(x)-1, CONTROL_HZ//2)
+            speed = (x[width:]-x[:-width]) * CONTROL_HZ/width
+            evaluation.update(target_speed_m_s=a.speed, mean_speed_m_s=float((x[-1]-x[0])*CONTROL_HZ/(len(x)-1)),
+                              speed_rmse_m_s=float(np.sqrt(np.mean((speed-a.speed)**2))))
+        manifest.update(algorithm='ppo', example='joints', initialization='prior' if getattr(best, 'prior', None) is not None else 'zero')
+    if locomotion:
+        import reward
+        with (out/'samples.jsonl').open('w') as stream:
+            for sample in best.samples:
+                print(json.dumps(sample, allow_nan=False), file=stream)
+        measured = reward.velocity(body, min(25, ticks-1))[0]
+        transfer = isinstance(best.actor, model.TransferActor)
+        rhythm = hasattr(best.actor, 'period')
+        manifest.update(profile='locomotion', hold_heading=a.hold_heading,
+                        initialization='transfer' if transfer else 'standing',
+                        layout='rhythm-v1' if rhythm else 'mouth-v1')
+        if rhythm:
+            manifest['period_ticks'] = int(best.actor.period)
+        if a.speed > 0 and not a.lateral and not a.yaw_rate:
+            # 行きと帰りの横ずれを相殺しないよう、全区間の最大値も記録する。
+            evaluation['max_cross_track_m'] = float(np.abs(body[0, :, 1]).max())
+        evaluation.update(command=command.tolist(), mean_twist=measured.mean(0).tolist(),
+                          twist_rmse=np.sqrt(np.square(measured-command).mean(0)).tolist())
     (out/'manifest.json').write_text(json.dumps(manifest, indent=2)+'\n')
     if os.geteuid() == 0:
         for path in out.iterdir():

@@ -1,0 +1,13 @@
+{
+  "file_format_version": "1.0.0",
+  "layer": {
+    "name": "VK_LAYER_ROBO_kit51",
+    "type": "GLOBAL",
+    "library_path": "/opt/robo/librobo_kit51.so",
+    "api_version": "1.3.0",
+    "implementation_version": "1",
+    "description": "Kit 5.1 RTX compatibility for NVIDIA Vulkan allocation limits",
+    "enable_environment": {"ROBO_KIT51_RTX": "1"},
+    "disable_environment": {"ROBO_DISABLE_KIT51_RTX": "1"}
+  }
+}

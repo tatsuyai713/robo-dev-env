@@ -92,3 +92,28 @@ rotation の列は右、上、後ろの順です。前方は第 3 列の符号�
 ## 5　難易度を上げる
 
 平地、左右に障害物、正面に低い段差の順に変えます。乱数の初期値と学習回数をそろえ、同じ時刻での高さ、足首の交代回数、前進量、横ずれを比較します。目標物まで届かなかった試行は、段差を越えた試行と分けて評価してください。歩行報酬の変更箇所は [第10章の reward.py](10-direct-joints.md) を参照してください。
+
+## 5　Isaac Lab の InteractiveSceneCfg で地形と物体を定義する
+
+Isaac Lab を使う場合は、学習プロジェクト内で Python のシーン設定を直接編集できます。まず [第10章](10-direct-joints.md) の Isaac 環境を用意し、NVIDIA の利用条件に同意した場合だけ次を実行します。
+
+```bash
+export ACCEPT_EULA=Y
+NAME=labterrain
+T=workspace/microduck/training
+duck project new "$NAME" --training --example joints --algorithm ppo
+cp "$T/$NAME/isaac_scene.py.in" "$T/$NAME/isaac_scene.py"
+cat "$T/$NAME/isaac_scene.py"
+duck train "$NAME" --engine isaac --device cpu --parallel 4 --iterations 1
+duck sim "$NAME" --stage walk --speed 0.08 --seconds 2 --capture-camera
+duck review "$NAME" --json
+```
+
+この短い試験では床、照明、前方 60 cm にある高さ 2 cm の青い段差を用意します。起立と歩行の習得には試行を増やしてください。`scene` に `isaac_scene.py` が記録され、再生には学習先に保存した同名のファイルが使われます。プロジェクト内の Python が実行されるので、内容を確認した上で使ってください。
+
+- `SceneCfg` は Isaac Lab の `InteractiveSceneCfg` を継承します。`make_scene(count)` は指定台数の設定を返します。`env_spacing` は機体ごとの環境の間隔です。
+- `terrain` は `TerrainImporterCfg` です。生成地形を使うときは `terrain_type="generator"` にして `terrain_generator` に地形生成設定を渡します。原点の高さに座位の高さ 6 cm が加算されます。
+- `step` の `init_state.pos` で中心位置、`size` で各辺の長さを変更できます。さらに物体を置くときは別名の `AssetBaseCfg` を追加し、`{ENV_REGEX_NS}/Step` の末尾を別名にします。`duck`、`duck_usd` と `{ENV_REGEX_NS}/Microduck` は SDK が機体に使います。
+- `isaac_scene.py` を有効にすると Isaac ではこの設定が優先され、world.json の物体は追加されません。MuJoCo は world.json を使います。両エンジンで同じ条件が必要なときは、手順 1〜4 の共通設定を使ってください。
+
+この設定で `--capture-camera` を指定すると Isaac Lab の `CameraCfg` と RTX で撮影します。再生先の manifest.json で `renderer` が `rtx` になっていることを確認できます。world.json だけの従来の Isaac シーンは USD カメラと Warp、MuJoCo は MuJoCo の描画を使います。起動できない場合は [RTX 描画の確認](../isaac-rtx.md) を参照してください。

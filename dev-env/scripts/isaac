@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 case ${1:-} in -h|--help)
-  printf '使い方  %s %s\n%s\n' "$0" 'build|import-microduck|run-microduck [--stream|--desktop]|train-microduck|train-s1 RUN [--seed N] [--physics-generations N] [--iterations N] [--parallel N] [--device cpu|gpu|auto]|export-metrics RUN_PATH|shell [ARGS...]' 'Isaac Lab を管理します。実行には NVIDIA の使用条件を確認し、同意する場合に ACCEPT_EULA=Y を指定してください。'
+  printf '使い方  %s %s\n%s\n' "$0" 'build|prepare-rtx|check-rtx|import-microduck|run-microduck [--stream|--desktop]|train-microduck|train-s1 RUN [--seed N] [--physics-generations N] [--iterations N] [--parallel N] [--device cpu|gpu|auto]|export-metrics RUN_PATH|shell [ARGS...]' 'Isaac Lab を管理します。実行には NVIDIA の使用条件を確認し、同意する場合に ACCEPT_EULA=Y を指定してください。'
   exit 0 ;;
 esac
 set -euo pipefail
@@ -8,7 +8,11 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 [[ $# -gt 0 ]] || exec "$0" --help
 action=$1
 if [[ $# -gt 0 ]]; then shift; fi
-case "$action" in shell|build|export-metrics|import-microduck|run-microduck|train-microduck|train-s1) ;; *) echo "Unknown Isaac action: $action" >&2; exit 2 ;; esac
+case "$action" in shell|build|prepare-rtx|check-rtx|export-metrics|import-microduck|run-microduck|train-microduck|train-s1) ;; *) echo "Unknown Isaac action: $action" >&2; exit 2 ;; esac
+if [[ "$action" == prepare-rtx ]]; then
+  # Docker イメージは出力せず、テスト済みの .so と登録用 JSON だけを保存する。
+  exec docker buildx build --output type=local,dest=artifacts/isaac-rtx containers/isaac-rtx
+fi
 if [[ "$action" != build && "${ACCEPT_EULA:-N}" != Y ]]; then
   echo "Isaac Lab を使うには NVIDIA Isaac Sim の利用条件への同意が必要です。条件を確認して同意する場合だけ、コマンドの前に ACCEPT_EULA=Y を付けて実行してください（例  ACCEPT_EULA=Y s1 train 名前 --engine isaac）。同意しない場合は MuJoCo で学習できます（--engine mujoco）。" >&2
   exit 2
@@ -24,7 +28,11 @@ require_microduck_usd() {
 case "$action" in
   build)
     ./scripts/prepare-assets isaac
+    ./scripts/isaac prepare-rtx
     exec "${compose[@]}" -f compose.yaml -f compose.isaac-build.yaml --profile isaac-build build isaac "$@"
+    ;;
+  check-rtx)
+    exec "${compose[@]}" run --rm -T --no-deps --pull never isaac -c 'exec timeout -k 5s 600s ./isaaclab.sh -p /robot-learning/check_isaac_rtx.py'
     ;;
   import-microduck)
     if [[ ! -d vendor/microduck_rl ]]; then

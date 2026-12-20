@@ -99,3 +99,35 @@ class IsaacCamera(Capture):
         self.transform.Set(Gf.Matrix4d(*transform.ravel().tolist()))
         raw = self.renderer.render(WIDTH, HEIGHT, *self.mesh)
         return np.frombuffer(raw, dtype=np.uint8).reshape(HEIGHT, WIDTH, 3)
+
+
+def lab_camera_cfg():
+    """Isaac Lab のレンダー製品を使い、USD の地形や追加した物体も同時に撮影する。"""
+    from isaaclab.sensors import CameraCfg
+    from isaaclab.sim import PinholeCameraCfg
+    return CameraCfg(prim_path='{ENV_REGEX_NS}/HeadCapture', width=WIDTH, height=HEIGHT,
+                     data_types=['rgb'], spawn=PinholeCameraCfg(focal_length=FOCAL*.1,
+                     horizontal_aperture=WIDTH*.1, clipping_range=(.04, 20.)))
+
+
+class LabCamera(Capture):
+    pose = IsaacCamera.pose
+
+    def __init__(self, world):
+        super().__init__()
+        self.link = world.robot.body_names.index('bottom_head_shell')
+        self.camera = world.scene['head_capture']
+        self.sim = world.sim
+
+    def render(self, position, rotation):
+        import torch
+        from isaaclab.utils.math import quat_from_matrix
+        # 光軸を USD の -Z に合わせる。描画だけを更新し、物理時刻は進めない。
+        xyz = torch.as_tensor(position[None], device=self.sim.device, dtype=torch.float32)
+        matrix = torch.as_tensor(rotation[None], device=self.sim.device, dtype=torch.float32)
+        self.camera.set_world_poses(xyz, quat_from_matrix(matrix), convention='opengl')
+        # RTX の描画キューを同じカメラ姿勢で満たし、前時刻の画像の混入を防ぐ。
+        for _ in range(3):
+            self.sim.render()
+        self.camera.update(1/CAPTURE_HZ, force_recompute=True)
+        return self.camera.data.output['rgb'][0, :, :, :3].cpu().numpy().copy()

@@ -7,6 +7,7 @@
 - [S1 の 3D 世界を作り、撮影画像で学習する](RoboMaster-S1/13-worlds.md)
 - [Microduck の学習テンプレートから歩行 APP を作る](Microduck/00-beginner.md)
 - [Microduck の座位から起立・歩行を関節指令で学ぶ](Microduck/10-direct-joints.md)
+- [Microduck の立位から全身 PPO を学習し、実機用推論コードと照合する](Microduck/13-locomotion.md)
 - [Microduck の世界を作り、頭部カメラで撮影する](Microduck/11-worlds.md)
 
 ## 最初に選ぶコース

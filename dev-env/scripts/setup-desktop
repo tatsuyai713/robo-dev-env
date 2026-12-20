@@ -67,6 +67,5 @@ printf '%s\n' "$password" | scripts/build-desktop "$locale" "$locale_languages"
 unset password
 scripts/workspace check-encoder
 if "$include_isaac"; then
-  scripts/prepare-assets isaac
-  scripts/workspace -f compose.yaml -f compose.isaac-build.yaml --profile isaac-build build isaac
+  scripts/isaac build
 fi

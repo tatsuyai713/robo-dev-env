@@ -49,12 +49,45 @@ class Pipeline(unittest.TestCase):
 
     def test_direct_joint_workflow(self):
         text = self.command('--algorithm', 'joints', '--dry-run')
-        self.assertIn('duck project new demo --training --example joints', text)
+        self.assertEqual(text, self.command('--example', 'joints', '--algorithm', 'ppo', '--dry-run'))
+        self.assertEqual(text, self.command('--example', 'joints', '--dry-run'))
+        self.command('--example', 'joints', '--algorithm', 'sac', '--dry-run', status=2)
+        self.assertIn('duck project new demo --training --example joints --algorithm ppo', text)
         self.assertIn('duck train demo --engine mujoco', text)
         for stage in ('zero', 'walk'):
             self.assertIn(f'duck sim demo --stage {stage} --seconds 10.0', text)
         self.assertNotIn('--from', text)
         self.assertNotIn('duck verify', text)
+
+    def test_joint_replay_speed(self):
+        self.trained()
+        spec = dict(robot='microduck', type='training', version=2, example='joints', algorithm='ppo')
+        (self.source/'project.json').write_text(json.dumps(spec))
+        # コンテナを起動せずに引数を確認する。
+        guard = self.cli.parent/'tools/cli_guard.py'
+        guard.write_text(guard.read_text() + '\n' +
+            'def docker_ready(*args): pass\n'
+            'def child(cmd, **kwargs): print(" ".join(cmd)); raise SystemExit(0)\n')
+        python = self.cli.parent.parent/'dev-env/artifacts/microduck-training-env/bin/python'
+        python.parent.mkdir(parents=True)
+        python.touch()
+        for speed in (None, '0', '0.12', '0.15', '-0.01', '0.16', 'nan', 'inf'):
+            manifest = dict(algorithm='joints', engine='mujoco', device='cpu', seed=1)
+            if speed is not None:
+                manifest.update(algorithm='ppo', example='joints')
+            (self.result/'manifest.json').write_text(json.dumps(manifest))
+            args = [] if speed is None else ['--speed', speed]
+            run = subprocess.run([sys.executable, self.cli, 'sim', 'demo', '--stage', 'walk', *args],
+                                 text=True, capture_output=True)
+            if speed is not None and not 0 <= float(speed) <= .15:
+                self.assertEqual(run.returncode, 2, run.stderr)
+                self.assertIn('--speed', run.stderr)
+                continue
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn('joint_train.py', run.stdout)
+            self.assertIn('--replay walk', run.stdout)
+            self.assertIn(f'--speed {float(speed or .05)}', run.stdout)
+            self.assertNotIn('PYTHONPATH=', run.stdout)
 
     def test_joint_resume_requires_same_world(self):
         self.trained()
@@ -72,6 +105,21 @@ class Pipeline(unittest.TestCase):
         self.command('--resume', '--dry-run', status=1)
         (self.result/'world.json').write_text(json.dumps(step, indent=2))
         self.command('--resume', '--dry-run')
+
+    def test_joint_ppo_resume_checks_isaac_scene(self):
+        self.trained()
+        for folder, metadata in ((self.source, 'project.json'), (self.result, 'manifest.json')):
+            (folder/metadata).write_text(json.dumps(dict(example='joints', algorithm='ppo')))
+            (folder/'training.json').write_text('{}')
+        args = ('--resume', '--example', 'joints', '--algorithm', 'ppo', '--dry-run')
+        (self.source/'isaac_scene.py').write_text('height = .1')
+        self.command(*args, status=1)
+        (self.result/'isaac_scene.py').write_text('height = .2')
+        self.command(*args, status=1)
+        (self.source/'isaac_scene.py').write_text('height = .2')
+        self.assertNotIn('duck train demo', self.command(*args))
+        (self.source/'isaac_scene.py').unlink()
+        self.command(*args, status=1)
 
     def test_dry_run(self):
         text = self.command('--dry-run', '--model', 'wide', '--parallel', '8', '--iterations', '2')

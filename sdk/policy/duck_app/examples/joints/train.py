@@ -1,163 +1,195 @@
-"""交差エントロピー法で、全係数ゼロから関節ごとの角度と姿勢補正を探索します。"""
+"""15 関節を直接制御する PPO。全機体が同じ長さの試行を完了してから更新する。"""
+from pathlib import Path
+
 import numpy as np
+import torch
 import model
 import reward
 
 
-def _checked_scores(scores, count, name):
-    # 最良候補を選ぶ前に、長時間の試行でも機体ごとに有効な点数があるか確認します。
-    scores = np.asarray(scores)
-    if scores.shape != (count,) or not np.isfinite(scores).all():
-        raise ValueError(f'{name} は機体ごとに有限な数を 1 個返してください')
-    return scores
+def advantages(rewards, values, gamma=.99, lam=.95):
+    # 各段階は固定長の課題。最後の行動で終了し、次の試行の価値を持ち越さない。
+    result = torch.zeros_like(rewards)
+    following = gae = 0.
+    for t in reversed(range(len(rewards))):
+        delta = rewards[t] + gamma*following - values[t]
+        gae = delta + gamma*lam*gae
+        result[t] = gae
+        following = values[t]
+    return result
+
+
+def update(policy, optimizer, scores):
+    # 時刻 × 機体のまま GAE を計算する。機体間で報酬が混ざらないよう最後に平坦化する。
+    obs, actions, old = [torch.stack(items) for items in zip(*policy.history)]
+    with torch.no_grad():
+        values = policy.critic(obs).squeeze(-1)
+        adv = advantages(torch.as_tensor(scores.T, dtype=torch.float32), values)
+        returns = (values + adv).flatten()
+        adv = ((adv - adv.mean()) / (adv.std() + 1e-8)).flatten()
+    obs, actions, old = obs.flatten(0, 1), actions.flatten(0, 1), old.flatten()
+    stats = []
+    for _ in range(4):
+        for ids in torch.randperm(len(old)).chunk(4):
+            dist = policy.distribution(obs[ids])
+            ratio = (dist.log_prob(actions[ids]).sum(-1) - old[ids]).exp()
+            # PPO のクリップ目的。確率を変えすぎても利益が増えないようにする。
+            gain = torch.minimum(ratio*adv[ids], ratio.clamp(.8, 1.2)*adv[ids])
+            value_loss = (policy.critic(obs[ids]).squeeze(-1) - returns[ids]).square().mean()
+            entropy = dist.entropy().sum(-1).mean()
+            loss = -gain.mean() + .5*value_loss - .001*entropy
+            optimizer.zero_grad()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(policy.actor.parameters(), .5, error_if_nonfinite=True)
+            torch.nn.utils.clip_grad_norm_(policy.critic.parameters(), .5, error_if_nonfinite=True)
+            optimizer.step()
+            stats.append([float(-gain.detach().mean()), float(value_loss.detach()), float(entropy.detach()),
+                          float(((ratio.detach()-1).abs() > .2).float().mean())])
+    return dict(zip(('policy_loss', 'value_loss', 'entropy', 'clip_fraction'), np.mean(stats, axis=0).tolist()))
 
 
 def train(sim, count, iterations, seed, record):
+    torch.set_num_threads(1)
+    torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
-    best = np.zeros(22)
-    isaac = getattr(sim, "engine", None) == "isaac"
-    # 各段階で試行時間を延ばします。毎回座位からやり直し、前段の最良候補も再評価します。
-    for stage, ticks in enumerate((48, 110, 140, 230)):
-        if isaac and stage == 2:
-            return train_gait(sim, best, count, iterations, seed, record)
-        walking = stage >= 2
-        mean = best.copy()
-        spread = np.array([.02, .08, .13, .15, .15, .02, .08, .09, .18, .09] + [.04, .06, .08, .12, .09]*2 + [.25, .04])
-        if stage == 0:
-            # 膝を伸ばす向きに探索範囲を広げます。起立の正解角や歩行データは与えません。
-            mean[1] = .10
-            mean[6] = .10
-            mean[2] = -.5
-            mean[7] = -.2
-            mean[9] = .45
-            mean[8] = -model.SIT[3] - .2
-            mean[20:] = [.7, .33]
-        elif stage == 1:
-            spread[:10] *= .12
+    if hasattr(model, 'COMMAND_LIMIT'):
+        return train_locomotion(sim, count, iterations, rng, record)
+    path = Path(__file__).with_name('prior.npy')
+    prior = np.load(path, allow_pickle=False) if path.exists() else None
+    if prior is not None and (prior.shape != (25,) or not np.isfinite(prior).all()):
+        raise ValueError('prior.npy には旧 walk.npy の有限な 25 係数が必要です')
+    policy = model.Policy(prior)
+    optimizer = torch.optim.Adam([
+        dict(params=policy.actor.parameters(), lr=.0005),
+        dict(params=policy.critic.parameters(), lr=.003),
+        dict(params=[policy.log_std], lr=.0005)])
+    for stage, ticks in enumerate((48, 110, 140, 230, 500)):
+        for i in range(iterations):
+            # 各台に異なる前進速度を指定する。起立と姿勢保持の間は停止指令。
+            policy.speed = rng.uniform(0, .15, count) if stage >= 2 else np.zeros(count)
+            weights = policy.reset(count, explore=True)
+            body, feet = sim.run(weights, ticks, policy=policy)
+            scores = np.asarray(reward.score(body, feet, stage >= 2, policy.speed, sim.commands))
+            if scores.shape != (count, ticks) or not np.isfinite(scores).all():
+                raise ValueError('score は [機体, 時刻] の有限な報酬を返してください')
+            stats = update(policy, optimizer, scores)
+            record(stage, i, scores.mean(), body[0], policy, i+1 == iterations, **stats)
+    return policy
+
+
+def train_locomotion(sim, count, iterations, rng, record):
+    # initial.onnx がある場合だけ、同梱の歩行モデルを転移学習する。
+    initial = Path(__file__).with_name('initial.onnx')
+    if not initial.exists():
+        return train_rhythm(sim, count, iterations, record)
+    policy = model.Policy(transfer=True)
+    policy.actor.initialize(initial, sim.engine)
+    optimizer = torch.optim.Adam([
+        dict(params=policy.actor.parameters(), lr=1e-6),
+        dict(params=policy.critic.parameters(), lr=.003),
+        dict(params=[policy.log_std], lr=.0005)])
+    # 停止、前進、後退、横移動、旋回の順に指令範囲を広げる。
+    for stage, ticks in enumerate((50, 80, 110, 150, 250)):
+        for i in range(iterations):
+            commands = rng.uniform(-1, 1, (count, 3))*model.COMMAND_LIMIT
+            if stage == 1:
+                commands[:, 0] = abs(commands[:, 0])
+            commands[:, (0, 1, 1, 2, 3)[stage]:] = 0.
+            commands[0] = 0.
+            policy.command = commands
+            body, feet = sim.run(policy.reset(count, explore=True), ticks, policy=policy)
+            scores = np.asarray(reward.score(body, feet, commands, sim.commands))
+            if scores.shape != (count, ticks) or not np.isfinite(scores).all():
+                raise ValueError('score は [機体, 時刻] の有限な報酬を返してください')
+            stats = update(policy, optimizer, scores)
+            record(stage, i, scores.mean(), body[0], policy, i+1 == iterations, **stats)
+    return policy
+
+
+class StridePolicy:
+    """一試行に一度だけ振幅を引く。時刻ごとに乱数を引くと足が接地する前に指令が反転する。"""
+    def __init__(self, actor):
+        self.actor = actor
+        self.critic = torch.nn.Sequential(torch.nn.Linear(3, 32), torch.nn.Tanh(), torch.nn.Linear(32, 1))
+        self.std = .6
+
+    def distribution(self, obs):
+        return torch.distributions.Normal(self.actor(obs), self.std)
+
+
+def train_rhythm(sim, count, iterations, record):
+    policy = model.Policy(rhythm=True)
+    # 関節の連動範囲と姿勢フィードバック。振幅を決めるネットはゼロ出力から開始する。
+    with torch.no_grad():
+        if sim.engine == 'mujoco':
+            policy.actor.gains.copy_(torch.tensor([3., .22]))
+            policy.actor.ranges.copy_(torch.tensor([.48, .06, .20, -.15, -.04]))
         else:
-            # 起立中の動きを大きく崩さず、周期運動とバランスを一緒に改善します。
-            # 試行回数を変えても各段階の最初の乱数列が変わらないようにします。
-            rng = np.random.default_rng(seed)
-            if stage == 2:
-                spread = np.array([.0003]*10 + [.04, .08, .13, .2, .15]*2 + [.09, .04])
-            else:
-                spread = np.array([.0001]*10 + [.005, .01, .012, .02, .02]*2 + [.01, .002])
-        # Isaac の位置サーボは剛性が高いので、足首の補正量の探索幅を小さくします。
-        if isaac:
-            if stage == 0:
-                mean[20:] = [.15, .015]
-            spread[20:] *= .15
-        if not walking:
-            spread[10:20] = 0
-        # 歩き始めの探索は起立より少し長くします。
-        rounds = iterations + 2 if stage == 2 else iterations
-        for i in range(rounds):
-            pop = rng.normal(mean, spread, (count, 22))
-            if not walking:
-                # 起立中は膝の伸ばしすぎと過剰な姿勢補正を抑えます。
-                pop[:, 8] = np.clip(pop[:, 8], -1.8, -.8)
-                if not isaac:
-                    pop[:, 20] = np.clip(pop[:, 20], .4, 1.3)
-                    pop[:, 21] = np.clip(pop[:, 21], .22, .38)
-            if isaac and not walking:
-                # 起立後は足裏を水平に近づけ、股関節の開きすぎを抑えます。
-                pop[:, 6] = np.clip(pop[:, 6], -.13, .13)
-                pop[:, 9] = model.SIT[3] + pop[:, 8] - model.SIT[2] - pop[:, 7] + rng.normal(-.06, .035 if stage == 0 else .005, count)
-            pop[0] = best
-            body, feet = sim.run(pop, ticks)
-            scores = _checked_scores(reward.score(body, feet, walking), count, 'score')
-            elite = pop[scores.argsort()[-max(2, count//16):]]
-            # 上位候補の分布を次の探索に使います。最良の候補を重視します。
-            k = scores.argmax()
-            best = pop[k].copy()
-            if stage == 3:
-                # 最後は最良の歩容の近傍で、一定幅の小さな変更を試し続けます。
-                mean = best
-            else:
-                mean = .5 * elite.mean(0) + .5 * elite[-1]
-                spread = .5 * spread + .5 * elite.std(0)
-            record(stage, i, scores[k], body[k], best, i+1 == rounds)
-    # 歩行中だけに効く補正を追加します。これまでの 22 係数は固定し、残り 3 個を探索します。
-    rng = np.random.default_rng(seed)
-    best = np.append(best, [0., 0., 0.])
-    center = [.4, .16, .01]
-    width = [.3, .015, .03]
-    for i in range(4):
-        pop = np.tile(best, (count, 1))
-        pop[:, 22:] = rng.normal(center, width, (count, 3))
-        pop[0] = best
-        body, feet = sim.run(pop, 500)
-        scores = _checked_scores(reward.endurance(body), count, 'endurance')
-        k = scores.argmax()
-        best = pop[k].copy()
-        center = best[22:]
-        record(4, i, scores[k], body[k], best, False)
-    return refine_mujoco(sim, best, count, seed, record)
+            policy.actor.gains.copy_(torch.tensor([.15, .015]))
+            policy.actor.ranges.copy_(torch.tensor([.32, .1, .18, -.14, -.04]))
+            policy.actor.period.fill_(20)
+    policy.command = np.array([.1, 0., 0.])
+    stride = StridePolicy(policy.actor.drive)
+    optimizer = torch.optim.Adam([dict(params=stride.actor.parameters(), lr=.004),
+                                  dict(params=stride.critic.parameters(), lr=.005)])
+    obs = torch.tensor([[1., 0., 0.]]).expand(count, -1)
+    for stage, ticks in enumerate((100, 150, 200, 250)):
+        stride.std = (.65, .4, .2, .08)[stage]
+        for i in range(iterations):
+            weights = policy.reset(count)
+            with torch.no_grad():
+                dist = stride.distribution(obs)
+                action = dist.sample()
+                stride.history = [(obs, action, dist.log_prob(action).sum(-1))]
+                policy.latent = action
+            body, feet = sim.run(weights, ticks, policy=policy)
+            scores = reward.stride_score(body, feet, int(policy.actor.period))
+            stats_drive = stride.actor(obs[:1]).detach()[0].tolist()
+            stats = update(stride, optimizer, scores[:, None])
+            record(stage, i, scores.mean(), body[0], policy, i+1 == iterations, drive=stats_drive, **stats)
+    # 最後に IMU と実測関節角から 20 ms ごとの全関節指令を PPO で微調整する。
+    optimizer = torch.optim.Adam([dict(params=policy.actor.parameters(), lr=2e-6),
+                                  dict(params=policy.critic.parameters(), lr=.003),
+                                  dict(params=[policy.log_std], lr=.0005)])
+    with torch.no_grad():
+        policy.log_std.fill_(-5.)
+    for i in range(iterations):
+        body, feet = sim.run(policy.reset(count, explore=True), 250, policy=policy)
+        scores = reward.score(body, feet, policy.intent, sim.commands)
+        stats = update(policy, optimizer, scores)
+        if i+1 == iterations:
+            policy, validation = validate_walk(sim, policy, count)
+            stats.update(validation)
+        record(4, i, scores.mean(), body[0], policy, i+1 == iterations, **stats)
+    return policy
 
 
-def refine_mujoco(sim, best, count, seed, record):
-    # 10 秒では遅い姿勢の崩れを発見できないため、最後に 30 秒間の耐久試験を行います。
-    # 同じ歩容のまま、歩行時の姿勢補正 3 係数だけを探索します。
-    rng = np.random.default_rng(seed)
-    pop = np.tile(best, (count, 1))
-    pop[:, 22:] += rng.normal(0, [.3, .015, .03], (count, 3))
-    pop[0] = best
-    body, feet = sim.run(pop, 1500)
-    scores = _checked_scores(reward.long_walk(body, feet), count, 'long_walk')
-    k = scores.argmax()
-    record(4, 4, scores[k], body[k], pop[k], True)
-    return pop[k].copy()
+def validate_walk(sim, policy, count):
+    """転倒が遅れて起きる場合を検出する。学習済みの重みは変えず、前傾補正の強さを検証する。"""
+    from copy import deepcopy
+    from joint_train import metrics
 
+    # 物理エンジンの台数を超えないように、補正なしを含む最大 16 通りに制限する。
+    factors = [1., .7, 1.3, .9, 1.1, .8, 1.2, .95, 1.05, .75, 1.25, .85, 1.15, .65, 1.35, .6][:count]
+    policy.reset(1)
+    candidates = []
+    for factor in factors:
+        agent = deepcopy(policy)
+        agent.actor.ranges[4] *= factor
+        candidates.append(agent)
 
-def train_gait(sim, best, count, iterations, seed, record):
-    """Isaac の位置サーボに合わせて脚の振幅と姿勢補正を同時に調整する。"""
-    rng = np.random.default_rng(seed)
-    # 立位の係数から出発。短時間の試行で歩き始めを探し、徐々に評価時間を延ばす。
-    steps = max(1, round(iterations * 13 / 18))
-    stride = max(1, iterations - steps)
-    short = round(steps * 7 / 13)
-    total = steps + stride
-    for i in range(total + 4):
-        # 振幅は探索の初期に大きく変え、終盤では直前に得た歩容の周辺で試す。
-        scale = (.85, .55, .26, .14, .06)[min(4, i * 18 // (4 * total))]
-        pop = np.tile(best, (count, 1))
-        spread = np.array([.015, .09, .12, .20, .015] * 2) * scale
-        pop[:, 10:20] += rng.normal(0, spread, (count, 10))
-        # 股関節 − 膝 ＋ 足首の角度変化を小さくし、足裏を水平に近づける。
-        for start in (10, 15):
-            pop[:, start+4] = pop[:, start+3] - pop[:, start+2] + rng.normal(0, .015*scale, count)
-        pop[:, 9] += rng.normal(0, .035*scale, count)
-        pop[:, 20:22] += rng.normal(0, [.175*scale, .015*scale], (count, 2))
-        pop[0] = best
-        if i < steps:
-            stage, index, ticks, last = 2, i, 110 if i < short else 155, i+1 == steps
-        elif i < total:
-            stage, index, ticks, last = 3, i-steps, 230, i+1 == total
-        else:
-            stage, index, ticks, last = 4, i-total, 500, False
-        body, feet = sim.run(pop, ticks)
-        scores = _checked_scores(reward.gait(body, feet), count, 'gait')
-        k = scores.argmax()
-        best = pop[k].copy()
-        record(stage, index, scores[k], body[k], best, last)
-    return refine_isaac(sim, best, count, seed, record)
+    class Evaluation:
+        def step(self, *state):
+            # 単体再生と同じ 1 台ずつの推論にする。物理計算は全候補を並列に進める。
+            return np.concatenate([agent.step(*(x[i:i+1] for x in state))
+                                   for i, agent in enumerate(candidates)])
 
-
-def refine_isaac(sim, best, count, seed, record):
-    # 全 22 係数の歩容は固定し、前傾角と角速度による足首の補正を追加で学ぶ。
-    # 1 秒間の起立と、その後の 30 秒間の歩行を全候補について物理 SIM で再生する。
-    rng = np.random.default_rng(seed)
-    best = np.append(best, [0., 0., 0.])
-    for i in range(2):
-        pop = np.tile(best, (count, 1))
-        if i == 0:
-            pop[:, 22:] = rng.normal([.08, .03, .002], [.14, .025, .012], (count, 3))
-        else:
-            pop[:, 22:] += rng.normal(0, [.035, .008, .005], (count, 3))
-        pop[0] = best
-        body, feet = sim.run(pop, 1550)
-        scores = _checked_scores(reward.sustained_gait(body, feet), count, 'sustained_gait')
-        k = scores.argmax()
-        best = pop[k].copy()
-        record(4, i+4, scores[k], body[k], best, i == 1)
-    return best
+    body, feet = sim.run(np.empty((len(candidates), 0)), 750, policy=Evaluation())
+    results = [metrics(x, f) for x, f in zip(body, feet)]
+    # 補正なしで歩けた場合はその方策を優先。全候補が失敗した場合も元の結果を明示する。
+    passed = [i for i, row in enumerate(results) if row['walking']]
+    choice = 0
+    if passed and 0 not in passed:
+        choice = max(passed, key=lambda i: results[i]['alternating_forward_m'] - np.abs(body[i, :, 1]).max())
+    return candidates[choice], dict(validation_seconds=15, lean_factor=factors[choice],
+                                    validation=results[choice], passed=len(passed), tested=len(results))

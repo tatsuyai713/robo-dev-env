@@ -420,12 +420,30 @@ services:
   isaac:
     profiles: [isaac]
     image: robot-dev-isaac:2.3.1
+    # RTX の初回コンパイルでもデスクトップ用の計算資源を残す。
+    cpus: "${ROBO_ISAAC_CPUS:-6}"
+    mem_limit: "${ROBO_ISAAC_MEMORY:-16g}"
+    memswap_limit: "${ROBO_ISAAC_MEMORY:-16g}"
     # PhysX opens the CUDA driver as libcuda.so. Under WSL the driver ships libcuda.so.1 only, and PhysX would
     # then run on the CPU ("GPU solver pipeline failed, switching to software"). Add the missing name first.
     entrypoint:
       - bash
       - -c
       - |
+        # 学習・再生・単体診断で同じロックを使う。コンテナ終了時に自動解放する。
+        exec 9>>/workspace/isaaclab/logs/.kit.lock || exit 1
+        if ! flock -n 9; then
+          echo 'Isaac はすでに起動中です。終了後にもう一度実行してください。' >&2
+          exit 75
+        fi
+        # イメージ外で用意した Vulkan レイヤーを、この使い捨てコンテナだけに登録する。
+        if [ "$${ROBO_DISABLE_KIT51_RTX:-0}" != 1 ]; then
+          if [ -s /opt/robo/librobo_kit51.so ] && [ -s /opt/robo/layer.json ]; then
+            install -Dm644 /opt/robo/layer.json /etc/vulkan/implicit_layer.d/robo-kit51.json || exit 1
+          else
+            echo 'RTX 互換レイヤーがありません。ホストで ./dev-env/scripts/isaac prepare-rtx を実行してください。' >&2
+          fi
+        fi
         if ! ldconfig -p | grep -q 'libcuda\.so '; then
           so=$$(ldconfig -p | awk '/libcuda\.so\.1 /{print $$NF; exit}')
           if [ -n "$$so" ]; then ln -sf "$$so" /usr/lib/x86_64-linux-gnu/libcuda.so; fi
@@ -438,13 +456,18 @@ services:
       PRIVACY_CONSENT: ${PRIVACY_CONSENT:-N}
       OMNI_KIT_ALLOW_ROOT: "1"
       ISAACSIM_PATH: /isaac-sim
+      ROBO_KIT51_RTX: "1"
+      ROBO_DISABLE_KIT51_RTX:
     volumes:
       - ${ROBOT_HOST_WORKSPACE:-.}/artifacts/isaac:/workspace/isaaclab/logs
+      - ${ROBOT_HOST_WORKSPACE:-.}/artifacts/isaac-rtx:/opt/robo:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/../sdk/sim/learning:/robot-learning:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/../sdk/robot/s1/ros2/s1_ros2/s1_ros2/scene.py:/s1/s1_scene.py:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/../sdk/sim/microduck/isaac:/microduck-isaac:ro
       - ${ROBOT_HOST_WORKSPACE:-.}/vendor/microduck_rl:/robot-microduck:ro
       - isaac-cache:/root/.cache/ov
+      - isaac-shaders:/isaac-sim/kit/cache/nv_shadercache
+      - isaac-kit-shaders:/isaac-sim/kit/cache/shadercache
       - desktop-x11:/tmp/.X11-unix:ro
     shm_size: 2gb
     deploy:
@@ -455,6 +478,8 @@ services:
               count: all
               capabilities: [gpu]
 volumes:
+  isaac-shaders:
+  isaac-kit-shaders:
 
   lwrcl-tools:
     external: true

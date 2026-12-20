@@ -18,9 +18,22 @@ def describe(device):
 class World:
     """One SimulationContext per process. Evaluation reuses the first rows of the training scene."""
 
-    def __init__(self, count, device, *, direct_joints=False, objects=()):
+    def __init__(self, count, device, *, direct_joints=False, objects=(), scene_cfg=None):
         self.capacity = count
         self.sim = sim.SimulationContext(sim.SimulationCfg(dt=physics.TIMESTEP, device=str(device), render_interval=4))
+        if scene_cfg is not None:
+            from isaaclab.assets import AssetBaseCfg
+            # USD ルートと関節ツリーのルートが異なるため、生成と Articulation の登録を分ける。
+            # 複製と衝突フィルタは InteractiveScene が環境設定に従って一度だけ実行する。
+            path = '{ENV_REGEX_NS}/Microduck'
+            robot = asset_config(path)
+            scene_cfg.duck_usd = AssetBaseCfg(prim_path=path, spawn=robot.spawn, init_state=robot.init_state)
+            scene_cfg.duck = robot.replace(prim_path=path+'/trunk_base', spawn=None)
+            self.scene = InteractiveScene(scene_cfg)
+            self.robot = self.scene['duck']
+            self.sim.reset()
+            self.active = None
+            return
         scene = InteractiveScene(InteractiveSceneCfg(num_envs=count, env_spacing=4., replicate_physics=True))
         cfg = asset_config('/World/envs/env_.*/Microduck')
         # 関節を直接制御する教材は asset_config の位置サーボを使います。

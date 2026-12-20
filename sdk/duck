@@ -383,7 +383,7 @@ def main(argv):
     new.add_argument('--training', action='store_true', help='学習用プロジェクト（io.yaml、model.py、train.py）')
     new.add_argument('--model', choices=['compact', 'wide'], help='PPO の生成モデル')
     new.add_argument('--algorithm', choices=['ppo', 'sac', 'bc'], help='duck project new NAME --training --algorithm ppo')
-    new.add_argument('--example', choices=['goal', 'ppo', 'joints'], help='--training と一緒に指定。joints は座位からの起立・歩行を関節指令で学習')
+    new.add_argument('--example', choices=['goal', 'ppo', 'joints', 'locomotion'], help='--training と一緒に指定。joints は座位、locomotion は立位からの全身 PPO')
     new.add_argument('--from', dest='source', metavar='TRAINING', help='学習結果から推論アプリを作る')
     new.add_argument('--io', type=Path, help='--from と一緒に: 推論アプリの io.yaml')
     new.add_argument('--cmake', action='store_true',
@@ -463,6 +463,7 @@ def main(argv):
                          description='アプリか学習済みパッケージを SIM で動かし、MCAP に記録します。'
                                      'io.yaml から作ったアプリ（duck project new APP か duck project new APP --from 学習名）は、'
                                      'duck_bridge を通じて MuJoCo または Isaac Sim で動きます。関節学習は duck sim 学習名 --stage zero|rise|balance|steps|stride|walk で実行し、CSV に記録します。'
+                                     '関節 PPO の目標前進速度は --speed 0.05 のように指定します（locomotion は --lateral と --yaw-rate も指定可能）。'
                                      '関節学習の再生時に --capture-camera を追加すると、頭部カメラの RGB 画像、撮影時刻、姿勢も camera.npz に保存します。')
     sim.add_argument('name', type=name)
     sim.add_argument('--engine', choices=cfg.ENGINES,

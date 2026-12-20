@@ -8,6 +8,10 @@
 
 [Isaac Lab での学習、再生、評価と実機用ビルド](../ppo.md) に、`s1 project new navigation --training --algorithm ppo` から始める手順があります。PPO のプロジェクトの初期設定（training.json）は MuJoCo、装置 auto、32 並列、50 反復で、Isaac の使用条件に同意しなくても学習できます。Isaac Lab で学習するときは `ACCEPT_EULA=Y s1 train 名前 --engine isaac` のように `--engine isaac` を付けます。
 
+### Isaac Lab の 3D 環境を変更する
+
+`s1 project new navigation --training --algorithm ppo` で作ったフォルダーに `isaac_scene.py` を追加すると、`make_scene(count)` が返す `InteractiveSceneCfg` で学習できます。[プロジェクトの README の固定壁の例](../../../../sdk/policy/s1_app/README-training-ppo.md#ppo-の学習環境に壁を置く) を使って、`ACCEPT_EULA=Y s1 train navigation --engine isaac --parallel 16 --iterations 1` で試してください。適用対象は Isaac Lab の目標点 PPO と学習直後の評価です。ボール認識、通常の SIM、別途実行する評価には自動反映されません。
+
 ## 目標点サンプルの CEM 学習
 
 [02](02-project.md) の推論アプリを仮想機体で試すだけなら、既定の MuJoCo のままで進められます。この章では別の実験名を付けて Isaac Sim で学習します。Isaac の起動には NVIDIA GPU が必要です。車体の物理計算（PhysX）と train.py のモデルの計算を行う装置は、初期設定（`device: auto`）では、シミュレーターと並列数から速いほうが選ばれます。Isaac の `auto` は CPU を選びます。目標点の例題では、並列数 4096 で CPU と GPU がほぼ同じ速さで、CPU のほうがわずかに速かったためです。学習の始めに `計算に使う装置: cpu（device: auto。…）` と理由が表示されます。GPU で計算するときは `--device gpu` を付けます（例 `ACCEPT_EULA=Y s1 train 名前 --engine isaac --device gpu`）。Linux でも WSL2 でも GPU を使えます。複数の車体を 1 つのシーンに置いて同時に進めるので、並列数（`--parallel`）を増やして学習できます。
@@ -21,6 +25,8 @@ Isaac のイメージは、[01 のセットアップ](01-drive.md) で作成済�
 ```bash
 ./dev-env/scripts/isaac build
 ```
+
+既存のイメージでの互換レイヤーの準備とカメラの診断は [RTX 描画の確認](../isaac-rtx.md) を参照してください。
 
 学習に使う Python のパッケージ（PyTorch、onnx、PyYAML、numpy）は、このイメージに入っています。MuJoCo で学習するときのイメージ（`./dev-env/scripts/setup-s1-sim` で作成）にも、同じ役割のパッケージが入っています。どちらも、追加の導入は要りません。
 

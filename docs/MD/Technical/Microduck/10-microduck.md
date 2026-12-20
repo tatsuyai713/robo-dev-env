@@ -104,7 +104,7 @@ ACCEPT_EULA=Y ./scripts/isaac run-microduck --steps 1500
 
 [Lichtblick](https://127.0.0.1:8080/) では、`/sim/microduck/joint_states`、`/sim/microduck/joint_targets`、`/sim/microduck/base_pose`、`/sim/microduck/model` を表示できます。3D の固定フレームは `world` です。lwrcl の受信診断は `/sim/microduck/lwrcl_status` に出ます。各実行の MCAP と元の時系列は、`artifacts/isaac/microduck/run.*/` に保存されます。
 
-KDE の **Microduck Isaac Sim** は、PhysX をヘッドレスで実行し、Chrome の Lichtblick でライブ接続を開きます。ネイティブの RTX ウィンドウを試す場合は、`run-microduck --desktop` を指定します。ただし、この PC ではネイティブ描画中に RTX プラグインのクラッシュが起きています。このほか、Isaac Sim のコンテナからは、オプションの `run-microduck --stream --steps 3000` で WebRTC 配信も使えます。
+KDE の **Microduck Isaac Sim** は、PhysX をヘッドレスで実行し、Chrome の Lichtblick でライブ接続を開きます。ネイティブの RTX ウィンドウを試す場合は、`run-microduck --desktop` を指定します。互換レイヤー適用前には RTX 初期化中に異常終了していました。標準イメージへの適用方法とヘッドレスでの撮影試験は [RTX 描画の確認](../../User/isaac-rtx.md) を参照してください。このほか、Isaac Sim のコンテナからは、オプションの `run-microduck --stream --steps 3000` で WebRTC 配信も使えます。
 
 ### 目標追従モデルの学習
 

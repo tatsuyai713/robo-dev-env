@@ -77,7 +77,7 @@ def lines(value):
 # Same defaults as s1 project build: the robot by default, --sim for this PC's SIM.
 NEW_HELP = ('プロジェクトを作ります。指定なしは io.yaml から作るアプリ（モデルなし。io.yaml で信号を選び、app.hpp に処理を書く。'
             'duck_bridge のトピックを使う）、--training は学習用プロジェクト（--example goal は完成したサンプル、'
-            '--example joints は座位から関節を直接制御する SIM 学習、--algorithm ppo は PPO の目標追従）、--from TRAINING は学習結果を使う推論アプリ。'
+            '--example joints は座位から関節を直接制御する PPO 学習、--algorithm ppo は PPO の目標追従）、--from TRAINING は学習結果を使う推論アプリ。'
             '作成済みの名前でもう一度実行すると、自動生成の部分だけを作り直します（USER CODE の区画と io.yaml は残る）')
 BUILD_HELP = ('アプリをビルドします。既定は機体用 aarch64（app_NAME、LWRCL Zenoh）、--sim でこの PC の SIM 用 x86_64'
               '（simapp_NAME）。duck sim と duck project deploy --sim は SIM 用を自分でビルドします')
@@ -147,7 +147,7 @@ def taken(key):
 def create(key, kind, source=None, example=None, io_path=None, model=None, algorithm=None):
     existing = spec_of(key)
     if existing:
-        if example and existing.get('example') != example:
+        if example and existing.get('profile', existing.get('example')) != example:
             sys.exit(f'{key} は別のプロジェクトです。サンプルを変えるには別の名前を指定してください')
         if algorithm and existing.get('algorithm', 'ppo') != algorithm:
             sys.exit(f'{key} は別のアルゴリズムです。別の名前を指定してください')
@@ -172,7 +172,12 @@ def create(key, kind, source=None, example=None, io_path=None, model=None, algor
             write(folder/'training.json', DEFAULTS)
             readme(folder, example or 'training', key)
             if example:
+                if example == 'locomotion':
+                    spec['profile'] = example
+                    example = 'joints'
                 spec['example'] = example
+                if example == 'joints':
+                    spec['algorithm'] = 'ppo'
                 if example == 'ppo':
                     spec['algorithm'] = algorithm or 'ppo'
                     spec['model'] = model or 'compact'
@@ -196,6 +201,10 @@ def create(key, kind, source=None, example=None, io_path=None, model=None, algor
                 for path in (TEMPLATE/'examples'/example).iterdir():
                     if path.is_file():
                         shutil.copyfile(path, folder/path.name)
+                if spec.get('profile') == 'locomotion':
+                    for path in (TEMPLATE/'examples/locomotion').iterdir():
+                        if path.is_file():
+                            shutil.copyfile(path, folder/path.name)
                 if example == 'ppo':
                     duck.generate_training(folder)
                 if example == 'ppo':
@@ -209,8 +218,11 @@ def create(key, kind, source=None, example=None, io_path=None, model=None, algor
                              f'短い動作確認だけなら: duck train {key} --iterations 4  （学習結果がこの名前で保存されます。'
                              f'やり直すときは duck project delete {key} --results）',
                              f'Isaac Lab で学習するとき（NVIDIA の使用条件に同意した場合だけ）: ACCEPT_EULA=Y duck train {key} --engine isaac']
+                elif spec.get('profile') == 'locomotion':
+                    steps = ['立位から速度追従を学ぶ全身 PPO（65 入力、15 関節）です。',
+                             f'学習: duck train {key}', f'再生: duck sim {key} --speed .10 --seconds 8']
                 elif example == 'joints':
-                    steps = ['座位から関節の目標角を学習する SIM 専用プロジェクトです。model.py、reward.py、train.py を編集できます。',
+                    steps = ['PPO で座位から 15 関節の目標角を学習する SIM 専用プロジェクトです。model.py、reward.py、train.py を編集できます。',
                              f'学習: duck train {key}', f'再実行: duck sim {key} --stage walk']
                 else:
                     steps = ['目標点まで歩くサンプル一式（交差エントロピー法）を作りました。そのまま学習できます。'
@@ -447,7 +459,7 @@ def info(key):
     print(f'{key}: {kind}' + (f'（{"、".join(extra)}）' if extra else ''))
     print('場所:', folder)
     if spec.get('example') == 'joints':
-        print('座位から 15 関節を直接制御（SIM 専用）', (folder/'training.json').read_text())
+        print('立位から全身 PPO（locomotion）' if spec.get('profile') else '座位から 15 関節を直接制御（SIM 専用）', (folder/'training.json').read_text())
         result = RESULTS/key/'manifest.json'
         print(result.read_text() if result.exists() else f'学習: duck train {key}')
         return
@@ -550,11 +562,15 @@ def train_command(key, output, settings, gpu):
     dev = host_dev()
     host_work = Path(os.environ.get('ROBOT_USER_WORKSPACE') or dev.parent/'workspace')
     options = [v for k in SETTINGS for v in ('--' + k, str(settings[k]))]
-    joints = settings.get('algorithm') == 'joints'
+    joints = settings.get('example') == 'joints'
     folder = RESULTS/key if settings.get('replay') else folder_of(key)
     script = 'joint_train.py' if joints else ('isaac_train.py' if settings['engine'] == 'isaac' else 'duck_learning.py')
     if settings.get('replay'):
-        options += ['--replay', settings['replay'], '--seconds', str(settings['seconds'])]
+        options += ['--replay', settings['replay'], '--seconds', str(settings['seconds']), '--speed', str(settings['speed'])]
+        if settings.get('profile') == 'locomotion':
+            if settings.get('hold_heading'):
+                options.append('--hold-heading')
+            options += ['--lateral', str(settings['lateral']), '--yaw-rate', str(settings['yaw_rate'])]
         if settings.get('capture_camera') or os.environ.get('DUCK_CAPTURE_CAMERA') == '1':
             options.append('--capture-camera')
     elif joints:
@@ -579,7 +595,7 @@ def train_command(key, output, settings, gpu):
            *(v for item in CUDA_CACHE for v in ('-e', item)),
            '-v', f'{dev}:/robo-dev-env/dev-env', '-v', f'{dev.parent}/sdk:/sdk',
            '-v', f'{host_work}:/robo-dev-env/workspace', '-w', '/robo-dev-env/dev-env']
-    if 'iterations' in settings and settings.get('algorithm', 'ppo') == 'ppo':
+    if not joints and 'iterations' in settings and settings.get('algorithm', 'ppo') == 'ppo':
         cmd += ['-e', 'PYTHONPATH=' + inside(PPO_WHEEL)]
     if gpu:
         cmd += ['--gpus', 'all']
@@ -662,7 +678,7 @@ def settings_of(key, args, parser):
             if config['device'] == 'gpu':
                 parser.error('関節学習の MuJoCo は --device cpu を使用してください')
             config['device'] = 'cpu'
-        config.update(algorithm='joints', iterations=iterations)
+        config.update(example='joints', algorithm=spec.get('algorithm', 'joints'), iterations=iterations)
     if ppo:
         if config['engine'] not in ('isaac', 'mujoco'):
             parser.error('目標追従の学習は --engine isaac または --engine mujoco を指定してください')
@@ -710,9 +726,18 @@ def train(key, args, parser, replay=False):
             parser.error(f'先に duck train {key} を実行してください')
         if not 1.1 <= args.seconds <= 60:
             parser.error('--seconds は 1.1〜60 秒にしてください')
+        if args.hold_heading and (spec.get('profile') != 'locomotion' or args.yaw_rate):
+            parser.error('--hold-heading は立位モデルで --yaw-rate が 0 の場合のみ使えます')
+        if spec.get('profile') == 'locomotion':
+            if not (abs(args.speed) <= .1 and abs(args.lateral) <= .05 and abs(args.yaw_rate) <= .3):
+                parser.error('--speed ±0.10、--lateral ±0.05、--yaw-rate ±0.30 の範囲です')
+        elif not 0 <= args.speed <= .15 or args.lateral or args.yaw_rate:
+            parser.error('--speed は 0〜0.15 m/s にしてください')
         saved = json.loads((final/'manifest.json').read_text())
         engine = args.engine or saved['engine']
-        settings = dict(engine=engine, seed=saved['seed'], parallel=1, algorithm='joints',
+        settings = dict(engine=engine, seed=saved['seed'], parallel=1, example='joints',
+                        profile=spec.get('profile'), hold_heading=args.hold_heading, lateral=args.lateral, yaw_rate=args.yaw_rate,
+                        algorithm=saved.get('algorithm', 'joints'), speed=args.speed,
                         device='cpu' if engine == 'mujoco' or saved['device'] == 'cpu' else 'auto', replay=args.stage,
                         seconds=args.seconds, capture_camera=args.capture_camera)
         criteria = None
@@ -753,7 +778,7 @@ def train(key, args, parser, replay=False):
     final.parent.mkdir(parents=True, exist_ok=True)
     ART.mkdir(parents=True, exist_ok=True)
     with training_output(final, parser) as run:
-        if not isaac and settings.get('algorithm') == 'ppo':
+        if not isaac and not joints and settings.get('algorithm') == 'ppo':
             prepare_ppo()
         cmd = train_command(key, run, settings, gpu)
         print('再実行:' if replay else '学習:', ' '.join(f'{k}={settings[k]}' for k in SETTINGS), '（GPU を渡す）' if gpu else '', flush=True)
@@ -1122,10 +1147,15 @@ def route(argv, resolve_target):
         return train(args.name, args, parser)
     if argv[0] == 'sim' and len(argv) > 1 and spec_of(argv[1]):
         if spec_of(argv[1]).get('example') == 'joints':
-            parser = argparse.ArgumentParser(prog='duck sim', description='関節モデルを座位から SIM で再実行します')
+            parser = argparse.ArgumentParser(prog='duck sim', description='関節モデルを SIM で再実行します')
             parser.add_argument('name', type=name)
             parser.add_argument('--stage', choices=['zero', 'rise', 'balance', 'steps', 'stride', 'walk'], default='walk')
-            parser.add_argument('--seconds', type=float, default=4.6)
+            parser.add_argument('--speed', type=float, default=.1 if spec_of(argv[1]).get('profile') == 'locomotion' else .05,
+                                help='前進速度 m/s（立位の既定 0.10、座位は 0.05）')
+            parser.add_argument('--hold-heading', action='store_true', help='IMU の初期方位を保つよう旋回指令を補正する')
+            parser.add_argument('--lateral', type=float, default=0., help='locomotion の左向き速度 m/s')
+            parser.add_argument('--yaw-rate', type=float, default=0., help='locomotion の左旋回速度 rad/s')
+            parser.add_argument('--seconds', type=float, default=8. if spec_of(argv[1]).get('profile') == 'locomotion' else 4.6)
             parser.add_argument('--capture-camera', action='store_true',
                                 help='頭部カメラの RGB 画像（160×90、10 Hz）、撮影時刻、姿勢を camera.npz に保存します')
             parser.add_argument('--engine', choices=['mujoco', 'isaac'])
@@ -1165,8 +1195,8 @@ def project(argv, resolve_target):
         parser.add_argument('name', type=name, metavar='NAME')
         parser.add_argument('--training', action='store_true', help='学習用プロジェクト（io.yaml、model.py、train.py）')
         parser.add_argument('--model', choices=['compact', 'wide'], help='目標追従モデルのひな形。既定は compact')
-        parser.add_argument('--algorithm', choices=['ppo', 'sac', 'bc'], help='目標追従を Isaac Lab または MuJoCo で学習')
-        parser.add_argument('--example', choices=['goal', 'ppo', 'joints'], help='--training と一緒に: 完成したサンプルから始める')
+        parser.add_argument('--algorithm', choices=['ppo', 'sac', 'bc'], help='目標追従の学習手法。--example joints では ppo のみ')
+        parser.add_argument('--example', choices=['goal', 'ppo', 'joints', 'locomotion'], help='--training と一緒に: locomotion は立位から速度追従を学習')
         parser.add_argument('--from', dest='source', type=name, help='学習結果から推論アプリを作る')
         parser.add_argument('--io', type=Path, help='--from と一緒に: 推論アプリの io.yaml（model は学習時と同じ）')
         parser.add_argument('--bridge', action='store_true', help=argparse.SUPPRESS)  # former spelling of the default
@@ -1183,9 +1213,12 @@ def project(argv, resolve_target):
                 parser.error(f'{argv[1]} は io.yaml から作ったプロジェクトです。--cmake を付けずに実行すると作り直せます')
             return PASS  # duck project new APP --cmake: the CMake app of the earlier SDK (sdk/duck)
         args = parser.parse_args(argv[1:])
-        if args.algorithm:
-            if args.example in ('goal', 'joints'):
-                parser.error('--algorithm は --example goal / joints と併用できません')
+        if args.algorithm and args.example in ('joints', 'locomotion'):
+            if args.algorithm != 'ppo':
+                parser.error('関節指令の学習には --algorithm ppo を指定してください')
+        elif args.algorithm:
+            if args.example == 'goal':
+                parser.error('--algorithm は --example goal と併用できません')
             args.example = 'ppo'
         if args.model and args.example != 'ppo':
             parser.error('--model は --training --algorithm ppo/sac/bc と一緒に指定します')

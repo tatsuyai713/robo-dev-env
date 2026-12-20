@@ -12,7 +12,8 @@ from duck_workflow import DUCK, application, digest, read, training
 def parse(argv):
     p = argparse.ArgumentParser(prog='duck workflow', description=__doc__, allow_abbrev=False)
     p.add_argument('name', type=project.name, help='学習名。推論アプリは NAME-app')
-    p.add_argument('--algorithm', choices=['ppo', 'sac', 'bc', 'cem', 'joints'], help='既定は PPO。joints は座位からの関節学習と SIM 試験')
+    p.add_argument('--example', choices=['joints', 'locomotion'], help='座位または立位からの関節学習と SIM 試験（--example joints --algorithm ppo）')
+    p.add_argument('--algorithm', choices=['ppo', 'sac', 'bc', 'cem', 'joints'], help='既定は PPO。旧指定 joints は --example joints --algorithm ppo と同じ')
     p.add_argument('--teacher', type=project.name, help='BC の教師モデル名')
     p.add_argument('--model', choices=['compact', 'wide'], help='学習用モデル')
     p.add_argument('--engine', choices=['isaac', 'mujoco'],
@@ -30,7 +31,11 @@ def parse(argv):
     p.add_argument('--y', type=float, default=0.)
     p.add_argument('--seconds', type=float, help='関節の試験は既定 10 秒、目標追従は 30 秒')
     a = p.parse_args(argv)
-    if len(a.name) > 45 and a.algorithm != 'joints' and not (a.resume and (project.spec_of(a.name) or {}).get('example') == 'joints'):
+    if a.algorithm == 'joints':
+        a.example, a.algorithm = 'joints', 'ppo'
+    if a.example in ('joints', 'locomotion') and a.algorithm not in (None, 'ppo'):
+        p.error('関節学習は --algorithm ppo を指定してください')
+    if len(a.name) > 45 and a.example not in ('joints', 'locomotion') and not (a.resume and (project.spec_of(a.name) or {}).get('example') == 'joints'):
         p.error('学習名は 45 文字以内です（-app を追加します）')
     if a.parallel is not None and not project.PARALLEL[0] <= a.parallel <= project.PARALLEL[1]:
         p.error(f'--parallel は {project.PARALLEL[0]}〜{project.PARALLEL[1]} です')
@@ -86,20 +91,26 @@ def main(argv):
     if target.exists() and not result.is_dir():
         raise ValueError(f'{app} の学習結果を確認できません')
     spec = read(source/'project.json') if a.resume else {}
-    if a.algorithm == 'joints' or (not a.algorithm and spec.get('example') == 'joints'):
+    if a.example in ('joints', 'locomotion') or spec.get('example') == 'joints':
+        if a.algorithm not in (None, 'ppo'):
+            raise ValueError('関節学習は --algorithm ppo を指定してください')
         if a.teacher or a.model or a.live or a.until == 'verify' or (a.x, a.y) != (.8, 0.):
             raise ValueError('関節学習では教師・モデル種別・目標点・ライブ表示・C++ 照合を指定できません')
         if a.seconds is not None and not 1.1 <= a.seconds <= 60:
             raise ValueError('関節学習の --seconds は 1.1〜60 秒です')
         if a.resume and spec.get('example') != 'joints':
             raise ValueError('関節学習のプロジェクトではありません')
+        if a.resume and a.example and spec.get('profile', 'joints') != a.example:
+            raise ValueError('立位と座位の学習プロジェクトは別の名前を使用してください')
         if not a.resume:
-            command('project', 'new', key, '--training', '--example', 'joints')
+            command('project', 'new', key, '--training', '--example', a.example, '--algorithm', 'ppo')
         options = {k: getattr(a, k) for k in ('engine', 'parallel', 'iterations', 'device', 'seed')
                    if getattr(a, k) is not None}
         if a.resume and result.exists():
             manifest = read(result/'manifest.json')
-            if manifest.get('algorithm') != 'joints' or any(
+            expected = spec.get('algorithm', 'joints')
+            if (manifest.get('algorithm') != expected or manifest.get('profile') != spec.get('profile') or
+                    (expected == 'ppo' and manifest.get('example') != 'joints')) or any(
                     manifest.get('requested_device' if k == 'device' else k) != v for k, v in options.items()):
                 raise ValueError('保存された関節学習の条件と指定が一致しません')
             worlds = [read(path) if path.exists() else {} for path in (source/'world.json', result/'world.json')]
@@ -107,6 +118,12 @@ def main(argv):
             worlds = [{'blocks': [], 'objects': []} | world for world in worlds]
             if worlds[0] != worlds[1]:
                 raise ValueError('学習時から world.json が変更されています。別名で学習してください')
+            for filename in ('prior.npy', 'initial.onnx', 'isaac_scene.py'):
+                original, snapshot = source/filename, result/filename
+                if original.is_symlink() or snapshot.is_symlink() or (
+                        (original.exists() or snapshot.exists()) and
+                        (not original.is_file() or not snapshot.is_file() or digest(original) != digest(snapshot))):
+                    raise ValueError(f'学習時から {filename} が変更されています')
             for filename in ('model.py', 'train.py', 'reward.py', 'training.json'):
                 if digest(source/filename) != digest(result/filename):
                     raise ValueError(f'学習時から {filename} が変更されています。別名で学習してください')

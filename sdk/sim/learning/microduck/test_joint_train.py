@@ -52,24 +52,67 @@ def test_walking_requires_rise_distance_and_alternation():
     np.testing.assert_equal(score, reward.score(body[None], feet[None], True))
 
 
-def test_joint_training_starts_with_zero(monkeypatch):
-    monkeypatch.setitem(sys.modules, 'model', load('model'))
-    monkeypatch.setitem(sys.modules, 'reward', load('reward'))
-    train = load('train')
-    class Simulator:
-        seen = []
+def test_zero_policy_holds_seat_and_observes_speed():
+    model = load('model')
+    policy = model.Policy()
+    policy.speed = np.array([0., .12])
+    base = model.targets(policy.reset(2), 50)
+    joints = np.tile(model.SIT, (2, 1))
+    root = np.tile([0., 0., .06, 1., 0., 0., 0.], (2, 1))
+    for tick in range(50):
+        policy.command(tick, base[:, tick], root, np.zeros(2), joints)
+        np.testing.assert_allclose(base[:, tick], joints)
+    policy.reset(2, explore=True)
+    policy.command(0, base[:, 0], root, np.zeros(2), joints)
+    obs, action, logp = policy.history[0]
+    assert obs.shape == (2, 39) and action.shape == (2, 15) and logp.shape == (2,)
+    np.testing.assert_allclose(obs[:, 0], [0., 1.2])
+    np.testing.assert_array_equal(obs[:, 9:], 0.)
+    assert np.any(policy.offset)
+    policy.reset(2)
+    np.testing.assert_array_equal(policy.offset, 0.)
+    assert policy.history is None
 
-        def run(self, pop, ticks):
-            self.seen.append(pop.copy())
-            return np.zeros((len(pop), ticks, 7)), np.zeros((len(pop), ticks, 2, 3))
 
-    sim = Simulator()
-    stages = []
-    train.train(sim, 8, 1, 50, lambda stage, i, score, body, weights, last: stages.append(stage) if last else None)
-    assert stages == [0, 1, 2, 3, 4]
-    assert not sim.seen[0][0].any()
-    assert not sim.seen[1][:, 10:20].any()
-    assert sim.seen[2][:, 10:20].any()
+@pytest.mark.parametrize('use_prior', [False, True])
+def test_onnx_matches_policy_commands(tmp_path, use_prior):
+    pytest.importorskip('onnx')
+    ort = pytest.importorskip('onnxruntime')
+    torch = pytest.importorskip('torch')
+    model = load('model')
+    prior = np.linspace(-.01, .01, 25) if use_prior else None
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(12)
+        policy = model.Policy(prior)
+        torch.nn.init.normal_(policy.actor[-1].weight, std=.1)
+    policy.save(tmp_path/'walk.npz')
+    restored = model.Policy.load(tmp_path/'walk.npz')
+    if use_prior:
+        np.testing.assert_array_equal(restored.prior, prior)
+    restored.export(tmp_path)
+    opts = ort.SessionOptions()
+    opts.intra_op_num_threads = 1
+    session = ort.InferenceSession(str(tmp_path/'joint_policy.onnx'), opts, providers=['CPUExecutionProvider'])
+    assert session.get_inputs()[0].shape == [1, 39]
+    assert session.get_outputs()[0].shape == [1, 15]
+
+    def predict(obs):
+        return session.run(['offset_rad'], {'observation': obs})[0]
+
+    with np.load(tmp_path/'reference.npz') as data:
+        np.testing.assert_allclose(np.vstack([predict(x[None]) for x in data['x']]), data['y'], atol=1e-6)
+    policy.speed = np.array([.08])
+    policy.reset(1)
+    offset = np.zeros(15)
+    joints = model.SIT + np.linspace(-.1, .1, 15)
+    root = np.array([[0., 0., .12, .8, 0., .6, 0.]])
+    for tick in range(45):
+        phase = 2*np.pi*tick/22
+        obs = np.r_[.8, root[0, 3:], -.04, min(tick/40, 1), np.sin(phase), np.cos(phase),
+                    joints-model.SIT, offset].astype(np.float32)
+        offset = predict(obs[None])[0]
+        policy.command(tick, model.SIT[None].copy(), root, np.array([-.4]), joints[None])
+        np.testing.assert_allclose(offset, policy.offset[0], atol=1e-6)
 
 
 def test_joint_cli(tmp_path, monkeypatch):

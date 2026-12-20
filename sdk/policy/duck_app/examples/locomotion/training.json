@@ -1,0 +1,1 @@
+{"engine":"mujoco","device":"cpu","parallel":16,"seed":50,"iterations":5}

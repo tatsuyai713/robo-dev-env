@@ -28,6 +28,8 @@ def verified_result(result):
     if manifest.get('version') != 3 or not isinstance(files, dict):
         raise ValueError('学習結果の形式が違います')
     hooks = ('task.py', 'reward.py') if manifest.get('task_api') or 'task.py' in files or 'reward.py' in files else ()
+    if 'isaac_scene.py' in files or (result/'isaac_scene.py').exists():
+        hooks += ('isaac_scene.py',)
     if manifest.get('algorithm') == 'bc':
         hooks += ('demonstrations.npz',)
     for name in (*hooks, 'model.onnx', 'model.pt', 'reference.npz', 'train.py', 'model.py', 'io.yaml'):
@@ -132,6 +134,11 @@ def workflow(a):
             raise ValueError('保存した学習方式が一致しません')
         if a.algorithm == 'bc':
             hooks += ('demonstrations.npz',)
+        if manifest.get('engine') == 'isaac' and a.algorithm == 'ppo' and (
+                'isaac_scene.py' in manifest['files'] or (source/'isaac_scene.py').exists()):
+            if not (source/'isaac_scene.py').is_file():
+                raise ValueError('学習時の isaac_scene.py がありません')
+            hooks += ('isaac_scene.py',)
         for filename in (*hooks, 'model.py', 'train.py', 'io.yaml'):
             path = source/filename
             if filename in ('task.py', 'reward.py') and not project.get('task_api') and not any(

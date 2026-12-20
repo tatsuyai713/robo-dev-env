@@ -4,6 +4,46 @@ import numpy as np
 import ppo_task
 
 
+class Scene(unittest.TestCase):
+    def setUp(self):
+        import sys
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        class InteractiveSceneCfg(SimpleNamespace):
+            pass
+
+        self.scene_type = InteractiveSceneCfg
+        self.cfg = SimpleNamespace(scene=InteractiveSceneCfg(num_envs=128),
+                                   robot=SimpleNamespace(prim_path='/World/envs/env_.*/Base'))
+        modules = patch.dict(sys.modules, fake_scene=SimpleNamespace(Scene=InteractiveSceneCfg))
+        modules.start()
+        self.addCleanup(modules.stop)
+
+    def configure(self, source):
+        ppo_task.configure_scene(self.cfg, source, 8, self.scene_type)
+
+    def test_default(self):
+        original = self.cfg.scene
+        self.configure(None)
+        self.assertIs(self.cfg.scene, original)
+        self.assertEqual(original.num_envs, 8)
+        self.assertFalse(hasattr(original, 'chassis'))
+
+    def test_custom(self):
+        self.configure(b'from fake_scene import Scene\ndef make_scene(count): return Scene(num_envs=count, wall=42)')
+        self.assertEqual(self.cfg.scene.wall, 42)
+        self.assertIs(self.cfg.scene.chassis, self.cfg.robot)
+
+    def test_invalid_scene(self):
+        for expression in ('None', 'Scene(num_envs=7)', 'Scene(num_envs=8, chassis=1)',
+                           'Scene(num_envs=8, wall=Scene(prim_path="{ENV_REGEX_NS}/Base"))'):
+            with self.subTest(expression), self.assertRaises(ValueError):
+                self.configure('from fake_scene import Scene\ndef make_scene(count): return ' + expression)
+        with self.assertRaisesRegex(ValueError, 'make_scene'):
+            self.configure(b'')
+
+
 class Navigation(unittest.TestCase):
     def test_terminal_success_does_not_bootstrap(self):
         done, timeout = ppo_task.terminations(np.array([.05, .051, .051]) <= .05, np.array([120, 120, 119]), 120)

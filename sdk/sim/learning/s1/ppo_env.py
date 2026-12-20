@@ -9,7 +9,7 @@ from isaaclab.scene import InteractiveSceneCfg
 from isaaclab.utils import configclass
 
 from engines import Isaac
-from ppo_task import terminations
+from ppo_task import configure_scene, terminations
 from model import SCALE, SPEED, TOLERANCE
 
 
@@ -44,7 +44,7 @@ class GoalEnv(DirectRLEnv):
         self.task = run.task
         cfg = GoalCfg()
         cfg.episode_length_s = self.task.horizon * Isaac.dt
-        cfg.scene.num_envs = run.parallel
+        configure_scene(cfg, self.task.scene_source, run.parallel, InteractiveSceneCfg)
         cfg.sim.device = run.isaac_device
         cfg.seed = run.seed
         self.ranges = run.randomization or {}
@@ -58,6 +58,10 @@ class GoalEnv(DirectRLEnv):
         self.parameters = torch.ones(self.num_envs, 3, device=self.device)
 
     def _setup_scene(self):
+        if self.task.scene_source is not None:
+            # InteractiveScene が車体も含めて生成・複製済み。
+            self.robot = self.scene.rigid_objects["chassis"]
+            return
         self.robot = RigidObject(self.cfg.robot)
         self.scene.rigid_objects["chassis"] = self.robot
         self.scene.clone_environments(copy_from_source=False)

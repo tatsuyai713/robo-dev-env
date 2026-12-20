@@ -1,0 +1,27 @@
+"""isaac_scene.py にコピーすると、Isaac Lab でこの環境を使います。単位は m、角度は rad。"""
+import isaaclab.sim as sim
+from isaaclab.assets import AssetBaseCfg
+from isaaclab.scene import InteractiveSceneCfg
+from isaaclab.terrains import TerrainImporterCfg
+from isaaclab.utils import configclass
+
+
+@configclass
+class SceneCfg(InteractiveSceneCfg):
+    # 全台で共有する床。傾斜や凹凸を作る場合は terrain_type="generator" と
+    # terrain_generator を設定します。機体の初期位置は各地形の原点を基準にします。
+    terrain = TerrainImporterCfg(prim_path="/World/Terrain", terrain_type="plane", collision_group=-1)
+    light = AssetBaseCfg(prim_path="/World/Light", spawn=sim.DomeLightCfg(intensity=1800.))
+    # ENV_REGEX_NS は Isaac Lab が各環境の名前空間に展開します。
+    # 静的な障害物として、各機体の前方 60 cm に青い段差を置きます。
+    step = AssetBaseCfg(
+        prim_path="{ENV_REGEX_NS}/Step",
+        init_state=AssetBaseCfg.InitialStateCfg(pos=(.60, 0., .01)),
+        spawn=sim.CuboidCfg(size=(.20, .60, .02), collision_props=sim.CollisionPropertiesCfg(),
+                            visual_material=sim.PreviewSurfaceCfg(diffuse_color=(.05, .25, .9))),
+    )
+
+
+def make_scene(count):
+    # 機体と関節サーボの設定は SDK が追加します。
+    return SceneCfg(num_envs=count, env_spacing=4., replicate_physics=True)

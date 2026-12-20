@@ -75,6 +75,30 @@ class Pipeline(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             self.run_flow('--resume', '--until', 'train')
 
+    def test_resume_checks_isaac_scene(self):
+        result = self.trained()
+        source = self.root/'training/pilot/isaac_scene.py'
+        args = ('--resume', '--until', 'train')
+        source.write_bytes(b'scene')
+        with self.assertRaisesRegex(ValueError, 'isaac_scene.py'):
+            self.run_flow(*args)
+        snapshot = result/'isaac_scene.py'
+        snapshot.write_bytes(source.read_bytes())
+        manifest = flow.read(result/'manifest.json')
+        manifest['files'][snapshot.name] = hashlib.sha256(snapshot.read_bytes()).hexdigest()
+        (result/'manifest.json').write_text(json.dumps(manifest))
+        self.run_flow(*args)
+        source.write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'isaac_scene.py'):
+            self.run_flow(*args)
+        source.unlink()
+        with self.assertRaisesRegex(ValueError, 'isaac_scene.py'):
+            self.run_flow(*args)
+        source.write_bytes(b'scene')
+        snapshot.write_bytes(b'changed')
+        with self.assertRaisesRegex(ValueError, 'isaac_scene.py'):
+            self.run_flow(*args)
+
     def test_resume_rejects_new_training_settings(self):
         self.trained()
         with self.assertRaises(ValueError):

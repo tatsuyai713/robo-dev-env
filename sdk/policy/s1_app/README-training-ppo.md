@@ -63,6 +63,32 @@ NVIDIA Isaac Sim の利用条件を読み、同意する場合だけ、コマン
 ACCEPT_EULA=Y s1 train NAME2 --engine isaac --parallel 4096
 ```
 
+### PPO の学習環境に壁を置く
+
+学習プロジェクトの `train.py` と同じ場所に `isaac_scene.py` を作ります。ファイルがない場合は既定の環境を使います。次の例は各環境の原点から x 方向に 0.45 m 離れた位置に固定壁を設けます。
+
+```python
+import isaaclab.sim as sim
+from isaaclab.assets import AssetBaseCfg
+from isaaclab.scene import InteractiveSceneCfg
+
+
+def make_scene(count):
+    scene = InteractiveSceneCfg(num_envs=count, env_spacing=5.0, replicate_physics=True)
+    scene.wall = AssetBaseCfg(
+        prim_path="{ENV_REGEX_NS}/Wall",
+        spawn=sim.CuboidCfg(size=(0.04, 0.8, 0.3), collision_props=sim.CollisionPropertiesCfg()),
+        init_state=AssetBaseCfg.InitialStateCfg(pos=(0.45, 0.0, 0.15)),
+    )
+    return scene
+```
+
+`make_scene(count)` は並列台数と同じ `num_envs` の `InteractiveSceneCfg` を返してください。車体は SDK が追加するため、`chassis` と `{ENV_REGEX_NS}/Base` は予約済みです。モデルの入力は従来どおり位置・向き・目標点です。壁の位置を変える場合は、車体の初期位置や `task.py` の目標と重ならないようにします。
+
+適用範囲は `--algorithm ppo` の Isaac Lab 学習とその直後の同じ環境での評価です。通常の `s1 sim`、別途実行する `s1 evaluate`、MuJoCo 学習には反映されません。通常の SIM で物体を配置するには `s1 sim APP --world-file FILE.json` を使います。
+
+学習結果に `isaac_scene.py` とそのハッシュが保存されます。設定を変更した場合は別の学習名を使ってください。
+
 ## 詳しい資料
 
 - `docs/MD/User/ppo.md`（PPO の実習）

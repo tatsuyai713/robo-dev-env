@@ -41,6 +41,33 @@ def checked_actor(torch, model, speed, scale, tolerance, device):
     return actor
 
 
+def configure_scene(cfg, source, count, scene_type):
+    """ユーザー指定の環境にも SDK の車体を登録し、複製は InteractiveScene に任せる。"""
+    if source is None:
+        cfg.scene.num_envs = count
+        return
+    import importlib.util
+    import os
+    import sys
+
+    # configclass が型情報を参照できるよう、実行するスナップショットをモジュールとして登録する。
+    path = os.path.join(os.environ.get('S1_PROJECT_DIR', '.'), 'isaac_scene.py')
+    module = importlib.util.module_from_spec(importlib.util.spec_from_file_location('isaac_scene', path))
+    sys.modules[module.__name__] = module
+    exec(compile(source, module.__file__, 'exec'), module.__dict__)
+    if not callable(getattr(module, 'make_scene', None)):
+        raise ValueError('isaac_scene.py に make_scene(count) 関数が必要です')
+    scene = module.make_scene(count)
+    if not isinstance(scene, scene_type) or scene.num_envs != count:
+        raise ValueError('make_scene(count) は指定台数の InteractiveSceneCfg を返してください')
+    if hasattr(scene, 'chassis') or any(
+            getattr(asset, 'prim_path', None) in ('{ENV_REGEX_NS}/Base', cfg.robot.prim_path)
+            for asset in vars(scene).values()):
+        raise ValueError('isaac_scene.py の chassis と {ENV_REGEX_NS}/Base は S1 車体用の予約名です')
+    scene.chassis = cfg.robot
+    cfg.scene = scene
+
+
 class Task:
     """Both engines execute the same user-defined tensor functions. Evaluation remains independent."""
     def __init__(self, sources):
@@ -51,6 +78,7 @@ class Task:
             exec(compile(sources[name], name, 'exec'), module.__dict__)
             return module
 
+        self.scene_source = sources.get('isaac_scene.py')
         self.task = load('task.py')
         self.scoring = load('reward.py')
         self.horizon = getattr(self.task, 'HORIZON', None)

@@ -816,6 +816,8 @@ def main(argv=None):
             algorithm = json.loads(spec.read_text()).get('algorithm', 'ppo') if spec.is_file() else 'ppo'
             if algorithm not in ('ppo', 'sac', 'bc'):
                 raise ValueError('project.json の algorithm は ppo、sac、bc のいずれかです')
+            if args.engine == 'isaac' and algorithm == 'ppo' and (project/'isaac_scene.py').is_file():
+                sources['isaac_scene.py'] = (project/'isaac_scene.py').read_bytes()
             if algorithm == 'bc' and not (project/'demonstrations.npz').is_file():
                 raise ValueError('BC には demonstrations.npz が必要です')
     except ValueError as error:

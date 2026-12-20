@@ -10,6 +10,8 @@ Isaac のイメージは、[01 のセットアップ](01-drive.md) の `./dev-en
 ./dev-env/scripts/isaac build
 ```
 
+既存のイメージでの互換レイヤーの準備とカメラの診断は [RTX 描画の確認](../isaac-rtx.md) を参照してください。
+
 [NVIDIA の使用条件](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-isaac-sim/) を読み、同意する場合だけ以降のコマンドを実行してください。同意の設定は、コマンドを実行するたびに指定します。
 
 ## io.yaml のプロジェクトで PhysX を使う
