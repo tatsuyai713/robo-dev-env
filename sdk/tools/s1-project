@@ -722,42 +722,6 @@ def delete(key, results_only, parser):
         held.close()  # releases the training lock
 
 
-def supervised_nodes(args, order):
-    """s1 project start PROJECT --supervised: the last node runs supervised for its session, the others around it.
-
-    Every node this command has started is stopped again when it ends, also after Ctrl+C, SIGTERM, SIGHUP (the
-    terminal closed) or an error while the earlier nodes are still starting. A node that was already running
-    (resident) is not stopped: its start fails ("stop it first") and the command ends. One stop that fails does
-    not keep the others running."""
-    import signal
-    previous = {sig: signal.signal(sig, signal.default_int_handler) for sig in (signal.SIGTERM, signal.SIGHUP)}
-    started = []
-    try:
-        for _, _, registered in order[:-1]:
-            try:
-                device_action(argparse.Namespace(**dict(vars(args), name=registered, supervised=False)))
-            except KeyboardInterrupt:
-                # Interrupted during its start (Ctrl+C, SIGTERM, SIGHUP): it may be running now. Stopping a
-                # stopped node does nothing, so it is stopped with the others.
-                started.append(registered)
-                raise
-            started.append(registered)  # only now: a refused start (already running) leaves it as it was
-        return device_action(argparse.Namespace(**dict(vars(args), name=order[-1][2])))
-    finally:
-        failed = []
-        for registered in reversed(started):
-            try:
-                device_action(argparse.Namespace(**dict(vars(args), action='stop', name=registered, supervised=False)))
-            except (Exception, KeyboardInterrupt, SystemExit) as exc:
-                failed.append(f'{registered}（{exc}）')
-        for sig, handler in previous.items():
-            signal.signal(sig, handler)
-        if failed:
-            where = ' --sim' if getattr(args, 'sim', False) else ''
-            warn(f'次のノードを止められませんでした: {"、".join(failed)}。'
-                 f's1 project stop {args.name}{where} で止めてください')
-
-
 def manage(argv):
     if len(argv) >= 3 and argv[0] == 'new':
         # Positional template selectors in older scripts.
@@ -837,13 +801,6 @@ def manage(argv):
     export.add_argument('app', type=name)
     export.add_argument('--io', type=Path)
     args = parser.parse_args(argv)
-    if getattr(args,'supervised',False) and args.name=='all':
-        parser.error('--supervised と all は併用できません。個別のアプリ名を指定してください')
-    if getattr(args,'seconds',None) is not None:
-        if not getattr(args,'supervised',False):
-            parser.error('--seconds は --supervised と一緒に指定します（例 s1 project start NAME --supervised --seconds 30 --sim）')
-        if not 0 < args.seconds <= 86400:
-            parser.error('--seconds は 1〜86400 秒で指定してください')
     if args.action == 'node':
         return node_command(args, parser)
     if args.action == 'delete':
@@ -852,9 +809,6 @@ def manage(argv):
     if nodes is not None and args.action in DEVICE:
         # Start in node order, stop in reverse: the first nodes feed the later ones.
         order = list(reversed(nodes)) if args.action in ('stop', 'remove', 'disable') else nodes
-        supervised = getattr(args, 'supervised', False)
-        if supervised and args.action == 'start':
-            return supervised_nodes(args, order)
         for _, _, registered in order:
             device_action(argparse.Namespace(**dict(vars(args), name=registered)))
         return
@@ -920,7 +874,7 @@ def manage(argv):
             if drive:
                 print(f'次の手順: SIM で確認: s1 sim {args.name} --world ball --ball-at 0.9,0.35 --seconds 30 --live（PC の SIM でボールへ向かう）\n'
                       f'実機（四輪を浮かせて固定）: s1 project deploy {args.name} --backend native（または zenoh）'
-                      f' → s1 project start {args.name} --supervised --seconds 30（30 秒で止まる）')
+                      f' → s1 project start {args.name}（車輪とジンバルが動く。停止は s1 project stop {args.name}）')
             else:
                 print(f'次の手順: SIM で確認: s1 sim {args.name} --world ball --live（PC の SIM。床のボールを認識するとログに seen=1 が出る）\n'
                       f'実機: s1 project deploy {args.name} --backend native（または zenoh）→ s1 project start {args.name}'
@@ -1139,16 +1093,11 @@ def app_commands(sub):
     sub.add_parser('installed', help='常駐登録したアプリ、PID、自動起動の一覧').add_argument('--sim', action='store_true')
     for action in DEVICE:
         cmd = sub.add_parser(action, help={'check': '配置したファイルを配布時の SHA-256 と照合', 'logs': 'アプリの直近の出力を表示',
-                                          'start': '起動', 'stop': '停止', 'restart': '再起動', 'status': '状態を表示',
+                                          'start': '起動。アプリが指令を送れば車輪とジンバルも動く（stop まで動き続ける）', 'stop': '停止', 'restart': '再起動', 'status': '状態を表示',
                                           'enable': '自動起動を有効にする', 'disable': '自動起動を無効にする',
                                           'remove': '常駐登録を削除'}.get(action))
         cmd.add_argument('name', type=installed_target, metavar='NAME|all', help='登録名。all は選択した実行先の登録済みアプリすべて')
         cmd.add_argument('--sim', action='store_true')
-        if action == 'start':
-            cmd.add_argument('--supervised', action='store_true',
-                             help='監視付きで起動する。車輪とジンバルの指令はこの間だけ有効。端末に残り、アプリの終了、'
-                                  '--seconds の時間、Ctrl+C、端末を閉じる、実機では Wi-Fi の切断で止まる')
-            cmd.add_argument('--seconds', type=float, metavar='N', help='--supervised と一緒に: N 秒で止める（1〜86400）')
         if action in ('enable','disable'):
             cmd.add_argument('--now', action='store_true')
         if action == 'logs':
@@ -1156,13 +1105,6 @@ def app_commands(sub):
 
 
 def device_action(args):
-    if getattr(args, 'supervised', False):
-        seconds = getattr(args, 'seconds', None)
-        if args.sim:
-            import s1_sim_units
-            return s1_sim_units.supervised(args.name, seconds)
-        import s1_onboard
-        return s1_onboard.start_supervised(args.name, seconds)
     if getattr(args, 'sim', False):
         import s1_sim_units
         return s1_sim_units.operation(args.action, getattr(args, 'name','all'), now=getattr(args,'now',False),
@@ -1350,7 +1292,7 @@ def main(key,*argv):
                      '超える出力では学習が止まるので、model.py で出力を範囲に収めます（例 torch.tanh(…) * 0.2）',
             'sim': 'アプリを SIM で動かし、MCAP に記録します。推論アプリの目標点 --x --y は、出発点から 5 cm より遠く 30 cm 以内です'
                    '（S1 の目標追従の学習と試験の範囲）',
-            'bench': '実機で一時的に動かします（車輪を浮かせて固定し --raised を付ける。Wi-Fi で一時配布し、終わると削除）'}.get(action))
+            'bench': '実機で一時的に動かします（車輪を浮かせて固定してください。Wi-Fi で一時配布し、終わると削除）'}.get(action))
         parser.add_argument('package', type=name)
         if action == 'train':
             train_options(parser)
@@ -1367,7 +1309,6 @@ def main(key,*argv):
             parser.add_argument('--verbose', action='store_true', help='SIM、記録、Lichtblick の中継の出力も端末に出す（既定は記録フォルダの sim.log）')
             s1_world_options.add_arguments(parser)
         if action == 'bench':
-            parser.add_argument('--raised', action='store_true', required=True)
             parser.add_argument('--no-camera', action='store_true')
         args = parser.parse_args(rest)
         key = args.package
@@ -1413,7 +1354,7 @@ def main(key,*argv):
                 # A project with nodes: s1 sim builds and runs every node against one SIM (s1_session.py).
                 if action == 'bench':
                     parser.error(f's1 bench は 1 本のアプリ用です。ノードを持つプロジェクト {key} は s1 sim {key} で確認し、'
-                                 f'機体では四輪を浮かせて固定してから s1 project deploy {key} → s1 project start {key} --supervised を使ってください')
+                                 f'機体では四輪を浮かせて固定してから s1 project deploy {key} → s1 project start {key} を使ってください')
                 if not nodes:
                     parser.error(f'{key} にはまだノードがありません。s1 project node add {key} ノード名 で追加してください')
                 for _, folder, registered in nodes:
@@ -1433,7 +1374,7 @@ def main(key,*argv):
                 return cfg.simulate('s1', args.engine, [*command, '--sim'])
             if args.no_camera:
                 parser.error('--no-camera は往復のサンプルだけで使えます')
-            os.execv(command[0], [*command, '--raised'])
+            os.execv(command[0], [*command, '--bench'])
         if action in ('sim', 'bench'):
             parser.error(f'学習用プロジェクトです。s1 train {key} のあと s1 project new APP --from {key} で推論アプリを作ってください')
         parser.error(f'{key} では s1 {action} は使えません。s1 project info {key} で種類を確認してください')

@@ -5,8 +5,8 @@ Microduck: microduck/sdk/cmd_vel, microduck/cmd_head, microduck/cmd_mouth) at 20
 permission is the one the other commands take:
 
   S1 robot      the bench lease: BENCH_KEEP every 0.1 s over the paired TLS connection (as s1 bench),
-                with the per-robot project lock, so s1 bench / --supervised cannot run at the same time.
-  S1 SIM        a lease file of the resident SIM (s1_sim_units.Lease, as --supervised --sim), plus a hold
+                with the per-robot project lock, so s1 bench cannot run at the same time.
+  S1 SIM        a lease file of the resident SIM (s1_sim_units.Lease), plus a hold
                 that keeps the resident SIM running while teleop runs (and starts it with --start/--live/--world).
   Microduck     no lease exists: duck_bridge forwards cmd_vel only with a fresh robot.state, re-armed by a zero,
                 and stops 300 ms after the last command. teleop streams zeros while idle and takes a lock so
@@ -235,7 +235,7 @@ def stage1(robot, argv):
 # ---- motion permission ------------------------------------------------------------------------
 
 def other_lease_open(folder, now=None):
-    """A --supervised session of the resident S1 SIM holds the permission (as onboard.py _session_open)."""
+    """Another session of the resident S1 SIM holds the permission (as onboard.py _session_open)."""
     import stat
     now = time.monotonic() if now is None else now
     try:
@@ -273,7 +273,7 @@ class S1SimPermission:
     def acquire(self):
         import s1_sim_units as su
         if other_lease_open(su.LEASES):
-            raise Refusal('ほかのセッション（s1 project start NAME --supervised --sim）が SIM の走行許可を持っています。'
+            raise Refusal('ほかのセッション（別の s1 teleop --sim）が SIM の走行許可を持っています。'
                           'そちらを Ctrl+C で終えてから、もう一度実行してください。')
         self.lease = su.Lease()
 
@@ -308,7 +308,7 @@ class S1RobotPermission:
             self.stack.enter_context(projects.locked(self.uid))
         except BlockingIOError:
             self.stack.close()
-            raise Refusal('この機体はほかのセッション（s1 bench、s1 project start --supervised、deploy など）が使っています。'
+            raise Refusal('この機体はほかのセッション（s1 bench、deploy など）が使っています。'
                           'そちらを終えてから、もう一度実行してください。') from None
         try:
             self.agent = self.stack.enter_context(projects.connection(self.uid))
@@ -917,7 +917,7 @@ def stage2(robot, argv):
             if robot == 's1' and args.sim:
                 import s1_sim_units
                 if other_lease_open(s1_sim_units.LEASES):
-                    S1SimPermission().acquire()  # refuses with the --supervised message
+                    S1SimPermission().acquire()  # refuses while another session holds it
             # Who else drives: checked before this node publishes anything (the graph needs a moment).
             time.sleep(1.5)
             others = ros.drive_publishers(S1_DRIVE_TOPICS if robot == 's1' else DUCK_DRIVE_TOPICS)

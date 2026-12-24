@@ -59,7 +59,7 @@
 | Zenoh／Native（通信方式） | S1 の実機用アプリの通信方式です。Zenoh は機体の Zenoh で直接通信し、Native は機体の中の共有メモリで通信します。`s1 project deploy` の `--backend` で選びます |
 | 中継（relay） | Native のアプリと機体の Zenoh の間で、信号を受け渡す機体内のプログラムです。中継する信号は `io.yaml` の `relay:` に書きます |
 | IPC グループ | 同じ共有メモリの領域を使う Native アプリの組です。`io.yaml` の `runtime: ipc_group:` で指定し、同じグループのアプリは中継なしで通信します |
-| 走行許可（`--supervised`） | 車輪とジンバルを動かすための許可です。`s1 bench` か `s1 project start NAME --supervised` のセッションが開いている間だけ有効です |
+| 走行許可 | 車輪とジンバルを動かすための許可です。`s1 project start NAME` で起動したアプリは `stop` まで持ちます。`s1 bench` か `s1 teleop` の間は、そちらだけが持ちます |
 | Launcher | 機体の中でアプリの配布と起動を受け持つプログラムです |
 | `ball`（信号） | ボール追従の例題で、認識のノードから計画のノードへ送る検出結果です。ROS 2 の標準メッセージ `visualization_msgs/msg/ImageMarker` で、見えているか、中心、直径、色、撮影時刻が入ります（[10](RoboMaster-S1/10-ball-pair.md#ノードの間の信号)） |
 | `follow_rates`（信号） | 時刻付きの車体速度とジンバル角速度の指令（`geometry_msgs/msg/TwistStamped`）です。機体側が 80 ms より古いものを捨てます |

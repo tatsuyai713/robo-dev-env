@@ -36,7 +36,7 @@
 |---|---|---|
 | ビルドのみ | `s1 project build NAME` | PC に実機用の成果物を保存 |
 | SIM で 1 回実行 | `s1 sim NAME --live` | 一時配置を撤去して記録を保存 |
-| 実機で 1 回実行 | `s1 bench NAME --raised --live` | 実機の一時配置を撤去 |
+| 実機で 1 回実行 | `s1 bench NAME --live` | 実機の一時配置を撤去 |
 | 常駐登録 | `s1 project deploy NAME` | 停止状態で登録し、start で起動 |
 | プロセス操作 | `s1 project start NAME`、`stop`、`restart` | 自動起動設定は保持 |
 | 自動起動の変更 | `s1 project enable NAME`、`disable` | `--now` で現在の起動状態にも反映 |

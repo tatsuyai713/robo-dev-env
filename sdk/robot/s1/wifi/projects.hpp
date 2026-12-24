@@ -30,6 +30,15 @@ inline bool response(int fd,std::string& line) {
     return false;
 }
 
+// "SIZE ACTION NAME ARG" of a request that starts resident apps.
+inline bool starts(const std::string& header) {
+    const auto a=header.find(' '),b=header.find(' ',a+1),e=header.rfind(' ');
+    if(a==std::string::npos || b==std::string::npos || e<=b) return false;
+    auto action=header.substr(a+1,b-a-1);
+    if(action.rfind("bulk_",0)==0) action.erase(0,5);
+    return action=="start" || action=="restart" || (action=="enable" && header.compare(e+1,std::string::npos,"1")==0);
+}
+
 template<class Channel>
 void session(Channel& c,int fd) {
     std::string header,line;
@@ -39,6 +48,7 @@ void session(Channel& c,int fd) {
        header.find_first_not_of("0123456789")!=split) return;
     size_t left=strtoul(header.c_str(),nullptr,10);
     if(left>64*1024*1024) return;
+    const bool start=starts(header);
     header+='\n';
     if(!write_all(fd,header.data(),header.size())) return;
     char block[16385];
@@ -53,7 +63,11 @@ void session(Channel& c,int fd) {
         left-=n;
     }
     if(!response(fd,line)) return;
-    if(line.rfind("{\"ready\":",0)!=0) { c.send(line); return; }
+    if(line.rfind("{\"ready\":",0)!=0) {
+        if(start && line.rfind("{\"error\":",0)!=0) onboard::stop_latch.started();
+        c.send(line);
+        return;
+    }
     // A one-shot app stays tied to this TLS session. Polling for status
     // never grants permission to drive. Only explicit BENCH_KEEP does.
     long long deadline=0;

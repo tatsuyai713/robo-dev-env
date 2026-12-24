@@ -59,12 +59,13 @@ def stop_driver(proc):
 
 
 HOLDS = STATE/'holds'
-LEASES = STATE/'leases'  # one file per open --supervised session (the motion permission)
+LEASES = STATE/'leases'  # one file per open s1 teleop --sim session (the motion permission)
 LEASE_FRESH_S = .4  # as the robot's bench lease (s1_ros2/onboard.py checks the same)
 
 
 class Lease:
-    """The motion permission of one --supervised session: the file LEASES/PID.
+    """The motion permission of one session (s1 teleop --sim): the file LEASES/PID. While it is
+    open, the resident apps' motion is ignored.
 
     This process holds an flock on it for as long as it lives, so a session that is killed (SIGKILL) leaves only an
     unlocked file, which grants nothing whatever process gets its PID later. It writes the CLOCK_MONOTONIC time
@@ -194,105 +195,6 @@ def ready(timeout=300):
     return hold
 
 
-def supervised(name, seconds=None):
-    """s1 project start NAME --supervised [--seconds N] --sim: as on the robot, the registered, stopped app runs
-    in the foreground with S1_ONESHOT=1 and the motion permission of the shared SIM until it ends, N seconds
-    pass, Ctrl+C, or the terminal closes (SIGTERM, SIGHUP); then the app is stopped and its output shown."""
-    require_desktop()
-    if not ROOT.exists() or name not in units.names(str(ROOT)):
-        raise ValueError(not_installed(name))
-    if seconds is not None and not 0 < seconds <= 86400:
-        raise ValueError('--seconds は 1〜86400 秒で指定してください')
-    folder = str(ROOT/name)
-    ART.mkdir(parents=True,exist_ok=True)
-    # Closing the terminal (SIGHUP) or a kill (SIGTERM) ends the run as Ctrl+C does: stop the app, drop the lease.
-    previous = {sig: signal.signal(sig, signal.default_int_handler) for sig in (signal.SIGTERM, signal.SIGHUP)}
-    child = None
-    lease = None
-    offset = 0
-    stopped_by = None
-    try:
-        print(f'SIM {name} を監視付きで起動します。仮想機体の準備ができるまで待ちます…', flush=True)
-        with (ART/'.s1-sim.lock').open('a') as lock:
-            fcntl.flock(lock,fcntl.LOCK_SH)
-            hold = ready()
-            try:
-                try:
-                    with (STATE/'registry.lock').open('a') as registry:
-                        fcntl.flock(registry,fcntl.LOCK_EX)
-                        if units.running(folder):
-                            raise ValueError(f'{name} は SIM で動作中です。s1 project stop {name} --sim で止めてから --supervised で起動してください')
-                        units.check(folder, name)
-                        env = environment(folder)
-                        env['S1_ONESHOT'] = '1'
-                        binary = units.executable(folder)
-                        offset = os.path.getsize(folder+'/app.log') if os.path.isfile(folder+'/app.log') else 0
-                        # The motion permission of the shared SIM, as the bench session of the robot: open while
-                        # this runs, already when the app starts so that its first commands are not refused.
-                        lease = Lease()
-                        with open(os.devnull,'rb') as null, open(folder+'/app.log','ab') as log:
-                            child = subprocess.Popen([binary], cwd=folder, env=env, start_new_session=True,
-                                                     stdin=null, stdout=log, stderr=log, close_fds=True)
-                        # From here the outer finally stops the app, whatever ends this command
-                        # (Ctrl+C, SIGTERM, SIGHUP, an error), even before its process record is written.
-                        for _ in range(3):
-                            lease.refresh()
-                            time.sleep(.1)
-                        lease.refresh()
-                        ticks = units.identity(child.pid, binary)
-                        if ticks:
-                            # Registered as running, so that status shows it and the SIM keeps running for it.
-                            with open(folder+'/process.tmp','w') as record:
-                                json.dump([child.pid, ticks, None], record)
-                            os.replace(folder+'/process.tmp', folder+'/process')
-                finally:
-                    hold.unlink(missing_ok=True)
-                limit = f'{seconds:g} 秒たつか、' if seconds else ''
-                print(f'SIM {name} を監視付きで起動しました。車輪とジンバルの指令は、この間だけ仮想機体に届きます。\n'
-                      f'アプリが終わるか、{limit}Ctrl+C を押すと止めます（端末を閉じても止まります）。'
-                      f'アプリの出力は終了後に表示します（途中は s1 project logs {name} --sim）。', flush=True)
-                deadline = time.monotonic()+seconds if seconds else None
-                try:
-                    while child.poll() is None:
-                        if deadline and time.monotonic() >= deadline:
-                            stopped_by = f'{seconds:g} 秒たったので'
-                            break
-                        lease.refresh()
-                        time.sleep(.1)
-                except KeyboardInterrupt:
-                    stopped_by = '中断の操作（Ctrl+C、端末の終了）があったので'
-            finally:
-                if lease is not None:
-                    lease.close()
-                if child is not None:
-                    if child.poll() is None:
-                        try:
-                            os.killpg(child.pid, signal.SIGTERM)
-                        except ProcessLookupError:
-                            pass
-                        try:
-                            child.wait(timeout=5)
-                        except subprocess.TimeoutExpired:
-                            os.killpg(child.pid, signal.SIGKILL)
-                            child.wait()
-                    with (STATE/'registry.lock').open('a') as registry:
-                        fcntl.flock(registry,fcntl.LOCK_EX)
-                        if os.path.isfile(folder+'/process') and not units.running(folder):
-                            os.unlink(folder+'/process')
-                    with open(folder+'/app.log','rb') as log:
-                        log.seek(offset)
-                        print(log.read().decode('utf-8','replace'), end='', flush=True)
-    finally:
-        for sig, handler in previous.items():
-            signal.signal(sig, handler)
-    if stopped_by:
-        print(f'SIM {name} を止めました（{stopped_by}）。登録は残っています（停止状態）。', flush=True)
-        return
-    if child.returncode:
-        raise RuntimeError(f'{name} が終了コード {child.returncode} で終わりました')
-    print(f'SIM {name} が終わりました（終了コード 0）', flush=True)
-
-
 def driver():
     # A lock spans the entire driver lifetime, independent of any one application.
     with (STATE/'driver.lock').open('a') as mutex:
@@ -307,7 +209,7 @@ def driver():
             if not active:
                 return
             command = ['bash','-ec','source "$1/tools/s1-sim-python"; exec "$1/s1" ros2 sim router:=false','sim',SDK]
-            # As on the robot, wheels and gimbal move only while a --supervised session is open.
+            # As on the robot, a session (a file in LEASES) drives instead of the resident apps.
             LEASES.mkdir(parents=True, exist_ok=True)
             proc = subprocess.Popen(command, env=dict(environment('driver'), S1_SIM_LEASE_DIR=str(LEASES)),
                                     start_new_session=True)

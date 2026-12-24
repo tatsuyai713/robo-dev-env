@@ -77,7 +77,7 @@
 | 速さの上限 | `follow_rates.hpp`、[bench_drive.hpp](../../../../sdk/robot/s1/bench_drive.hpp) | 車体 1.5 m/s、旋回とジンバルの各軸 90°/s |
 | ジンバルの動ける範囲 | [gimbal_travel.hpp](../../../../sdk/robot/s1/gimbal_travel.hpp)（`onboard/controls.hpp` の `turn()` で適用） | 左右 ±250°、下 20°、上 35° の端の 1° 手前から、外へ向かう角速度を 0 にする。200 ms より古い角度しかなければ何もしない（ファームウェアの端は残る） |
 | 指令が途切れたら止める | `bench_drive.hpp`、[turret.hpp](../../../../sdk/robot/s1/turret.hpp) | 車輪は 200 ms、ジンバルは 300 ms |
-| 監視付きの起動の間だけ動く | ベンチの許可（`s1 project start … --supervised`） | 許可がなければ `bench session required` を返し、動かない。常駐登録で起動したノードの動作指令は、ほかのセッションが許可を持っていても捨てる（[01 の第 6 節](01-s1-architecture.md)） |
+| 指令を送れるアプリを限る | 機体に登録して `s1 project start` で起動したアプリと、`s1 bench`・`s1 teleop` のセッション | それ以外の送信者には `bench session required` を返し、動かない。セッションと `s1 estop stop` の間は、常駐アプリの動作指令を捨てる（[01 の第 6 節](01-s1-architecture.md)） |
 | 中継の型の確認 | [guard.hpp](../../../../sdk/robot/relay/guard.hpp) | Native のグループ外に渡す信号の型と値の範囲 |
 
 例題に残るのは、例題の判断に固有のものだけです。

@@ -241,7 +241,7 @@ ros2 topic echo /sim/user/hello --once
 
 deploy は停止状態で登録します。start で起動すると `active disabled` になります。初回は MuJoCo の起動を待ちます。2 章のアプリなら `Hello from myapp!` が届きます。
 
-常駐の SIM は、実機と同じ決まりで動きます。車輪とジンバルの指令（`cmd_vel` など）は、監視付きの起動（`s1 project start myapp --supervised --sim`）の間だけ実行されます。監視付きの起動は端末の前面で動き、アプリが終わるか、Ctrl+C を押すか、端末を閉じると止まります。`--seconds 30` を付けると 30 秒で止まります。止まったあとも登録は残ります（停止状態）。普通の `start --sim` で起動したアプリが指令を送ると、応答（`sdk/ack`）に `resident app: motion needs s1 project start NAME --supervised` が返り、ほかのアプリの監視付きの起動中でも車体は動きません。車体を動かすアプリを SIM で試すときは、`s1 sim myapp`（時間を区切って動かし、記録する）か `--supervised --sim` を使います。
+常駐の SIM は、実機と同じ決まりで動きます。`start --sim` で起動したアプリが車輪とジンバルの指令（`cmd_vel` など）を送ると、`s1 project stop myapp --sim` まで車体が動きます。`s1 teleop --sim` で手動操縦している間は、アプリの指令は捨てられます。時間を区切って動かし、記録も残すときは `s1 sim myapp` を使います。
 
 ノードを持つプロジェクト（[複数のノードに分ける](#複数のノードに分ける)）も、同じコマンドで SIM に登録できます。`s1 sim プロジェクト名` は全ノードをまとめて動かします。
 
@@ -278,7 +278,7 @@ s1 project remove myapp --sim
 
 enable だけなら `inactive enabled` です。次回の開発デスクトップへのログイン時に有効なアプリが起動します。すぐ起動するには `enable second --now --sim` とします。SIM の登録ファイルは `/robo-dev-env/dev-env/artifacts/s1-sim-services/projects/myapp/unit.json`、ログは同じ場所の `app.log` です。最後の 1 本が止まると常駐用の仮想機体も終了します。remove 後もソースと過去の記録は残ります。
 
-**単発試験と常駐の違い**　`s1 sim myapp --live` と `s1 bench myapp --raised --live` は最新ソースからそれぞれの環境用にビルドし、一時配置して起動します。今回の実行用コピーは終了時に撤去します。アプリは一時実行では 10 秒で終了し、常駐登録した場合は止めるまで動き続けます。常駐中の同じ処理と競合しないよう、単発試験の前に該当アプリを停止してください。
+**単発試験と常駐の違い**　`s1 sim myapp --live` と `s1 bench myapp --live` は最新ソースからそれぞれの環境用にビルドし、一時配置して起動します。今回の実行用コピーは終了時に撤去します。アプリは一時実行では 10 秒で終了し、常駐登録した場合は止めるまで動き続けます。常駐中の同じ処理と競合しないよう、単発試験の前に該当アプリを停止してください。
 
 ### S1 の SIM を初期化する
 
@@ -328,7 +328,7 @@ s1 project delete mytraining --results
 
 ```bash
 s1 id
-s1 bench myapp --raised --live
+s1 bench myapp --live
 ```
 
 `s1 id` で選択したシリアル番号を確認してから、2 行目を実行します。Android 用にビルドしたアプリを S1 に転送し、機体内で起動します。表示と記録は PC が担当します。終了処理が済むまで Wi-Fi を切らないでください。

@@ -402,7 +402,7 @@ printf '%s ' "${COMPREPLY[@]}"
 
     def test_project_nodes_sim(self):
         # The SIM handles a project with nodes as the robot does: every node built and registered as
-        # PROJECT-NODE, started in node order, stopped in reverse, the last node supervised.
+        # PROJECT-NODE, started in node order, stopped in reverse.
         self.cli('s1', 'project', 'new', 'ball')
         added = self.cli('s1', 'project', 'node', 'add', 'ball', 'vision')
         self.assertIn('次の手順: SIM で確認: s1 sim ball --live（全ノードを一時実行）\n実機（四輪を浮かせて固定）: s1 project deploy ball → s1 project start ball', added)
@@ -417,7 +417,7 @@ printf '%s ' "${COMPREPLY[@]}"
         # s1 sim: one session for the whole project (s1_session.py reads the nodes from project.json)
         self.assertIn(f'ball {project} --seconds 3.0 --sim', self.cli('s1', 'sim', 'ball', '--seconds', '3'))
         for bad, message in ((('sim', 'ball', '--x', '0.2'), '--x と --y'),
-                             (('bench', 'ball', '--raised'), 's1 bench は 1 本のアプリ用です'),
+                             (('bench', 'ball'), 's1 bench は 1 本のアプリ用です'),
                              (('project', 'build', 'ball-vision'), 'プロジェクト ball のノード vision の登録名'),
                              (('sim', 'ball-plan'), 's1 sim ball'),
                              (('project', 'deploy', 'ball', '--sim', '--backend', 'native'), 'Zenoh')):
@@ -434,9 +434,7 @@ printf '%s ' "${COMPREPLY[@]}"
         # start/stop ... --sim through the SIM registry (a stand-in that prints what it is asked)
         (self.root/'sdk/tools/s1_sim_units.py').write_text(
             'def operation(action, name, now=False, binary=None, lines=100):\n'
-            '    print("SIM-OP", action, name)\n'
-            'def supervised(name, seconds=None):\n'
-            '    print("SIM-SUPERVISED", name)\n')
+            '    print("SIM-OP", action, name)\n')
         steps = lambda *args: [line.split(None, 1)[1] for line in self.cli('s1', 'project', *args).splitlines()
                                if line.startswith('SIM-')]
         self.assertEqual(steps('start', 'ball', '--sim'), ['start ball-vision', 'start ball-plan'])
@@ -445,47 +443,10 @@ printf '%s ' "${COMPREPLY[@]}"
         self.assertEqual(steps('enable', 'ball', '--sim'), ['enable ball-vision', 'enable ball-plan'])
         self.assertEqual(steps('disable', 'ball', '--sim'), ['disable ball-plan', 'disable ball-vision'])
         self.assertEqual(steps('logs', 'ball', '--sim'), ['logs ball-vision', 'logs ball-plan'])
-        self.assertEqual(steps('start', 'ball', '--supervised', '--sim'),
-                         ['start ball-vision', 'ball-plan', 'stop ball-vision'])
-        self.assertEqual(steps('start', 'single', '--supervised', '--sim'), ['single'])
+        self.assertEqual(steps('start', 'single', '--sim'), ['start single'])
+        for option in (['--supervised'], ['--seconds', '30']):  # start returns at once; s1 project stop ends the app
+            self.cli('s1', 'project', 'start', 'ball', *option, '--sim', ok=False)
         self.assertEqual(steps('status', 'ball-vision', '--sim'), ['status ball-vision'])
-        # Nodes this command started are stopped again however the supervised start ends: an error, an
-        # interrupt or SIGTERM while a later node starts, and one stop that fails does not skip the others.
-        self.cli('s1', 'project', 'node', 'add', 'ball', 'drive')
-        io = project/'drive/io.yaml'
-        io.write_text(io.read_text().replace('  # joints:', '  joints:'))
-        self.cli('s1', 'project', 'generate', 'ball')
-        (self.root/'sdk/tools/s1_sim_units.py').write_text(
-            'import os, signal, time\n'
-            'def operation(action, name, now=False, binary=None, lines=100):\n'
-            '    print("SIM-OP", action, name, flush=True)\n'
-            '    fail = os.environ.get("FAIL_" + action.upper())\n'
-            '    if fail == name:\n'
-            '        raise RuntimeError("stand-in failure")\n'
-            '    if fail == name + ":term":\n'
-            '        os.kill(os.getpid(), signal.SIGTERM)\n'
-            '        time.sleep(1)\n'
-            'def supervised(name, seconds=None):\n'
-            '    print("SIM-SUPERVISED", name, flush=True)\n'
-            '    if os.environ.get("FAIL_SUPERVISED") == "1":\n'
-            '        raise KeyboardInterrupt\n')
-        def run(**env):
-            result = subprocess.run([self.root/'sdk/s1', 'project', 'start', 'ball', '--supervised', '--sim'],
-                                    cwd=self.root, capture_output=True, text=True,
-                                    env=dict(__import__('os').environ, **env))
-            return result, [line.split(None, 1)[1] for line in result.stdout.splitlines() if line.startswith('SIM-')]
-        # A refused start (ball-plan already runs as a resident, say) leaves that node as it was; a failed
-        # start stops its own process (s1_project_device.start).
-        result, seen = run(FAIL_START='ball-plan')
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(seen, ['start ball-vision', 'start ball-plan', 'stop ball-vision'])
-        result, seen = run(FAIL_START='ball-plan:term')  # the terminal closed while node 2 of 3 starts
-        self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(seen, ['start ball-vision', 'start ball-plan', 'stop ball-plan', 'stop ball-vision'])
-        result, seen = run(FAIL_SUPERVISED='1', FAIL_STOP='ball-plan')
-        self.assertEqual(seen, ['start ball-vision', 'start ball-plan', 'ball-drive', 'stop ball-plan', 'stop ball-vision'])
-        self.assertIn('ball-plan', result.stderr)
-        self.assertIn('s1 project stop ball --sim', result.stderr)
 
     def test_s1_generate(self):
         app = self.root/'workspace/s1/app/myapp'
@@ -646,10 +607,10 @@ printf '%s ' "${COMPREPLY[@]}"
             self.cli(tool, 'project', 'new', 'training', ok=False)
         self.assertIn('sim-deploy myapp', self.cli('s1', 'project', 'deploy', 'myapp', '--sim'))
         self.cli('s1', 'project', 'run', 'myapp', '--sim', '--live', ok=False)
-        self.cli('s1', 'bench', 'myapp', ok=False)
-        self.cli('s1', 'bench', 'myapp','--raised','--x','0.1',ok=False)
+        self.assertIn('workspace/s1/app/myapp --bench', self.cli('s1', 'bench', 'myapp'))
+        self.cli('s1', 'bench', 'myapp','--x','0.1',ok=False)
         self.cli('s1', 'sim', 'myapp','--x','0.1',ok=False)
-        self.assertIn('workspace/s1/app/myapp --live --raised', self.cli('s1','bench','myapp','--raised','--live'))
+        self.assertIn('workspace/s1/app/myapp --live --bench', self.cli('s1','bench','myapp','--live'))
         self.assertIn('sim-build myapp', self.cli('s1', 'myapp', 'build', '--sim'))
         self.cli('s1', 'project', 'build', 'smooth-01', ok=False)
         self.cli('s1', 'project', 'run', 'myapp', '--engine', 'isaac', ok=False)

@@ -47,7 +47,7 @@ s1 project check navigation-app
 
 **実機が動く可能性があります。** 四輪を浮かせて機体を固定し、周囲を空けてください。Wi-Fi 接続を維持します。
 
-1 回だけ実行する場合は `s1 bench controller01 --raised --live` を使います。実機向けにビルドし、機体に一時配置して起動します。入力は実機の ROS 2 トピックから受けます。目標を外部から送らなければ、SIM のように目標までの動作を自動で検査することはできません。今回のプロセスの終了と一時ファイルの撤去が済むまで Wi-Fi を切らないでください。
+1 回だけ実行する場合は `s1 bench controller01 --live` を使います。実機向けにビルドし、機体に一時配置して起動します。入力は実機の ROS 2 トピックから受けます。目標を外部から送らなければ、SIM のように目標までの動作を自動で検査することはできません。今回のプロセスの終了と一時ファイルの撤去が済むまで Wi-Fi を切らないでください。
 
 ### 常駐させる場合だけ登録する
 
@@ -61,6 +61,8 @@ s1 project installed
 ```
 
 `deploy` は実機用に再ビルドし、機体の登録鍵を照合してから実行ファイルとライブラリを認証済みの Wi-Fi 接続で転送します。新規・更新ともに `inactive disabled` で登録します。start で `active disabled` になります。常駐登録の完了後は PC を切断できます。
+
+**車輪やジンバルを動かすアプリは、`start` から `stop` まで機体を動かし続けます。PC を閉じても、Wi-Fi が切れても止まりません。** 止めるときは `s1 project stop controller01`、異常時は `s1 estop stop` を使い、通信できないときは電源を切ります。`enable` で自動起動にすると、電源を入れただけで動き出します。
 
 ## 3　Wi-Fi で入出力を確認する
 
@@ -99,7 +101,7 @@ s1 project logs controller01 -n 30
 | 目的 | SIM | 実機 |
 |---|---|---|
 | ビルド | `s1 project build 名前 --sim` | `s1 project build 名前` |
-| 1 回だけ実行して記録 | `s1 sim 名前 --live` | `s1 bench 名前 --raised --live` |
+| 1 回だけ実行して記録 | `s1 sim 名前 --live` | `s1 bench 名前 --live` |
 | 常駐登録 | `s1 project deploy 名前 --sim` | `s1 project deploy 名前` |
 | 状態 | `s1 project status 名前 --sim` | `s1 project status 名前` |
 | 照合 | `s1 project check 名前 --sim` | `s1 project check 名前` |
@@ -123,7 +125,7 @@ s1 project logs controller01 -n 30
 | `s1 project disable all` | 次回の自動起動を無効化。今すぐ停止するには --now を付加 |
 | `s1 project remove all` | 登録の逆順に停止し、全アプリの登録・実行ファイル・ログを削除 |
 
-配布は1本ずつ行います。更新時も最初に登録した順番を保持します。`start NAME --supervised` は個別の接続で監視するため、名前を1つ指定します。失敗したアプリがあれば名前と理由が表示されるので、status all で残りの状態を確認します。
+配布は1本ずつ行います。更新時も最初に登録した順番を保持します。失敗したアプリがあれば名前と理由が表示されるので、status all で残りの状態を確認します。
 
 ## 4　停止と登録解除
 

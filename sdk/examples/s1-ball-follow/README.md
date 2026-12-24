@@ -50,7 +50,7 @@ s1 project new ball --example ball-follow --from 学習名
 
 `学習名` は `bash sdk/training/ball-follow/sim.sh train 学習名 --engine mujoco`（Isaac は `ACCEPT_EULA=Y` を付けて `--engine isaac`）で作った学習結果です。確認（`run`）に通っていない結果、以前の SDK の形式の結果、`vision.json` のカメラの寸法（`optics`）が今の [optics.py](../../training/ball-follow/optics.py) と違う結果からは作れません。
 
-車輪、ジンバル、LED を動かす駆動版は `--example ball-drive` で作り、四輪を浮かせて固定してから `s1 project start 名前 --supervised --seconds 30` で起動します。予測版（`ball-follow`）は計画をログに出すだけです。違いは `pair_model.hpp` の `#define PAIR_DRIVE 1` の 1 行と、`io.yaml` の中継（`native_to_zenoh`）だけです。
+車輪、ジンバル、LED を動かす駆動版は `--example ball-drive` で作り、四輪を浮かせて固定してから `s1 project start 名前` で起動し、`s1 project stop 名前` で止めます。予測版（`ball-follow`）は計画をログに出すだけです。違いは `pair_model.hpp` の `#define PAIR_DRIVE 1` の 1 行と、`io.yaml` の中継（`native_to_zenoh`）だけです。
 
 自分で一から作る流れ（`s1 project new`、`s1 project node add`、`io.yaml`、`s1 project generate`）は、チュートリアルの[手順 6](../../../docs/MD/User/RoboMaster-S1/10-ball-pair.md#6自分で一から作る場合)にあります。
 
@@ -75,7 +75,7 @@ s1 project new ball --example ball-follow --from 学習名
 | 80 ms より古い指令、時刻が前回より新しくない指令、数値でない値を捨てて止める。速さを 1.5 m/s、旋回とジンバルを 90°/s までに抑える | `sdk/robot/s1/follow_rates.hpp` |
 | ジンバルが動ける範囲の端（左右 ±250°、下 20°、上 35°）で、外へ向かう指令を 0 にする | `sdk/robot/s1/gimbal_travel.hpp` |
 | 指令が途切れたら止める（車輪 200 ms、ジンバル 300 ms） | `sdk/robot/s1/bench_drive.hpp`、`turret.hpp` |
-| 監視付きの起動（`--supervised`）の間しか車輪とジンバルを動かさない | 機体のランチャー |
+| 登録して `s1 project start` で起動したアプリと、`s1 bench`・`s1 teleop` の指令だけを実行する。`s1 estop stop` でどれも止める | 機体のランチャー、`sdk/robot/s1/motion_source.hpp` |
 
 この例題のノードが自分で行うのは、古い入力を使わないこと（`io.yaml` の `model.timeout_ms` と、同じ検出結果で 2 回計画しないこと）と、床のボールかの確認（この例題だけのもの）です。
 

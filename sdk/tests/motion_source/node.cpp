@@ -26,6 +26,10 @@ int main(int argc, char** argv) {
         if(!s1::resident_publisher(info)) return 3;
         info.rmw.publisher_gid.data[0]^=1;
         if(s1::resident_publisher(info)) return 3;
+        if(s1::motion_permission("BENCH")!=s1::Motion::Session || s1::motion_permission("RESIDENT")!=s1::Motion::Resident)
+            return 3;
+        for(const char* line:{"IDLE","","bench","RESIDENT ","STOP"})
+            if(s1::motion_permission(line)!=s1::Motion::None) return 3;
         rclcpp::init(0,nullptr);
         auto node=std::make_shared<rclcpp::Node>("sub");
         std::atomic<int> resident{0}, other{0};

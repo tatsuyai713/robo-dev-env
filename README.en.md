@@ -52,4 +52,4 @@ PDF versions of the Japanese guides are under `docs/PDF/` and `docs/Bundle/`.
 
 ## Safety
 
-The SDK can drive real robots. Wheels and gimbal of the S1 move only while a supervised session (`s1 bench`, `s1 project start NAME --supervised`) holds the motion permission; read the Japanese warnings in the guides before running anything on a robot.
+The SDK can drive real robots. An app started with `s1 project start NAME` can move the wheels and gimbal of the S1 until `s1 project stop NAME`, even after the PC or the Wi-Fi disconnects; read the Japanese warnings in the guides before running anything on a robot.

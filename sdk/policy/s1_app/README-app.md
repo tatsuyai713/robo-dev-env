@@ -126,6 +126,6 @@ s1 project deploy NAME --sim  # SIM に常駐登録。--sim を外すと実機
 - 生成されるファイル（`node.hpp`、`app.hpp`、`main.cpp`、`signals.cmake`）では、USER CODE の区画の外を編集しない（次の生成で作り直される）。
 - タイマーの関数は、その周期より短い時間で戻る。待ち合わせや無限ループを書かない。
 - トピック名は相対名で、名前空間が前に付く（SIM は `/sim`、実機は `/s1_シリアル番号`）。コードにトピック名を直接書かず、`io.yaml` の信号を使う。
-- 車体を動かす出力は `cmd_vel`（m/s、rad/s）か `wheel_rates`（rad/s、±4 以内）。送信が途切れると機体は止まる（実機の `cmd_vel` は約 200 ms 後）ので、動かし続けるには毎周期送る。実機では、四輪を浮かせて `s1 bench NAME --raised` で先に試す。
+- 車体を動かす出力は `cmd_vel`（m/s、rad/s）か `wheel_rates`（rad/s、±4 以内）。送信が途切れると機体は止まる（実機の `cmd_vel` は約 200 ms 後）ので、動かし続けるには毎周期送る。実機では、四輪を浮かせて `s1 bench NAME` で先に試す。
 - `robomaster_msgs`（`GimbalCommand` を除く）、`foxglove_msgs`、`ffmpeg_image_transport_msgs` の型の信号（io.yaml の一覧で「SIM 専用」と書いたもの）は、SIM 専用です。SIM がその値を JSON 文字列（`std_msgs::msg::String`）にして中継するので、アプリには JSON 文字列で届きます。実機にはこの中継がないため、実機では届かず、送っても機体には届きません。この中継が動くのは `s1 sim` の実行中だけで、`s1 project deploy --sim` の常駐でも届かない。型は `node.hpp` のコメントで確認する。
-- `s1 sim NAME` と `s1 bench NAME --raised` は、アプリを決まった時間だけ動かして終了させる。時間を決めて止めるのは `s1` コマンドの側で、アプリのコードに時間の制限は入っていない。アプリは止められるまで動き続ける。常駐させるには `s1 project deploy NAME` を使う。
+- `s1 sim NAME` と `s1 bench NAME` は、アプリを決まった時間だけ動かして終了させる。時間を決めて止めるのは `s1` コマンドの側で、アプリのコードに時間の制限は入っていない。アプリは止められるまで動き続ける。常駐させるには `s1 project deploy NAME` を使う。

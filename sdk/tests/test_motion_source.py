@@ -1,6 +1,6 @@
 """Motion of resident apps (sdk/robot/s1/motion_source.hpp): the S1 Launcher gives a resident app a marked Zenoh id
-(sdk/tools/robot_units.py resident_id), and the hardware node ignores motion commands whose publisher carries it,
-whoever holds the bench lease. Apps of a session (S1_ONESHOT=1) keep an ordinary id."""
+(sdk/tools/robot_units.py resident_id), and the hardware node takes its motion while no session
+drives and no stop is latched. Every other publisher needs the bench lease. Apps of a session keep an ordinary id."""
 import os
 from pathlib import Path
 import re
@@ -111,10 +111,10 @@ class HardwareNode(unittest.TestCase):
             start = CONTROLS.index(f'("{topic}",1,')
             body = CONTROLS[start:CONTROLS.index('});', start)]
             self.assertIn('const rclcpp::MessageInfo& info', body, topic)
-            self.assertRegex(body, r'\{\s*if\(resident\(info\)\) return;', topic)
+            self.assertRegex(body, r'\{\s*if\(refused\(info\)\) return;', topic)
         # The LED is not motion: resident apps keep it.
         start = CONTROLS.index('("leds/color",1,')
-        self.assertNotIn('resident(', CONTROLS[start:CONTROLS.index('});', start)])
+        self.assertNotIn('refused(', CONTROLS[start:CONTROLS.index('});', start)])
 
     @unittest.skipUnless(shutil.which('docker') and subprocess.run(
         ['docker', 'image', 'inspect', 'robot-dev-lwrcl-native:local'], capture_output=True).returncode == 0,

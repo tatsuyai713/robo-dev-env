@@ -322,7 +322,7 @@ _robot_sdk_complete() {
                 fi ;;
             bench)
                 if (( n == 2 )); then groups=sim
-                else words='--raised --live --no-camera'; fi ;;
+                else words='--live --no-camera'; fi ;;
             wifi-status) words='--watch --seconds' ;;
             ros2) if (( n == 2 )); then words='build sim router samples check-samples smoke topic node service interface run launch ros2'; fi ;;
             policy) if (( n == 2 )); then words='train build sil run sim-build sim-deploy'; fi ;;

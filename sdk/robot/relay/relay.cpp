@@ -162,8 +162,6 @@ struct Relay {
 #endif
 #ifdef ROBOT_FOLLOW
     template<class T> void follow(const std::string& ns) {
-        const auto once=std::getenv("S1_ONESHOT");
-        if (!once || std::strcmp(once,"1")) throw std::runtime_error("follow requires a temporary session");
         claim(ns+"/local/follow_rates");
         using Drive=geometry_msgs::msg::Twist;
         using Head=robomaster_msgs::msg::GimbalCommand;

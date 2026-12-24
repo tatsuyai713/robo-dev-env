@@ -17,6 +17,7 @@ import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import threading
 import time
 from unittest import TestCase
 import uuid
@@ -544,3 +545,93 @@ class Telemetry(Case):
             self.assertTrue(any(sent()[-1][1]))
             run(bad, .25)
             self.assertFalse(any(sent()[-1][1]), bad)
+
+    def test_resident_app(self):
+        """The motion of an app started with s1 project start: taken without a session, not during one, not when stopped."""
+        publisher = os.getenv('S1_RESIDENT_BINARY')
+        if not publisher:
+            self.skipTest('needs the LWRCL publisher of lwrcl_contract.sh')
+        from std_msgs.msg import Float64MultiArray
+        rates = self.commands['sdk/cmd_wheels']
+        session = [False]
+        tick = 0
+
+        def run(seconds, other=None):
+            nonlocal tick
+            self.sent.clear()
+            self.messages['sdk/ack'].clear()
+            end = time.monotonic()+seconds
+            while time.monotonic() < end:
+                tick += 1
+                self.robot.bus.push(self.packet(ms=tick*20), 0)
+                if other and tick % 2:
+                    rates.publish(Float64MultiArray(data=[other]*4))
+                self.wait(lambda: False, .02)
+            return [duss.wheel_rates(payload) for _, _, op, payload in self.commands_to(duss.CHASSIS) if op == 0x20]
+
+        def errors():
+            return {r.get('error') for r in self.replies()}
+
+        def near(speeds, value):
+            return [s for s in speeds if all(abs(x-value) < .06 for x in s)]
+        self.robot._session_open = lambda folder: session[0]
+        self.addCleanup(self.robot.__dict__.pop, '_session_open', None)
+        self.addCleanup(setattr, self.robot, 'authorized', True)
+        os.environ['S1_SIM_LEASE_DIR'] = '/nonexistent'
+        self.addCleanup(os.environ.pop, 'S1_SIM_LEASE_DIR', None)
+        # The lease thread reads the folder once, at its start: restart it in the shared SIM's mode.
+        self.robot.stopping.set()
+        self.robot.lease.join()
+
+        def restart():
+            self.robot.stopping.clear()
+            self.robot.lease = threading.Thread(target=self.robot._authorize, daemon=True)
+            self.robot.lease.start()
+
+        def restore():
+            self.robot.stopping.set()
+            self.robot.lease.join()
+            os.environ.pop('S1_SIM_LEASE_DIR', None)
+            restart()
+            self.wait(lambda: False, .3)  # the change to BENCH releases the chassis before the next test
+        restart()
+        self.addCleanup(restore)
+        marked = '53315241'  # "S1RA"; written backwards, as Zenoh prints an id
+        ident = '1'+uuid.uuid4().hex[1:24]+bytes(reversed(bytes.fromhex(marked))).hex()
+        app = subprocess.Popen([publisher, '/'+self.ns], env=dict(os.environ, ZENOH_CONFIG_OVERRIDE=
+            f'mode="client";connect/endpoints=["tcp/127.0.0.1:{os.environ["S1_ROS_PORT"]}"];id="{ident}"'))
+        self.addCleanup(app.wait)
+        self.addCleanup(app.kill)
+        run(2.)
+        with self.subTest('no session: the resident app drives'):
+            self.assertGreater(len(near(run(1.), 1.)), 5)
+        with self.subTest('an unpaired peer neither drives nor stops it'):
+            speeds = run(1., other=2.)
+            self.assertGreater(len(near(speeds, 1.)), 5)
+            self.assertEqual(len(near(speeds, 1.)), len([s for s in speeds if any(s)]))
+            self.assertIn('bench session required', errors())
+        with self.subTest('a session drives alone'):
+            session[0] = True
+            run(.5)
+            speeds = run(1.5, other=2.)
+            self.assertGreater(len(near(speeds, 2.)), 5)
+            self.assertFalse(near(speeds, 1.))
+            self.assertIn('resident app: motion stopped or another session is driving', errors())
+            session[0] = False
+        with self.subTest('stopped'):
+            run(.5)
+            self.robot.authorized = False
+            run(.3)
+            self.assertFalse([s for s in run(1.2) if any(s)])
+            self.assertIn('resident app: motion stopped or another session is driving', errors())
+        with self.subTest('the app ended: the wheels stop by themselves'):
+            self.robot.authorized = True
+            self.assertTrue(near(run(1.), 1.))
+            app.kill()
+            speeds = run(2.)
+            self.assertFalse([s for s in speeds[len(speeds)//2:] if any(s)])
+            self.assertFalse(any(speeds[-1]))
+            # A second later the chassis is given back: one change of the SDK mode, and nothing after it.
+            self.assertEqual(len([1 for _, _, op, _ in self.commands_to(duss.CHASSIS) if op == 0x19]), 1)
+            run(.5)
+            self.assertFalse(self.commands_to(duss.CHASSIS))

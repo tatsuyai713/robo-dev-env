@@ -39,12 +39,12 @@ s1 sim NAME --world ball|ball-panels|ball-dark|ball-court [--ball static|circle|
 s1 sim NAME --world-file FILE.json   3D シーンに複数の球や箱を配置する
 s1 sim PROJECT [--live] [--seconds N]  ノードを持つプロジェクト: 全ノードをビルドし、1 つの SIM でノードの順に起動して記録
 s1 sim reset [--dry-run]               S1 の SIM の常駐アプリ、ビルド、SIM の記録を削除（確認あり）
-s1 bench NAME --raised [--live]        実機で一時的に動かす（車輪を浮かせて固定、Wi-Fi で一時配布）
+s1 bench NAME [--live]                 実機で一時的に動かす（車輪を浮かせて固定、Wi-Fi で一時配布）
 s1 project build NAME [--sim] [--backend zenoh|native]          機体用にビルド（--sim で SIM 用）
 s1 project deploy NAME [--sim] [--backend zenoh|native]         Wi-Fi で停止状態に登録。起動は s1 project start NAME
 s1 project installed [--sim]           常駐登録したアプリの一覧
-s1 project start|stop|restart|status|remove|check NAME|all [--sim]
-s1 project start NAME --supervised [--seconds N] [--sim]   監視付き起動。車輪とジンバルが動くのはこの間だけ。アプリの終了、N 秒、Ctrl+C、端末を閉じるで停止（個別指定。ノードを持つプロジェクトは最後のノードを監視付き）
+s1 project stop|restart|status|remove|check NAME|all [--sim]
+s1 project start NAME|all [--sim]      起動して端末に戻る。アプリが指令を送れば車輪とジンバルも動く。stop まで動き続ける（PC を閉じても、Wi-Fi が切れても）
 s1 project logs NAME|all [-n N] [--sim]
 s1 project enable|disable NAME|all [--now] [--sim]
 s1 teleop --sim [--live] [--start] [--world arena|ball|ball-panels|ball-dark|ball-court] [--record]   キーボードで SIM を手動操縦（押している間だけ動く。Space 停止、Q 終了）

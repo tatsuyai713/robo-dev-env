@@ -26,7 +26,7 @@
 //
 // 安全のための確認は、機体側（s1 setup が入れる SDK）が行います。アプリには書きません。
 //   80 ms より古い指令や数値でない値は捨てる、速さとジンバルの範囲の制限、指令が途切れたら止める、
-//   監視付きの起動（s1 project start … --supervised）の間しか動かない、など。
+//   登録したアプリ（s1 project start）の指令だけを実行する、など。
 #include "floor.hpp"
 #include <cstdint>
 #include <cstdio>

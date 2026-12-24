@@ -138,7 +138,7 @@ duck --help
 |---|---|
 | `s1 setup` | USBでつないだS1にSDKを導入して、PCとペアリングする |
 | `s1 list` / `s1 wifi-status` | ペアリング済みの機体の一覧、Wi-Fiでつながっているかの確認 |
-| `s1 bench 名前 --raised` | 四輪を浮かせた実機で、アプリを一時的に動かす |
+| `s1 bench 名前` | 四輪を浮かせた実機で、アプリを一時的に動かす |
 | `s1 estop stop` | 実機のソフトウェア非常停止 |
 
 **`--sim` を付けると通信相手が、PCの中のSIMになり、付けないと実機が相手**になります。例えば `s1 topic list --sim` はSIMのトピック、`s1 topic list` は実機のトピックを確認でき、`s1 project deploy 名前 --sim` と書けば、SIM環境の実機の中にアプリをデプロイします。
@@ -273,7 +273,7 @@ SIMと実機で、コマンドは以下のように対応しています。基�
 | Lichtblickで見る | `s1 live --sim` | `s1 live` |
 | MCAPに記録する | `s1 record --sim` | `s1 record` |
 
-ちなみに、無駄に安全には気を付けすぎているので、車輪やジンバルを動かす指令は、PCから監視付きで起動している間だけ受け付けるように勝手にLLMがガードを入れています。
+ちなみに、車輪やジンバルを動かす指令を受け付けるのは、機体に登録して `s1 project start` で起動したアプリと、ペアリングしたPCからの `s1 bench` や `s1 teleop` だけです。
 
 RoboMaster S1をまた元の純正APPで動かしたりする場合、USBで接続すると次回からは自動でADBが有効になっているので、`s1 restore` を実行すると、機体にいれたものを削除して元の状態に復帰します。（当然ADBも無効化されます）
 
@@ -1479,19 +1479,19 @@ flowchart TB
 
 ```bash
 s1 project build navapp
-s1 bench navapp --raised --live
+s1 bench navapp --live
 ```
 
-`--sim` を外した `build` が、Android ARMv7向けのクロスコンパイルです。`s1 bench` は、アプリをWi-Fiで機体に一時的に送り込んで起動し、終わったら撤去します。`--raised` は「四輪を浮かせて固定したことを自分で確かめました」という印で、これを付けないと動きません。`--live` を付けると、SIMのときと同じLichtblickの画面で実機のデータを見られます。なお、この `navapp` は目標点をトピックで受け取って走るアプリなので、実機では目標点を送るものを別に用意しないと走り出しません。
+`--sim` を外した `build` が、Android ARMv7向けのクロスコンパイルです。`s1 bench` は、アプリをWi-Fiで機体に一時的に送り込んで起動し、終わったら撤去します。`--live` を付けると、SIMのときと同じLichtblickの画面で実機のデータを見られます。なお、この `navapp` は目標点をトピックで受け取って走るアプリなので、実機では目標点を送るものを別に用意しないと走り出しません。
 
 機体に常駐させたい場合は、Hello Worldのときと同じく `deploy` と `start` です。
 
 ```bash
 s1 project deploy navapp
-s1 project start navapp --supervised --seconds 30
+s1 project start navapp
 ```
 
-車輪やジンバルを動かすアプリは、`--supervised` を付けた監視付きの起動の間だけ、実際に機体を動かせます。普通に `start` しただけだと、アプリが走行指令を出しても車体は動きません。止まらなくなったときのために、別の端末で `s1 estop stop`（ソフトウェアの非常停止）をすぐ打てるようにしておくと安心です。
+`start` したアプリは、`s1 project stop navapp` で止めるまで機体を動かせます。PCを閉じても、Wi-Fiが切れても動き続けるので注意してください。止まらなくなったときのために、別の端末で `s1 estop stop`（ソフトウェアの非常停止）をすぐ打てるようにしておくと安心です。
 
 :::message alert
 実機で車輪を動かすときは、まず四輪を浮かせて機体を固定し、周囲に人や物がないことを確認してください。障害物を避ける機能はありません。S1への独自SDKの導入は、作業に失敗すると機体が起動しなくなるおそれがあります。実機を扱う場合は[導入と復旧の手順](https://github.com/tatsuyai713/robo-dev-env/blob/main/docs/MD/Technical/RoboMaster-S1/04-robomaster-s1.md)を先に確認してください。

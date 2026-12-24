@@ -79,7 +79,7 @@ s1 topic list -t
 
 ## 03　機体が購読する指令
 
-**指令は実機を動かします。** 車輪とジンバルの指令は、ペアリング済みの PC がベンチ試験の走行許可を更新している間だけ実行されます（[01 の第 6 節](01-s1-architecture.md)）。許可がないときは何も送らず、`sdk/ack` に `{"applied":false,"error":"bench session required"}` を返します。処理は [controls.hpp](../../../../sdk/robot/s1/onboard/controls.hpp) にあります。
+**指令は実機を動かします。** 車輪とジンバルの指令は、`s1 project start` で起動した常駐アプリのものと、ペアリング済みの PC が走行許可を更新している間（`s1 bench`、`s1 teleop`）のものだけが実行されます（[01 の第 6 節](01-s1-architecture.md)）。許可がないときは何も送らず、`sdk/ack` に `{"applied":false,"error":"bench session required"}` を返します。処理は [controls.hpp](../../../../sdk/robot/s1/onboard/controls.hpp) にあります。
 
 | 相対名 | 型 | 解釈と上限 | 停止になる条件 |
 |---|---|---|---|
@@ -141,7 +141,7 @@ SIM は、カメラを含め、実機の 4 つの配信プログラム（`sdk/ro
 | `sdk/services` | Launcher 起動後を想定した固定値。`dji_camera`、`dji_vision`、`dji_hdvt_cls` が停止、ほかは動作中 |
 | `sdk/inputs` | キーは押されていない状態、ヘッドセットは未接続の状態 |
 | `sdk/ack` | 実機と同じ `s1_onboard` の応答。SIM のバスは常に 0（受け付けた）を返すので、純正ファームウェアによる拒否は現れない。SIM だけの指令の結果は `sim/ack` |
-| `cmd_vel`、`local/follow_rates`、`sdk/cmd_wheels`、`cmd_gimbal`、`leds/color` | 実機と同じ上限、停止条件、監視期限（第 3 節）。走行許可は `s1 sim` では常にあり、共有の SIM では `s1 project start NAME --supervised --sim` の間だけ（[01 の第 6 節](01-s1-architecture.md)）。許可がなければ実機と同じく `bench session required`。常駐の起動（`start --sim`）のアプリの指令は許可があっても捨てる |
+| `cmd_vel`、`local/follow_rates`、`sdk/cmd_wheels`、`cmd_gimbal`、`leds/color` | 実機と同じ上限、停止条件、監視期限（第 3 節）。走行許可は `s1 sim` では常にある。共有の SIM では常駐の起動（`start --sim`）のアプリの指令を実行し、`s1 teleop --sim` の間はその指令だけを実行する（[01 の第 6 節](01-s1-architecture.md)）。それ以外の送信者には実機と同じく `bench session required` |
 
 | 対象 | 相対名 |
 |---|---|
@@ -273,12 +273,12 @@ flowchart TD
 | 入力 | 計画ノードは `ball`（IPC グループの中で直接）と `joints`（`/joint_states`、中継）。中継は `joint_states` の要素数 6 と関節名、数値の有限性、時刻（200 ms 以内）を検査する。HMAC 署名は検証しない |
 | 点灯 | `led_color`（`/leds/color`、ColorRGBA）。RGB 各成分を 0～1 で送り、機体側が 8 ビットに丸めて全灯に適用する。計画ノードは検出結果が届くたびに送る |
 | 出力 | `follow_rates`（`/local/follow_rates`、geometry_msgs/msg/TwistStamped）。中継が `linear.x`・`linear.y` を `cmd_vel` の前後・左右速度、`angular.x` を車体の `angular.z`、`angular.z` と `angular.y` を `cmd_gimbal` の `yaw_speed` と `pitch_speed` に変換する |
-| 起動条件 | `relay.native_to_zenoh` に `follow_rates` を書いたアプリの中継は、`S1_ONESHOT=1`（一時実行）のときだけ起動する（[relay.cpp](../../../../sdk/robot/relay/relay.cpp) の `follow`）。常駐登録の起動では中継が `follow requires a temporary session` で終わり、アプリも起動しない |
-| Zenoh アプリの場合 | `follow_rates` は Zenoh アプリからも送れる。中継を通らず、`s1_telemetry` が `local/follow_rates` を直接購読し（[controls.hpp](../../../../sdk/robot/s1/onboard/controls.hpp)）、同じ変換で車輪とジンバルに渡す。下の走行許可が有効な間だけ動く。常駐登録で起動したアプリ（`S1_ONESHOT` なし）の `follow_rates`、`cmd_vel`、`sdk/cmd_wheels`、`cmd_gimbal` は、Launcher が付けた Zenoh ID の目印で見分けて捨てるので、別のセッション（`s1 bench`、ほかのアプリの `start --supervised`）が許可を持つ間も動かない（[01 の第 6 節](01-s1-architecture.md)、[motion_source.hpp](../../../../sdk/robot/s1/motion_source.hpp)）。PC の試験だけで、実機では未確認（反映には `s1 setup` と再起動が必要） |
+| 起動条件 | `relay.native_to_zenoh` に `follow_rates` を書いたアプリの中継は、常駐登録でも一時実行でも起動する（[relay.cpp](../../../../sdk/robot/relay/relay.cpp) の `follow`） |
+| Zenoh アプリの場合 | `follow_rates` は Zenoh アプリからも送れる。中継を通らず、`s1_telemetry` が `local/follow_rates` を直接購読し（[controls.hpp](../../../../sdk/robot/s1/onboard/controls.hpp)）、同じ変換で車輪とジンバルに渡す。常駐登録で起動したアプリは、Launcher が付けた Zenoh ID の目印で見分け、別のセッション（`s1 bench`、`s1 teleop`）が許可を持つ間と、ソフトウェア停止の間を除いて動く（[01 の第 6 節](01-s1-architecture.md)、[motion_source.hpp](../../../../sdk/robot/s1/motion_source.hpp)）。PC の試験だけで、実機では未確認（反映には `s1 setup` と再起動が必要） |
 | 追従速度 | 並進は合成 1.5 m/s、車体旋回・ジンバル左右・上下は各 90°/s まで。各軸の指令はモデルが直接出力する。ジンバルは可動範囲の端の 1° 手前から外向きの成分を 0 にする（[gimbal_travel.hpp](../../../../sdk/robot/s1/gimbal_travel.hpp)） |
 | ゼロ指令にする条件 | 時刻の逆行・重複・未来、80 ms 超の遅延、非有限値、`linear.z` が 0 以外。中継と `s1_telemetry` は同じ検査 [follow_rates.hpp](../../../../sdk/robot/s1/follow_rates.hpp) を使う |
 | 指令の送り方 | `cmd_vel` は入力ごとに送る。`cmd_gimbal` のゼロは 3 回続けて送った後は省く |
-| 走行許可 | PC は走行試験中だけ `BENCH_KEEP` で許可を更新する。許可 400 ms、車輪 200 ms、ジンバル 300 ms の監視は第 3 節のとおり |
+| 走行許可 | 常駐アプリは `start` から `stop` まで動ける。一時実行では、PC が `BENCH_KEEP` で許可を更新する間だけ動ける。許可 400 ms、車輪 200 ms、ジンバル 300 ms の監視は第 3 節のとおり |
 
 ### 画像入力と学習済みモデル
 

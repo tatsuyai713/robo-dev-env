@@ -42,7 +42,7 @@ flowchart TD
 - 図の順番は [main.cpp](../../../../sdk/robot/s1/wifi/main.cpp) の `main` の処理順です。①〜⑤の後、Launcher は UID 29051 に切り替わり、TLS の待ち受けを準備してから、Python の管理プロセスに開始を知らせます（[onboard.hpp](../../../../sdk/robot/s1/wifi/onboard.hpp) の `boot`）。
 - `s1_hw`、`s1_camera`、`s1_mic`、`s1_telemetry` は同じ実行ファイル `telemetry/s1_telemetry` で、起動時の名前（argv[0]）で役割が決まります（[sdk/tools/robot_units.py](../../../../sdk/tools/robot_units.py)）。CPU は各プロセスが Zenoh のスレッドを作る前に指定します（[onboard/main.cpp](../../../../sdk/robot/s1/onboard/main.cpp)）。
 - カメラのワーカーは純正 HAL のエンコーダーを開いた後で UID 29052 に切り替わり、ビルド設定 `S1_CAMERA_GAL`（既定 ON）では GPU を使うためにグループ graphics を持ちます。
-- `s1_camera` はブローカーとの間のソケット（環境変数 `S1_PREVIEW_FD`）を受け継ぎます。走行許可（`BENCH`・`IDLE`）は Launcher から Python の管理プロセスの標準入力を経て、`s1_telemetry` だけが読みます。
+- `s1_camera` はブローカーとの間のソケット（環境変数 `S1_PREVIEW_FD`）を受け継ぎます。走行許可（`BENCH`・`RESIDENT`・`IDLE`）は Launcher から Python の管理プロセスの標準入力を経て、`s1_telemetry` だけが読みます。
 
 ### 状態の見分け方
 

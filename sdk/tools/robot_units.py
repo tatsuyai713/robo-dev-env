@@ -247,8 +247,8 @@ RESIDENT_MARKER = bytes((0x53, 0x31, 0x52, 0x41))  # resident_marker of sdk/robo
 def resident_id():
     """The Zenoh session id of a resident app: RESIDENT_MARKER in its four lowest bytes, the rest random.
     Zenoh writes an id as one hex number, byte 0 in the last two digits, without a leading zero. LWRCL puts
-    the id into each publisher's gid (bytes 12-15 changed), and the robot's hardware node ignores motion
-    commands whose gid carries the marker (motion_source.hpp): a resident app never moves the robot."""
+    the id into each publisher's gid (bytes 12-15 changed), and the robot's hardware node takes motion
+    commands without a bench session only from a gid that carries the marker (motion_source.hpp)."""
     rest = bytearray(os.urandom(12))
     rest[-1] |= 0x10
     return bytes(reversed(RESIDENT_MARKER + bytes(rest))).hex()

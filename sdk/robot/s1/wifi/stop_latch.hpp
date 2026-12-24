@@ -9,6 +9,7 @@ class StopLatch {
     std::mutex mutex;
     int active = -1;
     bool stopped = false;
+    bool held = false;  // after a stop, also once it is reset: the resident apps wait for the next start
 public:
     bool enter(int fd) {
         std::lock_guard<std::mutex> lock(mutex);
@@ -29,7 +30,7 @@ public:
     }
     void trip() {
         std::lock_guard<std::mutex> lock(mutex);
-        stopped = true;
+        stopped = held = true;
         bench_until.store(0);
         if (active >= 0) shutdown(active, SHUT_RDWR);
     }
@@ -38,6 +39,16 @@ public:
         if (active != -1) return false;
         stopped = false;
         return true;
+    }
+    // Whether the resident apps may drive. A reset alone must not set a robot in motion whose app still runs.
+    bool resident() {
+        std::lock_guard<std::mutex> lock(mutex);
+        return !stopped && !held;
+    }
+    // The paired PC has started an app (s1 project start, restart, enable --now).
+    void started() {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (!stopped) held = false;
     }
     bool latched() {
         std::lock_guard<std::mutex> lock(mutex);

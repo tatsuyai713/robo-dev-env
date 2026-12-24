@@ -298,7 +298,7 @@ s1 project stop duo01 --sim
 s1 project remove duo01 --sim
 ```
 
-常駐の SIM では、実機と同じ決まりで、車輪とジンバルは監視付きの起動（`s1 project start 名前 --supervised --sim`。Ctrl+C か `--seconds N` で止める）の間だけ動きます。普通の `start --sim` で起動したアプリが速度指令を送ると、実機と同じく `resident app: motion needs s1 project start NAME --supervised` という応答が返り、ほかのアプリの監視付きの起動中でも車体は動きません。
+常駐の SIM では、実機と同じ決まりで、`start --sim` で起動したアプリの速度指令で車輪とジンバルが動きます。`s1 project stop 名前 --sim` で止めます。
 
 ### 床のボールかの確認
 
@@ -428,12 +428,13 @@ s1 project check duo01d
 | 大きすぎる値を抑える | 車体の速さ 1.5 m/s、角速度 90°/s まで |
 | ジンバルの動ける範囲 | 左右 ±250°、下 20°、上 35° の端（1° 手前から）では、外へ向かう指令を 0 にする |
 | 指令が途切れたら止める | 車輪は 200 ms、ジンバルは 300 ms で止まる。計画ノードは、検出結果が 200 ms より古いと何も送らないので、カメラや認識が止まると機体も止まる |
-| 監視付きの起動の間だけ動く | `--supervised` を付けないと動かない |
+| 指令を送れるアプリを限る | 機体に登録して `s1 project start` で起動したアプリと、`s1 bench`、`s1 teleop` だけ |
 
-次の行で、vision を起動したうえで plan を監視付きで実行し、四輪・ジンバル・LED の追従を 30 秒間行います。30 秒たつと停止し、vision も停止します。
+次の行で vision と plan を起動し、四輪・ジンバル・LED の追従を 30 秒間行ってから、両方を止めます。**`stop` するまで動き続け、PC を閉じても、Wi-Fi が切れても止まりません。**
 
 ```bash
-s1 project start duo01d --supervised --seconds 30
+s1 project start duo01d
+sleep 30; s1 project stop duo01d
 ```
 
 終わったら駆動版の登録を削除します。
@@ -445,7 +446,7 @@ s1 project installed
 
 Zenoh で試す場合は、`--backend native` を `--backend zenoh` に替えます。
 
-異常時は別の端末で `s1 estop stop` を実行し、止まらなければ電源を切ります。もう一度試すときは、作成の行（`s1 project new duo01d …`）を省きます。登録が残っていれば `s1 project start duo01d --supervised --seconds 30` から、削除済みなら `s1 project deploy duo01d --backend native` から始めます。
+異常時は別の端末で `s1 estop stop` を実行し、止まらなければ電源を切ります。そのあとは `s1 estop reset` で解除し、`s1 project stop duo01d` でアプリを止めます。もう一度試すときは、作成の行（`s1 project new duo01d …`）を省きます。登録が残っていれば上の `s1 project start duo01d` の行から、削除済みなら `s1 project deploy duo01d --backend native` から始めます。
 
 ## 6　自分で一から作る場合
 

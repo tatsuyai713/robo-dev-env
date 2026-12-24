@@ -52,5 +52,8 @@ int main(int argc, char** argv) {
     done.store(true);
     worker.join();
     assert(!latch.latched() && !s1::onboard::bench_until.load());
+    assert(!latch.resident());  // the reset alone lets no resident app drive
+    latch.started();
+    assert(latch.resident());
     close(listener); close(pair[0]); close(pair[1]);
 }

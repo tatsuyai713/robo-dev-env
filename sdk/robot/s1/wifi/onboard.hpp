@@ -6,7 +6,9 @@
 #include <atomic>
 
 namespace s1::onboard {
-// Only a paired TLS client can renew the short bench lease. The independent
+// Only a paired TLS client can renew the short bench lease (BENCH). Without one, the resident apps
+// started with s1 project start may drive (RESIDENT) unless the software stop is latched,
+// or was and no app has been started since (IDLE). The independent
 // wheel watchdog still requires fresh telemetry and continuous commands.
 inline long long milliseconds() {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -76,7 +78,8 @@ inline void boot(Manager manager) {
             if(pid>0 && waitpid(pid,nullptr,WNOHANG)==pid) pid=-1;
             try {
                 if (pending.empty()) {
-                    pending = bench_until.load()>milliseconds() ? "BENCH\n" : "IDLE\n";
+                    pending = bench_until.load()>milliseconds() ? "BENCH\n" :
+                        stop_latch.resident() ? "RESIDENT\n" : "IDLE\n";
                 }
                 auto n = send(fd,pending.data(),pending.size(),MSG_NOSIGNAL|MSG_DONTWAIT);
                 if (n>0) pending.erase(0,n);

@@ -165,7 +165,6 @@ s1 project start myapp
 | `s1 project build`、`deploy PROJECT` | 全ノードを順にビルドし、`PROJECT-NODE` として登録する |
 | `s1 project start`、`status`、`logs`、`check`、`enable PROJECT` | 全ノード。追加した順 |
 | `s1 project stop`、`remove`、`disable PROJECT` | 全ノード。追加した逆の順 |
-| `s1 project start PROJECT --supervised` | 最後のノード以外を起動し、最後のノードを監視付きで実行する。終了後にほかのノードを停止する |
 
 次の図は、ノード `vision` と `plan` を持つプロジェクト `P` を `--backend native` で配布したときの機体内の様子です。`plan` だけが `relay` を書いた場合の例です。
 
@@ -201,11 +200,10 @@ flowchart TD
 
 | 操作 | SIM での動作 |
 |---|---|
-| `s1 sim P` | 一時実行（[s1_session.py](../../../../sdk/tools/s1_session.py) の `node_session`）。各ノードを `dev-env/artifacts/s1-sim/P-NODE/host` に別々にビルドし、SIM を 1 つ起動します。SIM が `/sim/connected` に true を出してから、ノードを追加した順に ROS ノード名 `P_NODE` で起動します。最後のノードにだけ `S1_ONESHOT=1`（時間を区切った実行）を渡すので、機体の `s1 project start P --supervised` と同じ条件になります。最後のノードが終わるか、`--seconds`（既定 10 秒）が過ぎるか、どれかのノードがエラーで終わると、逆の順に止めます。記録（MCAP）は 1 つで、ノードごとのログ `P-NODE.log` は `workspace/s1/results/sessions/P/sim-日時/` に残り、終了時に画面にも表示します |
+| `s1 sim P` | 一時実行（[s1_session.py](../../../../sdk/tools/s1_session.py) の `node_session`）。各ノードを `dev-env/artifacts/s1-sim/P-NODE/host` に別々にビルドし、SIM を 1 つ起動します。SIM が `/sim/connected` に true を出してから、ノードを追加した順に ROS ノード名 `P_NODE` で起動します。最後のノードにだけ `S1_ONESHOT=1`（時間を区切った実行）を渡します。最後のノードが終わるか、`--seconds`（既定 10 秒）が過ぎるか、どれかのノードがエラーで終わると、逆の順に止めます。記録（MCAP）は 1 つで、ノードごとのログ `P-NODE.log` は `workspace/s1/results/sessions/P/sim-日時/` に残り、終了時に画面にも表示します |
 | `s1 project build`、`deploy P --sim` | 全ノードを順に PC 用にビルドし、`deploy` は `P-NODE` の名前で SIM の常駐サービスに登録します（[s1-project](../../../../sdk/tools/s1-project) の `execute_nodes`） |
 | `s1 project start`、`status`、`logs`、`enable P --sim` | 全ノード。追加した順 |
 | `s1 project stop`、`remove`、`disable P --sim` | 全ノード。追加した逆の順 |
-| `s1 project start P --supervised --sim` | 最後のノード以外を起動し、最後のノードを `S1_ONESHOT=1` で前面で実行します。この間だけ、共有の SIM で車輪とジンバルが動きます（第 6 節） |
 
 1 本のアプリも、SIM 用のビルドは `dev-env/artifacts/s1-sim/APP/host` に置かれます。アプリの起動は、どの経路でも SIM の準備ができた後です（[s1_once.py](../../../../sdk/tools/s1_once.py) の `wait_sim`）。先に起動すると SIM の最初のデータを受け取れないためです。
 
@@ -316,20 +314,25 @@ flowchart LR
 
 ## 06　走行許可とソフトウェア停止
 
-アプリを起動する権限と、車輪・ジンバルを動かす許可は別です。車輪とジンバルの指令は、次の許可が有効な間だけ実行されます。
+車輪とジンバルの指令が実行されるのは、次のどちらかの場合です。
+
+- **常駐アプリ**：`s1 project start 名前` で起動したアプリの指令は、`s1 project stop` まで実行されます。PC との接続は要りません。**PC を閉じても、Wi-Fi が切れても、アプリが指令を送る限り機体は動き続けます。** `s1 project enable` で自動起動にしたアプリは、機体の電源を入れたときから動きます。
+- **セッション**：ペアリング済みの PC が `s1 bench` か `s1 teleop` で許可を更新している間は、そのセッションの指令だけが実行されます。常駐アプリの指令は、その間は捨てます。
+
+ペアリングしていない PC などが直接送った指令は、どちらの場合も実行しません。
 
 | 段階 | 仕様 |
 |---|---|
 | PC → Launcher | ベンチ試験中の PC（`s1 bench` など）が、TLS 接続で約 100 ms ごとに `BENCH_KEEP` を送る。Launcher は受信のたびに期限を 400 ms 後に延ばす。期限切れ後の `BENCH_KEEP` では復活しない |
-| Launcher → `s1_telemetry` | Launcher が 100 ms ごとに許可の有無を通知する。`s1_telemetry` は最後の許可通知から 400 ms だけ指令を実行し、不許可の通知で直ちに止める |
-| `s1_telemetry` の監視 | 車輪の指令が 200 ms、ジンバルの指令が 300 ms 途切れると停止。許可がない指令には `bench session required` を返す |
-| ソフトウェア停止 | `s1 estop stop` が TCP 38653 の別接続で停止を要求する。Launcher は許可を無効にし、管理接続を切断し、`s1 estop reset` まで新しい管理接続と許可の更新を拒否する |
+| Launcher → `s1_telemetry` | Launcher が 100 ms ごとに、だれの指令を実行してよいかを通知する（`BENCH`：セッション、`RESIDENT`：常駐アプリ、`IDLE`：なし）。`s1_telemetry` は最後の通知から 400 ms だけ指令を実行し、`IDLE` で直ちに止める |
+| `s1_telemetry` の監視 | 車輪の指令が 200 ms、ジンバルの指令が 300 ms 途切れると停止。許可がない指令には `bench session required`（常駐アプリには `resident app: motion stopped or another session is driving`）を返す |
+| ソフトウェア停止 | `s1 estop stop` が TCP 38653 の別接続で停止を要求する。Launcher は許可を無効にし（`IDLE`。常駐アプリも止まる）、管理接続を切断し、`s1 estop reset` まで新しい管理接続と許可の更新を拒否する |
 
 - 実行状態の照会（`POLL`）だけでは許可は延びません。TLS 接続が切れると、許可の失効、一時アプリの終了、ファイルの撤去が順に起こります。時点はそれぞれ異なります。
-- ソフトウェア停止は常駐アプリのプロセスを止めません。停止の状態はメモリ内だけに保持し、再起動で消えます。Wi-Fi、電源、Launcher は通常の経路と共有するので、独立したハードウェア非常停止の代わりにはなりません。詳細は [Robot SDK のソフトウェア停止](../Robot-SDK.md) にあります。
-- SIM でも走行許可の仕組みは同じです。SIM の `s1_telemetry` は実機と同じコードで、許可がない指令には `{"applied":false,"error":"bench session required"}` を返します。許可を出すのは Launcher ではなく [onboard.py](../../../../sdk/robot/s1/ros2/s1_ros2/s1_ros2/onboard.py) の `_authorize` で、次の規則に従います。
-  - `s1 sim` の一時実行は、実機の `s1 bench` と同じく許可を出したまま動かすセッションなので、常に許可します。
-  - `s1 project start --sim` などで動かす共有の SIM（常駐サービス）は、`s1 project start NAME --supervised --sim` のセッションが開いている間だけ許可します。セッションは `dev-env/artifacts/s1-sim-services/leases/` にプロセス番号の名前のファイル（リース。許可を持っていることを示す印）を置き、生きている間 `flock(LOCK_EX)` を持ち続けて、0.1 秒ごとに `CLOCK_MONOTONIC` の時刻を書き込みます。SIM は 0.1 秒ごとに `leases/` を見て、ロックされていて、書き込まれた時刻が 0.4 秒以内のファイルがあるときだけ許可します（実機のベンチ許可と同じ 0.4 秒。プロセス番号が生きているかは見ません）（[s1_sim_units.py](../../../../sdk/tools/s1_sim_units.py) の `LEASES` と `supervised`、環境変数 `S1_SIM_LEASE_DIR`）。`--supervised` なしで起動したアプリの車輪とジンバルの指令は、実機と同じく拒否されます。
+- ソフトウェア停止は車輪とジンバルを止めますが、常駐アプリのプロセスは止めません。`s1 estop reset` で解除しても、常駐アプリの指令は、次に `s1 project start`、`restart`、`enable --now` のどれかが成功するまで実行されません。どれか 1 つを起動すると、動いたままのほかの常駐アプリの指令も再び実行されるので、解除したら先に `s1 project stop all` を実行してください。停止の状態はメモリ内だけに保持し、再起動で消えます。Wi-Fi、電源、Launcher は通常の経路と共有するので、独立したハードウェア非常停止の代わりにはなりません。詳細は [Robot SDK のソフトウェア停止](../Robot-SDK.md) にあります。
+- SIM でも走行許可の仕組みは同じです。SIM の `s1_telemetry` は実機と同じコードで、許可がない指令には `{"applied":false,"error":"bench session required"}` を返します。通知を出すのは Launcher ではなく [onboard.py](../../../../sdk/robot/s1/ros2/s1_ros2/s1_ros2/onboard.py) の `_authorize` で、次の規則に従います。
+  - `s1 sim` の一時実行は、実機の `s1 bench` と同じくセッションなので、常に `BENCH` を出します。
+  - `s1 project start --sim` などで動かす共有の SIM（常駐サービス）は、ふだんは `RESIDENT` を出し、常駐アプリの指令を実行します。`s1 teleop --sim` のセッションが開いている間は `BENCH` に替わり、常駐アプリの指令は捨てます。セッションは `dev-env/artifacts/s1-sim-services/leases/` にプロセス番号の名前のファイル（リース。許可を持っていることを示す印）を置き、生きている間 `flock(LOCK_EX)` を持ち続けて、0.1 秒ごとに `CLOCK_MONOTONIC` の時刻を書き込みます。SIM は 0.1 秒ごとに `leases/` を見て、ロックされていて、書き込まれた時刻が 0.4 秒以内のファイルだけを数えます（実機のベンチ許可と同じ 0.4 秒。プロセス番号が生きているかは見ません）（[s1_sim_units.py](../../../../sdk/tools/s1_sim_units.py) の `LEASES`、環境変数 `S1_SIM_LEASE_DIR`）。
 - 指令の上限は [06 の第 3 節](06-s1-topics.md) を見てください。SIM には Launcher がないので、`s1 estop` は実機だけが対象です。
 
 ```bash
@@ -342,10 +345,10 @@ s1 estop status
 
 ```mermaid
 flowchart TB
-  PC["PC の s1 bench（約 100 ms ごと）か start --supervised（65 ms ごと）"] -->|"BENCH_KEEP（TLS 38652）"| L["Launcher s1_wifi：期限を 400 ms 後に延ばす"]
+  PC["PC の s1 bench、s1 teleop（約 100 ms ごと）"] -->|"BENCH_KEEP（TLS 38652）"| L["Launcher s1_wifi：期限を 400 ms 後に延ばす"]
   E["s1 estop stop（TLS 38653）"] -->|"許可を 0 にし、管理接続を切る"| L
-  L -->|"100 ms ごとに BENCH か IDLE"| T["s1_telemetry：最後の BENCH から 400 ms だけ許可。IDLE で直ちに停止"]
-  APP["アプリ（どのアプリでも）"] -->|"cmd_vel、sdk/cmd_wheels"| T
+  L -->|"100 ms ごとに BENCH、RESIDENT、IDLE のどれか"| T["s1_telemetry：最後の通知から 400 ms だけ許可。IDLE で直ちに停止"]
+  APP["アプリ（常駐は RESIDENT、一時実行は BENCH の間）"] -->|"cmd_vel、sdk/cmd_wheels"| T
   APP -->|"local/follow_rates：80 ms 以内、時刻の単調増加、有限値"| FR["follow_rates の検査"]
   FR --> T
   T -->|"指令が 200 ms 途切れると停止"| BD["BenchDrive（車輪）"]
@@ -355,22 +358,21 @@ flowchart TB
 
 | 段階 | 期限・条件 | 実装 |
 |---|---|---|
-| 走行許可の更新 | `BENCH_KEEP` ごとに 400 ms 後まで。期限が切れた後の `BENCH_KEEP` では復活しない。`s1 bench` は約 100 ms ごとに送り、0.4 秒以上あくと自分で中止する。`start --supervised` は 65 ms ごとに送る | [projects.hpp](../../../../sdk/robot/s1/wifi/projects.hpp)、[s1_session.py](../../../../sdk/tools/s1_session.py)、[s1_onboard.py](../../../../sdk/tools/s1_onboard.py) |
-| Launcher から `s1_telemetry` | 100 ms ごとに、期限内なら `BENCH`、それ以外は `IDLE` を標準入力に書く | [onboard.hpp](../../../../sdk/robot/s1/wifi/onboard.hpp) |
-| `s1_telemetry` の許可 | `BENCH` を受けるたびに 400 ms 後まで許可。`IDLE` で直ちに車輪を止め、ジンバルの制御を外す。許可がない車輪の指令には `bench session required` を返す。LED（`leds/color`）は許可と関係なく受け付ける | [controls.hpp](../../../../sdk/robot/s1/onboard/controls.hpp) の `authorize`、`apply` |
-| 常駐アプリの動作指令 | Launcher は常駐登録の起動（`start`）で、アプリの Zenoh セッション ID の下位 4 バイトを目印 `S1RA` にする（`ZENOH_CONFIG_OVERRIDE` の `id`、残りは乱数）。LWRCL の送信者 ID（gid）はこの ID の 12〜15 バイト目だけを変えたものなので、`s1_telemetry` は `cmd_vel`、`local/follow_rates`、`sdk/cmd_wheels`、`cmd_gimbal` の `MessageInfo` の gid に目印があれば、許可の有無に関係なく指令を捨てる（停止としても扱わない）。そのとき 1 秒に 1 回まで `resident app: motion needs s1 project start NAME --supervised` を `sdk/ack` に返す。一時実行（`S1_ONESHOT=1`）のアプリは普通の乱数の ID のまま。LED は対象外。認証ではなく、アプリが自分で Zenoh の ID を変えれば通る。PC の試験は [test_motion_source.py](../../../../sdk/tests/test_motion_source.py)（LWRCL の Zenoh で目印が gid に届くことも確かめる）。実機では未確認 | [motion_source.hpp](../../../../sdk/robot/s1/motion_source.hpp)、[robot_units.py](../../../../sdk/tools/robot_units.py) の `resident_id`、[controls.hpp](../../../../sdk/robot/s1/onboard/controls.hpp) の `resident` |
+| 走行許可の更新 | `BENCH_KEEP` ごとに 400 ms 後まで。期限が切れた後の `BENCH_KEEP` では復活しない。`s1 bench` は約 100 ms ごとに送り、0.4 秒以上あくと自分で中止する | [projects.hpp](../../../../sdk/robot/s1/wifi/projects.hpp)、[s1_session.py](../../../../sdk/tools/s1_session.py) |
+| Launcher から `s1_telemetry` | 100 ms ごとに、許可の期限内なら `BENCH`、ソフトウェア停止中と、解除してからアプリを起動するまでは `IDLE`、それ以外は `RESIDENT` を標準入力に書く | [onboard.hpp](../../../../sdk/robot/s1/wifi/onboard.hpp) |
+| `s1_telemetry` の許可 | `BENCH` か `RESIDENT` を受けるたびに 400 ms 後まで許可。`IDLE` のとき、または `BENCH` と `RESIDENT` が切り替わったときは、直ちに車輪を止め、ジンバルの制御を外す。知らない通知は `IDLE` と同じ。許可がない車輪の指令には `bench session required` を返す。LED（`leds/color`）は許可と関係なく受け付ける | [controls.hpp](../../../../sdk/robot/s1/onboard/controls.hpp) の `authorize`、`apply` |
+| 常駐アプリの動作指令 | Launcher は常駐登録の起動（`start`）で、アプリの Zenoh セッション ID の下位 4 バイトを目印 `S1RA` にする（`ZENOH_CONFIG_OVERRIDE` の `id`、残りは乱数）。LWRCL の送信者 ID（gid）はこの ID の 12〜15 バイト目だけを変えたものなので、`s1_telemetry` は `cmd_vel`、`local/follow_rates`、`sdk/cmd_wheels`、`cmd_gimbal` の `MessageInfo` の gid の目印で常駐アプリを見分け、最後の通知が `RESIDENT` の間だけ実行する。`BENCH` か `IDLE` の間は捨て（停止としても扱わない）、1 秒に 1 回まで `resident app: motion stopped or another session is driving` を `sdk/ack` に返す。常駐アプリの指令が 1 秒ないと、車体とジンバルの SDK 制御を純正に返す。一時実行のアプリは普通の乱数の ID のまま。LED は対象外。認証ではなく、目印の付いた ID を自分で付けた送信者は常駐アプリとして扱われる。PC の試験は [test_motion_source.py](../../../../sdk/tests/test_motion_source.py) と [test_contract.py](../../../../sdk/robot/s1/ros2/s1_ros2/test/test_contract.py) の `test_resident_app`。実機では未確認 | [motion_source.hpp](../../../../sdk/robot/s1/motion_source.hpp)、[robot_units.py](../../../../sdk/tools/robot_units.py) の `resident_id`、[controls.hpp](../../../../sdk/robot/s1/onboard/controls.hpp) の `refused` |
 | `follow_rates` の検査 | 時刻が前回より新しく、0〜80 ms 前で、全成分が有限、`linear.z` が 0 のものだけ受け付け、それ以外は全成分 0（停止）。並進は合成 1.5 m/s、旋回とジンバルは各 90°/s に縮小・制限。拒否した指令は、1 秒に 1 行まで `local/follow_rates refused (理由), N since the last report; stopping` を標準エラーに出す（理由は `stale (older than 80 ms)`、`stamp in the future`、`duplicate or out-of-order stamp`、`non-finite value`、`nonzero linear.z`、`nanosec out of range`）。機体の時計が戻った（NTP など）ときは、前回の時刻を忘れて新しい指令をすぐ受け付ける（`FollowRejectLog`、`follow_rates` の `now_ns<last`）。PC の単体試験は [test_follow_rates.py](../../../../sdk/tests/test_follow_rates.py)。実機では未確認 | [follow_rates.hpp](../../../../sdk/robot/s1/follow_rates.hpp) |
 | 車輪の監視 | 受け付けた指令から 200 ms で期限切れ。10 ms ごとの監視で、期限切れか ESC の値が古ければ停止 | [bench_drive.hpp](../../../../sdk/robot/s1/bench_drive.hpp) |
 | ジンバルの範囲 | `cmd_gimbal` と `follow_rates` のジンバルの角速度（どちらの経路でも `turn()` を通る）に、左右 ±250°、下 20°、上 35° の端の 1° 手前から外へ向かう成分を 0 にする。200 ms より新しい角度がなければ何もしない（ファームウェアの端は残る）。PC の単体試験は [test_gimbal_travel.py](../../../../sdk/tests/test_gimbal_travel.py)。実機では未確認 | [gimbal_travel.hpp](../../../../sdk/robot/s1/gimbal_travel.hpp)、[controls.hpp](../../../../sdk/robot/s1/onboard/controls.hpp) の `turn` |
 | ジンバルの監視 | 速度指令は 300 ms 有効。くり返さなければ停止 | [turret.hpp](../../../../sdk/robot/s1/turret.hpp) |
 | ソフトウェア停止 | `ESTOP` で許可を 0 にし、管理接続を切る。解除（`RESET_STOP`）まで `BENCH_KEEP` は失敗する。管理接続中の解除は拒否 | [stop_latch.hpp](../../../../sdk/robot/s1/wifi/stop_latch.hpp)、[stop_channel.hpp](../../../../sdk/robot/s1/wifi/stop_channel.hpp) |
 
-**走行許可は機体で 1 つです。** 許可は Launcher の 1 つの期限です。ただし常駐登録で起動したアプリ（`s1 project start NAME`）の動作指令は、`s1_telemetry` が上の表の「常駐アプリの動作指令」で捨てるので、別のセッション（`s1 bench`、ほかのアプリの `start --supervised`）が許可を持つ間も車輪とジンバルは動きません。動くのは、許可を持つセッションと同時に動いている一時実行のアプリと、PC のツール（`s1 bench` など）の指令です。
+**一度に動かせるのは、常駐アプリかセッションのどちらか一方です。** `s1 bench` や `s1 teleop` が許可を持つ間は、常駐アプリの指令を捨てます。セッションが終わると、動いている常駐アプリの指令が再び実行されます。
 
-- 「一時実行のときだけ動く」は、Native では中継が（`follow_rates` の経路は `S1_ONESHOT=1` でないと起動しない）、Zenoh では `s1_telemetry` が送信者の Zenoh ID で確かめます。ノードを持つプロジェクトの `start --supervised` では、最後のノード以外は常駐と同じ扱い（`S1_ONESHOT` なし、目印付きの ID）なので、動作指令を出すノードは最後に追加してください。
-- 一時実行のアプリが 2 つ同時に動いていると、どちらのセッションが許可を持っていても、両方の指令が実行されます（許可を持つセッションとアプリの対応は確かめていません）。
+- 常駐アプリどうし、一時実行のアプリどうしは区別しません。車体を動かすアプリが 2 つ同時に動いていると、両方の指令が実行されます。ノードを持つプロジェクトでは、動作指令を出すノードを 1 つにしてください。
 - 試験で車輪を動かすときは、指令を送るアプリが他に動いていないことを `s1 project installed` で確かめてください。
-- SIM の共有の SIM（常駐サービス）も同じで、`leases/` にロックされていて 0.4 秒以内に更新されたファイルが 1 つでもあれば、SIM 全体で走行を許可します。Ctrl+Z で止めたセッションは更新が止まるので 0.4 秒で、SIGKILL されたセッションはロックが外れるので次の確認で、許可を失います。
+- 共有の SIM（常駐サービス）も同じです。`leases/` にロックされていて 0.4 秒以内に更新されたファイルが 1 つでもあれば、セッションの指令だけを実行します。Ctrl+Z で止めたセッションは更新が止まるので 0.4 秒で、SIGKILL されたセッションはロックが外れるので次の確認で、許可を失います。
 - この小節の表と上の注意は、コードから読み取ったものです。今の `follow_rates` の経路は実機で動かしていません（第 5 節）。
 
 ### キーボード操縦（`s1 teleop`）と走行許可
@@ -379,7 +381,7 @@ flowchart TB
 
 | 項目 | 仕様 |
 |---|---|
-| 許可 | 実機では `s1 bench` と同じベンチセッションを開き、約 100 ms ごとに `BENCH_KEEP` を送ります。最後の成功から 0.35 秒たつと自分で終わります。SIM では `leases/` に自分のリースを置きます（`start --supervised` と同じ形式）。どちらも teleop が動いている間だけ持ち、終了時に返します |
+| 許可 | 実機では `s1 bench` と同じベンチセッションを開き、約 100 ms ごとに `BENCH_KEEP` を送ります。最後の成功から 0.35 秒たつと自分で終わります。SIM では `leases/` に自分のリースを置きます。どちらも teleop が動いている間だけ持ち、終了時に返します |
 | 指令 | 機体の名前空間の `cmd_vel`（Twist）と `cmd_gimbal`（GimbalCommand）に、20 Hz の一定周期で配信します。上限は機体の上限（並進 1.5 m/s、旋回 90°/s、ジンバル 180°/s）を超えません。既定は 0.3 m/s、旋回 60°/s です |
 | 押している間だけ動く | 端末はキーを離したことを知らせないので、キーのくり返し入力が 0.2 秒途切れたら 0 にします。最初の押下だけは、くり返しが始まるまで 0.6 秒待ちます（くり返しの間隔を学習し、0.3〜0.8 秒に収めます） |
 | 終了 | q、Ctrl+C、SIGTERM、SIGHUP、端末を閉じたときは、0 を 3 回送り、許可を返し、端末の設定を戻します。SIGKILL では何も送れないので、SIM ではリースのロックが外れて次の確認で、実機では `BENCH_KEEP` が止まって 400 ms で、許可が切れます。それより先に車輪の 200 ms の監視が止めます |
@@ -510,9 +512,9 @@ flowchart TB
 |---|---|---|
 | Zenoh のグラフ | 実行ごとの専用ルーター（空きポート）。ピアはそのポートだけに接続し、マルチキャスト探索は使わない | デスクトップの共有ルーター（`tcp/router:7447`） |
 | 記録と表示 | MCAP の記録と中継を必ず起動。`--live` で Lichtblick | 起動しない。`s1 record --sim`、`s1 live --sim` を別に使う |
-| 走行許可 | 常に許可（`S1_SIM_LEASE_DIR` なし） | `leases/` にロックされ 0.4 秒以内に更新されたファイルがある間だけ |
-| `S1_ONESHOT` | 最後のノード（1 本のアプリではそのアプリ）に付ける | `start --supervised --sim` のときだけ付ける |
-| 常駐アプリの動作指令 | 対象外（常駐の起動がない） | `start --sim`（`--supervised` なし）のアプリは目印付きの Zenoh ID で起動し、動作指令は SIM の `s1_telemetry` が捨てる（第 6 節） |
+| 走行許可 | 常にセッション（`BENCH`。`S1_SIM_LEASE_DIR` なし） | 常駐アプリ（`RESIDENT`）。`s1 teleop --sim` の間はそのセッションだけ（`BENCH`） |
+| `S1_ONESHOT` | 最後のノード（1 本のアプリではそのアプリ）に付ける | 付けない |
+| 常駐アプリの動作指令 | 対象外（常駐の起動がない） | `start --sim` のアプリは目印付きの Zenoh ID で起動し、SIM の `s1_telemetry` が動作指令を実行する（第 6 節） |
 | 寿命 | コマンドの終了とともに、アプリ、SIM、記録、中継を逆順に止める | 動いている登録アプリか待機中の起動（hold）がある間 |
 | 実行できる場所 | ホストとデスクトップ | デスクトップだけ |
 | 出力 | `workspace/s1/results/sessions/NAME/sim-日時/` に `sim.log`、`recording/`、`app.log` かノードごとの `NAME-NODE.log`、`report.json` | `dev-env/artifacts/s1-sim-services/driver.log` と、登録ごとの `projects/NAME/app.log` |
@@ -521,13 +523,13 @@ flowchart TB
 
 | ファイル | ロックの種類と持ち主 | 役割 |
 |---|---|---|
-| `.s1-sim.lock` | 共有ロック（`LOCK_SH`、待つ）：一時実行の `s1 sim`、`s1 project … --sim` の操作と `--supervised --sim`、`s1 lichtblick sim`、`s1 policy sim-build`・`sim-deploy` など。排他ロック（`LOCK_EX`、待たない）：`s1 sim reset` だけ | 使用中の SIM がある間、`s1 sim reset` を拒否する。SIM 同士は排他しない |
+| `.s1-sim.lock` | 共有ロック（`LOCK_SH`、待つ）：一時実行の `s1 sim`、`s1 project … --sim` の操作、`s1 lichtblick sim`、`s1 policy sim-build`・`sim-deploy` など。排他ロック（`LOCK_EX`、待たない）：`s1 sim reset` だけ | 使用中の SIM がある間、`s1 sim reset` を拒否する。SIM 同士は排他しない |
 | `s1-sim-services/driver.lock` | 排他ロック（待たない）：常駐の SIM のドライバー（`s1_sim_units.py driver`）が生きている間ずっと持つ | ドライバーを 1 つに保つ。2 つ目は何もせずに終わる |
-| `s1-sim-services/registry.lock` | 排他ロック：登録の操作、`--supervised` の開始と終了。共有ロック：ドライバーが動作中の登録を数えるとき | 登録の一覧を同時に書き換えない |
+| `s1-sim-services/registry.lock` | 排他ロック：登録の操作。共有ロック：ドライバーが動作中の登録を数えるとき | 登録の一覧を同時に書き換えない |
 | `s1-sim-services/holds/PID` | ロックなし。中身は期限（今の時刻 + 待ち時間 300 秒 + 30 秒） | 起動を待っている間、ドライバーを止めさせない印。プロセスが生きていて期限内のものだけを数える。持ち主が起動後に消す。消えずに残ったものは数えないだけで、`s1 sim reset` まで残る |
-| `s1-sim-services/leases/PID` | セッションが生きている間 `flock(LOCK_EX)`。中身は 0.1 秒ごとに書き直す `CLOCK_MONOTONIC` の時刻 | 走行許可。`--supervised --sim` のセッションが作り、終了時に消す。SIM は 0.1 秒ごとに、ロックされていて時刻が 0.4 秒以内のファイルだけを数える。ロックの外れたファイル（強制終了したセッション）は次のセッションが作られるときに消す（`Lease.sweep`） |
+| `s1-sim-services/leases/PID` | セッションが生きている間 `flock(LOCK_EX)`。中身は 0.1 秒ごとに書き直す `CLOCK_MONOTONIC` の時刻 | 走行許可。`s1 teleop --sim` のセッションが作り、終了時に消す。SIM は 0.1 秒ごとに、ロックされていて時刻が 0.4 秒以内のファイルだけを数える。ロックの外れたファイル（強制終了したセッション）は次のセッションが作られるときに消す（`Lease.sweep`） |
 
-ドライバーは、`s1 project start`（`restart`、`enable --now`、`--supervised` を含む）が hold を書いてから起動します。起動を頼んだ側は `/sim/connected` が true になるまで（最大 300 秒）待ってからアプリを起動し、hold を消します。ドライバーは 2 秒ごとに、生きている hold か動いている登録アプリがあるかを確かめ、どちらもなくなると SIM を止めて（SIGINT を 2 回、SIGTERM、SIGKILL の順）終わります。
+ドライバーは、`s1 project start`（`restart`、`enable --now` を含む）が hold を書いてから起動します。起動を頼んだ側は `/sim/connected` が true になるまで（最大 300 秒）待ってからアプリを起動し、hold を消します。ドライバーは 2 秒ごとに、生きている hold か動いている登録アプリがあるかを確かめ、どちらもなくなると SIM を止めて（SIGINT を 2 回、SIGTERM、SIGKILL の順）終わります。
 
 **一時実行と常駐の SIM は同時に動かせます。コードには、これを拒否する処理がありません。**
 
@@ -571,8 +573,8 @@ SIM は機体の処理をできるだけ実機のソースのまま動かしま�
 |---|---|---|---|
 | カメラのトピック（`camera/image_raw`、`camera/image_color`、`camera/gal_yuy2`、`camera/gal_gray`、`camera/image_yuy2`） | `s1_camera` が、カメラのブローカーとワーカー（GPU の GC320 で縮小）から共有メモリでフレームを受けて配信 | 同じ `s1_camera` が、`sim_camera.py` の描画を同じ形式で受けて配信。名前、型、QoS、`frame_id`、購読者がいるときだけ描画することは同じ | 640×360 YUY2 への縮小方法：GC320 の縮小フィルターは非公開なので、SIM は輝度を 2×2 画素の平均、色差を横に並んだ 2 個の平均で近似。時刻：実機は HAL の FIFO からフレームを読み終えた時刻、SIM は描画した時刻（PC の時計）。H.264：実機はハードウェア、SIM は libx264。`S1_SIM_CAMERA` を既定（`1280x720@30`）以外にすると `s1_camera` は動かず、Python が `camera/image_raw` と `camera/image_color` だけを出し、ほかの 3 つはない |
 | 走行の上限 | `cmd_vel` と `local/follow_rates` は `s1_onboard` が四輪の角速度に変換し、バスの車体指令（`wheel_output`）で最大 `drive_wheel_rad_s`（[mecanum.hpp](../../../../sdk/robot/s1/mecanum.hpp)、49 rad/s）まで送る。`sdk/cmd_wheels` は各輪 ±4 rad/s | 同じコードを通り、SIM のファームウェア役が `wheel_output` を 49 rad/s（RPM への丸め分を含む）まで受け付ける。`sdk/cmd_wheels` も ±4 rad/s | 範囲外や形式違いのバス指令を受けると、SIM はその駆動部（車体またはジンバル）を止め、警告をログに出して動き続ける（SIM は終了しない） |
-| 走行許可 | Launcher が `BENCH_KEEP` を受けている間（`s1 bench`、`start --supervised`）だけ許可 | `s1 sim` は常に許可。共有の SIM は `start --supervised --sim` の間だけ許可（第 6 節） | 許可がない指令への応答は同じ（`bench session required`）。SIM の許可は TLS ではなく、プロセスの標準入力で `s1_telemetry` に渡す |
-| リース（許可を持つセッションの印） | Launcher が `BENCH_KEEP` ごとに期限を 400 ms 延ばす | `--supervised --sim` のセッションが `leases/PID` をロックし、0.1 秒ごとに時刻を書き直す。SIM はロックされていて 0.4 秒以内に更新されたファイルがある間だけ許可する | SIM のリースも実機と同じく 0.4 秒で切れる（[onboard.py](../../../../sdk/robot/s1/ros2/s1_ros2/s1_ros2/onboard.py) の `_session_open`）。更新が止まるか、ファイルが消えるかロックが外れると、次の確認（0.1 秒ごと）で `IDLE` を送り、`s1_telemetry` は直ちに止める |
+| 走行許可 | 常駐アプリは `start` から `stop` まで。Launcher が `BENCH_KEEP` を受けている間（`s1 bench`、`s1 teleop`）はそのセッションだけ | `s1 sim` は常に許可。共有の SIM は実機と同じで、セッションは `s1 teleop --sim`（第 6 節） | 許可がない指令への応答は同じ（`bench session required`）。SIM の許可は TLS ではなく、プロセスの標準入力で `s1_telemetry` に渡す |
+| リース（許可を持つセッションの印） | Launcher が `BENCH_KEEP` ごとに期限を 400 ms 延ばす | `s1 teleop --sim` のセッションが `leases/PID` をロックし、0.1 秒ごとに時刻を書き直す。SIM はロックされていて 0.4 秒以内に更新されたファイルがある間をセッションとして扱う | SIM のリースも実機と同じく 0.4 秒で切れる（[onboard.py](../../../../sdk/robot/s1/ros2/s1_ros2/s1_ros2/onboard.py) の `_session_open`）。更新が止まるか、ファイルが消えるかロックが外れると、次の確認（0.1 秒ごと）で `RESIDENT` に戻り、`s1_telemetry` はセッションの動作を直ちに止める |
 | `odom` | 純正ファームウェアが推定した位置（推測航法） | MuJoCo の正解の位置を同じ 151 バイトの通知に詰める | SIM は滑りや積算誤差がなく、ずれない |
 | `imu` | 実機のセンサー | MuJoCo の加速度計と角速度計 | 雑音、バイアス、取付誤差がない |
 | `battery`、`sdk/raw`、`sdk/system`、`sdk/services` | 実測値 | 電池は簡易な負荷モデル。温度（45 ℃）、無線、シリアル通信、純正サービスの状態は固定値。CPU、メモリは PC の値 | 実機の変化を反映しない |

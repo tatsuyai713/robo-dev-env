@@ -16,7 +16,7 @@ import s1_sim_units as sim
 class Bulk(unittest.TestCase):
     def test_reserved_name(self):
         for args in (['new','all'], ['new','all','--training'], ['build','all'],
-                     ['deploy','all'], ['start','all','--supervised']):
+                     ['deploy','all']):
             result = subprocess.run([SDK/'s1','project',*args], capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('all',result.stderr)

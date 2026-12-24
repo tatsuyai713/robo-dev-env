@@ -1,8 +1,7 @@
-"""Projects with nodes in sdk/tools/s1-project: the supervised start of all nodes and their ROS node names.
+"""Projects with nodes in sdk/tools/s1-project: their ROS node names.
 
 Loads s1-project as a module (its cli_guard.main call does nothing here) and replaces the robot and SIM
 operations (device_action) by a recorder, so nothing is started anywhere."""
-import argparse
 import importlib.machinery
 import importlib.util
 import json
@@ -28,61 +27,6 @@ def load_project_cli():
 
 cli = load_project_cli()
 ORDER = [('a', None, 'p-a'), ('b', None, 'p-b'), ('c', None, 'p-c')]
-
-
-class SupervisedNodes(unittest.TestCase):
-    """s1 project start PROJECT --supervised: stops exactly the nodes this command started."""
-
-    def run_with(self, fail=None, error=RuntimeError('Stop p-b before start'), stop_error=None):
-        calls = []
-
-        def device_action(args):
-            calls.append((args.action, args.name, args.supervised))
-            if (args.action, args.name) == fail:
-                raise error
-            if args.action == 'stop' and stop_error and args.name == stop_error[0]:
-                raise stop_error[1]
-        args = argparse.Namespace(action='start', name='p', supervised=True, sim=True)
-        with mock.patch.object(cli, 'device_action', device_action), mock.patch.object(cli, 'warn') as warn:
-            try:
-                cli.supervised_nodes(args, ORDER)
-            except BaseException as exc:
-                return calls, warn, exc
-        return calls, warn, None
-
-    def test_all_started_then_stopped_in_reverse(self):
-        calls, warn, exc = self.run_with()
-        self.assertIsNone(exc)
-        self.assertEqual(calls, [('start', 'p-a', False), ('start', 'p-b', False), ('start', 'p-c', True),
-                                 ('stop', 'p-b', False), ('stop', 'p-a', False)])
-        warn.assert_not_called()
-
-    def test_resident_node_is_left_running(self):
-        # p-b already runs as a resident: its start is refused, and this command must not stop it.
-        calls, _, exc = self.run_with(fail=('start', 'p-b'))
-        self.assertIsInstance(exc, RuntimeError)
-        self.assertEqual(calls, [('start', 'p-a', False), ('start', 'p-b', False), ('stop', 'p-a', False)])
-
-    def test_refused_start_by_exit_is_left_running(self):
-        calls, _, exc = self.run_with(fail=('start', 'p-b'), error=SystemExit('p-b は動作中です'))
-        self.assertIsInstance(exc, SystemExit)
-        self.assertNotIn(('stop', 'p-b', False), calls)
-
-    def test_interrupted_start_is_stopped(self):
-        # Ctrl+C (or SIGTERM, SIGHUP) while p-b starts: it may be running, so it is stopped too.
-        calls, _, exc = self.run_with(fail=('start', 'p-b'), error=KeyboardInterrupt())
-        self.assertIsInstance(exc, KeyboardInterrupt)
-        self.assertEqual(calls[-2:], [('stop', 'p-b', False), ('stop', 'p-a', False)])
-
-    def test_failed_stop_does_not_keep_the_others_running(self):
-        for error in (RuntimeError('timeout'), SystemExit('接続できません'), KeyboardInterrupt()):
-            with self.subTest(error=type(error).__name__):
-                calls, warn, exc = self.run_with(stop_error=('p-b', error))
-                self.assertIsNone(exc)
-                self.assertEqual(calls[-2:], [('stop', 'p-b', False), ('stop', 'p-a', False)])
-                warn.assert_called_once()
-                self.assertIn('p-b', warn.call_args[0][0])
-                self.assertIn('s1 project stop p --sim', warn.call_args[0][0])
 
 
 class GraphNames(unittest.TestCase):

@@ -80,7 +80,7 @@ class Onboard:
 
     @staticmethod
     def _session_open(folder, now=None):
-        """True while a --supervised session holds the motion permission of the shared SIM.
+        """True while a session (s1 teleop --sim) holds the motion permission of the shared SIM.
 
         The session (sdk/tools/s1_sim_units.py, Lease) keeps an flock on the file FOLDER/PID and writes the
         CLOCK_MONOTONIC time into it every 0.1 s (the SIM and the session share the host's clock, which never
@@ -120,24 +120,23 @@ class Onboard:
         return False
 
     def _authorize(self):
-        # On the robot this line comes from a PC session that the user has to start: s1 bench or
-        # s1 project start NAME --supervised keep it open, and wheels and gimbal answer
-        # "bench session required" without it. s1 sim is such a session, so it always grants the
-        # permission. The shared SIM of s1 project start --sim names a folder in
-        # S1_SIM_LEASE_DIR and grants it only while a --supervised session has a file there.
+        # As the robot's Launcher: BENCH while a session drives, else RESIDENT, with which the resident apps
+        # (s1 project start) may drive. s1 sim is such a session, so it always sends BENCH. The shared SIM of
+        # s1 project start --sim names a folder in S1_SIM_LEASE_DIR; a session (s1 teleop --sim) has a file there.
         folder = os.getenv('S1_SIM_LEASE_DIR')
         pipe = self.processes['s1_telemetry'].stdin if 's1_telemetry' in self.processes else None
         reported = 0.
         while pipe and not self.stopping.wait(.1):
             try:
-                granted = self.authorized and (not folder or self._session_open(folder))
+                line = (b'IDLE\n' if not self.authorized else
+                        b'BENCH\n' if not folder or self._session_open(folder) else b'RESIDENT\n')
             except Exception as error:  # an unexpected failure denies motion this time; the thread lives on
-                granted = False
+                line = b'IDLE\n'
                 if time.monotonic() >= reported:
                     print(f'モーション許可の確認に失敗しました（停止扱い）: {error!r}', file=sys.stderr, flush=True)
                     reported = time.monotonic()+5
             try:
-                os.write(pipe.fileno(), b'BENCH\n' if granted else b'IDLE\n')
+                os.write(pipe.fileno(), line)
             except OSError:
                 return
 

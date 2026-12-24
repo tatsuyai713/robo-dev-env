@@ -1,13 +1,12 @@
-"""The motion permission of the shared S1 SIM and the supervised start (sdk/tools/s1_sim_units.py).
+"""The motion permission of the shared S1 SIM (sdk/tools/s1_sim_units.py, s1_ros2/onboard.py).
 
-As the robot's bench lease: wheels and gimbal of the shared SIM move only while a live, running
-s1 project start NAME --supervised --sim holds it, and that command stops its app however it ends."""
+As on the robot: while a live, running session (s1 teleop --sim) holds the lease, only that session drives (BENCH);
+otherwise the resident apps of s1 project start --sim may drive (RESIDENT)."""
 import fcntl
 import io
 import os
 from pathlib import Path
 import select
-import signal
 import subprocess
 import sys
 import tempfile
@@ -203,101 +202,34 @@ class Authorize(unittest.TestCase):
         self.assertIn('モーション許可の確認に失敗しました', err.getvalue())
 
 
-class Supervised(unittest.TestCase):
-    """s1 project start NAME --supervised --sim stops the app it started, whenever the command ends."""
+class Lines(unittest.TestCase):
+    """What the SIM tells s1_telemetry: s1 sim is always a session; the shared SIM only while one is open."""
 
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        base = Path(tmp.name)
-        self.state = base/'state'
-        self.folder = self.state/'projects'/'demo'
-        self.folder.mkdir(parents=True)
-        self.app = base/'app.sh'
-        hold = base/'hold'
-        hold.write_text('')
-        self.children = []
-        real = subprocess.Popen
+    def line(self, env, opened=False, authorized=True):
+        read, write = os.pipe()
+        self.addCleanup(os.close, read)
+        onboard = Onboard.__new__(Onboard)
+        onboard.processes = {'s1_telemetry': mock.Mock(stdin=os.fdopen(write, 'wb'))}
+        self.addCleanup(onboard.processes['s1_telemetry'].stdin.close)
+        onboard.stopping = threading.Event()
+        onboard.authorized = authorized
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(Onboard, '_session_open', staticmethod(lambda folder: opened)):
+            if not env:
+                os.environ.pop('S1_SIM_LEASE_DIR', None)
+            thread = threading.Thread(target=onboard._authorize)
+            thread.start()
+            self.assertTrue(select.select([read], [], [], 5)[0])
+            onboard.stopping.set()
+            thread.join(5)
+        return os.read(read, 64).splitlines()[0]
 
-        self.open_at_start = []
-
-        def popen(*args, **kwargs):
-            self.open_at_start.append(session_open(str(self.state/'leases')))
-            child = real(*args, **kwargs)
-            self.children.append(child)
-            return child
-        units = s1_sim_units.units
-        for target, name, value in (
-                (s1_sim_units, 'require_desktop', lambda: None), (s1_sim_units, 'ART', base/'art'),
-                (s1_sim_units, 'STATE', self.state), (s1_sim_units, 'ROOT', self.state/'projects'),
-                (s1_sim_units, 'LEASES', self.state/'leases'), (s1_sim_units, 'ready', lambda: hold),
-                (units, 'names', lambda root: ['demo']), (units, 'running', lambda folder: False),
-                (units, 'check', lambda folder, name: None), (units, 'executable', lambda folder: str(self.app)),
-                (s1_sim_units.subprocess, 'Popen', popen)):
-            patcher = mock.patch.object(target, name, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        self.addCleanup(self.reap)
-
-    def reap(self):
-        for child in self.children:
-            if child.poll() is None:
-                os.killpg(child.pid, signal.SIGKILL)
-                child.wait()
-
-    def script(self, text):
-        self.app.write_text('#!/bin/sh\n' + text)
-        self.app.chmod(0o755)
-
-    def test_interrupt_right_after_the_start(self):
-        # Ctrl+C before the process record is written: the app must not be left running.
-        self.script('sleep 30\n')
-        with mock.patch.object(s1_sim_units.units, 'identity', side_effect=KeyboardInterrupt):
-            with self.assertRaises(KeyboardInterrupt):
-                s1_sim_units.supervised('demo')
-        self.assertEqual(len(self.children), 1)
-        self.assertIsNotNone(self.children[0].poll())
-        self.assertFalse((self.state/'leases').exists() and
-                         any(p.name != '.lock' for p in (self.state/'leases').iterdir()))
-
-    def test_terminal_closed_during_the_run(self):
-        # SIGTERM (or SIGHUP) to the supervising command stops the app and drops the lease, as Ctrl+C does.
-        self.script(f'sleep 1\nkill -TERM {os.getpid()}\nsleep 30\n')
-        seen = []
-        stop = threading.Event()
-
-        def watch():
-            while not stop.is_set():
-                seen.append(session_open(str(self.state/'leases')))
-                time.sleep(.05)
-        watcher = threading.Thread(target=watch)
-        before = signal.getsignal(signal.SIGTERM)
-        watcher.start()
-        try:
-            with mock.patch.object(s1_sim_units.units, 'identity', return_value=None):
-                s1_sim_units.supervised('demo')
-        finally:
-            stop.set()
-            watcher.join()
-        self.assertIs(signal.getsignal(signal.SIGTERM), before)
-        self.assertIsNotNone(self.children[0].poll())
-        self.assertTrue(any(seen))  # the motion permission was open while the app ran
-        self.assertFalse(session_open(str(self.state/'leases')))
-
-    def test_lease_open_when_the_app_starts(self):
-        # The app's first commands must not meet "bench session required".
-        self.script('exit 0\n')
-        with mock.patch.object(s1_sim_units.units, 'identity', return_value=None):
-            s1_sim_units.supervised('demo')
-        self.assertEqual(self.open_at_start, [True])
-        self.assertFalse(session_open(str(self.state/'leases')))
-
-    def test_error_ends_the_run(self):
-        self.script('exit 3\n')
-        with mock.patch.object(s1_sim_units.units, 'identity', return_value=None):
-            with self.assertRaisesRegex(RuntimeError, '終了コード 3'):
-                s1_sim_units.supervised('demo')
-        self.assertFalse(session_open(str(self.state/'leases')))
+    def test_lines(self):
+        shared = {'S1_SIM_LEASE_DIR': '/nonexistent'}
+        self.assertEqual(self.line({}), b'BENCH')
+        self.assertEqual(self.line(shared), b'RESIDENT')
+        self.assertEqual(self.line(shared, opened=True), b'BENCH')
+        self.assertEqual(self.line(shared, authorized=False), b'IDLE')
 
 
 if __name__ == '__main__':

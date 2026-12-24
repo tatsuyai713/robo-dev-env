@@ -67,12 +67,12 @@ def start_sim(stack, adapters, workers):
 def node_session(args, source, spec):
     """s1 sim PROJECT for a project with nodes: every node built and launched against one SIM.
 
-    As s1 project start PROJECT --supervised on the robot: the nodes start in order, the last one
+    As s1 project start PROJECT on the robot, the nodes start in order. Here the last one
     gets S1_ONESHOT=1 (a time-limited run), and they stop in reverse order."""
     project=args.name
     if args.mode=='bench':
         raise SystemExit(f's1 bench は 1 本のアプリ用です。ノードを持つプロジェクト {project} は '
-                         f's1 sim {project} で確認し、機体では s1 project deploy {project} → s1 project start {project} --supervised を使ってください')
+                         f's1 sim {project} で確認し、機体では s1 project deploy {project} → s1 project start {project} を使ってください')
     if args.x is not None or args.y is not None:
         raise SystemExit('--x と --y は推論アプリの目標到達試験だけで使えます（ノードを持つプロジェクトでは使えません）')
     names=spec['nodes']
@@ -193,8 +193,6 @@ def session(args, source, weights=None):
         return node_session(args, source, spec)
     adapters,signals={},[]
     seconds=None  # only generated apps are stopped by this session; older ones end by themselves
-    if bench and not args.raised:
-        raise SystemExit('Raise and secure all four wheels and specify --raised')
     uid=subprocess.check_output([SDK/'s1','id'],text=True).strip() if bench else None
     ns=lb['namespace'](uid) if bench else '/sim'
     if bench:
@@ -337,7 +335,7 @@ if __name__=='__main__':
     p.add_argument('mode',choices=['sim','bench'])
     p.add_argument('name')
     p.add_argument('source',type=Path)
-    for opt in ('raised','live','no-camera'):
+    for opt in ('live','no-camera'):
         p.add_argument('--'+opt,action='store_true')
     for opt in ('x','y','seconds'):
         p.add_argument('--'+opt,type=float)

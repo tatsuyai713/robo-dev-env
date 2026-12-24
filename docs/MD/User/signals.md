@@ -142,7 +142,7 @@ S1 の出力 `gimbal` は、ジンバルの角速度（rad/s）を送ります�
     // USER CODE END control
 ```
 
-`control()` は 50 ms ごと（`timers:` の初期値）に呼ばれます。送信が 300 ms 途切れると、ジンバルは止まります。実機と常駐の SIM では、監視付きの実行の間だけ動きます。監視付きの実行は、`s1 bench`（一時実行）と `s1 project start 名前 --supervised`（登録したアプリ。SIM では `--sim` も付ける）の 2 つです。`s1 sim` の一時実行では、そのまま動きます。
+`control()` は 50 ms ごと（`timers:` の初期値）に呼ばれます。送信が 300 ms 途切れると、ジンバルは止まります。実機では、`s1 bench`（一時実行）か `s1 project start 名前`（登録したアプリ）で動かします。SIM では、`s1 sim`（一時実行）か `s1 project start 名前 --sim` を使います。
 
 SIM のほかの `robomaster_msgs`、`ffmpeg_image_transport_msgs`、`foxglove_msgs`（H.264 の `camera`）は `/sim/s1/io/識別子` に JSON（std_msgs/msg/String）で渡します。この変換が動くのは `s1 sim` の実行中です。画像の画素を実機と SIM の両方で使うアプリでは、標準型の `camera_raw`（NV12）を選んでください。実機は [標準トピック](../Technical/RoboMaster-S1/06-s1-topics.md) と追加ノードを使います。Microduck の stock ビルドにはこの機能はありません。
 

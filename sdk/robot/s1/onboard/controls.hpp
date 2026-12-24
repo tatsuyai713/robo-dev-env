@@ -23,8 +23,8 @@ using std_msgs::msg::Float64MultiArray;
 using std_msgs::msg::String;
 using robomaster_msgs::msg::GimbalCommand;
 inline constexpr char lease_required[]=R"({"applied":false,"error":"bench session required"})";
-inline constexpr char session_required[]=
-    R"({"applied":false,"error":"resident app: motion needs s1 project start NAME --supervised"})";
+inline constexpr char resident_refused[]=
+    R"({"applied":false,"error":"resident app: motion stopped or another session is driving"})";
 
 // cmd_gimbal has its own thread and mutex: the mode change waits up to 65 ms for its
 // acknowledgement and must not delay a wheel command. Only the newest command is kept.
@@ -35,7 +35,7 @@ class Gimbal {
     std::mutex mutex;
     std::condition_variable wake;
     std::string next;
-    bool quit=false;
+    bool quit=false,restart=false;
     Clock::time_point until{};
     std::unique_ptr<s1::GimbalControl> control; // used by the worker only
     std::thread worker;
@@ -62,9 +62,10 @@ class Gimbal {
         while(!quit) {
             wake.wait_for(lock,std::chrono::milliseconds(20),[this]{ return quit || !next.empty(); });
             const auto line=std::exchange(next,{});
+            const bool release=std::exchange(restart,false);
             lock.unlock();
-            // Without the lease the destructor stops the gimbal.
-            if(control && !authorized()) control.reset();
+            // The destructor stops the gimbal.
+            if(control && (release || !authorized())) control.reset();
             if(!line.empty()) apply(line);
             lock.lock();
         }
@@ -89,9 +90,11 @@ public:
         }
         wake.notify_one();
     }
-    void authorize(Clock::time_point value) {
+    // release: give the gimbal back, nothing stays queued or moving (another source may drive now, or none does).
+    void authorize(Clock::time_point value,bool release) {
         std::lock_guard<std::mutex> lock(mutex);
         until=value;
+        if(release) { next.clear(); restart=true; }
     }
 };
 
@@ -101,7 +104,9 @@ class Controls {
     const s1::GimbalAngles& angles;  // newest gimbal angles, from the telemetry (sensors.hpp)
     std::mutex mutex;
     std::unique_ptr<s1::BenchDrive> drive;
+    s1::Motion motion=s1::Motion::None;  // who may drive until `until`
     Clock::time_point until{};
+    Clock::time_point resident_last{};   // newest motion command taken from a resident app
     Pub<String> ack;
     std::shared_ptr<rclcpp::Subscription<Twist>> velocity;
     std::shared_ptr<rclcpp::Subscription<TwistStamped>> follow;
@@ -115,18 +120,30 @@ class Controls {
     std::mutex resident_mutex;
     Clock::time_point resident_next{};
     std::unique_ptr<Gimbal> gimbal; // destroyed first: its thread uses the members above
-    // Motion from a resident app is dropped (motion_source.hpp), whoever holds the lease. It is not a stop
-    // either: that would let a resident app interrupt the session that holds the lease. Said at most 1/s.
-    bool resident(const rclcpp::MessageInfo& info) {
-        if(!s1::resident_publisher(info)) return false;
+    // Whether the sender may not drive now (motion_source.hpp). Its command is dropped and is not a stop
+    // either: that would let it interrupt the source that may drive. A resident app is told at most 1/s.
+    bool refused(const rclcpp::MessageInfo& info) {
+        const auto now=Clock::now();
+        const bool resident=s1::resident_publisher(info);
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            const auto allowed=now<until ? motion : s1::Motion::None;
+            if(allowed==(resident ? s1::Motion::Resident : s1::Motion::Session)) {
+                if(resident) resident_last=now;
+                return false;
+            }
+        }
+        if(!resident) {
+            reply(lease_required);
+            return true;
+        }
         {
             std::lock_guard<std::mutex> lock(resident_mutex);
-            const auto now=Clock::now();
             if(now<resident_next) return true;
             resident_next=now+std::chrono::seconds(1);
         }
-        std::fprintf(stderr,"s1_telemetry: motion command of a resident app ignored (needs --supervised)\n");
-        reply(session_required);
+        std::fprintf(stderr,"s1_telemetry: motion command of a resident app ignored (stopped, or a session is driving)\n");
+        reply(resident_refused);
         return true;
     }
     void reply(const std::string& status) {
@@ -159,7 +176,7 @@ public:
     Controls(rclcpp::Node& n, s1::SensorSubscription& s, const s1::GimbalAngles& a):bus(s),angles(a) {
         ack=n.create_publisher<String>("sdk/ack",5);
         velocity=n.create_subscription<Twist>("cmd_vel",1,[this](Twist::SharedPtr m,const rclcpp::MessageInfo& info){
-            if(resident(info)) return;
+            if(refused(info)) return;
             double x=m->linear.x,y=m->linear.y,w=m->angular.z;
             if(!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(w)||
                m->linear.z || m->angular.x || m->angular.y) return apply("STOP");
@@ -169,7 +186,7 @@ public:
         // turns it into cmd_vel and cmd_gimbal; a Zenoh app's arrives here. One check for both.
         follow=n.create_subscription<TwistStamped>("local/follow_rates",1,[this](TwistStamped::SharedPtr m,
                                                                                const rclcpp::MessageInfo& info){
-            if(resident(info)) return;
+            if(refused(info)) return;
             const auto now=std::chrono::duration_cast<std::chrono::nanoseconds>(
                 std::chrono::system_clock::now().time_since_epoch()).count();
             const auto rates=s1::follow_rates(*m,now,follow_stamp);
@@ -182,7 +199,7 @@ public:
         });
         wheels=n.create_subscription<Float64MultiArray>("sdk/cmd_wheels",1,[this](Float64MultiArray::SharedPtr m,
                                                                             const rclcpp::MessageInfo& info){
-            if(resident(info)) return;
+            if(refused(info)) return;
             if(m->data.size()!=4) return apply("STOP");
             std::ostringstream out;
             out.imbue(std::locale::classic());
@@ -204,7 +221,7 @@ public:
         gimbal=std::make_unique<Gimbal>(bus,[this](const std::string& status){ reply(status); });
         turret=n.create_subscription<GimbalCommand>("cmd_gimbal",1,[this](GimbalCommand::SharedPtr m,
                                                                      const rclcpp::MessageInfo& info){
-            if(resident(info)) return;
+            if(refused(info)) return;
             turn(m->yaw_speed,m->pitch_speed);
         });
     }
@@ -231,11 +248,23 @@ public:
         out<<"SPEED "<<yaw/scale<<" "<<pitch/scale;
         gimbal->command(out.str());
     }
-    void authorize(bool allowed) {
+    void authorize(s1::Motion value) {
         std::lock_guard<std::mutex> lock(mutex);
-        until=allowed ? Clock::now()+std::chrono::milliseconds(400) : Clock::time_point{};
-        gimbal->authorize(until);
-        if(!allowed) drive.reset();
+        const auto now=Clock::now();
+        // A session ends with its lease. The permission of the resident apps does not, so the SDK mode of the
+        // chassis and the gimbal is given back once they have sent no motion for a second.
+        const bool idle=value==s1::Motion::Resident && now-resident_last>=std::chrono::seconds(1);
+        const bool release=value!=motion || value==s1::Motion::None || idle;
+        motion=value;
+        until=value!=s1::Motion::None ? now+std::chrono::milliseconds(400) : Clock::time_point{};
+        gimbal->authorize(until,release);
+        if(release) drive.reset();  // stops the wheels
+    }
+    // A session is open, or a resident app has sent motion within the last second: poll fast.
+    bool busy() {
+        std::lock_guard<std::mutex> lock(mutex);
+        return motion==s1::Motion::Session ||
+            (motion==s1::Motion::Resident && Clock::now()-resident_last<std::chrono::seconds(1));
     }
 };
 }

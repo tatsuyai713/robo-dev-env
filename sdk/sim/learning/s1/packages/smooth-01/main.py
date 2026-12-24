@@ -10,7 +10,6 @@ from model import Shuttle, train
 parser=argparse.ArgumentParser()
 parser.add_argument('mode',choices=['train','sim','bench'])
 parser.add_argument('name')
-parser.add_argument('--raised',action='store_true')
 parser.add_argument('--live',action='store_true')
 parser.add_argument('--no-camera',action='store_true',help='bench only: wheel telemetry without video')
 args=parser.parse_args()

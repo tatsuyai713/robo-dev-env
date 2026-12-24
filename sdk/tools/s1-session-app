@@ -3,9 +3,16 @@ set -eo pipefail
 tools=$(cd "$(dirname "$0")" && pwd)
 name=$1 folder=$2
 shift 2
-mode=bench
+mode=
 args=()
 for arg in "$@"; do
-  if [[ $arg == --sim ]]; then mode=sim; else args+=("$arg"); fi
+  case $arg in
+    --sim|--bench)
+      [[ -z $mode ]] || exit 2
+      mode=${arg#--} ;;
+    *) args+=("$arg") ;;
+  esac
 done
+# 内部呼び出しで実行先を省略しても実機に接続しない。
+[[ -n $mode ]] || { echo '実行先が未指定です。s1 sim または s1 bench を使ってください。' >&2; exit 2; }
 exec "$tools/s1-policy" --package "$tools/s1_session.py" "$mode" "$name" "$folder" "${args[@]}"

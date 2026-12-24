@@ -67,10 +67,10 @@ class Wireless(unittest.TestCase):
         self.addCleanup(self.sock.close)
 
     @contextlib.contextmanager
-    def connect(self, uid):
+    def connect(self, uid, resident=None):
         self.assertEqual(uid,self.uid)
         fd = self.sock.fileno()
-        with subprocess.Popen([self.exe,str(fd)],pass_fds=(fd,),stdin=subprocess.PIPE,
+        with subprocess.Popen([self.exe,str(fd),*([] if resident is None else [resident])],pass_fds=(fd,),stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE) as child:
             try:
                 yield Fixture(child)
@@ -89,6 +89,23 @@ class Wireless(unittest.TestCase):
             self.assertEqual(app.log(),'hello\n')
         self.assertTrue((self.work/'projects/sample/current/bin/app').exists())
         host.dispatch('remove','sample',None,self.uid)
+
+    def test_resident_apps_wait_for_a_start_after_a_stop(self):
+        """After s1 estop stop and reset, only starting an app lets the resident apps drive again."""
+        subprocess.run(['cc','-x','c','-','-o',self.binary],check=True,
+                       input=b'#include <unistd.h>\nint main(){for(;;)pause();}')
+        host.dispatch('deploy','sample',self.bundle,self.uid)
+        self.addCleanup(host.dispatch,'remove','sample',None,self.uid)
+        for action, name, arg, resident in (
+                ('status','sample',0,'0'), ('installed','all',0,'0'), ('enable','sample',0,'0'),
+                ('start','missing',0,'0'), ('start','sample',0,'1'), ('stop','sample',0,'0'),
+                ('restart','sample',0,'1'), ('enable','sample',1,'1'), ('bulk_stop','all',0,'0'),
+                ('bulk_start','all',0,'1'), ('bulk_status','all',0,'0'), ('disable','sample',1,'0')):
+            with self.subTest(action=action, name=name), self.connect(self.uid, resident) as agent:
+                if name == 'missing':
+                    self.assertRaises(RuntimeError, projects.request, agent, action, name, arg)
+                else:
+                    projects.request(agent, action, name, arg)
 
     def test_temporary(self):
         ports = []

@@ -70,7 +70,7 @@ S1 の中でも、常駐 SIM と時間を区切った `s1 sim` は、どちら�
 
 ### S1 の常駐 SIM の走行許可
 
-常駐 SIM は、`s1 project start NAME --supervised --sim` のセッションが開いている間だけ車輪とジンバルの指令を受け付けます。セッションは `dev-env/artifacts/s1-sim-services/leases/PID` をロックして 0.1 秒ごとに時刻を書き直し、SIM はロックされていて 0.4 秒以内に更新されたファイルがある間だけ許可します。仕組みの詳細は [S1 の構成: 走行許可とソフトウェア停止](../RoboMaster-S1/01-s1-architecture.md#06走行許可とソフトウェア停止) を参照してください。
+常駐 SIM は、`s1 project start NAME --sim` で起動したアプリの車輪とジンバルの指令を実行します。`s1 teleop --sim` のセッションが開いている間は、そのセッションの指令だけを実行します。セッションは `dev-env/artifacts/s1-sim-services/leases/PID` をロックして 0.1 秒ごとに時刻を書き直し、SIM はロックされていて 0.4 秒以内に更新されたファイルがある間をセッションとして扱います。仕組みの詳細は [S1 の構成: 走行許可とソフトウェア停止](../RoboMaster-S1/01-s1-architecture.md#06走行許可とソフトウェア停止) を参照してください。
 
 ## 機種別の SIL
 

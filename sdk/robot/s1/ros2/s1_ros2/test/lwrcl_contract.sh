@@ -22,6 +22,7 @@ g++ -std=c++17 -O1 -Wall -Wextra -pthread -DZENOHCXX_ZENOHC -I/sdk/robot/s1 -I/s
 compile /sdk/robot/s1/ros2/s1_ros2/test/telemetry_cdr.cpp test_cdr
 ./test_cdr
 compile /sdk/robot/s1/onboard/main.cpp s1_telemetry
+compile /sdk/robot/s1/ros2/s1_ros2/test/resident_motion.cpp resident_motion
 set +u
 source /opt/ros/jazzy/setup.bash
 colcon build --base-paths /sdk/robot/s1/ros2/robomaster_msgs /sdk/robot/s1/ros2/foxglove_msgs \
@@ -35,7 +36,7 @@ ros_hash=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d[
 echo "LWRCL $lwrcl_name $lwrcl_hash, SIM fixedsized_msgs/msg/FixedImage360pYuy2 $ros_hash"
 [[ $lwrcl_name == fixedsized_msgs::msg::dds_::FixedImage360pYuy2_ && $lwrcl_hash == "$ros_hash" ]]
 export PYTHONPATH=/sdk/robot/s1/ros2/s1_ros2:$PYTHONPATH PYTHONDONTWRITEBYTECODE=1 S1_ROS_PORT=17699
-export S1_ONBOARD_BINARY=/tmp/s1_telemetry ZENOH_ROUTER_CHECK_ATTEMPTS=-1
+export S1_ONBOARD_BINARY=/tmp/s1_telemetry S1_RESIDENT_BINARY=/tmp/resident_motion ZENOH_ROUTER_CHECK_ATTEMPTS=-1
 unset ZENOH_ROUTER ZENOH_SESSION_CONFIG_URI
 source /sdk/robot/s1/ros2/zenoh.bash
 cd /sdk/robot/s1/ros2/s1_ros2/test

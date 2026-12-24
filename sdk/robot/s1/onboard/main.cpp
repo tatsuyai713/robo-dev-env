@@ -78,16 +78,14 @@ static void telemetry(Node node,const std::string& ns) {
     std::string lease;
     // The launcher updates permission at 10 Hz. Dispatch 20 Hz commands
     // independently; only a real lease line may refresh the deadline.
-    bool active=false;
     while(rclcpp::ok()) {
         pollfd input{STDIN_FILENO,POLLIN,0};
-        int ready=poll(&input,1,active?5:100);
+        int ready=poll(&input,1,controls.busy()?5:100);
         if(ready<0 && errno==EINTR) continue;
         if(ready<0 || (input.revents&(POLLHUP|POLLERR|POLLNVAL))) break;
         if(ready) {
             if(!std::getline(std::cin,lease)) break;
-            active=lease=="BENCH";
-            controls.authorize(active);
+            controls.authorize(s1::motion_permission(lease));
         }
         rclcpp::spin_some(node);
     }
