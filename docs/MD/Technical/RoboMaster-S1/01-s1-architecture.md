@@ -159,6 +159,7 @@ s1 project start myapp
 | 操作 | 動作 |
 |---|---|
 | `s1 project node add PROJECT NODE` | `s1 project new PROJECT` で作ったプロジェクトにノードを追加する。`io.yaml` に `runtime: ipc_group: PROJECT` が入る。`io.yaml` を編集済みの 1 本のアプリには追加できない |
+| `s1 project node add PROJECT NODE --from 学習名` | `s1 train 学習名` の結果を組み込んだノードを追加する。`io.yaml` は学習用プロジェクトのもので、`model.c` と `model.hpp` を生成する。別々に学習したモデルを 1 つのプロジェクトで動かすときに使う |
 | `s1 project node list PROJECT` | ノードと登録名の一覧 |
 | `s1 project generate PROJECT` | 全ノードを生成する |
 | `s1 project build`、`deploy PROJECT` | 全ノードを順にビルドし、`PROJECT-NODE` として登録する |

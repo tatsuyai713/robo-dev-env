@@ -609,6 +609,11 @@ printf '%s ' "${COMPREPLY[@]}"
         self.assertIn('train sample', self.cli('s1', 'train', 'sample'))
         self.cli('s1', 'project', 'new', 'other', '--example', 'goal', ok=False)
         self.cli('s1', 'project', 'new', 'ctl', '--from', 'sample', ok=False)  # not trained yet
+        # The same for a node made of a training: the training must exist and be finished.
+        self.cli('s1', 'project', 'new', 'pair')
+        self.cli('s1', 'project', 'node', 'add', 'pair', 'plan', '--from', 'nothing', ok=False)
+        self.cli('s1', 'project', 'node', 'add', 'pair', 'plan', '--from', 'sample', ok=False)
+        self.assertFalse((self.root/'workspace/s1/app/pair/plan').exists())
 
     def test_training_and_app_names(self):
         for tool in ('s1', 'duck'):

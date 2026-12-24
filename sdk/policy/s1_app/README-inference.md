@@ -95,7 +95,7 @@ timers:
 | `model::forward(x, y)` | 学習済みモデル。`x` は `policy::inputs` 個の `model::Input`（ふつうは `float`）、`y` は `policy::outputs` 個の `float` |
 | `policy::command(y)` | `y` を出力メッセージに入れる。戻り値のメンバーは出力の信号名 |
 | `policy::publish(*this, command)` | 出力を送る |
-| `policy::step(*this)` | 上の 4 つをまとめて実行。入力が揃わない、または出力が数値でないときは 0 を送る |
+| `policy::step(*this)` | 上の 4 つをまとめて実行。入力が揃わない、または出力が数値でないときは 0 を送る。出力に `ball.action` があるモデル（球の検出）は、その場合 `ball.action` を 1（写っていない）にして送り、最初の入力が届くまでは何も送らない |
 
 `x` と `y` の並びは `policy.hpp` のコメントと `model.json` の `io` にあります。
 

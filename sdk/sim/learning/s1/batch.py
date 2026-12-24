@@ -236,16 +236,19 @@ def _state(rows):
     return state
 
 
-def _factory(engine):
-    """Function that returns a fresh single simulator of this engine."""
+def _factory(engine, world=None):
+    """(function that returns a fresh single simulator of this engine, its close function, the camera backend)."""
     if engine == 'planar':
         from s1_ros2.simulation import Simulation
-        return Simulation, None
+        return Simulation, None, None
     if engine == 'mujoco':
         from engines import Mujoco
-        backend = Mujoco()
-        return backend.reset, backend.sim.close
+        backend = Mujoco(world)
+        return backend.reset, backend.sim.close, backend if world else None
     raise ValueError(engine)
+
+
+CAMERA_ONLY = 'カメラ画像を作れるのは MuJoCo の球の世界だけです。train.py で run.envs(\'mujoco\', world=\'ball\') を使ってください'
 
 
 def _check_params(params, count):
@@ -261,11 +264,12 @@ def _check_params(params, count):
 class Bodies:
     ops = NUMPY
 
-    def __init__(self, engine, count):
+    def __init__(self, engine, count, world=None):
         self.count = count
-        made = [_factory(engine) for _ in range(count)]
-        self.make = [m for m, _ in made]
-        self.closers = [c for _, c in made if c]
+        made = [_factory(engine, world) for _ in range(count)]
+        self.make = [m for m, _, _ in made]
+        self.closers = [c for _, c, _ in made if c]
+        self.cameras = [b for _, _, b in made if b]  # with a ball world: one per chassis
         self.sims = [None]*count
         self.params = None
 
@@ -284,6 +288,24 @@ class Bodies:
             elif row != NOMINAL:
                 raise ValueError('この単体シミュレーターは、摩擦・質量・駆動力のばらつきに対応していません')
         return _state([(sim.x, sim.y, sim.yaw, 0., 0., 0., 0., 0., False) for sim in self.sims])
+
+    def ball(self, x, y):
+        if not self.cameras:
+            raise ValueError(CAMERA_ONLY)
+        for backend, bx, by in zip(self.cameras, x, y):
+            backend.ball(bx, by)
+
+    def marker(self):
+        """(count, 4): action, x, y, scale of the ball in every chassis' camera image (engines.Mujoco.marker)."""
+        if not self.cameras:
+            raise ValueError(CAMERA_ONLY)
+        return np.array([backend.marker() for backend in self.cameras])
+
+    def camera(self):
+        """(count, 460800) uint8: the YUY2 frame of every chassis."""
+        if not self.cameras:
+            raise ValueError(CAMERA_ONLY)
+        return np.stack([backend.camera().reshape(-1) for backend in self.cameras])
 
     def drive(self, v):
         for sim, (vx, vy, wz) in zip(self.sims, np.asarray(v, dtype=float).tolist()):
@@ -441,7 +463,7 @@ class PlanarBodies:
         pass
 
 
-def _serve(engine, count):
+def _serve(engine, count, world=None):
     """One worker process: its own group of simulators, driven with pickled calls on stdin and stdout."""
     source, sink = sys.stdin.buffer, os.fdopen(os.dup(1), 'wb')
     os.dup2(2, 1)  # anything a library prints goes to stderr, not into the replies
@@ -450,7 +472,7 @@ def _serve(engine, count):
         pickle.dump(message, sink)
         sink.flush()
     try:
-        bodies = Bodies(engine, count)
+        bodies = Bodies(engine, count, world)
         reply('ok', None)
         while True:
             name, args = pickle.load(source)
@@ -470,7 +492,7 @@ def _serve(engine, count):
 class Workers:
     ops = NUMPY
 
-    def __init__(self, engine, count, processes=None):
+    def __init__(self, engine, count, processes=None, world=None):
         self.count = count
         processes = max(1, min(count, processes or os.cpu_count() or 1))
         self.processes = processes
@@ -487,7 +509,7 @@ class Workers:
         try:
             for size in sizes:
                 self.children.append(subprocess.Popen(
-                    [sys.executable, '-B', __file__, engine, str(size)], env=environment,
+                    [sys.executable, '-B', __file__, engine, str(size), *([world] if world else [])], env=environment,
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE))
             self._collect()
         except BaseException:
@@ -524,6 +546,15 @@ class Workers:
 
     def place(self, x, y, yaw):
         return self._merge(self._call('place', x, y, yaw))
+
+    def ball(self, x, y):
+        self._call('ball', x, y)
+
+    def marker(self):
+        return np.concatenate(self._call('marker'))
+
+    def camera(self):
+        return np.concatenate(self._call('camera'))
 
     def drive(self, v):
         self._call('drive', v)
@@ -735,6 +766,15 @@ class TensorView:
     def place(self, x, y, yaw):
         return self._state(self.bodies.place(*(self.ops.numpy(self.ops.array(v)) for v in (x, y, yaw))))
 
+    def ball(self, x, y):
+        self.bodies.ball(*(self.ops.numpy(self.ops.array(v)) for v in (x, y)))
+
+    def marker(self):
+        return self.ops.array(self.bodies.marker())
+
+    def camera(self):
+        return self.ops.torch.from_numpy(self.bodies.camera()).to(self.ops.device)
+
     def drive(self, v):
         self.bodies.drive(self.ops.numpy(self.ops.array(v)))
 
@@ -752,4 +792,4 @@ class TensorView:
 
 
 if __name__ == '__main__':
-    _serve(sys.argv[1], int(sys.argv[2]))
+    _serve(sys.argv[1], int(sys.argv[2]), *sys.argv[3:4])

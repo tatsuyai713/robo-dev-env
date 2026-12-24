@@ -6,7 +6,7 @@
 
 ## 手順
 
-1. `s1 project new NAME` でプロジェクトを作り（済み）、`s1 project node add NAME ノード名` でノードを追加する。このフォルダの下に `ノード名/` ができる。
+1. `s1 project new NAME` でプロジェクトを作り（済み）、`s1 project node add NAME ノード名` でノードを追加する。このフォルダの下に `ノード名/` ができる。`s1 train` で学習したモデルをノードにするときは `s1 project node add NAME ノード名 --from 学習名`（`io.yaml` と `model.c` が入るので、手順 2〜4 は不要）。
 2. 各ノードの `io.yaml` で使う信号を選ぶ。ノード同士のトピックは 2 通りです。(a) `s1 io` の一覧で inputs と outputs の両方にある信号（いまは `ball` だけ）は、送る側の `outputs` と受ける側の `inputs` に同じ名前で書く。(b) それ以外のデータは、`node.hpp` の `USER CODE BEGIN init` に rclcpp の `create_publisher` と `create_subscription` を自分で書く（トピック名は `local/my_topic` のような相対名にする）。
 3. `s1 project generate NAME` を実行する。全ノードの `main.cpp`、`node.hpp`、`app.hpp` ができる。
 4. 各ノードの `app.hpp`（必要なら `node.hpp`）の USER CODE 区画に処理を書く。

@@ -131,6 +131,9 @@ class Model(torch.nn.Module):                   # 自動生成
 | `envs.reset(x, y, yaw)` | 試行の開始位置 m と向き rad。数値 1 個か、長さ `envs.count` の配列 |
 | `envs.set('target', x=..., y=...)` | 学習用 SIM が作らない入力を与える。数値 1 個か、長さ `envs.count` の配列 |
 | `envs.observe()` | モデルの入力 `x`。形 `(envs.count, 入力数)`（numpy の float32。列は `model.inputs` の順） |
+| `run.envs('mujoco', world='ball')` | 赤い球が 1 個ある世界（`s1 sim --world ball` と同じ）の環境。モデルの入力が `camera_yuy2.data.*` のとき、`envs.observe()` は MuJoCo で描画したカメラ画像（形 `(envs.count, 460800)`）。`world` は `ball`、`ball-court`、`ball-dark`、`ball-panels` |
+| `envs.ball(x, y)` | `world` を指定した環境で、球を床の上の `x`、`y` m（±1.9 m 以内）に置く。`envs.reset()` のあとに呼ぶ。位置は `envs.ball_x`、`envs.ball_y` で読める |
+| `envs.marker()` | 球がカメラにどう写っているか。形 `(envs.count, 4)`。列は `ball` の `action`（0 で写っている、1 で写っていない）、`position.x`、`position.y`（中心 px。画像は 640×360）、`scale`（直径 px）。写っている画素が 12 個未満なら `action` が 1 で残りは 0。球を検出するモデル（出力が `ball.*`）の正解に使う |
 | `envs.act(y)` | モデルの出力 `y`（形 `(envs.count, 出力数)`。列は `model.outputs` の順）を機体に与える |
 | `envs.step(dt)` | 全部の車体を `dt` 秒進める |
 | `envs.stop()` | 停止指令 |
@@ -161,7 +164,7 @@ class Model(torch.nn.Module):                   # 自動生成
 
 ## 制約
 
-- 学習用 SIM が値を作る入力は `pose`（位置、向き、速度）、`imu`（向き、ヨー角速度、前後左右の加速度）、`joints`（`position.4` と `position.5` がジンバルのヨー角とピッチ角 rad、`velocity.4` と `velocity.5` がその角速度。車輪の 0〜3 番は使えない）。ほかの入力をモデルに使うときは、毎試行 `envs.set()` で値を与える。カメラ画像は学習に使えない。
+- 学習用 SIM が値を作る入力は `pose`（位置、向き、速度）、`imu`（向き、ヨー角速度、前後左右の加速度）、`joints`（`position.4` と `position.5` がジンバルのヨー角とピッチ角 rad、`velocity.4` と `velocity.5` がその角速度。車輪の 0〜3 番は使えない）。ほかの入力をモデルに使うときは、毎試行 `envs.set()` で値を与える。カメラ画像（`camera_yuy2.data.*`）は、`run.envs('mujoco', world='ball')` の環境で `envs.ball(x, y)` を呼ぶと `envs.observe()` で得られる。planar と Isaac の環境では使えない。同じ環境では、入力 `ball`（`ball.action`、`ball.position.x`、`ball.position.y`、`ball.scale`）も学習用 SIM が `envs.marker()` の値で作る。出力が `ball.*` のモデル（球の検出）は車体を動かさないので、`envs.act()` は使わず、`envs.marker()` との差を損失にして学習する。
 - 車体を動かせる出力は `velocity`、`cmd_vel`（どちらも `linear.x`、`linear.y`、`angular.z`）と `wheel_rates`（`data.0`〜`data.3`、左前・右前・左後・右後の rad/s）。車体を動かす出力は、このうち 1 つの信号にまとめる。
 - 車体のほかに、`gimbal`（`yaw_speed`、`pitch_speed`。rad/s、ヨーは左、ピッチは下が正）と `led_color`（`r`、`g`、`b`。0〜1）を出力に使える。ジンバルは実機と同じく、合成した速さは 180 度/s まで、ヨーは ±250 度、ピッチは上 35 度から下 20 度までで止まり、指令が 0.3 秒届かないと止まる。LED は、0〜1 の外の値を含む指令を無視する。ジンバルと LED を使うモデルは `run.envs()` で学習する（`run.env()` は対応していない）。
 - 部屋は 4 m 四方で、機体の中心が動けるのは各軸 ±1.75 m。座標は前が +x、左が +y、反時計回りが正。

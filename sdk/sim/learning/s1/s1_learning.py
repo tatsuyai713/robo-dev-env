@@ -176,6 +176,8 @@ def _drive(model):
         elif field.signal == 'led_color':
             if path not in COLOR or field.index is not None:
                 raise ValueError(f'{field.text}: led_color で使えるのは ' + '、'.join(COLOR) + ' です')
+        elif field.signal == 'ball':
+            continue  # a detector: nothing to apply to the chassis. Its training compares with envs.marker().
         elif field.signal != drive:
             raise ValueError(f'{field.text}: 学習用 SIM が扱える出力は ' + '、'.join(DRIVES + ('gimbal', 'led_color')) + ' です')
         elif drive == 'wheel_rates':
@@ -277,6 +279,8 @@ class Envs:
         self.bodies, self.model, self.engine, self.count = bodies, model, engine, bodies.count
         self.ops = bodies.ops
         self.signals = list(dict.fromkeys(f.signal for f in model['inputs']))
+        self.image = app_io.training_input_width(model) != len(model['inputs'])  # the input is one camera frame
+        self.ball_x = self.ball_y = None  # set by ball()
         self.drive = _drive(model)
         self.randomize = randomization(randomize, len(model['inputs']))
         if self.randomize and set(self.randomize) & set(DYNAMICS) and not hasattr(bodies, 'configure'):
@@ -335,6 +339,33 @@ class Envs:
         self.manual = {}
         self._queue = []
         self._gimbal_reset()
+        self.ball_x = self.ball_y = None
+
+    def ball(self, x, y):
+        """Put the red ball of a ball world on the floor at x, y (m, odom frame). After reset(), before observe().
+
+        Each argument is one number or an array of length count. The camera of every chassis then sees its own ball.
+        """
+        self._started()
+        if not hasattr(self.bodies, 'ball'):
+            import batch
+            raise ValueError(batch.CAMERA_ONLY)
+        x, y = self._rows(x, 'x'), self._rows(y, 'y')
+        if float(self.ops.amax(self.ops.maximum(self.ops.abs(x), self.ops.abs(y)))) > 1.9:
+            raise ValueError('球は壁の内側（x、y とも ±1.9 m 以内）に置いてください')
+        self.bodies.ball(x, y)
+        self.ball_x, self.ball_y = x, y
+
+    def marker(self):
+        """The ball as each camera sees it, shape (count, 4): action (0 seen, 1 not seen), centre x and y in pixels of
+        the 640x360 image, and scale (the diameter in pixels). The values of local/ball (ImageMarker). A ball world only."""
+        self._started()
+        if not hasattr(self.bodies, 'marker'):
+            import batch
+            raise ValueError(batch.CAMERA_ONLY)
+        if self.ball_x is None:
+            raise ValueError('先に envs.ball(x, y) で球を置いてください')
+        return self.bodies.marker()
 
     def set(self, name, **fields):
         """Supply an input the simulator does not produce, e.g. set('target', x=xs, y=ys)."""
@@ -356,6 +387,10 @@ class Envs:
         if name == 'imu':
             return NS(orientation=orientation, angular_velocity=_vector(z=s['wz']),
                       linear_acceleration=_vector(s['ax'], s['ay'], 9.81))
+        if name == 'ball' and hasattr(self.bodies, 'marker') and self.ball_x is not None:
+            # local/ball of a ball world: what a perfect detector would publish for the present camera image.
+            action, x, y, scale = self.marker().T
+            return NS(action=action, position=NS(x=x, y=y), scale=scale)
         if name == 'joints':
             # /joint_states: four wheels, then gimbal_joint and blaster_joint. Only the gimbal is simulated here.
             wheel = 'joints の 0〜3（車輪）は学習用 SIM が作りません。4（gimbal_joint）と 5（blaster_joint）を使ってください'
@@ -371,6 +406,14 @@ class Envs:
         """Model inputs, shape (count, inputs), in the order of model.inputs (float32 numpy, or a tensor)."""
         self._started()
         o = self.ops
+        if self.image:
+            # The camera frame as the app gets it: every byte of the 640x360 YUY2 image as a float32.
+            if not hasattr(self.bodies, 'camera'):
+                import batch
+                raise ValueError(batch.CAMERA_ONLY)
+            if self.ball_x is None:
+                raise ValueError('先に envs.ball(x, y) で球を置いてください')
+            return o.array(self.bodies.camera(), o.float32)
         messages = {name: self._message(name) for name in self.signals}
         x = o.stack([_read_all(messages[f.signal], f, self.count, o) for f in self.model['inputs']], axis=1)
         noise = (self.randomize or {}).get('observation_noise')
@@ -540,7 +583,7 @@ class Run:
         self.randomization = randomization(settings, len(self._model['inputs']))
         return self.randomization
 
-    def envs(self, engine=None, count=None, tensors=False, randomize=None):
+    def envs(self, engine=None, count=None, tensors=False, randomize=None, world=None):
         """count chassis advanced together on the selected engine (default: training.json's parallel).
 
         envs('planar') is the fast kinematic simulator. MuJoCo runs in one process per CPU core,
@@ -548,6 +591,8 @@ class Run:
         tensors=True: observe(), x, y, yaw, ... are PyTorch tensors on run.torch_device, and act() takes them.
         With the GPU, the planar simulator then runs in PyTorch on the GPU and Isaac's state stays there.
         randomize: None for run.randomize()/training.json, False for none, or a dict of RANDOMIZE settings.
+        world: 'ball', 'ball-court', 'ball-dark' or 'ball-panels' (MuJoCo only). The arena then has a red ball that
+        envs.ball(x, y) places, and with the model input camera_yuy2.data.* observe() is the rendered camera frame.
         """
         import batch
         engine = engine or self.engine
@@ -556,6 +601,12 @@ class Run:
             raise ValueError('並列数は 1 以上の整数にしてください')
         if engine not in ('planar', 'mujoco', 'isaac'):
             raise ValueError(f'エンジン {engine} はありません。planar、mujoco、isaac のどれかです')
+        if world is not None:
+            from s1_ros2 import scene
+            if world not in scene.WORLDS[1:]:
+                raise ValueError(f'world は {"、".join(scene.WORLDS[1:])} のどれかです: {world}')
+            if engine != 'mujoco':
+                raise ValueError(batch.CAMERA_ONLY)
         if engine == 'isaac':
             self._backend('isaac')  # starts the scene, with `parallel` chassis (at least ISAAC_SCENE)
             bodies = batch.IsaacBodies(self._backends['isaac'][2], count)
@@ -567,10 +618,10 @@ class Run:
                 self._batches[key] = batch.PlanarBodies(count, batch.Torch(self.torch_device))
             bodies = self._batches[key]
         else:
-            if (engine, count) not in self._batches:
-                self._batches[engine, count] = (batch.PlanarBodies(count) if engine == 'planar'
-                                                else batch.Workers(engine, count))
-            bodies = self._batches[engine, count]
+            if (engine, count, world) not in self._batches:
+                self._batches[engine, count, world] = (batch.PlanarBodies(count) if engine == 'planar'
+                                                       else batch.Workers(engine, count, world=world))
+            bodies = self._batches[engine, count, world]
         if tensors:
             if bodies.ops.name == 'torch' and bodies.ops.device != self.torch_device:
                 bodies = batch.NumpyView(bodies)
@@ -727,7 +778,8 @@ def convert(run):
     if image and xs.shape != (4, 360 * 1280):
         raise ValueError('YUY2 の照合入力の形が学習時と異なります')
     actual = onnx_c.run(source, hpp, xs, expected.shape[1])
-    error = np.abs(actual - expected).max(axis=1)
+    # float32 keeps about 7 digits, so an output in pixels (hundreds) is compared relative to its size
+    error = (np.abs(actual - expected) / np.maximum(1.0, np.abs(expected))).max(axis=1)
     worst = int(error.argmax())
     if not np.isfinite(actual).all() or error[worst] > TOLERANCE:
         raise ValueError('生成した C のコードの出力が、学習時の PyTorch の出力と一致しません。\n'

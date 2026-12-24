@@ -386,8 +386,16 @@ def node_io(key):
             f'runtime:\n  ipc_group: {key}\n')
 
 
-def add_node(key, node, quiet=False):
-    """s1 project node add PROJECT NODE: one more program in the project, as an ordinary app folder."""
+def add_node(key, node, quiet=False, source=None):
+    """s1 project node add PROJECT NODE: one more program in the project, as an ordinary app folder.
+
+    source: a finished training (s1 train). The node then is its inference app: model.c and the interface of its io.yaml."""
+    if source is not None:
+        trained = TRAINING/source/'project.json'
+        if not trained.is_file() or cli_guard.read_json(trained).get('type') != 'training':
+            sys.exit(f'{source} という学習用プロジェクトがありません（s1 project list --training）')
+        if not (RESULTS/source/'manifest.json').is_file():
+            sys.exit(untrained(source))
     if not re.fullmatch(NODE_NAME, node):
         sys.exit('ノード名は英小文字で始まる 1〜16 文字の英小文字・数字・_ です（- は使えません）')
     if len(key) > 32:
@@ -433,11 +441,21 @@ def add_node(key, node, quiet=False):
     text = (SDK/'policy/s1_app/README-node.md').read_text()
     (path/'README.md').write_text(text.replace('NODE', node).replace('NAME', key).replace('FOLDER', str(path)))
     write(path/'project.json', {'type': 'app', 'version': 2, 'target': 's1_app', 'middleware': 'lwrcl',
-                                'runtime': 'zenoh-peer', 'project': key, 'node': node})
+                                'runtime': 'zenoh-peer', 'project': key, 'node': node,
+                                **({'training': source} if source else {})})
+    if source:
+        # The interface of the training, with the IPC group of the project as in every node.
+        text = (RESULTS/source/'io.yaml').read_text()
+        (path/'io.yaml').write_text(text.rstrip('\n') + f'\nruntime:\n  ipc_group: {key}\n')
+        learning().export_app(RESULTS/source, path, path/'io.yaml')
     spec = cli_guard.read_json(folder/'project.json')
     spec['nodes'].append(node)
     write(folder/'project.json', spec)
-    if not quiet:
+    if not quiet and source:
+        print(path)
+        print(f'{source} の学習結果を組み込んだノードです。自分のコードを書く場所: {path}/app.hpp')
+        print(f'次の手順: SIM で確認: s1 sim {key} --live（全ノードを一時実行）')
+    elif not quiet:
         print(path)
         print(f'1. {path}/io.yaml で使う信号を選ぶ（s1 io で一覧。ノード同士のトピックの作り方は {path}/README.md）')
         print(f'2. s1 project generate {key}  （全ノードの main.cpp、node.hpp、app.hpp ができる）')
@@ -449,7 +467,7 @@ def add_node(key, node, quiet=False):
 
 def node_command(args, parser):
     if args.node_action == 'add':
-        add_node(args.name, args.node)
+        add_node(args.name, args.node, source=args.source)
         return
     nodes = node_list(args.name)
     if nodes is None:
@@ -463,6 +481,9 @@ def generate_nodes(key, nodes):
         print(f'--- ノード {node}', flush=True)
         io = app_io()
         io.check_cmake(folder, 's1 project generate', out=warn)
+        trained = cli_guard.read_json(folder/'project.json').get('training')
+        if trained:  # the model and its interface come from the training result again
+            learning().export_app(RESULTS/trained, folder, folder/'io.yaml')
         info = io.generate_app(folder)
         print('更新: ' + ' '.join(info['changed']) if info['changed'] else '変更はありません。')
         for timer, ms in info['timers'].items():
@@ -784,10 +805,13 @@ def manage(argv):
                                         '  s1 project node add ball vision     workspace/s1/app/ball/vision（登録名 ball-vision）\n'
                                         '  s1 project node add ball plan       workspace/s1/app/ball/plan（登録名 ball-plan）\n'
                                         '  （各ノードの io.yaml を編集して）s1 project generate ball\n'
+                                        '  s1 project node add ball vision --from 学習名   学習結果を組み込んだノードを追加する\n'
                                         '  s1 sim ball --live                  全ノードを PC の SIM で確認（ノードの順に起動）\n'
                                         '  s1 project deploy ball → s1 project start ball   機体で動かす')
     adding.add_argument('name', type=name, metavar='PROJECT', help='s1 project new で作ったプロジェクトの名前')
     adding.add_argument('node', metavar='NODE', help='ノード名。英小文字で始まる 1〜16 文字の英小文字・数字・_（- は使えません）')
+    adding.add_argument('--from', dest='source', type=name, metavar='学習名',
+                        help='s1 train が終わった学習用プロジェクト。その学習結果（model.c と io.yaml）を組み込んだノードにする')
     node_sub.add_parser('list', help='ノードと機体の登録名の一覧').add_argument('name', type=name, metavar='PROJECT', help='プロジェクトの名前')
     migrating = sub.add_parser('migrate', help='アプリの CMakeLists.txt と生成コードを今のひな形に更新（元のファイルは .bak に残る）',
                                description='アプリの CMakeLists.txt を今のひな形に更新します。自分で書き足した行は残し、元のファイルは CMakeLists.txt.bak に残します。'

@@ -546,6 +546,8 @@ def policy_header(selected, model, robot='s1', array_sizes=None):
               'inline void publish(App& app, const Command& out) {',
               *(f'    app.{name}->publish(out.{name});' for name in targets), '}', '']
     if robot != 'microduck':
+        # ImageMarker.action 0 means "seen": all zeros would announce a ball at pixel (0, 0)
+        unseen = [(i, f) for i, f in enumerate(outputs) if f.text == 'ball.action']
         lines += ['// 推論 1 回。入力が揃わない、または出力が数値でないときは 0 を送ります。',
                   'inline void step(App& app) {',
                   *(['    static model::Input x[inputs];  // 画像などの大きな入力は、スタックではなく静的な領域に置きます',
@@ -554,8 +556,16 @@ def policy_header(selected, model, robot='s1', array_sizes=None):
                   '        model::forward(x, y);',
                   '        if (!std::all_of(y, y + outputs, [](float v) { return std::isfinite(v); }))',
                   '            std::fill(y, y + outputs, 0.f);',
-                  '    }',
+                  *(['        else',
+                     '            unseen = false;',
+                     '        started = true;',
+                     '    }',
+                     '    if (!started) return;  // 最初の入力が届くまでは何も送りません（受け取る側は timeout_ms で「入力なし」と判断します）',
+                     *(f'    if (unseen) y[{i}] = 1;  // {f.text}: 0 は「写っている」の意味なので、1（写っていない）を送ります'
+                       for i, f in unseen)] if unseen else ['    }']),
                   '    publish(app, command(y));', '}', '}', '']
+        if unseen:
+            lines.insert(lines.index('    if (observe(app, x)) {'), '    static bool started = false;\n    bool unseen = true;  // モデルの出力がないあいだ')
         return '\n'.join(lines)
     drives = [name for name in targets if name in DRIVES]
     zero = [f'    app.{name}->publish({ports[name]["type"]}{{}});' for name in drives] or ['    (void)app;']
@@ -978,10 +988,17 @@ evaluate(model, run) を書くと、戻り値（dict）が manifest.json の eva
   run.log(...)          metrics.jsonl に 1 行記録
   run.randomize(...)    観測ノイズ、指令の遅れ、摩擦、質量、駆動力のばらつきを与える（既定はなし。training.json の randomize でも指定可）
   run.envs(tensors=True)  値を numpy の代わりに run.torch_device 上の torch.Tensor で受け渡す環境
+  run.envs('mujoco', world='ball')  赤い球が 1 個ある世界（s1 sim --world ball と同じ）。モデルの入力が camera_yuy2.data.* のとき、
+                        envs.observe() が MuJoCo で描画したカメラ画像になります（world は ball、ball-court、ball-dark、ball-panels）
 envs の使い方。値はどれも、車体ごとに 1 行の配列です（envs.count 行）
   envs.count            車体の数
   envs.reset(x, y, yaw) 試行を始める位置 m と向き rad。数値 1 個か、長さ envs.count の配列
   envs.set('target', x=..., y=...)  学習用 SIM が作らない入力（pose、imu、joints 以外）を与える
+  envs.ball(x, y)       world を指定した環境で、球を床の上の x、y m に置く。envs.reset() のあとに呼びます
+  envs.ball_x、envs.ball_y  置いた球の位置 m。報酬に使えます
+  envs.marker()         球がカメラにどう写っているか。形 (envs.count, 4)。列は ball の action（0 で写っている、1 で写っていない）、
+                        position.x、position.y（中心 px。画像は 640×360）、scale（直径 px）。球を検出するモデルの正解に使えます。
+                        モデルの入力に ball.action などを選ぶと、同じ値が envs.observe() に入ります（world を指定した環境だけ）
   envs.observe()        モデルの入力 x。形 (envs.count, 入力数)（numpy の float32。io.yaml の model.inputs の順）
   envs.act(y)           モデルの出力 y（形 (envs.count, 出力数)）を機体に与える
   envs.step(dt)         全部の車体を dt 秒進める

@@ -34,6 +34,7 @@ from foxglove_msgs.msg import CompressedVideo
 from robomaster_msgs.msg import H264Packet
 from sensor_msgs.msg import Image
 from . import lens
+from .yuy2 import gc320_yuy2
 from .media import FFMPEGPacket, publish_packet
 
 
@@ -61,22 +62,6 @@ def robot_camera():
     """Can the robot's s1_camera publish this camera mode? Only at the robot's size."""
     layout = frame_layout()
     return camera_mode()[:2] == (layout['width'], layout['height'])
-
-
-def gc320_yuy2(nv12, width, height):
-    """640x360 YUY2 of a 1280x720 NV12 frame, as the robot's GC320 2D engine scales it (gal/scale.hpp).
-
-    The Vivante FilterBlit kernel is not documented. This takes the mean of each 2x2 luma block and of
-    each two horizontal chroma samples, and keeps the video range of the source (no RGB round trip).
-    """
-    y = nv12[:height].reshape(height//2, 2, width//2, 2).astype(np.uint16)
-    y = ((y.sum(axis=(1, 3))+2) >> 2).astype(np.uint8)
-    uv = nv12[height:].reshape(height//2, width//4, 2, 2).astype(np.uint16)
-    uv = ((uv.sum(axis=2)+1) >> 1).astype(np.uint8)  # rows, pairs, (U, V)
-    out = np.empty((height//2, width//4, 4), np.uint8)
-    out[..., 0], out[..., 2] = y[:, 0::2], y[:, 1::2]
-    out[..., 1], out[..., 3] = uv[..., 0], uv[..., 1]
-    return out.reshape(height//2, width)
 
 
 class Broker:

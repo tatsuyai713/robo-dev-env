@@ -109,7 +109,7 @@ model:
 | `model.inputs`、`model.outputs` | 「信号名.メッセージのフィールド」。ここに書いた順が、モデルの入力 `x` と出力 `y` の並びになります。1 行に `[a, b]` と並べても、この例のように 1 個ずつ `- ` で書いても同じです |
 | 配列 | 最後に `.番号` を付けます（例 `wheel_rates.data.0`） |
 | `orientation.yaw` | 四元数からヨー角 rad を SDK が計算して渡します（入力だけ） |
-| `timeout_ms` | 書いた入力がこの時間より古いか未受信の間、S1 のアプリは推論をやめ、呼ばれるたびに全出力 0 を送り続けます（[app_io.py](../../../../sdk/policy/app_io.py) の S1 用 `step`。モデルの出力が数値でないときも 0 を送ります）。`default` はほかの入力すべての既定値です。`s1 project new 名前 --training` のひな形は `timeout_ms: {default: 200}` で、どの入力も 200 ms より古いか未受信なら止まります。200 ms なのは、S1 の SIM の目標到達試験（`s1 sim`）が、オドメトリが止まってから 300 ms 以内に速度 0 になることを求めるためです（500 ms では不合格）。目標（`target`）などの入力も同じ時間で止まるので、配信元はくり返し送ります（試験側は SIM の 1 ステップ 20 ms ごと、50 Hz で送ります。[sil.py](../../../../sdk/sim/learning/s1/sil.py)）。`timeout_ms` を書かなかった入力（`default` もない場合）は、最後に届いた値を使い続けます。Microduck のひな形は `default: 500` で、Microduck のアプリは速度 0 を 1 回だけ送ってから送信をやめます（S1 とは動作が違います） |
+| `timeout_ms` | 書いた入力がこの時間より古いか未受信の間、S1 のアプリは推論をやめ、呼ばれるたびに全出力 0 を送り続けます（[app_io.py](../../../../sdk/policy/app_io.py) の S1 用 `step`。モデルの出力が数値でないときも 0 を送ります）。`default` はほかの入力すべての既定値です。`s1 project new 名前 --training` のひな形は `timeout_ms: {default: 200}` で、どの入力も 200 ms より古いか未受信なら止まります。200 ms なのは、S1 の SIM の目標到達試験（`s1 sim`）が、オドメトリが止まってから 300 ms 以内に速度 0 になることを求めるためです（500 ms では不合格）。目標（`target`）などの入力も同じ時間で止まるので、配信元はくり返し送ります（試験側は SIM の 1 ステップ 20 ms ごと、50 Hz で送ります。[sil.py](../../../../sdk/sim/learning/s1/sil.py)）。`timeout_ms` を書かなかった入力（`default` もない場合）は、最後に届いた値を使い続けます。Microduck のひな形は `default: 500` で、Microduck のアプリは速度 0 を 1 回だけ送ってから送信をやめます（S1 とは動作が違います）。出力に `ball.action` がある S1 のモデル（球の検出）だけは例外で、全出力 0 の代わりに `ball.action` を 1（写っていない）にして送り、最初の入力が届くまでは何も送りません（`action` 0 は「写っている」の意味のため） |
 | `timers` | アプリのタイマー。「関数名: 周期 ms」。学習済みモデルを使うアプリでは、最初の行の関数がモデルを呼び、その周期（ここでは 50 ms）がモデルを呼ぶ最短の間隔になります。学習には使いません。変更は不要です |
 | `model.trigger` | モデルを呼ぶきっかけ（省略可）。省略すると `model.inputs` の最初の `pose` か `odom` を受信したときに呼びます。受信が周期より短い間隔で届くときは間引き、受信が周期の 1.5 倍より遅れている間はタイマーが呼びます（`timeout_ms` の判定はそのままです）。`trigger: timer` と書くと、タイマーだけで呼びます |
 
@@ -500,6 +500,8 @@ train.py から使えるものは次のとおりです。`envs` の値は、ど�
 | `envs.count` | 車体の数 |
 | `envs.reset(x, y, yaw)` | 試行の開始位置 m と向き rad。数値 1 個か、長さ `envs.count` の配列。ジンバルは正面に戻り、LED は起動時の色に戻ります |
 | `envs.set('target', x=..., y=...)` | 学習用のシミュレーターが作らない入力を与える（この例では使いません） |
+| `run.envs('mujoco', world='ball')`、`envs.ball(x, y)` | 赤い球が 1 個ある世界の環境と、球を置く位置 m。モデルの入力が `camera_yuy2.data.*` のとき、`envs.observe()` は MuJoCo で描画したカメラ画像です（形 (車体の数, 460800)）。位置は `envs.ball_x`、`envs.ball_y` で読めます |
+| `envs.marker()` | 同じ環境で、球がカメラにどう写っているか（形 (車体の数, 4)。`ball` の `action`、`position.x`、`position.y`、`scale`）。MuJoCo のセグメンテーション描画から求めます。出力が `ball.*` の検出モデルの正解に使います。モデルの入力に `ball.action` などを選ぶと、同じ値が `envs.observe()` に入ります |
 | `envs.observe()`、`envs.act(y)`、`envs.step(dt)` | モデルの入力 `x`（形 (車体の数, 入力数)）を得る、出力 `y`（形 (車体の数, 出力数)）を機体に与える、全部の車体を `dt` 秒進める |
 | `envs.x`、`envs.y`、`envs.yaw` | 車体の位置 m と向き rad（長さ `envs.count` の配列）。報酬に使えます |
 | `envs.gimbal_yaw`、`envs.gimbal_pitch` | ジンバルのヨー角（左が正）とピッチ角（下が正）rad |

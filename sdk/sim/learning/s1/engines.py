@@ -6,21 +6,71 @@ from pathlib import Path
 import numpy as np
 
 
+MARKER_PIXELS = 12  # a ball with fewer visible pixels of the 640x360 image counts as not seen
+
+
 class Mujoco:
     engine = 'mujoco'
 
-    def __init__(self):
+    def __init__(self, world=None):
+        """world: a ball world of s1_ros2.scene (ball, ball-court, ...) for camera images. None is the plain arena."""
         from s1_ros2.physics import Physics, mj
         self.model_name = f'S1 SIL s1.xml, MuJoCo {mj.__version__}'
         model = Path(__file__).resolve().parents[3]/'robot/s1/ros2/s1_ros2/models/s1.xml'
-        self.sim = Physics(path=model)
+        if world is None:
+            self.sim = Physics(path=model)
+        else:
+            from s1_ros2 import scene
+            # One static red ball, as `s1 sim --world NAME`. Environment settings of a SIM session do not apply.
+            self.sim = Physics(path=model, world=world, objects=[scene.Ball()])
 
     def reset(self):
         from s1_ros2.physics import mj
         from s1_ros2.simulation import Simulation
         mj.mj_resetData(self.sim.model, self.sim.data)
         Simulation.__init__(self.sim)
+        self.sim._move_objects()
         return self.sim
+
+    def ball(self, x, y):
+        """Put the ball on the floor at x, y (m, odom frame)."""
+        from s1_ros2.physics import mj
+        self.sim.ball.at = float(x), float(y)
+        self.sim._move_objects()
+        mj.mj_forward(self.sim.model, self.sim.data)
+
+    def marker(self):
+        """The ball as the camera sees it: (action, x, y, scale) of visualization_msgs/ImageMarker in the 640x360 image.
+
+        action 0 (ADD) with the centre in pixels and the diameter of a circle of the visible area, or action 1 (REMOVE)
+        and zeros when fewer than MARKER_PIXELS pixels of the ball are in view. From MuJoCo's segmentation render of
+        the same pose, so the walls and the floor never count.
+        """
+        from s1_ros2 import yuy2
+        from s1_ros2.physics import mj
+        sim = self.sim
+        mj.mj_forward(sim.model, sim.data)
+        size = yuy2.SIZE[0]//2, yuy2.SIZE[1]//2
+        if sim.renderer is None or (sim.renderer.width, sim.renderer.height) != size:
+            sim.render(*size)  # makes the renderer
+        sim.renderer.update_scene(sim.data, camera='rgb')
+        sim.renderer.enable_segmentation_rendering()
+        try:
+            ids = sim.renderer.render()
+        finally:
+            sim.renderer.disable_segmentation_rendering()
+        ball = mj.mj_name2id(sim.model, mj.mjtObj.mjOBJ_GEOM, 'ball')
+        rows, columns = np.nonzero((ids[:, :, 1] == int(mj.mjtObj.mjOBJ_GEOM)) & (ids[:, :, 0] == ball))
+        if len(rows) < MARKER_PIXELS:
+            return 1., 0., 0., 0.
+        return 0., float(columns.mean()), float(rows.mean()), float(2*math.sqrt(len(rows)/math.pi))
+
+    def camera(self):
+        """camera/image_yuy2 of the present pose: 360 rows of 1280 bytes (uint8)."""
+        from s1_ros2 import yuy2
+        from s1_ros2.physics import mj
+        mj.mj_forward(self.sim.model, self.sim.data)  # after place(): the pose is only in qpos
+        return yuy2.from_small_rgb(self.sim.render(yuy2.SIZE[0]//2, yuy2.SIZE[1]//2))
 
     def score(self, candidates, scenarios):
         from train import rollout

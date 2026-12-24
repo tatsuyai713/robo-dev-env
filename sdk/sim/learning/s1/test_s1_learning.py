@@ -1128,6 +1128,123 @@ model:
         finally:
             workers.close()
 
+    def test_mujoco_camera(self):
+        """With a ball world, observe() of an image model is the camera frame: red where the ball is in view."""
+        try:
+            import mujoco  # noqa: F401
+        except ImportError:
+            self.skipTest('Run in s1-sim to test MuJoCo')
+        import numpy as np
+        self.io.write_text("""robot: s1
+inputs: {camera_yuy2: /camera/image_yuy2}
+outputs: {cmd_vel: /cmd_vel}
+timers: {control: 50}
+model:
+  inputs: [camera_yuy2.data.*]
+  outputs: [cmd_vel.linear.x, cmd_vel.angular.z]
+  trigger: camera_yuy2
+""")
+        _, model = app_io.require_model(self.io)
+        run = s1_learning.Run(NS(engine='planar', seed=1, physics_generations=1, parallel=2, device='cpu'), model, None)
+        try:
+            for engine, world in (('planar', 'ball'), ('mujoco', 'arena')):
+                with self.assertRaises(ValueError):
+                    run.envs(engine, world=world)
+            plain = run.envs('planar')
+            plain.reset()
+            with self.assertRaisesRegex(ValueError, 'MuJoCo'):
+                plain.ball(.9, 0.)
+            envs = run.envs('mujoco', world='ball')
+            envs.reset(0., 0., [0., np.pi])  # the second chassis faces away from the ball
+            with self.assertRaisesRegex(ValueError, 'envs.ball'):
+                envs.observe()
+            with self.assertRaises(ValueError):
+                envs.ball(2.5, 0.)
+            envs.ball(.9, [.15, .15])
+            frames = envs.observe()
+            self.assertEqual((frames.shape, frames.dtype), ((2, 360*1280), np.float32))
+            red = frames.reshape(2, 360, 320, 4)[..., 3]  # V of every two pixels
+            self.assertGreater(red[0].max(), 200.)
+            self.assertLess(red[1].max(), 150.)
+            column = np.argwhere(red[0] > 200.)[:, 1].mean()*2
+            self.assertTrue(200. < column < 320., column)  # left of the image centre: the ball is at y = +0.15 m
+            np.testing.assert_allclose(envs.ball_y, [.15, .15])
+            envs.act(np.array([[.2, 0.], [0., 0.]], np.float32))
+            envs.step(.5)
+            self.assertGreater(envs.x[0], .05)
+            self.assertGreater(envs.observe().reshape(2, 360, 320, 4)[0, ..., 3].max(), 200.)  # the ball stays
+            # marker(): where the ball is in each image, as local/ball carries it
+            envs.reset(0., 0., [0., np.pi])
+            with self.assertRaisesRegex(ValueError, 'envs.ball'):
+                envs.marker()
+            envs.ball(.9, [.15, .15])
+            marker = envs.marker()
+            self.assertEqual(marker.shape, (2, 4))
+            self.assertEqual(marker[1].tolist(), [1., 0., 0., 0.])  # not in view: REMOVE and zeros
+            action, x, y, scale = marker[0]
+            self.assertEqual(action, 0.)
+            self.assertTrue(200. < x < 320. and 180. < y < 360. and 25. < scale < 60., marker[0])
+            red = envs.observe().reshape(2, 360, 320, 4)[0, ..., 3]
+            self.assertLess(abs(np.argwhere(red > 200.)[:, 1].mean()*2 - x), 6.)  # the red pixels of the frame
+            envs.ball(1.3, [0., 0.])
+            self.assertLess(envs.marker()[0, 3], scale)  # farther: smaller
+        finally:
+            run.close()
+
+    def test_mujoco_ball_signal(self):
+        """In a ball world the input ball is what a perfect detector publishes, and a detector's outputs move nothing."""
+        try:
+            import mujoco  # noqa: F401
+        except ImportError:
+            self.skipTest('Run in s1-sim to test MuJoCo')
+        import numpy as np
+        self.io.write_text("""robot: s1
+inputs: {ball: /local/ball}
+outputs: {cmd_vel: /cmd_vel}
+timers: {control: 50}
+model:
+  inputs: [ball.action, ball.position.x, ball.scale]
+  outputs: [cmd_vel.linear.x, cmd_vel.angular.z]
+""")
+        _, model = app_io.require_model(self.io)
+        run = s1_learning.Run(NS(engine='planar', seed=1, physics_generations=1, parallel=2, device='cpu'), model, None)
+        try:
+            plain = run.envs('planar')
+            plain.reset()
+            with self.assertRaisesRegex(ValueError, 'envs.set'):
+                plain.observe()  # without a ball world the input is the user's to set
+            envs = run.envs('mujoco', world='ball')
+            envs.reset(0., 0., [0., np.pi])
+            envs.ball(.9, [.15, .15])
+            x = envs.observe()
+            self.assertEqual((x.shape, x.dtype), ((2, 3), np.float32))
+            np.testing.assert_allclose(x, envs.marker()[:, [0, 1, 3]], rtol=1e-6)
+            self.assertEqual(x[1].tolist(), [1., 0., 0.])
+        finally:
+            run.close()
+        self.io.write_text("""robot: s1
+inputs: {camera_yuy2: /camera/image_yuy2}
+outputs: {ball: /local/ball}
+timers: {detect: 50}
+model:
+  inputs: [camera_yuy2.data.*]
+  outputs: [ball.action, ball.position.x, ball.position.y, ball.scale]
+  trigger: camera_yuy2
+""")
+        _, model = app_io.require_model(self.io)
+        run = s1_learning.Run(NS(engine='planar', seed=1, physics_generations=1, parallel=2, device='cpu'), model, None)
+        try:
+            envs = run.envs('mujoco', world='ball')  # a detector: trained against marker(), never acts
+            envs.reset()
+            envs.ball(.9, 0.)
+            self.assertEqual(envs.observe().shape, (2, 360*1280))
+        finally:
+            run.close()
+        # The generated node says "not seen" without a model output, and nothing before its first image.
+        policy = app_io.policy_header(*app_io.require_model(self.io))
+        self.assertIn('if (unseen) y[0] = 1;', policy)
+        self.assertIn('if (!started) return;', policy)
+
 
 if __name__ == '__main__':
     unittest.main()

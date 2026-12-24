@@ -23,7 +23,7 @@ command -v s1
 
 ### 自分で学習コードを書く
 
-`s1 project new myvision --training` で始める [第 11 章](11-ball-training.md) では、VISION・PLAN・VISION＋PLAN の 3 通りについて、入出力の選び方から、モデル・教師データ・報酬の書き方、APP の作成と SIM 実行までを説明します。
+`s1 project new ballvision --training` で始める [第 11 章](11-ball-training.md) では、球を見つける VISION（教師あり学習）と動きを決める PLAN（強化学習）を別々に学習し、1 つのプロジェクトの 2 つのノードとして結合して SIM で動かすまでを説明します。カメラ画像から動きまでを 1 個のモデルで強化学習する手順は [第 12 章](12-vision-plan.md) です。
 
 ### 実機なしで一度通して試す
 
